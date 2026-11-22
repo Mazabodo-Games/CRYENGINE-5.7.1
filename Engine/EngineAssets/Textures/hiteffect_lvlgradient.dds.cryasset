@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="1f4a4752-8581-51e7-feb2-e1de40553c62" source="hiteffect_lvlgradient.tif">
+ <Files>
+  <File path="hiteffect_lvlgradient.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">512</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

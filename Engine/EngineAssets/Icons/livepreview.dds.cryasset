@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="89c29066-4cc9-b94c-59c9-6ce144ca4b5f" source="LivePreview.TIF">
+ <Files>
+  <File path="LivePreview.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">16</Detail>
+  <Detail name="height">16</Detail>
+  <Detail name="mipCount">3</Detail>
+ </Details>
+</AssetMetadata>

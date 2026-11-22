@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="8429c737-ebc2-c913-8b96-b0bf95fdcf5f" source="mipmapdebug.tif">
+ <Files>
+  <File path="mipmapdebug.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">4</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

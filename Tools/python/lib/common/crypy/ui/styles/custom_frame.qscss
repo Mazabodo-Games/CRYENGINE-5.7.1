@@ -1,0 +1,56 @@
+QTabBar::close-button  {
+	image: url(icons:Window/Window_Close.ico);
+}
+/*Shared style sheet to give basic styling to custom frame*/
+
+QCustomTitleBar #minimizeButton {
+	border: none;
+	qproperty-iconSize: 16px;
+	image: url(icons:Window/Window_Minimize.ico);
+}
+
+QCustomTitleBar #maximizeButton {
+	border: none;
+	qproperty-iconSize: 16px;
+	image: url(icons:Window/Window_Maximize.ico);
+}
+
+QCustomTitleBar #restoreButton {
+	border: none;
+	qproperty-iconSize: 16px;
+	image: url(icons:Window/Window_Restore.ico);
+}
+
+QCustomTitleBar #closeButton {
+	border: none;
+	qproperty-iconSize: 16px;
+	image: url(icons:Window/Window_Close.ico);
+}
+
+QCustomTitleBar #sysMenu {
+	qproperty-iconSize: 16px;
+	border: none;
+}
+
+QCustomWindowFrame QCustomWindowFrame {
+	margin:0px;
+	border:0px;
+}
+
+QCustomTitleBar > QLabel { /*mainframe label*/
+	background-color: transparent;
+	font-size:14px;
+	padding-left:2px;
+	padding-bottom:2px;
+}
+
+QToolWindowSingleTabAreaFrame #closeButton {
+	border:0;
+	background-color: rgb(66,66,66);
+	qproperty-iconSize: 16px;
+	width:16px;
+	height:23px;
+	border-radius:0px;
+	padding-right:2px;
+	border-top:0px solid rgb(35,35,35);
+}

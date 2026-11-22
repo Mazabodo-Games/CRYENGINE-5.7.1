@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="272d5a1f-40bd-3b80-5253-92f3bd9b6c94" source="nightvis_grad.tif">
+ <Files>
+  <File path="nightvis_grad.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">512</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

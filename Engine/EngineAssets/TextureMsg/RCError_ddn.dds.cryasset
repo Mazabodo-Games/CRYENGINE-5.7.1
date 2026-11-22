@@ -1,0 +1,13 @@
+<AssetMetadata version="0" type="Texture" guid="104f12c8-15ed-9d1a-f073-3771f3136f58" source="RCError_ddn.tif">
+ <Files>
+  <File path="RCError_ddn.dds"/>
+  <File path="RCError_ddn.dds.1"/>
+  <File path="RCError_ddn.dds.2"/>
+  <File path="RCError_ddn.dds.3"/>
+ </Files>
+ <Details>
+  <Detail name="width">128</Detail>
+  <Detail name="height">128</Detail>
+  <Detail name="mipCount">6</Detail>
+ </Details>
+</AssetMetadata>

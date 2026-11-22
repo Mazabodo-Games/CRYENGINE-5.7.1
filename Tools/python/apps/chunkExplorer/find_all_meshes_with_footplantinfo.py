@@ -1,0 +1,64 @@
+"""
+Copyright 2001-2016 Crytek GmbH / Crytek Group. All rights reserved.
+"""
+import os
+import chunkfile.chunks
+import fnmatch
+
+
+def main():
+    # fill in build root path!:
+    ROOT = ''
+
+    print "Meshes with 'ChunkType_FootPlantInfo' chunks in " + ROOT
+
+    print ".i_caf:"
+    filenames = scan_folder(ROOT, "*.i_caf")
+    for filename in filenames:
+        full_filename = ROOT + "\\" + filename
+        if is_matching(full_filename):
+            print "{0}".format(full_filename)
+
+    print ".caf:"
+    filenames = scan_folder(ROOT, "*.caf")
+    for filename in filenames:
+        full_filename = ROOT + "\\" + filename
+        if is_matching(full_filename):
+            print "{0}".format(full_filename)
+
+    print "Done"
+
+
+def scan_folder(root, mask, subpath=""):
+    result = []
+    files = os.listdir(root + "\\" + subpath)
+    for f in files:
+        if len(f) == 0:
+            continue
+        if f == "." or f == "..":
+            continue
+        file_subpath = f
+        if len(subpath) != 0:
+            file_subpath = subpath + "\\" + f
+        if os.path.isdir(root + "\\" + file_subpath):
+            result += scan_folder(root, mask, file_subpath)
+        elif fnmatch.fnmatch(f, mask):
+            result += [file_subpath]
+    return result
+
+
+def is_matching(filename):
+    try:
+        chunk_file = chunkfile.load_chunk_file(filename)
+    except chunkfile.BadChunkFileFormatError:
+        print "This is not a chunk file: {0}".format(filename)
+        return False
+
+    for _id, typ, _pos, _name in chunk_file.iter_chunk_entries():
+        if chunkfile.chunks.get_chunk_name_by_typecode(typ) == 'ChunkType_FootPlantInfo':
+            return True
+    return False
+
+
+if __name__ == '__main__':
+    main()

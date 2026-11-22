@@ -1,0 +1,14 @@
+<AssetMetadata version="0" type="Texture" guid="762ddec6-f250-4329-4dc7-f7ecad3cbbda" source="DefaultNoUVs.tif">
+ <Files>
+  <File path="DefaultNoUVs.dds"/>
+  <File path="DefaultNoUVs.dds.1"/>
+  <File path="DefaultNoUVs.dds.2"/>
+  <File path="DefaultNoUVs.dds.3"/>
+  <File path="DefaultNoUVs.dds.4"/>
+ </Files>
+ <Details>
+  <Detail name="width">256</Detail>
+  <Detail name="height">256</Detail>
+  <Detail name="mipCount">7</Detail>
+ </Details>
+</AssetMetadata>

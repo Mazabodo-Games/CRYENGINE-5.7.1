@@ -1,0 +1,14 @@
+<AssetMetadata version="0" type="Texture" guid="d630022d-e856-4a0b-d8cd-623b0d79c49b" source="BlackCM.tif">
+ <Files>
+  <File path="BlackCM.dds"/>
+  <File path="BlackCM.dds.1"/>
+  <File path="BlackCM.dds.2"/>
+  <File path="BlackCM.dds.3"/>
+  <File path="BlackCM.dds.4"/>
+ </Files>
+ <Details>
+  <Detail name="width">1536</Detail>
+  <Detail name="height">256</Detail>
+  <Detail name="mipCount">7</Detail>
+ </Details>
+</AssetMetadata>

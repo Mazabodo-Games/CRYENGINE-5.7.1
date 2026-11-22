@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="e5ab349d-c4d9-b724-b88d-7834f387a750" source="ReplaceMeRelease.tif">
+ <Files>
+  <File path="ReplaceMeRelease.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">32</Detail>
+  <Detail name="height">32</Detail>
+  <Detail name="mipCount">4</Detail>
+ </Details>
+</AssetMetadata>

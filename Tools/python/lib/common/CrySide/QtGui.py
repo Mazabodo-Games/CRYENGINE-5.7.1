@@ -1,0 +1,38 @@
+"""
+Copyright 2001-2019 Crytek GmbH / Crytek Group. All rights reserved.
+"""
+from CrySide import QT_API, PYSIDE, PYSIDE2
+
+
+if QT_API == PYSIDE2:
+    from PySide2.QtGui import *
+
+elif QT_API == PYSIDE:
+    from PySide.QtGui import (
+        QAbstractTextDocumentLayout, QAccessibleEvent, QActionEvent, QBitmap,
+        QBrush, QClipboard, QCloseEvent, QColor, QConicalGradient,
+        QContextMenuEvent, QCursor, QDoubleValidator, QDrag, QDragEnterEvent,
+        QDragLeaveEvent, QDragMoveEvent, QDropEvent, QFileOpenEvent, QFocusEvent,
+        QFont, QFontDatabase, QFontInfo, QFontMetrics, QFontMetricsF, QGradient,
+        QHelpEvent, QHideEvent, QHoverEvent, QIcon, QIconDragEvent, QIconEngine,
+        QImage, QImageIOHandler, QImageReader, QImageWriter, QInputEvent,
+        QInputMethodEvent, QIntValidator, QKeyEvent, QKeySequence,
+        QLinearGradient, QMatrix, QMatrix2x2, QMatrix2x3, QMatrix2x4, QMatrix3x2,
+        QMatrix3x3, QMatrix3x4, QMatrix4x2, QMatrix4x3, QMatrix4x4, QMouseEvent,
+        QMoveEvent, QMovie, QPaintDevice, QPaintEngine, QPaintEngineState,
+        QPaintEvent, QPainter, QPainterPath, QPainterPathStroker, QPalette, QPen,
+        QPicture, QPictureIO, QPixmap, QPixmapCache, QPolygon, QPolygonF,
+        QPyTextObject, QQuaternion, QRadialGradient, QRegExpValidator, QRegion,
+        QResizeEvent, QSessionManager, QShortcutEvent, QShowEvent, QStandardItem,
+        QStandardItemModel, QStatusTipEvent,
+        QSyntaxHighlighter, QTabletEvent, QTextBlock, QTextBlockFormat,
+        QTextBlockGroup, QTextBlockUserData, QTextCharFormat, QTextCursor,
+        QTextDocument, QTextDocumentFragment, QTextFormat, QTextFragment,
+        QTextFrame, QTextFrameFormat, QTextImageFormat, QTextInlineObject,
+        QTextItem, QTextLayout, QTextLength, QTextLine, QTextList,
+        QTextListFormat, QTextObject, QTextObjectInterface, QTextOption,
+        QTextTable, QTextTableCell, QTextTableCellFormat, QTextTableFormat,
+        QToolBarChangeEvent, QTouchEvent, QTransform, QValidator, QVector2D,
+        QVector3D, QVector4D, QWhatsThisClickedEvent, QWheelEvent,
+        QWindowStateChangeEvent, qAlpha, qBlue, qGray, qGreen, qIsGray, qRed,
+        qRgb, qRgba)

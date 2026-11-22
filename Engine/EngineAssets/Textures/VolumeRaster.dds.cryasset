@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="7c31465c-ddb8-9c29-98f3-6b99f6ddab9f" source="VolumeRaster.tif">
+ <Files>
+  <File path="VolumeRaster.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">64</Detail>
+  <Detail name="height">64</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

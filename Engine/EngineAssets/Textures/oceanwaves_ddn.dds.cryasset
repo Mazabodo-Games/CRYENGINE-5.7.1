@@ -1,0 +1,14 @@
+<AssetMetadata version="0" type="Texture" guid="3c3bec4e-1483-5b5b-59d8-337c86dc4c5f" source="oceanwaves_ddn.tif">
+ <Files>
+  <File path="oceanwaves_ddn.dds"/>
+  <File path="oceanwaves_ddn.dds.1"/>
+  <File path="oceanwaves_ddn.dds.2"/>
+  <File path="oceanwaves_ddn.dds.3"/>
+  <File path="oceanwaves_ddn.dds.4"/>
+ </Files>
+ <Details>
+  <Detail name="width">256</Detail>
+  <Detail name="height">256</Detail>
+  <Detail name="mipCount">7</Detail>
+ </Details>
+</AssetMetadata>

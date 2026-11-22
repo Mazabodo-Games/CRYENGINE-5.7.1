@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="09a9a2c7-1529-25f9-03f0-bc53ab8970fe" source="lens_flare1-wide.tif">
+ <Files>
+  <File path="lens_flare1-wide.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">4</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

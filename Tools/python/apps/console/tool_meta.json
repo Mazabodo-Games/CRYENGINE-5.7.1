@@ -1,0 +1,5 @@
+{
+    "class": "console.Console", 
+    "icon": "console.ico", 
+    "name": "PythonConsole"
+}

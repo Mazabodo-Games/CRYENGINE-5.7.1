@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="fdb43bb5-6a87-06a3-7060-d93c7ab83a56" source="iris_shafts.tif">
+ <Files>
+  <File path="iris_shafts.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">96</Detail>
+  <Detail name="height">96</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

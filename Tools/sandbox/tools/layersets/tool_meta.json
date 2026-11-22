@@ -1,0 +1,9 @@
+{
+    "authors": [
+        "Hussein"
+    ], 
+    "class": "layersets.layersets.LayerSets", 
+    "docs_url": "https://crywiki.intern.crytek.de/display/GV/LayerSets+Tool", 
+    "menu": "__main__", 
+    "name": "LayerSets Manager"
+}

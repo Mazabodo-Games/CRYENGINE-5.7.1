@@ -1,0 +1,1081 @@
+
+$img_downarrow: url(icons/down_arrow.png);
+$img_uparrow: url(icons/up_arrow.png);
+$img_leftarrow: url(icons/left_arrow.png);
+$img_rightarrow: url(icons/right_arrow.png);
+$img_downarrow_tiny: url(icons/down_arrow_tiny.png);
+$img_uparrow_tiny: url(icons/up_arrow_tiny.png);
+$img_tick: url(icons/tick.png);
+$img_closetab: url(icons/close_tab.png);
+$img_tab_group_handle: url(icons/tab_group_handle.png);
+$img_closewindow: url(icons/close_window.png);
+$img_minimize: url(icons/minimize.png);
+$img_maximize: url(icons/maximize.png);
+$img_sizegrip: url(icons/sizegrip.png);
+$img_cry_icon: url(icons/crylogo.png);
+
+@import '../custom_frame.qscss';
+
+@mixin base_button
+{
+    background: $control_midground;
+    color: $control_foreground;
+    border: $control_border;
+    padding: 3px;
+
+    border-radius: $ui_roundness;
+
+    &:hover
+    {
+        background-color: $control_highlight;
+        border: $control_border_highlight;
+    }
+
+    &:pressed
+    {
+        background: $control_down;
+    }
+
+    &:disabled
+    {
+        background: $control_midground_disabled;
+        color: $control_foreground_disabled;
+    }
+}
+
+@mixin base_control
+{
+    background: $control_background;
+    color: $control_foreground;
+    border: $control_border;
+
+    border-radius: $ui_roundness;
+
+    &:disabled
+    {
+        background: $control_background_disabled;
+        color: $control_foreground_disabled;
+    }
+}
+
+QMainWindow
+{
+    background: $background_outer;
+}
+
+// Default settings for anything not caught by the skin.
+QWidget
+{
+    color: $control_foreground;
+    selection-background-color: $text_highlight;
+    background: transparent;
+}
+
+// Frame background
+QFrame
+{
+    background: $background_outer;
+}
+
+QMenuBar
+{
+    border: none;
+    background: $background_outer;
+
+    color: $control_foreground;
+
+    &::item
+    {
+        background: transparent;
+
+        &:selected
+        {
+            background: $menu_highlight;
+            border: $menu_highlight_border;
+        }
+
+        &:pressed
+        {
+            background: $menu_background;
+            border: $menu_border;
+            border-bottom: none;
+        }
+    }
+}
+
+QMenu
+{
+    //border: $menu_border;
+    background: $menu_background;
+
+	
+    &::item
+    {
+        background-color: transparent;
+        padding: 2px;
+        padding-right: 20px;
+        padding-left: 20px;
+        margin: 1px 1px 1px 1px;
+        &:selected
+        {
+            background-color: $menu_highlight;
+            border: $menu_highlight_border;
+        }
+    }
+}
+
+QSplitter
+{
+    &::handle
+    {
+        border: none;
+
+        &:vertical
+        {
+            height: 4px;
+        }
+
+        &:horizontal
+        {
+            width: 4px;
+        }
+        background: $background_outer;
+    }
+}
+
+// Tab window background
+QStackedWidget,
+QDockWidget,
+{
+    background: transparent;
+}
+
+QAbstractScrollArea
+{
+    background: $background_inner;
+    color: $control_foreground;
+}
+
+QGroupBox
+{
+    border: $group_box_border;
+    border-radius: $ui_roundness;
+
+    margin-top: 5px;
+    padding-top: 5px;
+
+    &::title
+    {
+        color: $control_foreground;
+        left: 10px;
+        top: -7px;
+        padding-left: 5px;
+        padding-right: 5px;
+    }
+}
+
+QScrollBar
+{
+    $scrollbar_width: 17px;
+    $handle_width: 9px;
+    $scroll_button_size: $scrollbar_width;
+
+    background: $control_midground;
+    border: none;
+    border-radius: $ui_roundness;
+
+    width: $scrollbar_width;
+    height: $scrollbar_width;
+    margin: 0px;
+
+    &:disabled
+    {
+        background: $control_midground_disabled;
+    }
+
+    &:horizontal
+    {
+        padding-left: $scroll_button_size;
+        padding-right: $scroll_button_size;
+    }
+
+    &:vertical
+    {
+        padding-top: $scroll_button_size;
+        padding-bottom: $scroll_button_size;
+    }
+
+    &::handle
+    {
+        background: $draggable_color;
+        border: none;
+        border-radius: $ui_roundness / 1.5;
+        margin: ($scrollbar_width - $handle_width) / 2;
+
+        &:disabled
+        {
+            background: $draggable_disabled_color;
+        }
+
+        &:hover
+        {
+            background: $draggable_hover_color;
+        }
+
+        &:pressed
+        {
+            background: $draggable_pressed_color;
+        }
+    }
+
+    &::sub-page,
+    &::add-page
+    {
+        background: none;
+        background: none;
+    }
+}
+
+QTabBar
+{
+    color: $control_foreground;
+    background: transparent;
+
+    &::tab
+    {
+        margin-right: $tab_spacing;
+        border-radius: 0px;
+        padding-bottom: 2px;
+        padding-top: 2px;
+        padding-left: 10px;
+        padding-right: 15px;
+
+        background: $tab_color;
+
+        border: $tab_border;
+        border-top-left-radius: $ui_roundness;
+        border-top-right-radius: $ui_roundness;
+
+        &:hover
+        {
+            background: $control_highlight;
+        }
+
+        &:selected
+        {
+            background: $tab_selection_color;
+        }
+
+        @if $blend_tab_selection_with_window == true
+        {
+            border-bottom: $tab_window_top_border;
+
+            &:selected
+            {
+                border-bottom: none;
+            }
+        }
+    }
+}
+
+QTabWidget
+{
+    &::pane
+    {
+        @if $blend_tab_selection_with_window == true
+        {
+            top: -$tab_window_top_border; // First argument is size, others are ignored.
+        }
+
+        border: $tab_window_border;
+        border-top: $tab_window_top_border;
+    }
+}
+
+QLabel
+{
+    background: none;
+    color: $control_foreground;
+}
+
+QPushButton
+{
+    @include base_button;
+}
+
+QToolButton
+{
+    @include base_button;	
+	
+    background: transparent;
+	padding: 0px;
+	
+	&:disabled
+    {
+        background: transparent;
+    }
+}
+
+QToolBar
+{
+    background: $background_outer;
+	border: none;
+}
+
+QToolWindowArea > QTabBar > QPushButton,
+QTabBar:close-button
+{
+	background: none;
+
+	margin: 0px;
+	padding: 0px;
+	border: 0px;
+
+	&:hover
+	{
+		background: $control_highlight * 1.15;
+		border: none
+	}
+	
+	&:pressed
+	{
+		background: $control_down;
+	}
+
+    &:disabled
+    {
+        background: none;
+    }
+}
+
+QLineEdit
+{
+    @include base_control;
+}
+
+QAbstractSpinBox
+{
+    $arrowButtonWidth: 11px;
+
+    @include base_control;
+    padding-right: $arrowButtonWidth;
+
+    &:up-arrow
+    {
+        image: $img_uparrow_tiny;
+    }
+
+    &:down-arrow
+    {
+        image: $img_downarrow_tiny;
+    }
+
+    &:up-button,
+    &:down-button
+    {
+        @include base_button;
+        border-radius: 0px;
+        padding: 0px;
+        width: $arrowButtonWidth;
+        subcontrol-origin: border;
+    }
+
+    &:up-button
+    {
+        border-top-right-radius: $ui_roundness;
+    }
+
+    &:down-button
+    {
+        border-bottom-right-radius: $ui_roundness;
+    }
+}
+
+QComboBox
+{
+    $dropdownButtonWidth: 15px;
+    $dropdownButtonGap: 2px;
+
+    @include base_control;
+    margin-right: $dropdownButtonWidth + $dropdownButtonGap;
+    padding-right: -$dropdownButtonWidth + $dropdownButtonGap;
+
+    border-bottom-right-radius: 0px;
+    border-top-right-radius: 0px;
+    border-bottom-left-radius: $ui_roundness;
+    border-top-left-radius: $ui_roundness;
+    padding-left: $ui_roundness; // Required, otherwise it "un-rounds" our corners.
+
+    &::read-only
+    {
+        padding-left: $ui_roundness + 3px;
+        background: $control_midground;
+
+        &:disabled
+        {
+            background: $control_midground_disabled;
+        }
+    }
+
+    &::drop-down
+    {
+        @include base_button;
+
+        padding: 0px;
+        border-radius: 0px;
+        background: $control_midground;
+        width: $dropdownButtonWidth;
+        subcontrol-origin: margin;
+
+        border-bottom-right-radius: $ui_roundness;
+        border-top-right-radius: $ui_roundness;
+    }
+
+    &:down-arrow
+    {
+        image: $img_downarrow;
+    }
+}
+
+// Drop down selection window formatting.
+QComboBox QAbstractItemView
+{
+    border: none;
+    selection-background-color: $control_highlight;
+    background-color: $control_background;
+}
+
+$checkboxSize: 9px;
+
+QCheckBox
+{
+    @include base_control;
+    background: none;
+    border: none;
+
+    &:indicator
+    {
+        width: $checkboxSize;
+        height: $checkboxSize;
+
+        border: 2px solid $control_background;
+        border-radius: $ui_roundness * 0.8;
+        background: $control_background;
+
+        &:hover
+        {
+            border-color: $control_highlight;
+        }
+
+        &:checked
+        {
+            image: $img_tick;
+
+            &:pressed
+            {
+                // Hack: Would like to have transparency on image.
+                background: $control_midground;
+            }
+        }
+
+        &:indeterminate
+        {
+            background: $control_foreground;
+
+            &:pressed
+            {
+                background: $control_midground;
+            }
+        }
+
+        &:unchecked
+        {
+            &:pressed
+            {
+                background: $control_midground;
+            }
+        }
+
+        &:disabled
+        {
+            border-color: $control_background_disabled;
+            &:checked
+            {
+                image: $img_tick;
+            }
+
+            &:indeterminate
+            {
+                background: $control_foreground_disabled;
+            }
+
+            &:unchecked
+            {
+                background: $control_background_disabled;
+            }
+        }
+    }
+
+    &:disabled
+    {
+        background: none;
+    }
+}
+
+QRadioButton
+{
+    @extend QCheckBox;
+
+    &:indicator
+    {
+        border-radius: $checkboxSize * 0.7;
+        &:checked
+        {
+            background: $control_foreground;
+            image: none;
+            &:pressed
+            {
+                background: $control_midground;
+            }
+        }
+
+        &:disabled
+        {
+            border-color: $control_background_disabled;
+            image: none;
+            &:checked
+            {
+                image: none;
+                background: $control_foreground_disabled;
+            }
+            &:unchecked
+            {
+                background: $control_background_disabled;
+            }
+        }
+    }
+}
+
+QSlider
+{
+    $slider_bar_width: 4px;
+    $slider_handle_width: 6px;
+    $slider_handle_height: 12px;
+
+    border: none;
+
+    &::groove:horizontal
+    {
+        height: $slider_bar_width; /* the groove expands to the size of the slider by default. by giving it a height, it has a fixed size */
+        background: $control_background;
+        margin-top: 4px;
+        margin-bottom: 4px;
+
+        &:disabled
+        {
+            background: $control_background_disabled;
+        }
+    }
+
+    &::groove:vertical
+    {
+        width: $slider_bar_width; /* the groove expands to the size of the slider by default. by giving it a height, it has a fixed size */
+        background: $control_background;
+        margin-left: 4px;
+        margin-right: 4px;
+
+        &:disabled
+        {
+            background: $control_background_disabled;
+        }
+    }
+
+    &::handle:horizontal
+    {
+        background: $control_foreground;
+        width: $slider_handle_width;
+        /* handle is placed by default on the contents rect of the groove. Expand outside the groove */
+        margin-top: -($slider_handle_height - $slider_bar_width) / 2;
+        margin-bottom: -($slider_handle_height - $slider_bar_width) / 2;
+
+        &:disabled
+        {
+            background: $control_midground_disabled;
+        }
+    }
+
+    &::handle:vertical
+    {
+        background: $control_foreground;
+        height: $slider_handle_width;
+        /* handle is placed by default on the contents rect of the groove. Expand outside the groove */
+        margin-left: -($slider_handle_height - $slider_bar_width) / 2;
+        margin-right: -($slider_handle_height - $slider_bar_width) / 2;
+
+        &:disabled
+        {
+            background: $control_midground_disabled;
+        }
+    }
+}
+
+QProgressBar
+{
+    background: $control_background;
+    border: $control_border;
+    border-radius: $ui_roundness;
+    color: $control_foreground;
+    text-align: center;
+
+    &::chunk
+    {
+        $chunkMargin: 2px;
+
+        background: $control_highlight;
+        border: $control_border_highlight;
+        margin:  $chunkMargin;
+        border-radius: $ui_roundness * 0.8;
+        &:disabled
+        {
+            background: $control_midground_disabled;
+            border: $control_border;
+        }
+    }
+
+    &:disabled
+    {
+        background: $control_background_disabled;
+        color: $control_foreground_disabled;
+    }
+}
+
+QListView,
+QListWidget,
+QTreeView,
+QTreeWidget,
+{
+    color: $control_foreground;
+    background: $background_inner;
+    selection-color: $control_foreground;
+    border: none;
+    border-radius: $ui_roundness;
+
+    gridline-color: $control_midground;
+
+    &::item:selected
+    {
+        background: $control_highlight;
+        border: none;
+    }
+
+    &::item:selected:!active
+    {
+        background: $control_highlight;
+        border: none;
+    }
+
+    &::item:selected:active
+    {
+        background: $control_highlight;
+        border: none;
+    }
+
+    &::item:hover
+    {
+        background: $control_midground;
+        border: none;
+    }
+
+    &::item:disabled
+    {
+        background: transparent;
+        border: transparent;
+    }
+
+
+    @if $match_scroll_corner_color == true
+    {
+        &::corner
+        {
+            background: $control_midground;
+
+            &:disabled
+            {
+                background: $control_midground_disabled;
+            }
+        }
+    }
+
+    &:disabled
+    {
+        color: $control_foreground_disabled;
+        background: $control_background_disabled;
+        selection-color: $control_foreground_disabled;
+        border: none;
+    }
+
+    &:indicator
+    {
+        width: $checkboxSize;
+        height: $checkboxSize;
+
+        border: 2px solid $control_midground;
+        border-radius: $ui_roundness * 0.8;
+        background: $control_midground;
+
+        &:hover
+        {
+            border-color: $control_highlight;
+        }
+
+        &:checked
+        {
+            image: $img_tick;
+
+            &:pressed
+            {
+                // Hack: Would like to have transparency on image.
+                background: $control_midground;
+            }
+        }
+
+        &:indeterminate
+        {
+            background: $control_foreground;
+
+            &:pressed
+            {
+                background: $control_midground;
+            }
+        }
+
+        &:unchecked
+        {
+            &:pressed
+            {
+                background: $control_midground;
+            }
+        }
+    }
+}
+
+QTreeView,
+QTreeWidget
+{
+    @extend QListView;
+
+    &::branch:has-children:!has-siblings:closed,
+    &::branch:closed:has-children:has-siblings
+    {
+        border-image: none;
+        image: $img_rightarrow;
+    }
+
+    &::branch:open:has-children:!has-siblings,
+    &::branch:open:has-children:has-siblings
+    {
+        border-image: none;
+        image: $img_downarrow;
+    }
+}
+
+QTableCornerButton::section
+{
+    background: $control_midground;
+    color: $control_foreground;
+    border: none;
+    padding: 3px;
+
+    border-radius: 0px;
+    border-top-left-radius: $ui_roundness;
+
+    &:hover
+    {
+        background-color: $control_highlight;
+    }
+
+    &:pressed
+    {
+        background: $control_down;
+    }
+
+    &:disabled
+    {
+        background: $control_midground_disabled;
+        color: $control_foreground_disabled;
+    }
+}
+
+QHeaderView
+{
+    $arrowPadding: 12px;
+
+    background: $control_midground;
+
+    &::section
+    {
+        background: $control_midground;
+        color: $control_foreground;
+        padding-right: $arrowPadding - 2px;
+        border: none;
+
+        &:disabled
+        {
+            background: $control_midground_disabled;
+            color: $control_foreground_disabled;
+        }
+
+        &:horizontal
+        {
+            border-right: 1px solid $control_background;
+
+            &:first
+            {
+                border-left: 1px solid $control_background;
+            }
+        }
+
+        &:vertical
+        {
+            border-bottom: 1px solid $control_background;
+
+            &:first
+            {
+                border-top: 1px solid $control_background;
+            }
+        }
+    }
+
+    &::section:checked
+    {
+        background: $control_midground;
+    }
+
+    &::down-arrow
+    {
+        image: $img_downarrow_tiny;
+        height: $arrowPadding;
+        width: $arrowPadding;
+
+    }
+
+    &::up-arrow
+    {
+        image: $img_uparrow_tiny;
+        height: $arrowPadding;
+        width: $arrowPadding;
+    }
+}
+
+QToolBox QScrollArea>QWidget>QWidget
+{
+    border: none;
+    background: $background_inner;
+}
+
+QToolBox
+{
+    background: transparent;
+
+    &::tab
+    {
+        @include base_button;
+
+        &:selected
+        {
+            background: $control_down;
+            border: $control_border_highlight;
+        }
+
+    }
+}
+
+QLCDNumber
+{
+    background: none;
+}
+
+QDial
+{
+    background: $control_midground;
+
+    &:disabled
+    {
+        background: $control_midground_disabled;
+    }
+}
+/*
+QToolWindowArea
+{
+    background: $background_outer;
+    padding: 0px;
+}
+
+QToolWindowArea > QWidget
+{
+    border: $tab_window_border;
+    background: $background_inner;
+    padding: 4px;
+}
+
+QToolWindowArea > QTabWidget > QTabBar
+{
+    $bottom_margin: 0px;
+
+    &::tab
+    {
+        padding:1px;
+        padding-left:10px;
+
+        border: none;
+        border-top-left-radius: 0;
+        border-top-right-radius: 0;
+        border-bottom-left-radius: $ui_roundness;
+        border-bottom-right-radius: $ui_roundness;
+
+        background: $background_outer;
+
+        &:selected
+        {
+            border: $tab_window_border;
+            border-top: none;
+            background: $background_inner;
+            color: $accent_color;
+        }
+
+        @if $blend_tab_selection_with_window == true
+        {
+            border-top: $tab_window_border;
+
+            &:selected
+            {
+                border-bottom: $tab_window_border;
+                border-top: none;
+            }
+        }
+        margin-bottom: $bottom_margin;
+    }
+
+    &:close-button
+    {
+        margin-bottom: $bottom_margin;
+    }
+
+}
+
+QToolWindowArea > QTabWidget
+{
+    &::pane
+    {
+        @if $blend_tab_selection_with_window == true
+        {
+            bottom: -$tab_window_border; // First argument is size, others are ignored.
+        }
+
+        border: $tab_window_border;
+        border-top: none;
+    }
+}
+
+QToolWindowArea > QPushButton
+{
+    background: $img_tab_group_handle repeat-x;
+}
+*/
+
+QWidget#window_group_widget
+{
+    margin: 0px;
+    padding: 0px;
+}
+
+QWidget#window_group_handle
+{
+    background-image: $img_tab_group_handle;
+    background-color: transparent;
+    background-repeat: repeat-x;
+    background-position: center;
+}
+
+QLabel#window_group_label
+{
+    background: none;
+    padding: 4px;
+    position: relative;
+}
+
+QPushButton#window_group_close
+{
+    image: $img_closetab;
+    border: none;
+    background: none;
+    margin: 2px;
+    width: 10px;
+    height: 10px;
+    &:hover
+    {
+        background: $control_highlight;
+    }
+    &:pressed
+    {
+        background: $control_down;
+    }
+}
+
+QStatusBar
+{
+    background: $accent_color;
+}
+
+QSizeGrip
+{
+    background: none;
+    image: $img_sizegrip;
+    width: 18px;
+    height: 18px;
+}
+
+QToolWindowCustomWrapper
+{
+    background: $background_outer;
+    border: 1px solid $accent_color;
+    padding: 0px;
+}
+
+QToolWindowCustomWrapper > QLabel
+{
+    padding-left: 0px;
+    font-size: 15px;
+    color: $control_foreground;
+}
+
+QToolWindowCustomWrapper > QGridLayout
+{
+	border: 1px solid red;
+	padding: 0px;
+	margin: 0px;
+}
+
+QToolWindowCustomWrapper > QPushButton
+{
+    background: $background_outer;
+    width: 35px;
+    height: 25px;
+
+    &:hover
+    {
+        background-color: $control_midground;
+    }
+
+    &:pressed
+    {
+        background: $control_highlight;
+    }
+}
+
+// Don't show border for wrappers parented under another widget, but do pad it slightly.
+QWidget > QToolWindowCustomWrapper
+{
+	margin: 6px;
+	border: none;
+}

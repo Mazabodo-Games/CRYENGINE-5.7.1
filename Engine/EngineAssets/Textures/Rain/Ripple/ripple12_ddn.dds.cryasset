@@ -1,0 +1,14 @@
+<AssetMetadata version="0" type="Texture" guid="090985f0-8f43-d87f-a10f-25333723470c" source="ripple12_ddn.tif">
+ <Files>
+  <File path="ripple12_ddn.dds"/>
+  <File path="ripple12_ddn.dds.1"/>
+  <File path="ripple12_ddn.dds.2"/>
+  <File path="ripple12_ddn.dds.3"/>
+  <File path="ripple12_ddn.dds.4"/>
+ </Files>
+ <Details>
+  <Detail name="width">256</Detail>
+  <Detail name="height">256</Detail>
+  <Detail name="mipCount">7</Detail>
+ </Details>
+</AssetMetadata>

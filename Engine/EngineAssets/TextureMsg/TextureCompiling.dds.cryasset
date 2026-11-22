@@ -1,0 +1,13 @@
+<AssetMetadata version="0" type="Texture" guid="9a3f63a3-6c77-a3a7-9b75-4afb15a0222a" source="TextureCompiling.tif">
+ <Files>
+  <File path="TextureCompiling.dds"/>
+  <File path="TextureCompiling.dds.1"/>
+  <File path="TextureCompiling.dds.2"/>
+  <File path="TextureCompiling.dds.3"/>
+ </Files>
+ <Details>
+  <Detail name="width">128</Detail>
+  <Detail name="height">128</Detail>
+  <Detail name="mipCount">6</Detail>
+ </Details>
+</AssetMetadata>

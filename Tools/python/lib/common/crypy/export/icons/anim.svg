@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="128" height="128" xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg">
+ <!-- Created with SVG-edit - http://svg-edit.googlecode.com/ -->
+
+ <g>
+  <title>Layer 1</title>
+  <g id="svg_5">
+   <path id="svg_6" d="m24.240513,71.991798c31.186089,0.041145 17.773598,-40.978033 44.18716,-37.398621c20.73587,1.357697 11.602219,75.044128 35.053513,29.252399" stroke-linecap="round" stroke-linejoin="null" stroke-dasharray="null" stroke-width="15" stroke="#000000" fill="none"/>
+   <path id="svg_7" d="m23.993683,64.871117c32.91404,19.048996 22.95755,-9.874321 39.990585,-11.478851c17.033043,-1.604519 4.937134,37.769333 39.743958,33.695801" stroke-linecap="round" stroke-linejoin="null" stroke-dasharray="null" stroke-width="15" stroke="#000000" fill="none"/>
+   <path id="svg_8" d="m24.117111,59.193436c20.077541,-4.649151 21.970112,48.630539 35.300331,37.645424c6.6651,-5.492554 5.369118,-37.275112 9.59655,-43.384735c4.227417,-6.109619 13.731407,-8.2696 34.590797,2.036411" stroke-linecap="round" stroke-linejoin="null" stroke-dasharray="null" stroke-width="15" stroke="#000000" fill="none"/>
+  </g>
+  <g id="svg_4">
+   <path id="svg_3" d="m24.090611,71.828712c31.186089,0.041145 17.773598,-40.978033 44.18716,-37.398621c20.73587,1.357697 11.602219,75.044128 35.053513,29.252399" stroke-linecap="null" stroke-linejoin="null" stroke-dasharray="null" stroke-width="5" stroke="#0000ff" fill="none"/>
+   <path id="svg_1" d="m23.843781,64.708031c32.91404,19.048996 22.95755,-9.874321 39.990589,-11.478851c17.033039,-1.604519 4.93713,37.769333 39.743954,33.695801" stroke-linecap="null" stroke-linejoin="null" stroke-dasharray="null" stroke-width="5" stroke="#ff0000" fill="none"/>
+   <path id="svg_2" d="m23.967211,59.03035c20.077539,-4.649151 21.97011,48.630539 35.300329,37.645424c6.6651,-5.492554 5.369118,-37.275112 9.59655,-43.384735c4.227417,-6.109619 13.731407,-8.2696 34.590797,2.036411" stroke-linecap="null" stroke-linejoin="null" stroke-dasharray="null" stroke-width="5" stroke="#00ff00" fill="none"/>
+  </g>
+ </g>
+</svg>

@@ -1,0 +1,13 @@
+<AssetMetadata version="0" type="Texture" guid="578a23f6-e349-8476-7475-c6fdfd6ca360" source="PhysProxyTooBig.tif">
+ <Files>
+  <File path="PhysProxyTooBig.dds"/>
+  <File path="PhysProxyTooBig.dds.1"/>
+  <File path="PhysProxyTooBig.dds.2"/>
+  <File path="PhysProxyTooBig.dds.3"/>
+ </Files>
+ <Details>
+  <Detail name="width">128</Detail>
+  <Detail name="height">128</Detail>
+  <Detail name="mipCount">6</Detail>
+ </Details>
+</AssetMetadata>

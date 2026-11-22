@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="460d87b0-ac47-5128-90e2-9182290572d1" source="ReplaceMeCm.tif">
+ <Files>
+  <File path="ReplaceMeCm_diff.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">192</Detail>
+  <Detail name="height">32</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

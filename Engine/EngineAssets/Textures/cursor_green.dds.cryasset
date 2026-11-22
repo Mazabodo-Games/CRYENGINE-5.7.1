@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="44bac67c-5c1a-90fc-b2e2-f34edf222a72" source="Cursor_Green.tif">
+ <Files>
+  <File path="Cursor_Green.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">32</Detail>
+  <Detail name="height">32</Detail>
+  <Detail name="mipCount">4</Detail>
+ </Details>
+</AssetMetadata>

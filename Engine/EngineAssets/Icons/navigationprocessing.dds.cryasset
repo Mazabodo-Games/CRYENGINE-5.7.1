@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="1fe6f2e1-11d6-aeee-3097-fd3e93ceda14" source="NavigationProcessing.tif">
+ <Files>
+  <File path="NavigationProcessing.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">32</Detail>
+  <Detail name="height">32</Detail>
+  <Detail name="mipCount">4</Detail>
+ </Details>
+</AssetMetadata>

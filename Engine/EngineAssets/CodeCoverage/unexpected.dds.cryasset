@@ -1,0 +1,12 @@
+<AssetMetadata version="0" type="Texture" guid="8fc1031b-fabf-32ec-ce13-184220ecdf24" source="unexpected.tif">
+ <Files>
+  <File path="unexpected.dds"/>
+  <File path="unexpected.dds.1"/>
+  <File path="unexpected.dds.2"/>
+ </Files>
+ <Details>
+  <Detail name="width">128</Detail>
+  <Detail name="height">64</Detail>
+  <Detail name="mipCount">5</Detail>
+ </Details>
+</AssetMetadata>

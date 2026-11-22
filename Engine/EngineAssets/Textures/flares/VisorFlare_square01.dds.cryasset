@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="523eb525-b4ef-bb31-a15c-e678c4d7a207" source="VisorFlare_square01.tif">
+ <Files>
+  <File path="VisorFlare_square01.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">4</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

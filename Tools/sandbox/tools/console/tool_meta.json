@@ -1,0 +1,6 @@
+{
+    "class": "console.Console", 
+    "menu": "__main__", 
+    "name": "Python Console", 
+    "tooltip": "Interactive Python Console"
+}

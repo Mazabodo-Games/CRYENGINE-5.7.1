@@ -1,0 +1,15 @@
+<AssetMetadata version="0" type="Texture" guid="e655b4e7-1510-ad00-98a5-f151b8f578c9" source="spot_005.tif">
+ <Files>
+  <File path="spot_005.dds"/>
+  <File path="spot_005.dds.1"/>
+  <File path="spot_005.dds.2"/>
+  <File path="spot_005.dds.3"/>
+  <File path="spot_005.dds.4"/>
+  <File path="spot_005.dds.5"/>
+ </Files>
+ <Details>
+  <Detail name="width">512</Detail>
+  <Detail name="height">512</Detail>
+  <Detail name="mipCount">8</Detail>
+ </Details>
+</AssetMetadata>

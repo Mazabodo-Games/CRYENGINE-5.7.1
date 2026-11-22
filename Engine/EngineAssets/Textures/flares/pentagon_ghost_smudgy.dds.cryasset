@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="9492f0f7-9684-30ba-c85b-47e229405d39" source="pentagon_ghost_smudgy.tif">
+ <Files>
+  <File path="pentagon_ghost_smudgy.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">4</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

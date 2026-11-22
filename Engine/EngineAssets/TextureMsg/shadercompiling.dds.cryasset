@@ -1,0 +1,13 @@
+<AssetMetadata version="0" type="Texture" guid="7b358339-6b22-9754-b49f-7c27e0efc9ab" source="ShaderCompiling.tif">
+ <Files>
+  <File path="ShaderCompiling.dds"/>
+  <File path="ShaderCompiling.dds.1"/>
+  <File path="ShaderCompiling.dds.2"/>
+  <File path="ShaderCompiling.dds.3"/>
+ </Files>
+ <Details>
+  <Detail name="width">128</Detail>
+  <Detail name="height">128</Detail>
+  <Detail name="mipCount">6</Detail>
+ </Details>
+</AssetMetadata>

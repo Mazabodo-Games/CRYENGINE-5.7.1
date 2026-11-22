@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="a2fbc6d3-f62a-4351-2a1d-6261aaec2416" source="AverageMemoryUsage.TIF">
+ <Files>
+  <File path="AverageMemoryUsage.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">16</Detail>
+  <Detail name="height">16</Detail>
+  <Detail name="mipCount">3</Detail>
+ </Details>
+</AssetMetadata>

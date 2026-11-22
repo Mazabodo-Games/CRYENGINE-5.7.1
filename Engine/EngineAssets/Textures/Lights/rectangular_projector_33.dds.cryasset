@@ -1,0 +1,15 @@
+<AssetMetadata version="0" type="Texture" guid="a5429b94-1db4-601a-2f3f-d9c25c0c3bce" source="rectangular_projector_33.tif">
+ <Files>
+  <File path="rectangular_projector_33.dds"/>
+  <File path="rectangular_projector_33.dds.1"/>
+  <File path="rectangular_projector_33.dds.2"/>
+  <File path="rectangular_projector_33.dds.3"/>
+  <File path="rectangular_projector_33.dds.4"/>
+  <File path="rectangular_projector_33.dds.5"/>
+ </Files>
+ <Details>
+  <Detail name="width">512</Detail>
+  <Detail name="height">512</Detail>
+  <Detail name="mipCount">8</Detail>
+ </Details>
+</AssetMetadata>

@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="5c14c5cc-ed14-c1ea-a3f8-5e44d86ebad9" source="orange_for_designer.tif">
+ <Files>
+  <File path="orange_for_designer.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">4</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

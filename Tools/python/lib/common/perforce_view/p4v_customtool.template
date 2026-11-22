@@ -1,0 +1,9 @@
+﻿
+ <CustomToolDef>
+  <Definition>
+   <Name>{toolname}</Name>
+   <Command>{command}</Command>
+   <Arguments>{arguments}</Arguments>
+  {initdir}</Definition>
+  {console}{prompt}{context}{refresh}
+ </CustomToolDef>

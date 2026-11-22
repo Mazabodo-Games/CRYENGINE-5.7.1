@@ -1,0 +1,3 @@
+- Due to Adreno and Mali driver issues, we needed to revert commit #1261 of the https://github.com/Microsoft/DirectXShaderCompiler branch and use that as the shader compiler for android. You can find out the full issue description here: https://github.com/Microsoft/DirectXShaderCompiler/issues/1460
+
+last commit id is 7c7f2a97447d5428868b4d79d11f7deaf3a5e28d in https://github.com/Microsoft/DirectXShaderCompiler/ (https://github.com/Microsoft/DirectXShaderCompiler/commit/7c7f2a97447d5428868b4d79d11f7deaf3a5e28d)

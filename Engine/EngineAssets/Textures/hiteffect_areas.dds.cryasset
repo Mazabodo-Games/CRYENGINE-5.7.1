@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="c5ac4bc3-e5f4-10a3-ccdc-24c5768ebfb1" source="hiteffect_areas.tif">
+ <Files>
+  <File path="hiteffect_areas.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">64</Detail>
+  <Detail name="height">64</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

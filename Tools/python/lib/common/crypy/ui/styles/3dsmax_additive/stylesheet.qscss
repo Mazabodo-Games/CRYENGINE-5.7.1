@@ -1,0 +1,76 @@
+/*Max Additive Style*/
+
+QCustomTitleBar #minimizeButton {
+	border: none;
+	qproperty-iconSize: 16px;
+	image: url(icons:Window/Window_Minimize.ico);
+	background: none;
+}
+
+QCustomTitleBar #maximizeButton {
+	border: none;
+	qproperty-iconSize: 16px;
+	image: url(icons:Window/Window_Maximize.ico);
+	background: none;
+}
+
+QCustomTitleBar #restoreButton {
+	border: none;
+	qproperty-iconSize: 16px;
+	image: url(icons:Window/Window_Restore.ico);
+	background: none;
+}
+
+QCustomTitleBar #closeButton {
+	border: none;
+	qproperty-iconSize: 16px;
+	image: url(icons:Window/Window_Close.ico);
+	background: none;
+}
+
+QCustomTitleBar #sysMenu {
+	qproperty-iconSize: 16px;
+	background: none;
+	border: none;
+}
+
+QCustomWindowFrame QCustomWindowFrame {
+	margin:0px;
+	border:0px;
+}
+
+QCustomTitleBar > QLabel { /*mainframe label*/
+	background-color: transparent;
+	font-size:14px;
+	padding-left:2px;
+	padding-bottom:2px;
+}
+
+QToolWindowSingleTabAreaFrame #closeButton {
+	border:0;
+	background-color: rgb(66,66,66);
+	qproperty-iconSize: 16px;
+	width:16px;
+	height:23px;
+	border-radius:0px;
+	padding-right:2px;
+	border-top:0px solid rgb(35,35,35);
+}
+
+QCustomWindowFrame,
+QToolWindowCustomWrapper {
+	background: rgb(40,40,40);
+}
+
+QToolBar,
+QTextEdit,
+QPlainTextEdit,
+QAbstractItemView,
+QStatusBar::item {
+	border: 0px;
+}
+
+QTabWidget::pane
+{
+	border: 0px;
+}

@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="91f77aec-b07c-6931-344f-5143fb6d2ac9" source="nanosuit_modes_grads.TIF">
+ <Files>
+  <File path="nanosuit_modes_grads.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">256</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

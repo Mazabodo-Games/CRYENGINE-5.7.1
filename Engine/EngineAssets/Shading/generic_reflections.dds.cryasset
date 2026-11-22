@@ -1,0 +1,14 @@
+<AssetMetadata version="0" type="Texture" guid="df1679a0-c127-9ae6-0e4d-a7c34278ee57" source="generic_reflections.tif">
+ <Files>
+  <File path="generic_reflections.dds"/>
+  <File path="generic_reflections.dds.1"/>
+  <File path="generic_reflections.dds.2"/>
+  <File path="generic_reflections.dds.3"/>
+  <File path="generic_reflections.dds.4"/>
+ </Files>
+ <Details>
+  <Detail name="width">1536</Detail>
+  <Detail name="height">256</Detail>
+  <Detail name="mipCount">7</Detail>
+ </Details>
+</AssetMetadata>

@@ -1,0 +1,13 @@
+<AssetMetadata version="0" type="Texture" guid="20cf16b5-207e-ef84-77d1-e290b767b257" source="NotFound_ddn.tif">
+ <Files>
+  <File path="NotFound_ddn.dds"/>
+  <File path="NotFound_ddn.dds.1"/>
+  <File path="NotFound_ddn.dds.2"/>
+  <File path="NotFound_ddn.dds.3"/>
+ </Files>
+ <Details>
+  <Detail name="width">128</Detail>
+  <Detail name="height">128</Detail>
+  <Detail name="mipCount">6</Detail>
+ </Details>
+</AssetMetadata>

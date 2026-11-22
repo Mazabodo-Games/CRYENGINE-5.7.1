@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="e71f25e3-8b12-13fc-0de5-975a464b3d0e" source="ring.tif">
+ <Files>
+  <File path="ring.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">96</Detail>
+  <Detail name="height">96</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>
