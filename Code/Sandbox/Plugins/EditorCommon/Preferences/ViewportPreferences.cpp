@@ -151,18 +151,21 @@ bool SViewportMovementPreferences::Serialize(yasli::Archive& ar)
 SViewportSelectionPreferences::SViewportSelectionPreferences()
 	: SPreferencePage("General", "Viewport/Selection")
 	, bboxAlpha(0.3f)
-	, geomAlpha(0.2f)
+	, geomAlpha(0.0f)
 	, childObjectGeomAlpha(0.4f)
 	, objectSelectMask(0xFFFFFFFF)
-	, outlinePixelWidth(2)
-	, outlineGhostAlpha(0.2f)
+	, outlinePixelWidth(1)
+	, outlineGhostAlpha(0.5f)
 {
-	colorPrefabBBox = ColorB(uint32(RGB(214, 172, 5)), geomAlpha);
-	colorGroupBBox = ColorB(uint32(RGB(0, 255, 0)), geomAlpha);
-	colorEntityBBox = ColorB(uint32(RGB(112, 117, 102)), geomAlpha);
-	geometryHighlightColor = ColorB(uint32(RGB(220, 220, 220)), geomAlpha);
-	geometrySelectionColor = ColorB(uint32(RGB(255, 146, 21)), geomAlpha);
-	solidBrushGeometryColor = ColorB(uint32(RGB(192, 0, 192)), geomAlpha);
+	// Code Modification - Viewport Selection Defaults: Keep the preview swatch opacity independent of the geometry overlay.
+	constexpr float previewColorAlpha = 0.2f;
+	colorPrefabBBox = ColorB(uint32(RGB(214, 172, 5)), previewColorAlpha);
+	colorGroupBBox = ColorB(uint32(RGB(0, 255, 0)), previewColorAlpha);
+	colorEntityBBox = ColorB(uint32(RGB(112, 117, 102)), previewColorAlpha);
+	geometryHighlightColor = ColorB(uint32(RGB(220, 220, 220)), previewColorAlpha);
+	geometrySelectionColor = ColorB(uint32(RGB(0, 0, 0)), previewColorAlpha);
+	solidBrushGeometryColor = ColorB(uint32(RGB(192, 0, 192)), previewColorAlpha);
+	// End of Code Modification - Viewport Selection Defaults
 }
 
 bool SViewportSelectionPreferences::Serialize(yasli::Archive& ar)

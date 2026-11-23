@@ -334,6 +334,12 @@ if (WIN32)
 	# Since the current version of this code relies on the old behavior, we will do this hack to make it work.
 	# Hopefully this can be removed once Alembic code is updated to work better with VS2015.
 	target_compile_options(${THIS_PROJECT} PRIVATE /FIalgorithm )
+	# Code Modification - Alembic MSVC Compatibility: The bundled headers use legacy functor bases without including <functional>.
+	if (MSVC)
+		target_compile_definitions(${THIS_PROJECT} PUBLIC _HAS_AUTO_PTR_ETC=1)
+		target_compile_options(${THIS_PROJECT} PUBLIC /FIfunctional)
+	endif()
+	# End of Code Modification - Alembic MSVC Compatibility
 elseif(LINUX)
 	target_compile_options(${THIS_PROJECT} PRIVATE -w -fexceptions -frtti) # Disable warnings from 3rdParty code.
 endif()

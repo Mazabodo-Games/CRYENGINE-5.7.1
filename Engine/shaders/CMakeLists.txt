@@ -152,9 +152,13 @@ add_sources("NoUberFile"
 		"HWScripts/CryFX/CommonShadowGenPass.cfi"
 		"HWScripts/CryFX/DeferredShadows.cfi"
 		"HWScripts/CryFX/ShadowCommon.cfi"
-	SOURCE_GROUP "Root"
-		"ShaderProfiles.txt"
 )
+
+# Code Modification - Shader Profiles: Include the optional runtime profile when this checkout supplies it.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ShaderProfiles.txt")
+    add_sources("NoUberFile" SOURCE_GROUP "Root" "ShaderProfiles.txt")
+endif()
+# End of Code Modification - Shader Profiles
 
 end_sources()
 #END-FILE-LIST
