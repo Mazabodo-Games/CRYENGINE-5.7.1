@@ -4,8 +4,6 @@
 
 # Config files
 /user.cfg
-/system.cfg
-/editor.cfg
 /.bootstrap*.*
 
 # Temporary files.
@@ -38,3 +36,13 @@ __pycache__/*
 
 # These are handled elsewhere.
 /Code/SDKs/*
+
+# Local build products and archives.
+/Code/SDKs/
+*.zip
+*.pdb
+*.vcxproj.user
+/CMakeCache.txt
+/CMakeFiles/
+/sandbox_startup_loop_logs/
+/GitHub_UploadToRepo.exe

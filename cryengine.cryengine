@@ -2,7 +2,7 @@
     "info": {
         "id": "engine-5.7(OriginalCode)",
         "name": "CRYENGINE 5.7(OriginalCode)",
-        "version": "5.7.1(OriginalCode)"
+        "version": "5.7.1"
     },
     "dependencies": [
         {
