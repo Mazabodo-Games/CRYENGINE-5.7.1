@@ -494,8 +494,15 @@ bool CShadowMapStage::CreatePipelineState(const SGraphicsPipelineStateDescriptio
 	if (!(objectFlags & FOB_TRANS_MASK))  //&& gRenDev->m_RP.m_RIs[0].Num() <= 1
 		psoDesc.m_ShaderFlags_RT |= g_HWSR_MaskBit[HWSR_OBJ_IDENTITY];
 
+	// Code Modification - Near Shadows: Nearest object transforms are camera-relative, while
+	// the shadow-generation view-projection matrix is world-space. The nearest permutation and
+	// non-identity object path let the vertex shader restore world-space translation with the main camera.
 	if (objectFlags & FOB_NEAREST)
+	{
 		psoDesc.m_ShaderFlags_RT |= g_HWSR_MaskBit[HWSR_NEAREST];
+		psoDesc.m_ShaderFlags_RT &= ~g_HWSR_MaskBit[HWSR_OBJ_IDENTITY];
+	}
+	// End of Code Modification - Near Shadows
 	if (objectFlags & FOB_DISSOLVE)
 		psoDesc.m_ShaderFlags_RT |= g_HWSR_MaskBit[HWSR_DISSOLVE];
 	if (psoDesc.m_RenderState & GS_ALPHATEST)
@@ -737,12 +744,30 @@ bool CShadowMapStage::PrepareOutputsForPass(const SShadowFrustumToRender& frustu
 		    frustum.m_eFrustumType == ShadowMapFrustum::e_PerObject ||
 		    frustum.m_eFrustumType == ShadowMapFrustum::e_Nearest)
 		{
-			// Only look for a (possibly) existing CTexture object (without re-creating the device-resource)
-			pDepthTarget = CTexture::GetOrCreateTextureObjectPtr(pName, frustum.nTextureWidth, frustum.nTextureHeight, 1, frustum.m_eReqTT, FT_USAGE_TEMPORARY | FT_NOMIPS | FT_STATE_CLAMP, frustum.m_eReqTF);
+			// Code Modification - DrawNear Shadow Resolution: The 5.5 renderer used a dedicated nearest-shadow
+			// texture sized from r_ShadowsNearestMapResolution. Preserve that behavior while retaining the 5.7
+			// temporary-target system, because the nearest frustum otherwise inherits the first GSM cascade size.
+			int targetWidth = frustum.nTextureWidth;
+			int targetHeight = frustum.nTextureHeight;
+			ETEX_Type targetType = frustum.m_eReqTT;
+			ETEX_Format targetFormat = frustum.m_eReqTF;
 
-			// Check if the embedded device-resource exist, and only create a new one when this is the first request
+			if (frustum.m_eFrustumType == ShadowMapFrustum::e_Nearest)
+			{
+				const int nearestResolution = max(CRendererCVars::CV_r_ShadowsNearestMapResolution, 32);
+				targetWidth = nearestResolution;
+				targetHeight = nearestResolution;
+				targetType = eTT_2D;
+				targetFormat = CRendererCVars::CV_r_shadowtexformat == 1 ? eTF_D16 : eTF_D32F;
+			}
+
+			// Only look for a (possibly) existing CTexture object (without re-creating the device-resource)
+			pDepthTarget = CTexture::GetOrCreateTextureObjectPtr(pName, targetWidth, targetHeight, 1, targetType, FT_USAGE_TEMPORARY | FT_NOMIPS | FT_STATE_CLAMP, targetFormat);
+
+			// Check if the embedded device-resource exists, and only create a new one when this is the first request or its size changed.
 			if (!CTexture::IsTextureExist(pDepthTarget))
-				pDepthTarget->CreateDepthStencil(frustum.m_eReqTF, frustum.clearValue);
+				pDepthTarget->CreateDepthStencil(targetFormat, frustum.clearValue);
+			// End of Code Modification - DrawNear Shadow Resolution
 		}
 		else
 		{
@@ -882,6 +907,14 @@ void CShadowMapStage::PrepareShadowPassForFrustum(const SShadowFrustumToRender& 
 		{
 			const Vec3 camPos = pMainView->GetCamera(CCamera::eEye_Left).GetPosition();
 			AABB aabb = frustum.aabbCasters;
+
+			// Code Modification - DrawNear Shadow Coverage: Reserve stable space around the aggregate first-person bounds.
+			// The nearest mask rejects samples outside its map to prevent scene leakage and intensity pulsing. Expanding the
+			// aggregate volume keeps long weapons and arms away from that hard border as their light-space orientation changes.
+			const float boundsScale = max(CRendererCVars::CV_r_DrawNearShadowsBoundsScale, 0.0f);
+			aabb.Expand(aabb.GetSize() * boundsScale);
+			// End of Code Modification - DrawNear Shadow Coverage
+
 			aabb.Move(camPos);
 
 			Matrix44A view, proj;
@@ -1047,12 +1080,19 @@ bool CShadowMapStage::CShadowMapPass::PrepareResources(const CRenderView* pMainV
 		viewInfo.downscaleFactor = Vec4(1);
 		viewInfo.pFrustumPlanes = frustum.FrustumPlanes[0].GetFrustumPlane(0);
 
-		// The shadow frustum camera must be used for cameraOrigin and cameraV*.
 		const CCamera& shadowCam = frustum.pFrustumOwner->FrustumPlanes[m_nShadowFrustumSide];
-		viewInfo.cameraOrigin = shadowCam.GetPosition();
-		viewInfo.cameraVX = shadowCam.GetRenderVectorX();
-		viewInfo.cameraVY = shadowCam.GetRenderVectorY();
-		viewInfo.cameraVZ = shadowCam.GetRenderVectorZ();
+
+		// Code Modification - Near Shadows: The nearest-object vertex shader restores world-space
+		// translation from camera-relative matrices using the per-view camera position. The nearest
+		// shadow pass therefore needs the main camera, while regular shadow passes keep the frustum camera.
+		const CCamera& constantBufferCamera = (frustum.m_eFrustumType == ShadowMapFrustum::e_Nearest)
+			? *viewInfo.pCamera
+			: shadowCam;
+		viewInfo.cameraOrigin = constantBufferCamera.GetPosition();
+		viewInfo.cameraVX = constantBufferCamera.GetRenderVectorX();
+		viewInfo.cameraVY = constantBufferCamera.GetRenderVectorY();
+		viewInfo.cameraVZ = constantBufferCamera.GetRenderVectorZ();
+		// End of Code Modification - Near Shadows
 
 		m_pShadowMapStage->m_graphicsPipeline.GeneratePerViewConstantBuffer(&viewInfo, 1, m_pPerViewConstantBuffer);
 

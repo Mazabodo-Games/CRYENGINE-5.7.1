@@ -15,6 +15,24 @@
 namespace ShadowMaskInternal
 {
 
+// Code Modification - DrawNear Shadow FOV: Reconstruct nearest-shadow sampling rays with the same projection used by first-person geometry.
+static const CCamera& GetShadowMaskSamplingCamera(const ShadowMapFrustum* pFrustum, const CCamera& sourceCamera, CCamera& drawNearCamera)
+{
+	if (pFrustum && pFrustum->m_eFrustumType == ShadowMapFrustum::e_Nearest)
+	{
+		const float drawNearFov = gcpRendD3D->GetDrawNearestFOV();
+		if (drawNearFov > 1.0f && drawNearFov < 179.0f)
+		{
+			drawNearCamera = sourceCamera;
+			drawNearCamera.SetFrustum(sourceCamera.GetViewSurfaceX(), sourceCamera.GetViewSurfaceZ(), DEG2RAD(drawNearFov), sourceCamera.GetNearPlane(), sourceCamera.GetFarPlane(), sourceCamera.GetPixelAspectRatio());
+			return drawNearCamera;
+		}
+	}
+
+	return sourceCamera;
+}
+// End of Code Modification - DrawNear Shadow FOV
+
 class CSunShadows
 {
 	struct STypedConstants
@@ -904,7 +922,11 @@ void CSunShadows::PrepareConstantBuffers(CRenderPrimitive& primitive, ShadowMapF
 	for (int i = 0; i < shadowMaskStage.m_viewInfoCount; ++i)
 	{
 		const SRenderViewInfo& viewInfo = shadowMaskStage.m_viewInfo[i];
-		auto shadowSamplingInfo = CShadowUtils::GetDeferredShadowSamplingInfo(pFrustum, 0, *viewInfo.pCamera, viewInfo.viewport, shadowMaskStage.RenderView()->m_vProjMatrixSubPixoffset);
+		// Code Modification - DrawNear Shadow FOV: Keep nearest-shadow lookup aligned with r_DrawNearFoV instead of the world-camera FOV.
+		CCamera drawNearSamplingCamera;
+		const CCamera& samplingCamera = GetShadowMaskSamplingCamera(pFrustum, *viewInfo.pCamera, drawNearSamplingCamera);
+		auto shadowSamplingInfo = CShadowUtils::GetDeferredShadowSamplingInfo(pFrustum, 0, samplingCamera, viewInfo.viewport, shadowMaskStage.RenderView()->m_vProjMatrixSubPixoffset);
+		// End of Code Modification - DrawNear Shadow FOV
 
 		constants->unitMeshTransform.SetIdentity();
 		constants->camPos = shadowSamplingInfo.camPosShadowSpace;

@@ -308,9 +308,17 @@ pixout_cl DeferredShadowPS(float4 WPos : SV_POSITION)
 
   half fInShadow = CalcShadow(P0, NoiseP, bContactHardening);
 
-  //gsm fading
+	// Code Modification - DrawNear Shadow Stability: Do not modulate first-person shadow strength as its fitted map moves.
+	// The regular GSM edge fade is view-dependent for the tightly fitted nearest frustum and makes the weapon shadow
+	// pulse while the camera or sun direction changes. Keep full strength inside the nearest map and reject samples
+	// outside it so comparison-sampler clamping cannot project the border onto unrelated pixels.
+#if %_RT_NEAREST
+	half fFadeF = all(P0.xy >= 0.0f) && all(P0.xy <= 1.0f) ? 1.0h : 0.0h;
+#else
 	half2 fDist = 2.0*abs(P0.xy-half2(0.5,0.5));
 	half fFadeF = 1.0 - (c_ShadowMaskConstants.fShadowFadingDist.x * pow(max(fDist.x,fDist.y),8));
+#endif
+	// End of Code Modification - DrawNear Shadow Stability
 
 	// Apply POM self-shadowing
 	uint2 pixelCoord = int2(WPos.xy);
