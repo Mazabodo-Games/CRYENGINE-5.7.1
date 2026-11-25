@@ -490,6 +490,13 @@ float CRendererCVars::CV_r_DrawNearZRange;
 float CRendererCVars::CV_r_DrawNearFarPlane;
 float CRendererCVars::CV_r_drawnearfov;
 int CRendererCVars::CV_r_DrawNearShadows;
+// Code Modification - DrawNear Shadow Bias: Storage for nearest-shadow bias and filtering CVars.
+float CRendererCVars::CV_r_DrawNearShadowsConstBias;
+float CRendererCVars::CV_r_DrawNearShadowsDepthTestBiasScale;
+float CRendererCVars::CV_r_DrawNearShadowsSlopeBiasScale;
+float CRendererCVars::CV_r_DrawNearShadowsKernelScale;
+float CRendererCVars::CV_r_DrawNearShadowsBoundsScale;
+// End of Code Modification - DrawNear Shadow Bias
 ICVar* CRendererCVars::CV_r_excludeshader;
 ICVar* CRendererCVars::CV_r_excludemesh;
 
@@ -2586,6 +2593,23 @@ void CRendererCVars::InitCVars()
 	REGISTER_CVAR3("r_DrawNearShadows", CV_r_DrawNearShadows, 0, VF_NULL,
 	               "Enable shadows for near objects.\n"
 	               "Usage: r_DrawNearShadows [0/1]\n");
+	// Code Modification - DrawNear Shadow Bias: Match the tuned 5.5.2 controls while allowing runtime adjustment.
+	REGISTER_CVAR3("r_DrawNearShadowsConstBias", CV_r_DrawNearShadowsConstBias, 0.0001f, VF_NULL,
+	               "Constant depth bias applied when creating the DrawNear shadow frustum.\n"
+	               "Default is 0.0001.");
+	REGISTER_CVAR3("r_DrawNearShadowsDepthTestBiasScale", CV_r_DrawNearShadowsDepthTestBiasScale, 3.0f, VF_NULL,
+	               "Multiplier applied to DrawNear shadow sampling depth bias.\n"
+	               "Default is 3.0.");
+	REGISTER_CVAR3("r_DrawNearShadowsSlopeBiasScale", CV_r_DrawNearShadowsSlopeBiasScale, 7.0f, VF_NULL,
+	               "Multiplier applied to DrawNear shadow generation slope bias.\n"
+	               "Default is 7.0.");
+	REGISTER_CVAR3("r_DrawNearShadowsKernelScale", CV_r_DrawNearShadowsKernelScale, 0.1f, VF_NULL,
+	               "Scale applied to the DrawNear PCF filtering kernel.\n"
+	               "Default is 0.1.");
+	REGISTER_CVAR3("r_DrawNearShadowsBoundsScale", CV_r_DrawNearShadowsBoundsScale, 0.2f, VF_NULL,
+	               "Proportional margin added to each side of the DrawNear shadow caster bounds.\n"
+	               "Increase this value if long weapons are clipped at extreme sun angles. Default is 0.2.");
+	// End of Code Modification - DrawNear Shadow Bias
 	REGISTER_CVAR3("r_NoDrawNear", CV_r_nodrawnear, 0, VF_RENDERER_CVAR,
 	               "Disable drawing of near objects.\n"
 	               "Usage: r_NoDrawNear [0/1]\n"

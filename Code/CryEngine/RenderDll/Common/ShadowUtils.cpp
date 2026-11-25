@@ -883,8 +883,12 @@ void CShadowUtils::GetForwardShadowSamplingInfo(
 	if (pFr->m_Flags & DLF_DIRECTIONAL)
 	{
 		float fFilteredArea = gcpRendD3D->GetShadowJittering() * (pFr->fWidthS + pFr->fBlurS);
+		// Code Modification - DrawNear Shadow Bias: Keep the first-person PCF footprint independently adjustable.
 		if (pFr->m_eFrustumType == ShadowMapFrustum::e_Nearest)
-			fFilteredArea *= 0.1f;
+		{
+			fFilteredArea *= CRendererCVars::CV_r_DrawNearShadowsKernelScale;
+		}
+		// End of Code Modification - DrawNear Shadow Bias
 
 		kernelSize = fFilteredArea;
 	}
@@ -897,7 +901,9 @@ void CShadowUtils::GetForwardShadowSamplingInfo(
 
 	samplingInfo.shadowTexGen = shadowTexGen;
 	samplingInfo.oneDivFarDist = 1.0f / pFr->fFarDist;
-	samplingInfo.depthTestBias = pFr->fDepthConstBias * ((pFr->m_eFrustumType == ShadowMapFrustum::e_Nearest) ? 3.0f : 1.0f);
+	// Code Modification - DrawNear Shadow Bias: Preserve the nearest depth-test multiplier as a runtime control.
+	samplingInfo.depthTestBias = pFr->fDepthConstBias * ((pFr->m_eFrustumType == ShadowMapFrustum::e_Nearest) ? CRendererCVars::CV_r_DrawNearShadowsDepthTestBiasScale : 1.0f);
+	// End of Code Modification - DrawNear Shadow Bias
 	samplingInfo.kernelRadius = kernelSize;
 	samplingInfo.invShadowMapSize = 1.0f / pFr->nTexSize;
 	samplingInfo.shadowFadingDist = pFr->fShadowFadingDist;

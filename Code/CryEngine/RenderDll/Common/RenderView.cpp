@@ -965,8 +965,12 @@ void CountRenderItems(T& permanentRenderItems, std::atomic<size_t> (&addedItems)
 		if (!isInvisible)
 		{
 			ERenderListID renderList;
+			// Code Modification - DrawNear Shadows: Count nearest permanent items in their dedicated shadow list.
 			if (shadowView)
-				renderList = ERenderListID(frustumSide);
+			{
+				renderList = (pri.m_ObjFlags & FOB_NEAREST) ? EFSLIST_NEAREST_OBJECTS : ERenderListID(frustumSide);
+			}
+			// End of Code Modification - DrawNear Shadows
 			else
 				renderList = pri.m_nRenderList;
 
@@ -1436,7 +1440,12 @@ void CRenderView::AddRenderObject(CRenderElement* pElem, SShaderItem& shaderItem
 	{
 		if (pShader->m_HWTechniques.Num() && pShader->m_HWTechniques[0]->m_nTechnique[TTYPE_SHADOWGEN] >= 0)
 		{
- 			passInfo.GetRenderView()->AddRenderItem(pElem, pObj, shaderItem, ERenderListID(passInfo.ShadowFrustumSide()), FB_GENERAL, passInfo, passInfo.GetRendItemSorter());
+			// Code Modification - DrawNear Shadows: Route only FOB_NEAREST casters to the dedicated first-person shadow list.
+			const ERenderListID shadowRenderList = (pObj->m_ObjFlags & FOB_NEAREST)
+				? EFSLIST_NEAREST_OBJECTS
+				: ERenderListID(passInfo.ShadowFrustumSide());
+			passInfo.GetRenderView()->AddRenderItem(pElem, pObj, shaderItem, shadowRenderList, FB_GENERAL, passInfo, passInfo.GetRendItemSorter());
+			// End of Code Modification - DrawNear Shadows
 		}
 		return;
 	}
@@ -1806,8 +1815,14 @@ void CRenderView::ExpandPermanentRenderObjects()
 					if (!isInvisible)
 					{
 						ERenderListID renderList;
+						// Code Modification - DrawNear Shadows: Preserve dedicated nearest-shadow routing when permanent objects are expanded.
 						if (renderPassType == CPermanentRenderObject::eRenderPass_Shadows)
-							renderList = ERenderListID(record.shadowFrustumSide);
+						{
+							renderList = (pri.m_ObjFlags & FOB_NEAREST)
+								? EFSLIST_NEAREST_OBJECTS
+								: ERenderListID(record.shadowFrustumSide);
+						}
+						// End of Code Modification - DrawNear Shadows
 						else
 							renderList = pri.m_nRenderList;
 
@@ -2696,12 +2711,16 @@ void CRenderView::SShadows::AddNearestCaster(CRenderObject* pObj, const SRenderi
 		           !gRenDev->m_pRT->IsMultithreaded() ||
 		           gRenDev->m_pRT->IsMainThread());
 
-		Vec3 objTranslation = pObj->GetMatrix().GetTranslation();
+		// Code Modification - DrawNear Shadow Bounds: Match the 5.5.2 nearest-caster fitting path.
+		// World render-node bounds can be stale or incomplete for animated first-person objects and long attachments.
+		// Local bounds combined with the render object's pass-selected matrix keep the fitted map aligned with the geometry.
+		// In 5.7 the render object already stores the nearest matrix selected by the submitting shadow pass.
+		const Vec3 objectTranslation = pObj->GetMatrix().GetTranslation();
 
 		AABB* pObjectBox = m_nearestCasterBoxes.push_back_new();
 		pObj->m_pRenderNode->GetLocalBounds(*pObjectBox);
-		pObjectBox->min += objTranslation;
-		pObjectBox->max += objTranslation;
+		pObjectBox->Move(objectTranslation);
+		// End of Code Modification - DrawNear Shadow Bounds
 	}
 }
 
@@ -2736,8 +2755,13 @@ void CRenderView::SShadows::PrepareNearestShadows()
 				for(const auto& AABB : pShadowsView->m_shadows.m_nearestCasterBoxes)
 					pNearestFrustum->pFrustum->aabbCasters.Add(AABB);
 
+				// Code Modification - DrawNear Shadows: Copy each nearest item and its batch flags so the dedicated pass is renderable.
 				for (auto& ri : pShadowsView->GetRenderItems(EFSLIST_NEAREST_OBJECTS))
+				{
 					nearestRenderItems.lockfree_push_back(ri);
+					UpdateRenderListBatchFlags<false>(pNearestShadowsView->m_batchFlags[0], ri.nBatchFlags);
+				}
+				// End of Code Modification - DrawNear Shadows
 			}
 		}
 

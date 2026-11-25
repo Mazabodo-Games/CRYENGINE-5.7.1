@@ -459,7 +459,10 @@ int CLightEntity::UpdateGSMLightSourceNearestShadowFrustum(int nFrustumIndex, co
 			pFr->m_eFrustumType = ShadowMapFrustum::e_Nearest;
 			pFr->bUseShadowsPool = false;
 			pFr->fShadowFadingDist = 1.0f;
-			pFr->fDepthConstBias = 0.0001f;
+			// Code Modification - DrawNear Shadow Bias: Allow first-person shadow acne and detachment to be tuned without rebuilding.
+			static ICVar* pDrawNearShadowsConstBiasCVar = GetConsole()->GetCVar("r_DrawNearShadowsConstBias");
+			pFr->fDepthConstBias = pDrawNearShadowsConstBiasCVar ? pDrawNearShadowsConstBiasCVar->GetFVal() : 0.0001f;
+			// End of Code Modification - DrawNear Shadow Bias
 			assert(!pFr->pOnePassShadowView);
 			return 1;
 		}
@@ -668,7 +671,11 @@ void CLightEntity::CalculateShadowBias(ShadowMapFrustum* pFr, int nLod, float fG
 		pFr->fDepthTestBias = fVladRatio * (pFr->fFarDist - pFr->fNearDist) * (fGSMBoxSize * 0.5f * 0.5f + 0.5f) * 0.0000005f;
 		pFr->fDepthSlopeBias = fSlopeBiasRatio * (fGSMBoxSize / max(0.00001f, Get3DEngine()->m_fGsmRange)) * 0.1f;
 
-		pFr->fDepthSlopeBias *= (pFr->m_eFrustumType == ShadowMapFrustum::e_Nearest) ? 7.0f : 1.0f;
+		// Code Modification - DrawNear Shadow Bias: Keep the stronger nearest slope bias independently adjustable.
+		static ICVar* pDrawNearShadowsSlopeBiasScaleCVar = GetConsole()->GetCVar("r_DrawNearShadowsSlopeBiasScale");
+		const float nearestSlopeBiasScale = pDrawNearShadowsSlopeBiasScaleCVar ? pDrawNearShadowsSlopeBiasScaleCVar->GetFVal() : 7.0f;
+		pFr->fDepthSlopeBias *= (pFr->m_eFrustumType == ShadowMapFrustum::e_Nearest) ? nearestSlopeBiasScale : 1.0f;
+		// End of Code Modification - DrawNear Shadow Bias
 
 		if (pFr->IsCached())
 		{
