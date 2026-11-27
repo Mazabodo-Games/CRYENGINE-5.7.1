@@ -5027,6 +5027,13 @@ void C3DEngine::CopyObjects(const AABB* pBox, PodArray<IRenderNode*>* plstObject
 		GetVisAreaManager()->GetObjects(*plstObjects, pBox);
 }
 
+// Code Modification - Water Volume Planar Selection: Delegate lifetime tracking to the node type.
+uint32 C3DEngine::GetLiveWaterVolumeRenderNodes(IRenderNode** objects, uint32 capacity)
+{
+	return CWaterVolumeRenderNode::GetLiveWaterVolumeRenderNodes(objects, capacity);
+}
+// End of Code Modification - Water Volume Planar Selection
+
 uint32 C3DEngine::GetObjectsByType(EERType objType, IRenderNode** pObjects)
 {
 	PodArray<IRenderNode*> lstObjects;

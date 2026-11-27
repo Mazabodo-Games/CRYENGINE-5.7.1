@@ -601,6 +601,9 @@ public:
 	const float*   GetShadowsCascadesSlopeBias() const { return m_pShadowCascadeSlopeBias; }
 	int            GetShadowsCascadeCount(const SRenderLight* pLight) const;
 
+	// Code Modification - Water Volume Planar Selection: Return only as many live nodes as the caller allocated.
+	uint32 GetLiveWaterVolumeRenderNodes(IRenderNode** objects, uint32 capacity) override;
+	// End of Code Modification - Water Volume Planar Selection
 	virtual uint32 GetObjectsByType(EERType objType, IRenderNode** pObjects);
 	virtual uint32 GetObjectsByTypeInBox(EERType objType, const AABB& bbox, IRenderNode** pObjects, uint64 dwFlags = ~0);
 	virtual uint32 GetObjectsInBox(const AABB& bbox, IRenderNode** pObjects = 0);

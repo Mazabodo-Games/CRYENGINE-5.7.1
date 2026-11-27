@@ -6,6 +6,7 @@
 #include "Common/ComputeRenderPass.h"
 #include "Common/FullscreenPass.h"
 #include "Common/SceneRenderPass.h"
+#include "Common/UtilityPasses.h"
 
 class CVolumetricFogStage : public CGraphicsPipelineStage
 {
@@ -73,6 +74,12 @@ public:
 	bool UpdateRenderPasses() final;
 
 	void Execute();
+	// Code Modification - Pipeline-Local Volumetric Fog Output: Recursive planar pipelines must not overwrite the root camera's global fog volume.
+	void SetUsePipelineLocalOutput(bool enable) { m_usePipelineLocalOutput = enable; }
+	// End of Code Modification - Pipeline-Local Volumetric Fog Output
+	// Code Modification - Ocean Planar Reflection Depth Bridge: Mode 2 drives fog injection from a regular-projection reflected depth field.
+	void SetOceanPlanarDepthOverride(CTexture* pDepthTarget) { m_pOceanPlanarDepthOverride = pDepthTarget; }
+	// End of Code Modification - Ocean Planar Reflection Depth Bridge
 
 	bool CreatePipelineState(const SGraphicsPipelineStateDescription& desc, CDeviceGraphicsPSOPtr& outPSO) const;
 
@@ -103,6 +110,9 @@ private:
 	CTexture* GetPrevInscatterTex() const;
 	CTexture* GetDensityTex() const;
 	CTexture* GetPrevDensityTex() const;
+	// Code Modification - Pipeline-Local Volumetric Fog Output: Select the isolated output owned by a recursive pipeline when requested.
+	CTexture* GetVolumetricFogOutputTexture() const;
+	// End of Code Modification - Pipeline-Local Volumetric Fog Output
 
 	void      GenerateLightList();
 	void      GenerateFogVolumeList();
@@ -126,6 +136,10 @@ private:
 	_smart_ptr<CTexture>     m_pVolFogBufDensity;
 	_smart_ptr<CTexture>     m_pVolFogBufEmissive;
 	_smart_ptr<CTexture>     m_pInscatteringVolume;
+	// Code Modification - Pipeline-Local Volumetric Fog Output: Preserve the main camera volume while ocean reflections generate their own fog.
+	_smart_ptr<CTexture>     m_pPipelineLocalVolumetricFog;
+	bool                     m_usePipelineLocalOutput = false;
+	// End of Code Modification - Pipeline-Local Volumetric Fog Output
 	_smart_ptr<CTexture>     m_pFogInscatteringVolume[2];
 	_smart_ptr<CTexture>     m_pFogDensityVolume[2];
 	_smart_ptr<CTexture>     m_pMaxDepth;
@@ -158,6 +172,10 @@ private:
 	CComputeRenderPass       m_passBlurInscatteringVertical[2];
 	CComputeRenderPass       m_passTemporalReprojection[2];
 	CComputeRenderPass       m_passRaymarch[2];
+	// Code Modification - Ocean Planar Reflection Depth Bridge: Downsample the optional raw depth into this pipeline's existing fog depth chain.
+	CTexture*                m_pOceanPlanarDepthOverride = nullptr;
+	CDepthDownsamplePass     m_oceanPlanarDepthDownsamplePass;
+	// End of Code Modification - Ocean Planar Reflection Depth Bridge
 
 	Vec4                     m_globalEnvProbeParam0;
 	Vec4                     m_globalEnvProbeParam1;

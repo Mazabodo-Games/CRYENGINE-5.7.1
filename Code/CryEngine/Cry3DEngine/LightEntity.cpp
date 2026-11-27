@@ -1912,8 +1912,57 @@ void CLightEntity::Render(const SRendParams& rParams, const SRenderingPassInfo& 
 		return;
 #endif
 
-	if (!(m_light.m_Flags & DLF_DEFERRED_LIGHT) || passInfo.IsRecursivePass())
+	// Code Modification - Planar Reflection Lights And Probes: A generic recursive view is not a
+	// lit world view, so it keeps skipping deferred light entities. A planar water reflection is
+	// one: the reflected objects must receive the same authored direct lighting and the same
+	// cubemap probes as the main camera, otherwise every probe-lit surface resolves to black in
+	// the reflection target. Probes and light entities stay independently controllable per system
+	// through their own console variables, which the renderer registers and which are read here
+	// through the console so this module keeps no link-time dependency on renderer internals.
+	const bool bRecursivePass = passInfo.IsRecursivePass();
+	bool bPlanarReflectionSceneProbe = false;
+	bool bPlanarReflectionDirectLight = false;
+	if (bRecursivePass)
+	{
+		const IRenderView* pRenderView = passInfo.GetIRenderView();
+		const uint32 shaderRenderingFlags = pRenderView ? pRenderView->GetShaderRenderingFlags() : 0;
+		const bool bWaterVolumePlanarReflection =
+			(shaderRenderingFlags & SHDF_WATER_VOLUME_PLANAR_REFLECTION) != 0;
+		const bool bOceanPlanarReflection =
+			!bWaterVolumePlanarReflection &&
+			(shaderRenderingFlags & SHDF_PLANAR_REFLECTION) != 0;
+
+		if (bWaterVolumePlanarReflection || bOceanPlanarReflection)
+		{
+			IConsole* const pConsole = gEnv ? gEnv->pConsole : nullptr;
+			ICVar* const pSceneProbesCVar = pConsole
+				? pConsole->GetCVar(bWaterVolumePlanarReflection
+					? "r_WaterVolumePlanarReflectionSceneProbes"
+					: "r_OceanPlanarReflectionSceneProbes")
+				: nullptr;
+			ICVar* const pLightEntitiesCVar = pConsole
+				? pConsole->GetCVar(bWaterVolumePlanarReflection
+					? "r_WaterVolumePlanarReflectionLightEntities"
+					: "r_OceanPlanarReflectionLightEntities")
+				: nullptr;
+
+			bPlanarReflectionSceneProbe =
+				pSceneProbesCVar && pSceneProbesCVar->GetIVal() > 0 &&
+				(m_light.m_Flags & DLF_DEFERRED_CUBEMAPS) != 0;
+
+			// A probe and a regular light are mutually exclusive here so that each toggle
+			// controls exactly one class of light and neither can re-enable the other.
+			bPlanarReflectionDirectLight =
+				pLightEntitiesCVar && pLightEntitiesCVar->GetIVal() > 0 &&
+				(m_light.m_Flags & DLF_DEFERRED_LIGHT) != 0 &&
+				(m_light.m_Flags & DLF_DEFERRED_CUBEMAPS) == 0;
+		}
+	}
+
+	if (!(m_light.m_Flags & DLF_DEFERRED_LIGHT) ||
+	    (bRecursivePass && !bPlanarReflectionSceneProbe && !bPlanarReflectionDirectLight))
 		return;
+	// End of Code Modification - Planar Reflection Lights And Probes
 
 	if (m_light.m_fRadius < 0.01f)
 	{

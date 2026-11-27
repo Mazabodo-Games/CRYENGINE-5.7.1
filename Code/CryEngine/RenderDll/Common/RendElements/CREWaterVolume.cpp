@@ -477,12 +477,17 @@ void CREWaterVolume::UpdatePerDrawCB(
 
 			// fog color shallow & water level
 			cb->cFogColorShallowWaterLevel = Vec4(m_pOceanParams->m_fogColorShallow.CompMul(PF.pSunColor), -m_pParams->m_fogPlane.d);
+			// Code Modification - Ocean Underwater Fog Darkness: The second component carries the
+			// material slider to the underwater fog pass. It is written whether or not the viewer
+			// is inside the volume, so the value does not depend on the in-scatter term above.
+			float underwaterInScatter = 0.0f;
 			if (m_pParams->m_viewerInsideVolume)
 			{
 				// under water in-scattering constant term = exp2( -fogDensity * ( waterLevel - cameraPos.z) )
-				float c(expf(-m_pOceanParams->m_fogDensity * (-m_pParams->m_fogPlane.d - cameraPos.z)));
-				cb->cUnderWaterInScatterConst = Vec4(c, 0.0f, 0.0f, 0.0f);
+				underwaterInScatter = expf(-m_pOceanParams->m_fogDensity * (-m_pParams->m_fogPlane.d - cameraPos.z));
 			}
+			cb->cUnderWaterInScatterConst = Vec4(underwaterInScatter, m_pOceanParams->m_underwaterFogDarkness, 0.0f, 0.0f);
+			// End of Code Modification - Ocean Underwater Fog Darkness
 		}
 
 		cb->cFogPlane = Vec4(m_pParams->m_fogPlane.n.x, m_pParams->m_fogPlane.n.y, m_pParams->m_fogPlane.n.z, m_pParams->m_fogPlane.d);

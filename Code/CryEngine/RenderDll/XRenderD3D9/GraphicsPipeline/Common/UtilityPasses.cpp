@@ -1054,3 +1054,92 @@ void CAnisotropicVerticalBlurPass::Execute(CTexture* pTex, int nAmount, float fS
 		}
 	}
 }
+
+// Code Modification - Planar Reflection Safe Blur: Use a separate directional, depth-aware filter for reflected water.
+void CAnisotropicVerticalBlurPass::ExecutePlanarReflection(CTexture* pTex, CTexture* pDepthTex, const float fScale, const Vec2& blurDirection, const bool preserveUndilutedBase)
+{
+	if (!pTex || !pTex->GetDevTexture() || fScale <= 0.0f)
+		return;
+
+	// Recursive reflection depth is optional because its transient owner can be released before
+	// this deferred pass executes. Binding white keeps the resource layout valid; the packed mode
+	// tells the shader to use its asymmetric luminance fallback instead of reading white as depth.
+	const bool bUseDepthRejection = pDepthTex && pDepthTex->GetDevTexture();
+	CTexture* const pBoundDepthTex = bUseDepthRejection ? pDepthTex : CRendererResources::s_ptexWhite;
+	if (!pBoundDepthTex || !pBoundDepthTex->GetDevTexture())
+		return;
+
+	// The source reflection cannot also be the active render target on D3D11. A matching temporary
+	// RT separates the convolution read from its write, then the explicit resolve below replaces
+	// only mip zero of the original texture without changing ownership seen by water materials.
+	std::unique_ptr<SDynTexture> pBlurTempTex = std::make_unique<SDynTexture>(
+		pTex->GetWidth(),
+		pTex->GetHeight(),
+		pTex->GetClearColor(),
+		pTex->GetDstFormat(),
+		eTT_2D,
+		FT_STATE_CLAMP | FT_USAGE_RENDERTARGET,
+		"TempPlanarReflectionSafeBlurRT");
+	if (!pBlurTempTex)
+		return;
+
+	pBlurTempTex->Update(pTex->GetWidth(), pTex->GetHeight());
+	if (!pBlurTempTex->m_pTexture)
+		return;
+
+	static CCryNameTSCRC techName("PlanarReflectionSafeBlur");
+	static CCryNameR paramName("planarReflectionBlurParams0");
+	auto& pass = m_passBlurAnisotropicVertical[0];
+
+	pass.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_PS);
+	pass.SetPrimitiveType(CRenderPrimitive::ePrim_ProceduralTriangle);
+	pass.SetTechnique(CShaderMan::s_shPostEffects, techName, 0);
+	pass.SetRenderTarget(0, pBlurTempTex->m_pTexture);
+	pass.SetState(GS_NODEPTHTEST);
+	pass.SetTextureSamplerPair(0, pTex, EDefaultSamplerStates::BilinearClamp);
+	pass.SetTextureSamplerPair(1, pBoundDepthTex, EDefaultSamplerStates::PointClamp);
+	pass.BeginConstantUpdate();
+
+	// Code Modification - Resolution-Invariant Planar Blur Footprint: Treat fScale as pixels
+	// on the approved 610x423 WaterVolume RT captured at resolution scale 0.5. Dividing by the
+	// actual target made both the main resolution and the planar-reflection resolution change
+	// the UV radius. These fixed reference dimensions reproduce that approved appearance while
+	// resolution controls affect only texture detail and cost. Both axes retain their exact
+	// reference dimension so projected WaterVolume directions preserve the same authored spacing.
+	const Vec2 safeDirection = blurDirection.GetNormalizedSafe(Vec2(0.0f, 1.0f));
+	const float blurReferenceWidth = 610.0f;
+	const float blurReferenceHeight = 423.0f;
+	// Code Modification - Planar Water Reflection Opacity: Pack the composition mode
+	// beside the depth flag so planar-water callers can retain the exact sharp base and lay
+	// their darker directional tail over it without changing the reusable normalized fallback.
+	// Bit 0 selects native depth rejection and bit 1 selects undiluted-base composition. Reusing
+	// one scalar avoids another constant while remaining exact for the four integer mode values.
+	const float packedFilterMode = (bUseDepthRejection ? 1.0f : 0.0f) + (preserveUndilutedBase ? 2.0f : 0.0f);
+	const Vec4 blurParams(
+		 safeDirection.x * fScale / blurReferenceWidth,
+		 safeDirection.y * fScale / blurReferenceHeight,
+		 1.0e-7f,
+		 packedFilterMode);
+	// End of Code Modification - Planar Water Reflection Opacity
+	// End of Code Modification - Resolution-Invariant Planar Blur Footprint
+	pass.SetConstant(paramName, blurParams);
+	pass.Execute();
+
+	// Code Modification - Planar Reflection Mip-Safe Resolve: CStretchRectPass selects a
+	// whole-resource GPU copy when dimensions and formats match. That works for Ocean's
+	// single-mip RT, but D3D11 rejects it for WaterVolume because the destination owns a full
+	// mip chain while this temporary source owns only mip zero. Resolve through a fullscreen
+	// shader so only destination mip zero is written; the Water stage generates its remaining
+	// mips afterward. This is a copy, not a second convolution, so direction stays one-sided.
+	static CCryNameTSCRC copyTechniqueName("TextureToTexture");
+	auto& copyPass = m_passBlurAnisotropicVertical[1];
+	copyPass.SetPrimitiveFlags(CRenderPrimitive::eFlags_None);
+	copyPass.SetPrimitiveType(CRenderPrimitive::ePrim_ProceduralTriangle);
+	copyPass.SetTechnique(CShaderMan::s_shPostEffects, copyTechniqueName, 0);
+	copyPass.SetRenderTarget(0, pTex);
+	copyPass.SetState(GS_NODEPTHTEST);
+	copyPass.SetTextureSamplerPair(0, pBlurTempTex->m_pTexture, EDefaultSamplerStates::PointClamp);
+	copyPass.Execute();
+	// End of Code Modification - Planar Reflection Mip-Safe Resolve
+}
+// End of Code Modification - Planar Reflection Safe Blur

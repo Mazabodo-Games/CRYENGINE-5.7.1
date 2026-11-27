@@ -38,8 +38,19 @@
 #define REG_PM_PARAM_5  c47
 #define REG_PM_PARAM_6  c48
 #define REG_PM_PARAM_7  c49
+// Code Modification - Water Material Controls: Extra cfx tweakable registers used by
+// WaterVolume.cfx and Water.cfx for reflection intensity, chromatic refraction, color blend,
+// planar reflection blur, Fresnel and vertex-wave controls.
+// They start after PostEffectsLib.cfi's psParams[16] range and the legacy pixel PF range,
+// which together occupy c50 through c67. The per-material constant buffer is sized from the
+// highest register a shader actually uses (CShaderResources::RT_UpdateConstants), so shaders
+// that do not reference these registers keep their original buffer size.
+#define REG_PM_PARAM_8  c68
+#define REG_PM_PARAM_9  c69
+#define REG_PM_PARAM_10 c70
+// End of Code Modification - Water Material Controls
 
-float4   MatDifColor                 : PM_MatDiffuseColor             < register = REG_PM_DIFFUSE_COL; >;
+float4   MatDifColor               : PM_MatDiffuseColor             < register = REG_PM_DIFFUSE_COL; >;
 float4   MatSpecColor                : PM_MatSpecularColor            < register = REG_PM_SPECULAR_COL; >;
 float4   MatEmissiveColor            : PM_MatEmissiveColor            < register = REG_PM_EMISSIVE_COL; >;
 float4x4 CM_MatrixTCM                : PM_MatMatrixTCM                < register = REG_PM_TCM_MATRIX; >;
@@ -161,6 +172,9 @@ cbuffer CBPerPassShadowGen : register(b5)
 cbuffer CBPerPassCustom : register(b5)
 {
 	float4    CP_Custom_ViewMode;
+	// Code Modification - Planar Reflection Clip Plane Depth: Must stay in step with
+	// PerPassConstantBuffer_Custom in Include_HLSL_CPP_Shared.h. Zero disables the test.
+	float4    CP_PlanarReflectionClipPlane;
 };
 	
 	

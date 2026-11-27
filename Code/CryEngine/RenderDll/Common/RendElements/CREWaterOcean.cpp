@@ -8,6 +8,7 @@
 
 #include "GraphicsPipeline/Water.h"
 #include "Common/ReverseDepth.h"
+#include "Common/RendererCVars.h"
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -36,6 +37,9 @@ struct SPerDrawConstantBuffer
 	Vec4     OceanParams0;
 	Vec4     OceanParams1;
 	Vec4     cOceanFogColorDensity;
+	// Code Modification - Ocean SSR Fallback: Runtime feature bits switch the existing ocean shader between planar and local SSR without compiling a second material path.
+	Vec4     OceanReflectionModeParams;
+	// End of Code Modification - Ocean SSR Fallback
 };
 
 struct SCompiledWaterOcean : NoCopy
@@ -136,6 +140,9 @@ CREWaterOcean::CREWaterOcean()
 	CRY_ASSERT(m_pRenderTarget->m_nIDInPool >= 0 && m_pRenderTarget->m_nIDInPool < 64);
 	m_pRenderTarget->m_nWidth = -1;
 	m_pRenderTarget->m_nHeight = -1;
+	// Code Modification - Ocean Planar Reflections: Preserve HDR sky and terrain lighting in the recursive target instead of clamping it to an 8-bit format.
+	m_pRenderTarget->m_eTF = eTF_R11G11B10F;
+	// End of Code Modification - Ocean Planar Reflections
 	m_pRenderTarget->m_eUpdateType = eRTUpdate_WaterReflect;
 	m_pRenderTarget->m_ClearColor = ColorF(0.0f);
 	m_pRenderTarget->m_fClearDepth = 1.0f;
@@ -710,6 +717,14 @@ void CREWaterOcean::UpdatePerDrawCB(water::SCompiledWaterOcean& RESTRICT_REFEREN
 		cb->OceanParams1 = Vec4(0.0f);
 		cb->cOceanFogColorDensity = Vec4(0.0f);
 	}
+
+	// Code Modification - Ocean SSR Fallback: Preserve reflection through SSR whenever the planar RT is disabled and global SSR remains enabled.
+	cb->OceanReflectionModeParams = Vec4(
+		(CRendererCVars::CV_r_oceanplanarreflection > 0) ? 1.0f : 0.0f,
+		CRendererCVars::CV_r_SSReflections > 0 ? 1.0f : 0.0f,
+		clamp_tpl(CRendererCVars::CV_r_oceanplanarreflection_ripple_distortion, 0.0f, 4.0f),
+		0.0f);
+	// End of Code Modification - Ocean SSR Fallback
 
 	compiledObj.m_pPerDrawCB->UpdateBuffer(cb, cbSize);
 }

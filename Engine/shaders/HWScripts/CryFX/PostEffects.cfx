@@ -1169,6 +1169,132 @@ technique AnisotropicVertical
 	}
 }
 
+// Code Modification - Planar Reflection Safe Blur: Planar water needs a directional
+// reflection smear without allowing the oblique clip boundary to pull sky through solid
+// reflected geometry. The center retains most of the energy as an unshifted sharp layer;
+// the remaining taps sample only from behind the requested screen-space direction, making
+// the softened copies extend in one direction instead of expanding across both sides.
+// Native reversed depth is intentionally classified only as geometry versus exact far-plane
+// background. The test is asymmetric: geometry destinations reject background sources, which
+// prevents sky leaks, while background destinations accept geometry sources so the softened
+// copies can actually extend beyond the original silhouette. Accepted weights are renormalized
+// so clip edges never darken when one or more taps are rejected. The runtime depth-enable value
+// keeps the color-only directional path functional on recursive outputs whose temporary depth
+// has already been released instead of disabling the entire blur.
+// w uses two integer flags packed into one scalar: +1 enables native depth rejection and +2
+// preserves the sharp base. Values 0..3 avoid another constant-register dependency.
+float4 planarReflectionBlurParams0; // xy: one-sided UV stride, z: far-plane depth epsilon, w: packed filter flags
+
+Texture2D planarReflectionBlurTex : register(t0);
+Texture2D planarReflectionBlurDepthTex : register(t1);
+SamplerState planarReflectionBlurSampler : register(s0);
+SamplerState planarReflectionBlurDepthSampler : register(s1);
+
+void AccumulatePlanarReflectionBlurTap(
+	float2 sampleUV,
+	half sampleWeight,
+	half centerDepthClass,
+	half centerLuminance,
+	inout half4 accumulatedColor,
+	inout half accumulatedWeight)
+{
+	const half4 sampleColor = planarReflectionBlurTex.SampleLevel(planarReflectionBlurSampler, sampleUV, 0.0f);
+	const float sampleDepth = planarReflectionBlurDepthTex.SampleLevel(planarReflectionBlurDepthSampler, sampleUV, 0.0f).r;
+	const half sampleDepthClass = sampleDepth > planarReflectionBlurParams0.z ? 1.0h : 0.0h;
+	// A geometry center must never pull in sky exposed by the clip. A background center,
+	// however, must accept geometry from the source direction or the intended displaced
+	// reflection layers would be rejected before they became visible.
+	const half depthFilteredValidity = 1.0h - centerDepthClass * (1.0h - sampleDepthClass);
+	// If recursive depth is unavailable, derive a one-channel separation mask directly from
+	// relative luminance. Bright sky may not paint a darker geometry center, while darker
+	// geometry is still allowed to extend over a brighter background. This asymmetric rule
+	// matches the intended object-only displacement without allocating another full-size RT.
+	const half sampleLuminance = dot(sampleColor.rgb, half3(0.2126h, 0.7152h, 0.0722h));
+	const half luminanceFilteredValidity = sampleLuminance <= centerLuminance * 1.20h + 0.03h ? 1.0h : 0.0h;
+	// Extract packed bit 0 without integer bitwise operations, which keeps this shader compatible
+	// with the legacy compiler profile: modes 1 and 3 produce one, while modes 0 and 2 produce zero.
+	const half depthRejectionEnabled = frac((half)planarReflectionBlurParams0.w * 0.5h) * 2.0h;
+	const half validSample = lerp(luminanceFilteredValidity, depthFilteredValidity, depthRejectionEnabled);
+	accumulatedColor += sampleColor * (sampleWeight * validSample);
+	accumulatedWeight += sampleWeight * validSample;
+}
+
+pixout PlanarReflectionSafeBlurPS(vtxOut IN)
+{
+	pixout OUT;
+	const float2 centerUV = IN.baseTC.xy;
+	const float centerDepth = planarReflectionBlurDepthTex.SampleLevel(planarReflectionBlurDepthSampler, centerUV, 0.0f).r;
+	const half centerDepthClass = centerDepth > planarReflectionBlurParams0.z ? 1.0h : 0.0h;
+	const half4 centerColor = planarReflectionBlurTex.SampleLevel(planarReflectionBlurSampler, centerUV, 0.0f);
+	const half centerLuminance = dot(centerColor.rgb, half3(0.2126h, 0.7152h, 0.0722h));
+
+	// Build a reusable 40/60 normalized convolution first. Ocean and WaterVolume then select the
+	// undiluted composition below because their later Fresnel/refraction blends make ordinary
+	// contrast spreading look like lost opacity even though the filter conserves total energy.
+	half4 accumulatedColor = centerColor * 0.40h;
+	half accumulatedWeight = 0.40h;
+	// Render-target UV increases downward, so sampling in the positive source direction makes
+	// the resulting reflected copies extend upward in the inspected planar-reflection target.
+	// Code Modification - Planar Reflection Blur Step Density: Sixteen taps cover the same
+	// one-sided radius formerly covered by eight. The denser spacing removes visible layer steps
+	// at high slider values; weights still total 0.60, so density does not change energy or the
+	// undiluted-base composition. This extra sampling exists only inside the enabled blur pass.
+	AccumulatePlanarReflectionBlurTap(centerUV + planarReflectionBlurParams0.xy * 0.0625f, 0.0650h, centerDepthClass, centerLuminance, accumulatedColor, accumulatedWeight);
+	AccumulatePlanarReflectionBlurTap(centerUV + planarReflectionBlurParams0.xy * 0.1250f, 0.0600h, centerDepthClass, centerLuminance, accumulatedColor, accumulatedWeight);
+	AccumulatePlanarReflectionBlurTap(centerUV + planarReflectionBlurParams0.xy * 0.1875f, 0.0550h, centerDepthClass, centerLuminance, accumulatedColor, accumulatedWeight);
+	AccumulatePlanarReflectionBlurTap(centerUV + planarReflectionBlurParams0.xy * 0.2500f, 0.0500h, centerDepthClass, centerLuminance, accumulatedColor, accumulatedWeight);
+	AccumulatePlanarReflectionBlurTap(centerUV + planarReflectionBlurParams0.xy * 0.3125f, 0.0475h, centerDepthClass, centerLuminance, accumulatedColor, accumulatedWeight);
+	AccumulatePlanarReflectionBlurTap(centerUV + planarReflectionBlurParams0.xy * 0.3750f, 0.0450h, centerDepthClass, centerLuminance, accumulatedColor, accumulatedWeight);
+	AccumulatePlanarReflectionBlurTap(centerUV + planarReflectionBlurParams0.xy * 0.4375f, 0.0425h, centerDepthClass, centerLuminance, accumulatedColor, accumulatedWeight);
+	AccumulatePlanarReflectionBlurTap(centerUV + planarReflectionBlurParams0.xy * 0.5000f, 0.0400h, centerDepthClass, centerLuminance, accumulatedColor, accumulatedWeight);
+	AccumulatePlanarReflectionBlurTap(centerUV + planarReflectionBlurParams0.xy * 0.5625f, 0.0375h, centerDepthClass, centerLuminance, accumulatedColor, accumulatedWeight);
+	AccumulatePlanarReflectionBlurTap(centerUV + planarReflectionBlurParams0.xy * 0.6250f, 0.0350h, centerDepthClass, centerLuminance, accumulatedColor, accumulatedWeight);
+	AccumulatePlanarReflectionBlurTap(centerUV + planarReflectionBlurParams0.xy * 0.6875f, 0.0325h, centerDepthClass, centerLuminance, accumulatedColor, accumulatedWeight);
+	AccumulatePlanarReflectionBlurTap(centerUV + planarReflectionBlurParams0.xy * 0.7500f, 0.0300h, centerDepthClass, centerLuminance, accumulatedColor, accumulatedWeight);
+	AccumulatePlanarReflectionBlurTap(centerUV + planarReflectionBlurParams0.xy * 0.8125f, 0.0250h, centerDepthClass, centerLuminance, accumulatedColor, accumulatedWeight);
+	AccumulatePlanarReflectionBlurTap(centerUV + planarReflectionBlurParams0.xy * 0.8750f, 0.0200h, centerDepthClass, centerLuminance, accumulatedColor, accumulatedWeight);
+	AccumulatePlanarReflectionBlurTap(centerUV + planarReflectionBlurParams0.xy * 0.9375f, 0.0100h, centerDepthClass, centerLuminance, accumulatedColor, accumulatedWeight);
+	AccumulatePlanarReflectionBlurTap(centerUV + planarReflectionBlurParams0.xy,           0.0050h, centerDepthClass, centerLuminance, accumulatedColor, accumulatedWeight);
+	// End of Code Modification - Planar Reflection Blur Step Density
+
+	const half4 normalizedBlur = accumulatedColor / max(accumulatedWeight, 0.40h);
+	OUT.Color = normalizedBlur;
+
+	// Code Modification - Planar Water Reflection Opacity: Ocean and WaterVolume enable this mode
+	// through packed bit 1. Do not average the sharp reflection base away. Build a coverage-weighted tail, then
+	// composite only tails that are no brighter than the center. This preserves the original
+	// reflection exactly and blocks bright clipped sky from washing it out. Use the sampled tail
+	// color directly: per-channel contrast expansion creates colored fringes when RGB channels
+	// clamp at different moments. A soft luminance transition avoids a hard colored contour at
+	// the acceptance boundary, while alpha remains the untouched base.
+	[branch] if (planarReflectionBlurParams0.w >= 2.0f)
+	{
+		// Remove the known 0.40 center contribution before normalizing so rejected taps reduce
+		// tail coverage instead of accidentally increasing the brightness of the surviving taps.
+		const half acceptedTailWeight = max(accumulatedWeight - 0.40h, 0.0h);
+		const half4 tailColor = (accumulatedColor - centerColor * 0.40h) / max(acceptedTailWeight, 1.0e-4h);
+		const half tailLuminance = dot(tailColor.rgb, half3(0.2126h, 0.7152h, 0.0722h));
+		const half tailCoverage = saturate(acceptedTailWeight / 0.60h);
+		// Fade acceptance over a small luminance interval instead of switching abruptly; a hard
+		// threshold produced colored contour bands after mip generation at large blur radii.
+		const half safeDarkTail = 1.0h - smoothstep(centerLuminance, centerLuminance + 0.03h, tailLuminance);
+		OUT.Color.rgb = lerp(centerColor.rgb, tailColor.rgb, tailCoverage * safeDarkTail);
+		OUT.Color.a = centerColor.a;
+	}
+	// End of Code Modification - Planar Water Reflection Opacity
+	return OUT;
+}
+
+technique PlanarReflectionSafeBlur
+{
+	pass p0
+	{
+		VertexShader = FullscreenTriVS();
+		PixelShader = PlanarReflectionSafeBlurPS();
+	}
+}
+// End of Code Modification - Planar Reflection Safe Blur
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 /// Dilate technique for sprites ///////////////////////////////////////////////////////////////////
 

@@ -98,8 +98,14 @@ struct vert2fragZ
 	float4 vBinormal  : TEXCOORDN;
 #endif
 	float4 vNormalWS   : TEXCOORDN;
+	// Code Modification - Planar Reflection Clip Plane Depth: Camera-relative world position.
+	// A world-space water plane cannot be evaluated from device depth, and the oblique
+	// projection only skews the near plane, so geometry crossing the surface survives in part
+	// and still writes depth, normals and albedo for GI and ambient occlusion to read.
+	float3 worldPos   : TEXCOORDN;
+	// End of Code Modification - Planar Reflection Clip Plane Depth
 
-#if %VERTCOLORS || %DIRTLAYER || %BLENDLAYER 
+#if %VERTCOLORS || %DIRTLAYER || %BLENDLAYER
 	float4 Color      : COLOR0;
 #endif
 
@@ -129,6 +135,12 @@ struct vert2fragZ
 struct vert2fragZPre
 {
 	OUT_HPOS_IN_WPOS
+	// Code Modification - Planar Reflection Clip Plane Depth: The lean Z prepass is the
+	// technique used by the recursive minimum-depth pass. Carry camera-relative world position
+	// so geometry hidden by the water plane cannot survive only in auxiliary depth and wrongly
+	// erase terrain soft depth or planar screen-space occlusion.
+	float3 worldPos   : TEXCOORDN;
+	// End of Code Modification - Planar Reflection Clip Plane Depth
 
 #if %_RT_ALPHATEST
 	float4 baseTC     : TEXCOORDN;

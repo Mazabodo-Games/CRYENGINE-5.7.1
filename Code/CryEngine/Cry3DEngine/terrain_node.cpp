@@ -79,8 +79,12 @@ void CTerrainNode::RequestTextures(const SRenderingPassInfo& passInfo)
 {
 	FUNCTION_PROFILER_3DENGINE;
 
-	if (passInfo.IsRecursivePass())
+	// Code Modification - Ocean Planar Reflection Terrain Detail: Allow the tagged reflection view to resolve the same diffuse and light-map sources used by the main terrain view.
+	const uint32 shaderRenderingFlags = passInfo.GetIRenderView() ? passInfo.GetIRenderView()->GetShaderRenderingFlags() : 0;
+	const bool isPlanarReflection = passInfo.IsRecursivePass() && (shaderRenderingFlags & SHDF_PLANAR_REFLECTION) != 0;
+	if (passInfo.IsRecursivePass() && !isPlanarReflection)
 		return;
+	// End of Code Modification - Ocean Planar Reflection Terrain Detail
 
 	// check if diffuse need to be updated
 	if (CTerrainNode* pCorrectDiffSourceNode = GetTexuringSourceNode(m_cNodeNewTexMML, ett_Diffuse))

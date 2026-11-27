@@ -32,6 +32,13 @@ struct SRenderViewInfo
 		eFlags_SubpixelShift = BIT(2),
 		eFlags_MirrorCamera  = BIT(3),
 		eFlags_DrawToTexure  = BIT(4),
+		// Code Modification - Ocean Planar Reflections: Keep ocean reflection policy separate from generic recursive render-to-texture views.
+		eFlags_OceanPlanarReflection = BIT(5),
+		// End of Code Modification - Ocean Planar Reflections
+		// Code Modification - Complete Planar Reflection View Families: Water volumes and recursive lighting require independent policy bits so their CVars cannot affect unrelated render-to-texture views.
+		eFlags_WaterVolumePlanarReflection = BIT(6),
+		eFlags_RecursiveReflectionLighting = BIT(7),
+		// End of Code Modification - Complete Planar Reflection View Families
 
 		eFlags_None          = 0
 	};
@@ -167,6 +174,18 @@ public:
 	//! HDR and Z Depth render target
 	CTexture*            GetColorTarget() const;
 	CTexture*            GetDepthTarget() const;
+
+	// Code Modification - Water Volume Planar Reflections: Carry the capture sampled by this particular main view.
+	_smart_ptr<CTexture> m_waterVolumePlanarTarget;
+	Matrix44A m_waterVolumePlanarViewProjection = IDENTITY;
+	Vec4 m_waterVolumePlanarPlane = Vec4(0, 0, 0, 0);
+	float m_waterVolumePlanarBlend = 0.0f;
+	// Code Modification - Planar Reflection Safe Blur: Recursive passes finalize their own color and depth targets.
+	Vec4 m_planarReflectionBlurPlane = Vec4(0, 0, 0, 0);
+	float m_planarReflectionBlurScale = 0.0f;
+	float m_oceanPlanarBlurDistance = 0.0f;
+	// End of Code Modification - Planar Reflection Safe Blur
+	// End of Code Modification - Water Volume Planar Reflections
 
 	void                 AssignRenderOutput(CRenderOutputPtr pRenderOutput);
 	void                 InspectRenderOutput();

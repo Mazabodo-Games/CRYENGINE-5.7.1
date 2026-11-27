@@ -4,6 +4,7 @@
 
 #include "Common/GraphicsPipelineStage.h"
 #include "Common/FullscreenPass.h"
+#include "Common/UtilityPasses.h"
 
 class CFogStage : public CGraphicsPipelineStage
 {
@@ -46,7 +47,12 @@ public:
 	void Init() final;
 	void Resize(int renderWidth, int renderHeight) final;
 	void OnCVarsChanged(const CCVarUpdateRecorder& cvarUpdater) final;
-	void Execute();
+	// Code Modification - Planar Reflection Fog Target: Recursive captures render into an external environment texture rather than the pipeline HDR target.
+	void Execute(CTexture* pColorTargetOverride = nullptr);
+	// End of Code Modification - Planar Reflection Fog Target
+	// Code Modification - Ocean Planar Reflection Depth Bridge: Mode 2 supplies a regular-projection raw depth field for fullscreen fog composition.
+	void SetOceanPlanarDepthOverride(CTexture* pDepthTarget) { m_pOceanPlanarDepthOverride = pDepthTarget; }
+	// End of Code Modification - Ocean Planar Reflection Depth Bridge
 
 	void FillForwardParams(SForwardParams& forwardParams, bool enable = true) const;
 
@@ -67,6 +73,11 @@ private:
 #endif
 	CFullscreenPass m_passFog;
 	CFullscreenPass m_passLightning;
+	// Code Modification - Ocean Planar Reflection Depth Bridge: Keep the override linear depth private to this graphics-pipeline instance.
+	_smart_ptr<CTexture>    m_pOceanPlanarLinearDepth;
+	CTexture*               m_pOceanPlanarDepthOverride = nullptr;
+	CDepthLinearizationPass m_oceanPlanarDepthLinearizationPass;
+	// End of Code Modification - Ocean Planar Reflection Depth Bridge
 
 public:
 #if defined(VOLUMETRIC_FOG_SHADOWS)

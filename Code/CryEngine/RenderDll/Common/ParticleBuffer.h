@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <vector>
+
 #include <array>
 #include <CryRenderer/RenderElements/CREParticle.h>
 #include "../XRenderD3D9/DeviceManager/DeviceObjects.h"
@@ -49,6 +51,7 @@ private:
 		// During writing, we only expose the base Video Memory pointer
 		// and the offsets to the next free memory in this buffer
 		Element* m_pMemoryBase[CREParticle::numBuffers];
+		std::vector<Element> m_preservedData[CREParticle::numBuffers];
 		uint32 m_offset[CREParticle::numBuffers];
 		uint m_size[CREParticle::numBuffers];
 		uint m_maxSize = 0;
@@ -93,6 +96,29 @@ private:
 			m_offset[id] = 0;
 		}
 		inline void Lock(uint id) { Lock(id, m_offset[id]); }
+
+		// Code Modification - Planar Reflection Particle Multi-View: Snapshot only valid
+		// mapped ranges, then restore the exact offsets after a safe render-thread remap.
+		inline void Preserve(uint id)
+		{
+			if (!m_pMemoryBase[id])
+				return;
+			const uint count = std::min(m_offset[id], m_size[id]);
+			m_preservedData[id].assign(m_pMemoryBase[id], m_pMemoryBase[id] + count);
+		}
+		inline void LockPreserved(uint id)
+		{
+			std::vector<Element> preserved;
+			preserved.swap(m_preservedData[id]);
+			const uint count = uint(preserved.size());
+			Lock(id, count);
+			if (count && m_pMemoryBase[id])
+			{
+				memcpy(m_pMemoryBase[id], preserved.data(), count * sizeof(Element));
+				m_offset[id] = count;
+			}
+		}
+		// End of Code Modification - Planar Reflection Particle Multi-View
 
 		inline void Unlock(uint id, uint32 offset)
 		{
@@ -160,6 +186,8 @@ public:
 	uint GetMaxNumSprites() const { return m_maxSpriteCount; }
 
 	void Lock(int frameId);
+	void PreserveForRelock(int frameId);
+	void LockPreserved(int frameId);
 	void Unlock(int frameId);
 	void SetFence(int frameId);
 	void WaitForFence(int frameId);

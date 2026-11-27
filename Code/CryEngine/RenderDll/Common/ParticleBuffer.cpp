@@ -211,6 +211,36 @@ void CParticleBufferSet::Lock(int frameId)
 	m_subBufferColors.Lock(lockId, offset);
 }
 
+// Code Modification - Planar Reflection Particle Multi-View: A recursive planar draw
+// temporarily unmaps the legacy shared buffer. Preserve the populated ranges so a later
+// planar view can remap and append without corrupting the main-camera render objects.
+void CParticleBufferSet::PreserveForRelock(int frameId)
+{
+	assert(m_valid);
+	assert(gRenDev->m_pRT->IsRenderThread());
+
+	const uint preserveId = frameId % CREParticle::numBuffers;
+	m_subBufferVertices.Preserve(preserveId);
+	m_subBufferIndices.Preserve(preserveId);
+	m_subBufferPositions.Preserve(preserveId);
+	m_subBufferAxes.Preserve(preserveId);
+	m_subBufferColors.Preserve(preserveId);
+}
+
+void CParticleBufferSet::LockPreserved(int frameId)
+{
+	assert(m_valid);
+	assert(gRenDev->m_pRT->IsRenderThread());
+
+	const uint lockId = frameId % CREParticle::numBuffers;
+	m_subBufferVertices.LockPreserved(lockId);
+	m_subBufferIndices.LockPreserved(lockId);
+	m_subBufferPositions.LockPreserved(lockId);
+	m_subBufferAxes.LockPreserved(lockId);
+	m_subBufferColors.LockPreserved(lockId);
+}
+// End of Code Modification - Planar Reflection Particle Multi-View
+
 void CParticleBufferSet::Unlock(int frameId)
 {
 	assert(m_valid);

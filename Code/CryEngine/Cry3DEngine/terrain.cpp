@@ -126,8 +126,12 @@ int __cdecl CmpTerrainNodesDistance(const void* v1, const void* v2)
 
 void CTerrain::ActivateNodeTexture(CTerrainNode* pNode, const SRenderingPassInfo& passInfo)
 {
-	if (pNode->m_nNodeTextureOffset < 0 || passInfo.IsRecursivePass())
+	// Code Modification - Ocean Planar Reflection Terrain Detail: Recursive ocean reflections need their sector textures activated even though WATEROCEAN is deliberately excluded to prevent self-reflection.
+	const uint32 shaderRenderingFlags = passInfo.GetIRenderView() ? passInfo.GetIRenderView()->GetShaderRenderingFlags() : 0;
+	const bool isPlanarReflection = passInfo.IsRecursivePass() && (shaderRenderingFlags & SHDF_PLANAR_REFLECTION) != 0;
+	if (pNode->m_nNodeTextureOffset < 0 || (passInfo.IsRecursivePass() && !isPlanarReflection))
 		return;
+	// End of Code Modification - Ocean Planar Reflection Terrain Detail
 
 	pNode->m_nNodeTextureLastUsedSec4 = (uint16)(GetCurTimeSec() / 4.f);
 

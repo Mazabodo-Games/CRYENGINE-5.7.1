@@ -104,6 +104,12 @@ public:
 
 	// implements IRenderNode
 	virtual EERType          GetRenderNodeType() const override { return eERType_WaterVolume; }
+	// Code Modification - Water Volume Planar Selection: Keep geometry queries with the owning node.
+	bool GetWaterPlane(Plane& waterPlane) const override;
+	bool GetWaterSurfaceBounds(AABB& waterSurfaceBounds) const override;
+	bool IntersectWaterSurface(const Vec3& rayOrigin, const Vec3& rayDirection, Vec3& hitPosition, float& hitDistance) const override;
+	static uint32 GetLiveWaterVolumeRenderNodes(IRenderNode** objects, uint32 capacity);
+	// End of Code Modification - Water Volume Planar Selection
 	virtual const char*      GetEntityClassName() const override;
 	virtual const char*      GetName() const override;
 	virtual void             SetMatrix(const Matrix34& mat) override;

@@ -68,7 +68,11 @@ void CSceneDepthStage::Execute()
 	FUNCTION_PROFILER_RENDERER();
 
 	ExecuteLinearization();
-	ExecuteReadback();
+	// Code Modification - Water Volume Planar Depth: Reflected depth feeds GPU passes only.
+	// CPU occlusion readback is needed for the world camera, not the oblique water capture.
+	if (!RenderView()->IsViewFlag(SRenderViewInfo::eFlags_WaterVolumePlanarReflection))
+		ExecuteReadback();
+	// End of Code Modification - Water Volume Planar Depth
 }
 
 void CSceneDepthStage::ExecuteLinearization()

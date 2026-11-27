@@ -342,6 +342,15 @@ pixout SkinPS(vert2FragGeneral IN)
 	
 	pixout OUT = (pixout)0;
 	OUT.Color.rgb = diffuseAcc + specularAcc;
+
+	// Code Modification - Water Volume Planar Volumetric Fog: Skin is shaded in the
+	// forward path, so recursive water reflections need in-shader fog without changing
+	// the main camera path.
+#if %_RT_SECONDARY_VIEW
+	const float3 worldPos = IN.vView.xyz + GetWorldViewPos();
+	Fwd_ApplyFog(worldPos.xyz, IN.vView.xyz, IN.WPos, OUT.Color.rgb);
+#endif
+	// End of Code Modification - Water Volume Planar Volumetric Fog
 	
 	return OUT;
 }

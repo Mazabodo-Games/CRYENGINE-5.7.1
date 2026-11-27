@@ -268,6 +268,9 @@ public:
 	static CTexture* s_ptexWaterOcean;                                           // CWaterStage, CREWaterOcean, water ocean vertex texture
 	static CTexture* s_ptexWaterVolumeTemp[2];                                   // CWaterStage, water volume heightmap
 	static CTexture* s_ptexWaterVolumeDDN;                                       // CWaterStage, water volume heightmap
+	// Code Modification - Ocean Planar Reflection Debug Target: Stable public copy used by r_ShowRenderTarget while the renderer ping-pongs or reallocates private environment textures.
+	static CTexture* s_ptexOceanPlanarRefl;
+	// End of Code Modification - Ocean Planar Reflection Debug Target
 	static CTexture* s_ptexFlaresOcclusionRing[MAX_OCCLUSION_READBACK_TEXTURES]; // CFlareSoftOcclusionQuery
 	static CTexture* s_ptexFlaresGather;                                         // CFlareSoftOcclusionQuery
 	static CTexture* s_ptexVolumetricFog;                                        // CVolumetricFogStage

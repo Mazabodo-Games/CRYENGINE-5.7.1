@@ -279,6 +279,7 @@ public:
 
 	// Partial pipeline functions, will be removed once the entire pipeline is implemented in Execute()
 	void                                           ExecutePostAA();
+	void ExecutePlanarReflectionBlur(CTexture* color, CTexture* depth, float scale, const Vec2& direction, bool preserveUndilutedBase);
 	void                                           ExecuteAnisotropicVerticalBlur(CTexture* pTex, int nAmount, float fScale, float fDistribution, bool bAlphaOnly);
 
 	static void                                    ApplyShaderQuality(CDeviceGraphicsPSODesc& psoDesc, const SShaderProfile& shaderProfile);

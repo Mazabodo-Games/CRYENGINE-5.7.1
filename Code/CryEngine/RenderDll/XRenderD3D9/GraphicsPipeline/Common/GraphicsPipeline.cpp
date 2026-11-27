@@ -835,6 +835,18 @@ std::array<SamplerStateHandle, EFSS_MAX> CGraphicsPipeline::GetDefaultMaterialSa
 }
 
 //////////////////////////////////////////////////////////////////////////
+// Code Modification - Planar Reflection Safe Blur: Share the utility with recursive minimum pipelines.
+void CGraphicsPipeline::ExecutePlanarReflectionBlur(CTexture* color, CTexture* depth, float scale, const Vec2& direction, bool preserveUndilutedBase)
+{
+	// A pipeline that never builds this utility pass must skip the filter rather than fault on
+	// the render thread. The reflection then stays sharp instead of taking the engine down.
+	if (!m_AnisoVBlurPass)
+		return;
+
+	m_AnisoVBlurPass->ExecutePlanarReflection(color, depth, scale, direction, preserveUndilutedBase);
+}
+// End of Code Modification - Planar Reflection Safe Blur
+
 void CGraphicsPipeline::ExecuteAnisotropicVerticalBlur(CTexture* pTex, int nAmount, float fScale, float fDistribution, bool bAlphaOnly)
 {
 	m_AnisoVBlurPass->Execute(pTex, nAmount, fScale, fDistribution, bAlphaOnly);
@@ -942,7 +954,12 @@ void CGraphicsPipeline::GeneratePerViewConstantBuffer(const SRenderViewInfo* pVi
 		cb.CV_SunColor = Vec4(perFrameConstants.pSunColor, perFrameConstants.sunSpecularMultiplier);
 		cb.CV_SkyColor = Vec4(perFrameConstants.pSkyColor, 1.0f);
 		cb.CV_FogColor = Vec4(globalFog.bEnable ? globalFog.color.toVec3() : Vec3(0.f, 0.f, 0.f), perFrameConstants.pVolumetricFogParams.z);
-		cb.CV_TerrainInfo = Vec4(gEnv->p3DEngine->GetTerrainTextureMultiplier(), 0, 0, 0);
+		// Code Modification - Planar Reflection Terrain Self Shadows: Use the spare per-view terrain field only for dedicated captures.
+		const bool waterPlanar = (viewInfo.flags & (SRenderViewInfo::eFlags_OceanPlanarReflection |
+			SRenderViewInfo::eFlags_WaterVolumePlanarReflection)) != 0;
+		const bool skipTerrainSelfShadows = waterPlanar && CRendererCVars::CV_r_planarreflection_terrain_self_shadows <= 0;
+		cb.CV_TerrainInfo = Vec4(gEnv->p3DEngine->GetTerrainTextureMultiplier(), 0, 0, skipTerrainSelfShadows ? 1.0f : 0.0f);
+		// End of Code Modification - Planar Reflection Terrain Self Shadows
 
 		cb.CV_AnimGenParams = Vec4(animTime * 2.0f, animTime * 0.25f, animTime * 1.0f, animTime * 0.125f);
 
