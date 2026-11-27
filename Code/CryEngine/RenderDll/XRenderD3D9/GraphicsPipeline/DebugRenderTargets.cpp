@@ -2,6 +2,7 @@
 
 #include "StdAfx.h"
 #include "DebugRenderTargets.h"
+#include "D3D_SVO.h"
 #include <Common/RenderDisplayContext.h>
 
 struct SDebugRenderTargetConstants
@@ -10,6 +11,37 @@ struct SDebugRenderTargetConstants
 	Vec4 showRTFlags; // onlyAlpha, RGBKEncoded, aliased, 0
 	Vec4 transform;
 };
+
+// Code Modification - Water Volume Reflection Debug: Keep the same console name across the SSR ping-pong and planar paths.
+namespace
+{
+constexpr char WaterVolumeReflectionAlias[] = "$WaterVolumePlanarReflection";
+// Code Modification - Water Volume Planar SVOGI Debug: Resolve the output after each history swap.
+const CCryNameTSCRC WaterVolumeDiffuseGI("SVO_PLANAR_FIN_DIFF_OUT");
+const CCryNameTSCRC WaterVolumeSpecularGI("SVO_PLANAR_FIN_SPEC_OUT");
+// End of Code Modification - Water Volume Planar SVOGI Debug
+}
+
+CTexture* CDebugRenderTargetsStage::ResolveTarget(const SRenderTargetInfo& info) const
+{
+#if defined(FEATURE_SVO_GI)
+	// Code Modification - Water Volume Planar SVOGI Debug: Show the latest completed GI target.
+	if (info.textureName == WaterVolumeDiffuseGI || info.textureName == WaterVolumeSpecularGI)
+	{
+		auto* pSvo = CSvoRenderer::GetInstance();
+		return !pSvo || !pSvo->IsActive() || CRenderer::CV_r_watervolumeplanarreflection_svogi <= 0 || CRenderer::GetWaterVolumePlanarReflectionLevel() <= 0
+			? nullptr
+			: (info.textureName == WaterVolumeDiffuseGI ? pSvo->GetWaterVolumePlanarDiffuse(nullptr)
+			                                             : pSvo->GetWaterVolumePlanarSpecular(nullptr));
+	}
+	// End of Code Modification - Water Volume Planar SVOGI Debug
+#endif
+	if (!info.bWaterVolumeReflection)
+		return CTexture::GetByNameCRC(info.textureName);
+
+	return CTexture::GetByNameCRC(m_waterVolumeReflectionTexture);
+}
+// End of Code Modification - Water Volume Reflection Debug
 
 void CDebugRenderTargetsStage::ResetRenderTargetList()
 {
@@ -181,13 +213,17 @@ void CDebugRenderTargetsStage::OnShowRenderTargetsCmd(SDebugRenderTargetInfo& de
 
 			channelWeight *= multiplier;
 
-			for (size_t k = 0; k < allRTs.size(); ++k)
+			// Code Modification - Water Volume Reflection Debug: Prefer the live alias for this filter and keep the raw targets available by their full names.
+			const bool selectWaterAlias = nameTxt == "watervolumeplanarreflection" || nameTxt == "$watervolumeplanarreflection" ||
+			                              (bExactMatch && nameTxt == "$watervolumerefl");
+			for (size_t k = selectWaterAlias ? allRTs.size() : 0; k <= allRTs.size(); ++k)
 			{
-				string texName = allRTs[k]->GetName();
+				const bool isWaterAlias = k == allRTs.size();
+				string texName = isWaterAlias ? WaterVolumeReflectionAlias : allRTs[k]->GetName();
 				texName.MakeLower();
 				bool bMatch = false;
 				if (bExactMatch)
-					bMatch = texName == nameTxt;
+					bMatch = texName == nameTxt || (isWaterAlias && selectWaterAlias);
 				else
 					bMatch = texName.find(nameTxt.c_str()) != string::npos;
 				if (bMatch)
@@ -196,7 +232,9 @@ void CDebugRenderTargetsStage::OnShowRenderTargetsCmd(SDebugRenderTargetInfo& de
 					rtInfo.bFiltered = bFiltered;
 					rtInfo.bRGBKEncoded = bRGBKEncoded;
 					rtInfo.bAliased = bAliased;
-					rtInfo.textureName = allRTs[k]->GetNameCRC();
+					rtInfo.bWaterVolumeReflection = isWaterAlias;
+					if (!isWaterAlias)
+						rtInfo.textureName = allRTs[k]->GetNameCRC();
 					rtInfo.channelWeight = channelWeight;
 					rtInfo.mip = mip;
 					rtInfo.slice = slice;
@@ -276,14 +314,23 @@ void CDebugRenderTargetsStage::Execute()
 		iLog->Log("RenderTargets:\n");
 		for (size_t i = 0; i < m_renderTargetList.size(); ++i)
 		{
-			CTexture* pTex = CTexture::GetByNameCRC(m_renderTargetList[i].textureName);
+			const auto& info = m_renderTargetList[i];
+			CTexture* pTex = ResolveTarget(info);
+			if (info.bWaterVolumeReflection)
+				iLog->Log("\t%s -> %s", WaterVolumeReflectionAlias, CTexture::IsTextureExist(pTex) ? pTex->GetName() : "(NOT INITIALIZED)");
 			if (pTex)
 				iLog->Log("\t%" PRISIZE_T "  %s\t--------------%s  %d x %d\n", i, pTex->GetName(), pTex->GetFormatName(), pTex->GetWidth(), pTex->GetHeight());
-			else
-				iLog->Log("\t%" PRISIZE_T "  %s\t--------------(NOT INITIALIZED)\n", i, pTex->GetName());
+			else if (!info.bWaterVolumeReflection)
+				iLog->Log("\t%" PRISIZE_T "  (NOT INITIALIZED)\n", i);
 		}
 
-		ResetRenderTargetList();
+		// Code Modification - Water Volume Reflection Debug: A filtered water list also pins the live preview.
+		const auto firstRemoved = std::remove_if(m_renderTargetList.begin(), m_renderTargetList.end(),
+			[](const SRenderTargetInfo& info) { return !info.bWaterVolumeReflection && info.textureName != WaterVolumeDiffuseGI && info.textureName != WaterVolumeSpecularGI; });
+		m_renderTargetList.erase(firstRemoved, m_renderTargetList.end());
+		m_bShowList = false;
+		ExecuteShowTargets();
+		// End of Code Modification - Water Volume Reflection Debug
 	}
 	else if (!m_renderTargetList.empty())
 	{
@@ -329,7 +376,7 @@ void CDebugRenderTargetsStage::ExecuteShowTargets()
 		for (size_t i = 0; i < tileCount; ++i)
 		{
 			SRenderTargetInfo& rtInfo = m_renderTargetList[i];
-			CTexture* pTexture = CTexture::GetByNameCRC(rtInfo.textureName);
+			CTexture* pTexture = ResolveTarget(rtInfo);
 			if (!CTexture::IsTextureExist(pTexture))
 				continue;
 
@@ -380,7 +427,7 @@ void CDebugRenderTargetsStage::ExecuteShowTargets()
 				m_debugPass.AddPrimitive(&prim);
 
 				IRenderAuxText::WriteXY((int)(curX * 800 + 2), (int)((curY + tileH) * 600 - 15), 1, 1, 1, 1, 1, 1, "Fmt: %s, Type: %s", pTexture->GetFormatName(), CTexture::NameForTextureType(pTexture->GetTextureType()));
-				IRenderAuxText::WriteXY((int)(curX * 800 + 2), (int)((curY + tileH) * 600 + 1),  1, 1, 1, 1, 1, 1, "%s   %d x %d",      pTexture->GetName(),       pTexture->GetWidth(), pTexture->GetHeight());
+				IRenderAuxText::WriteXY((int)(curX * 800 + 2), (int)((curY + tileH) * 600 + 1),  1, 1, 1, 1, 1, 1, "%s   %d x %d",      rtInfo.bWaterVolumeReflection ? WaterVolumeReflectionAlias : pTexture->GetName(), pTexture->GetWidth(), pTexture->GetHeight());
 			}
 		}
 

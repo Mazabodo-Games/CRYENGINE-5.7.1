@@ -510,6 +510,15 @@ pixout OceanOutofPS( v2fOutof IN )
 	col.xyz = col.xyz + max(0.0f, vf.xyz * thresholdTarget);
 #endif
 
+	// Code Modification - Ocean Underwater Fog Darkness: This pass is used when the
+	// viewer is inside the ocean volume, so apply the material-controlled darkening here
+	// instead of the surface shader where underwater fog is not rendered. Keep a minimum
+	// fog contribution at the high end so looking up through the surface does not collapse
+	// scene visibility into black.
+	const half minimumUnderwaterFogVisibility = 0.35h;
+	col.xyz *= lerp(1.0h, minimumUnderwaterFogVisibility, saturate(params.cUnderWaterInScatterConst.y));
+	// End of Code Modification - Ocean Underwater Fog Darkness
+
 	OUT.Color = float4( col * PS_HDR_RANGE_ADAPT_MAX, a );
 
 	return OUT;

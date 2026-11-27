@@ -63,6 +63,14 @@ struct SSvoPrimitivePasses
 
 	SGraphicsPipelineKey currentKey;
 
+	// Code Modification - Water Volume Planar SVOGI: History belongs to the camera that traced it.
+	Matrix44A reprojection = IDENTITY;
+	Matrix44A previousView = IDENTITY;
+	Matrix44A previousProjection = IDENTITY;
+	Matrix44A previousViewProjection = IDENTITY;
+	int reprojectionFrame = -1;
+	// End of Code Modification - Water Volume Planar SVOGI
+
 	SSvoPrimitivePasses(CGraphicsPipeline* pGraphicsPipeline);
 };
 
@@ -82,6 +90,11 @@ public:
 	static bool          IsActive();
 	void                 UpdateCompute(CRenderView* pRenderView);
 	void                 UpdateRender(CRenderView* pRenderView);
+	// Code Modification - Water Volume Planar SVOGI: Expose only the current reflected view's completed GI.
+	void                 UpdateWaterVolumePlanar(CRenderView* pRenderView);
+	CTexture*            GetWaterVolumePlanarDiffuse(const CRenderView* pRenderView) const;
+	CTexture*            GetWaterVolumePlanarSpecular(const CRenderView* pRenderView) const;
+	// End of Code Modification - Water Volume Planar SVOGI
 	int                  GetIntegratioMode() const;
 	int                  GetIntegratioMode(bool& bSpecTracingInUse) const;
 	bool                 GetUseLightProbes() const { return e_svoTI_SkyColorMultiplier >= 0; }
@@ -164,8 +177,6 @@ protected:
 	_smart_ptr<CTexture> m_pRT_SHAD_FIN_0, m_pRT_SHAD_FIN_1;
 	#endif
 
-	Matrix44A                   m_matReproj;
-	Matrix44A                   m_matViewProjPrev;
 	CShader*                    m_pShader;
 	_smart_ptr<CTexture>        m_pNoiseTex;
 	_smart_ptr<CTexture>        m_pCloudShadowTex;
@@ -214,6 +225,20 @@ protected:
 	PodArray<I3DEngine::SSvoNodeInfo> m_arrNodeInfo;
 
 	std::unique_ptr<SSvoPrimitivePasses> m_pPasses;
+
+	// Code Modification - Water Volume Planar SVOGI: The recursive pipeline must not overwrite main-view passes or history.
+	std::unique_ptr<SSvoPrimitivePasses> m_pWaterVolumePasses;
+	const CRenderView* m_pWaterVolumeOutputView = nullptr;
+	int m_waterVolumeOutputFrame = -1;
+	bool m_bWaterVolumeSpecularReady = false;
+	bool m_bWaterVolumeDiffuseReady = false;
+	bool m_bTracingWaterVolume = false;
+	_smart_ptr<CTexture> m_pWaterVolumeSunDepth;
+	_smart_ptr<CTexture> m_pWaterVolumeSunColor;
+	_smart_ptr<CTexture> m_pWaterVolumeSunNormals;
+	Matrix44A m_waterVolumeSunProjection = IDENTITY;
+	float m_waterVolumeSunRecpFar = 0.0f;
+	// End of Code Modification - Water Volume Planar SVOGI
 
 	// cvar values
 	#define INIT_ALL_SVO_CVARS                                      \

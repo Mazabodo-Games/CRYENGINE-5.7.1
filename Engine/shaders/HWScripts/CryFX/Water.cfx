@@ -8,7 +8,13 @@
 #include "ModificatorVT.cfi"
 #include "ShadeLib.cfi"
 #include "PostEffectsLib.cfi"
+// Code Modification - Ocean Sun Shadows: Same missing include as the water volume shader had.
+// WaterCommon.cfi declares GetShadowSamplingParams() returning SShadowSamplingParams, which is
+// defined here, so any permutation reaching the shadow path failed with "unrecognized
+// identifier" instead of compiling.
+#include "ShadowCommon.cfi"
 #include "WaterCommon.cfi"
+#include "Reflection.cfi"
 
 float Script : STANDARDSGLOBAL
 <
@@ -124,7 +130,7 @@ half ReflectionBumpScale
 <
   register = REG_PM_PARAM_2.x;
   string UIWidget = "slider";
-  string UIName = "Reflection bump scale";
+  string UIName = "Normals Reflection Flattening";
   float UIMin = 0.0;
   float UIMax = 1.0;
   float UIStep = 0.001;
@@ -234,6 +240,79 @@ half RipplesNormalsScale
   float UIStep = 0.001;
 > = 1.0;
 
+// Code Modification - Planar Reflection Safe Blur: This material control drives the
+// renderer-side safe blur for the ocean planar target. Non-zero values preserve a sharp
+// centre layer, extend softened copies only toward the safe side of the reflected plane,
+// and use reflection-local depth to stop sky and far-plane leakage. Slider 0 keeps the
+// original unfiltered target and skips every blur allocation and GPU pass. The renderer
+// reads this parameter by name from the ocean material, so declaring it here is what makes
+// the control reachable.
+// Code Modification - Ocean Color Blend Controls: Keep the waterline surface correction
+// separate from the underwater fog tint so artists can tune the ocean crossing mismatch
+// without changing reflection or Fresnel behavior.
+half OceanSurfaceColorBlend
+<
+  register = REG_PM_PARAM_5.x;
+  string UIHelp = "Blends above-water ocean surface color from absorbed fog color at 0 toward clearer refraction at 1";
+  string UIName = "Color Blend Surface";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 1.0;
+  float UIStep = 0.001;
+> = 0.35;
+half OceanUnderwaterFogDarkness
+<
+  register = REG_PM_PARAM_5.y;
+  string UIHelp = "Darkens only the underwater ocean fog pass; 0 keeps the original fog color and 1 keeps enough fog color to preserve visibility";
+  string UIName = "Underwater Fog Darkness";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 1.0;
+  float UIStep = 0.001;
+> = 0.0;
+// End of Code Modification - Ocean Color Blend Controls
+
+// Code Modification - Ocean Wave Reflection Flattening: Ocean FFT displacement and
+// material normal maps need independent reflection controls. This lets artists keep the
+// geometric waves while preventing them from bending cubemap or planar reflections.
+half WaveReflectionFlattening
+<
+  register = REG_PM_PARAM_5.z;
+  string UIHelp = "Controls how strongly ocean vertex waves distort reflections independently from material normal maps";
+  string UIName = "Wave Reflection Flattening";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 1.0;
+  float UIStep = 0.001;
+> = 0.0;
+// End of Code Modification - Ocean Wave Reflection Flattening
+
+// Code Modification - Ocean Subsurface Scattering Depth: Shape the normalized FFT crest
+// signal instead of using world-space height so one control remains stable across wave sizes.
+half SubSurfaceScatteringDepth
+<
+  register = REG_PM_PARAM_5.w;
+  string UIHelp = "Controls how far subsurface scattering spreads from strong crests down the sides of ocean waves";
+  string UIName = "SSS Crest Depth";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 1.0;
+  float UIStep = 0.001;
+> = 0.5;
+// End of Code Modification - Ocean Subsurface Scattering Depth
+
+half PlanarReflectionBlur
+<
+  register = REG_PM_PARAM_4.w;
+  string UIHelp = "Scales the one-sided planar reflection capture blur; 0 keeps the original unblurred fast path";
+  string UIName = "Planar Reflection Blur";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 8.0;
+  float UIStep = 0.001;
+> = 0.0;
+// End of Code Modification - Planar Reflection Safe Blur
+
 ////////////////////////////////////////////////////////////////
 
 TextureCube envCubeTex : register(t3) = TM_Env;
@@ -267,6 +346,9 @@ struct SWaterParams
 	float4   OceanParams1;
 
 	float4   cOceanFogColorDensity;
+	// Code Modification - Ocean SSR Fallback: x selects planar reflection and y enables local SSR when planar is unavailable.
+	float4   OceanReflectionModeParams;
+	// End of Code Modification - Ocean SSR Fallback
 };
 
 cbuffer CBWater : register(b0)
@@ -280,6 +362,7 @@ cbuffer CBWater : register(b0)
 		float4   OceanParams1;
 
 		float4   cOceanFogColorDensity;
+		float4   OceanReflectionModeParams;
 	} cbWater;
 };
 
@@ -291,6 +374,7 @@ SWaterParams GetWaterParams()
 	params.OceanParams0 = cbWater.OceanParams0;
 	params.OceanParams1 = cbWater.OceanParams1;
 	params.cOceanFogColorDensity = cbWater.cOceanFogColorDensity;
+	params.OceanReflectionModeParams = cbWater.OceanReflectionModeParams;
 
 	return params;
 }
@@ -864,8 +948,10 @@ v2f_hs WaterDS(HS_CONSTANT_DATA_OUTPUT IN,float3 BarycentricCoords : SV_DomainLo
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-half3 BumpGen( in v2f_hs IN, float2 vParalaxOffset )
+half3 BumpGen( in v2f_hs IN, float2 vParalaxOffset, out half3 materialNormal, out half3 vertexWaveNormal )
 {
+	materialNormal = half3(0.0h, 0.0h, 1.0h);
+	vertexWaveNormal = half3(0.0h, 0.0h, 1.0h);
 #if %_RT_SAMPLE3
 	return half3(0.0f, 0.0f, 0.0f);
 #else
@@ -891,8 +977,15 @@ half3 BumpGen( in v2f_hs IN, float2 vParalaxOffset )
 	bumpNormal.xy += cRipples * IN.ripplesTC.w;
 #endif
 
+	// Code Modification - Ocean Wave Reflection Flattening: Preserve the material slope
+	// before the FFT vertex normal is merged so reflection distortion can tune both sources
+	// independently without changing the normal used by refraction and surface lighting.
+	materialNormal = normalize(bumpNormal);
+	// End of Code Modification - Ocean Wave Reflection Flattening
+
 #if %WATER_TESSELLATION_DX11 && !%_RT_NO_TESSELLATION
-	bumpNormal.xyz = normalize(IN.vVertexNormal.xyz) * float3(2, 2, 1) + float3(bumpNormal.xy, 0);
+	vertexWaveNormal = normalize(IN.vVertexNormal.xyz);
+	bumpNormal.xyz = vertexWaveNormal * float3(2, 2, 1) + float3(bumpNormal.xy, 0);
 #else
 	#if !%_RT_QUALITY && %_RT_QUALITY1
 	//// ref normal
@@ -900,6 +993,7 @@ half3 BumpGen( in v2f_hs IN, float2 vParalaxOffset )
 	//float3 faceEdgeB = ddy(  IN.vPosWS );
 	//float3 vtxNormal = -normalize( cross(faceEdgeA, faceEdgeB));
 	
+	vertexWaveNormal = normalize(IN.vVertexNormal.xyz);
 	bumpNormal.xyz += IN.vVertexNormal.xyz;
 	#endif
 #endif
@@ -968,7 +1062,28 @@ float2 GetParalaxOffset(in v2f_hs IN, half3 vView)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SunSpecular(in v2f_hs IN, half fNdotL, half3 vNormal, half3 vView, inout half3 cSpecularAcc)
+// Code Modification - Ocean Sun Specular Shadows: Reuse the forward sun shadow cascades so ocean
+// highlights are attenuated by terrain and object occluders. The cascade filter itself lives in
+// WaterCommon.cfi so the ocean and the water volumes share one implementation.
+float GetOceanSunVisibility(float3 worldPos, half3 waterNormal, half fNdotE)
+{
+	ShadowSamplingContext samplingContext;
+	samplingContext.comparisonSampler = linearClampCompSState;
+	samplingContext.pointSamplerClamp = ssPointClamp;
+	samplingContext.pointSamplerWrap = ssPointWrap;
+	samplingContext.noiseTex = interleaveSampleTex;
+
+	ShadowCascades shadowCascades;
+	shadowCascades.shadowMap0 = shadowMapTex0;
+	shadowCascades.shadowMap1 = shadowMapTex1;
+	shadowCascades.shadowMap2 = shadowMapTex2;
+	shadowCascades.shadowMap3 = shadowMapTex3;
+
+	return WaterShadowDepthTest(GetShadowSamplingParams(), shadowCascades, samplingContext, worldPos, waterNormal, fNdotE);
+}
+// End of Code Modification - Ocean Sun Specular Shadows
+
+void SunSpecular(in v2f_hs IN, half fNdotL, half3 vNormal, half3 vView, half fSunShadow, inout half3 cSpecularAcc)
 {
 #if !%_RT_SAMPLE3
 	half3 R = reflect(-vView, vNormal);
@@ -984,6 +1099,11 @@ void SunSpecular(in v2f_hs IN, half fNdotL, half3 vNormal, half3 vView, inout ha
 	// Fake sun shadows: if sun oposing reflected surface normal, its darker - use this as hint for shadows (doens't work 100% but it's better than nothing)
 	//	- note: this assumption works only for realtime shadows
 	// cSunSpecular *= saturate(dot(cSpecularAcc.xyz, 0.333)*dot(cSpecularAcc.xyz, 0.333)); // squashes sun specular result with low SunColor value
+
+	// Code Modification - Ocean Sun Specular Shadows: Direct sun glitter must follow the same
+	// sun visibility as the water surface, otherwise it appears through occluders.
+	cSunSpecular *= fSunShadow;
+	// End of Code Modification - Ocean Sun Specular Shadows
 
 	// Add sun specular term
 	cSpecularAcc.xyz += cSunSpecular.xyz;
@@ -1022,7 +1142,17 @@ pixout WaterPS(v2f_hs IN)
 
 	// Generate normal map from 4 normal map layers + paralax
 	float2 vParalaxOffset = GetParalaxOffset( IN, vView );  
-	half3 vNormal = BumpGen( IN, vParalaxOffset);
+	half3 vMaterialNormal;
+	half3 vVertexWaveNormal;
+	half3 vNormal = BumpGen( IN, vParalaxOffset, vMaterialNormal, vVertexWaveNormal);
+
+	// Code Modification - Ocean Wave Reflection Flattening: Build a dedicated reflection
+	// normal from independently authored material and FFT-wave slopes. The original combined
+	// normal remains unchanged for refraction, Fresnel, foam, and analytical lighting.
+	const half2 reflectionMaterialSlope = vMaterialNormal.xy * saturate(ReflectionBumpScale);
+	const half2 reflectionWaveSlope = vVertexWaveNormal.xy * (2.0h * saturate(WaveReflectionFlattening));
+	const half3 vReflectionNormal = normalize(half3(reflectionMaterialSlope + reflectionWaveSlope, 1.0h));
+	// End of Code Modification - Ocean Wave Reflection Flattening
 
 	// Get ( fNdotE )*sign(vView.z) - we want internal reflections as well - 
 	half fNdotE =  (dot( vView.xyz, vNormal ) ) * IN.vView.w;
@@ -1044,13 +1174,58 @@ pixout WaterPS(v2f_hs IN)
 	fGloss *= clamp( 1 - length( IN.vView.xyz ) / 250, 0.5, 1 );
 
 #if %ENVIRONMENT_MAP
-	half3 lerpedNormal = lerp(half3(0,0,1), vNormal, ReflectionBumpScale);
+	half3 lerpedNormal = vReflectionNormal;
 	half3 R = reflect(-vView, lerpedNormal);
 	half4 cReflCM = GetEnvironmentCMap(envCubeTex, ssMaterialTrilinearClamp, R, fGloss);
 	half3 cSpecularAcc = DecodeHDRCubemap(cReflCM) * ReflectionScale;
 #else
-	half2 reflNewst = (IN.envTC.xy / IN.envTC.w) + vNormal.xy * ReflectionBumpScale;
-	half3 cSpecularAcc = oceanReflectionTex.Sample(ssMaterialTrilinearClamp, reflNewst.xy) / PS_HDR_RANGE_ADAPT_MAX;
+	// Code Modification - Ocean Planar Reflection Distortion: Scale only planar UV ripple distortion while preserving the physical normal used by SSR and cubemap fallbacks.
+	half2 reflNewst = (IN.envTC.xy / IN.envTC.w) + vReflectionNormal.xy * params.OceanReflectionModeParams.z;
+	// End of Code Modification - Ocean Planar Reflection Distortion
+	// Code Modification - Ocean SSR Fallback: Select the planar RT while enabled; otherwise ray trace from the ocean surface and fill missing screen coverage with the environment cubemap.
+	const half3 planarSpecularAcc = oceanReflectionTex.Sample(ssMaterialTrilinearClamp, reflNewst.xy) / PS_HDR_RANGE_ADAPT_MAX;
+	const half3 fallbackReflectionVector = reflect(-vView, vNormal);
+	const half4 fallbackReflectionSample = GetEnvironmentCMap(envCubeTex, ssMaterialTrilinearClamp, fallbackReflectionVector, fGloss);
+	const half3 cubemapFallbackAcc = DecodeHDRCubemap(fallbackReflectionSample);
+
+	SPerPassWaterParams perPassParams = GetPerPassWaterParams();
+	half4 oceanSsr = 0.0h;
+	[branch] if (perPassParams.ssrParams.x < 0.5f && perPassParams.ssrParams.y > 0.5f)
+	{
+		ReflParams oceanSsrParams = (ReflParams)0;
+		oceanSsrParams.ScreenTC = MapViewportToRaster(screenTC);
+		oceanSsrParams.ProjRatio = g_PS_ProjRatio.xy;
+		oceanSsrParams.JitterUV = IN.Position.xy;
+		oceanSsrParams.NearFarClipDist = CV_NearFarClipDist.xy;
+		oceanSsrParams.UnscaledMultiplier = float2(2.0f, 2.0f);
+		oceanSsrParams.MaxDistance = perPassParams.ssrParams.z;
+		oceanSsrParams.MaxSamples = perPassParams.ssrParams.w;
+		oceanSsrParams.ViewVec = normalize(IN.vPosWS.xyz - GetWorldViewPos());
+		oceanSsrParams.fDepth = IN.screenProj.w * CV_NearFarClipDist.w;
+		oceanSsrParams.vPositionWS = IN.vPosWS.xyz;
+		oceanSsrParams.maxLum = 10000.0f;
+		oceanSsrParams.NormalWorld = vNormal;
+		oceanSsrParams.Smoothness = fGloss;
+		oceanSsrParams.borderSize = float3(0.07f, 0.07f, 1.0f);
+		oceanSsrParams.bgMultiplier = 0.0f;
+		oceanSsrParams.limitMask = FRUSTUM_NOCLIP_LEFT | FRUSTUM_NOCLIP_RIGHT;
+		oceanSsrParams.Reproject = false;
+
+		const half4 localSsr = SSRRaytrace(
+			oceanSsrLinearDepthTex,
+			oceanSsrSceneNormalsTex,
+			oceanSsrSceneSpecularTex,
+			ssMaterialTrilinearClamp,
+			oceanSsrSceneColorTex,
+			ssMaterialTrilinearClamp,
+			oceanSsrParams);
+		oceanSsr.a = saturate(localSsr.a * oceanSsrParams.blendWeight);
+		oceanSsr.rgb = localSsr.rgb * oceanSsr.a / PS_HDR_RANGE_ADAPT_MAX;
+	}
+
+	const half3 fallbackSpecularAcc = oceanSsr.rgb + cubemapFallbackAcc * saturate(1.0h - oceanSsr.a);
+	half3 cSpecularAcc = lerp(fallbackSpecularAcc, planarSpecularAcc, saturate(perPassParams.ssrParams.x));
+	// End of Code Modification - Ocean SSR Fallback
 #endif
 
 
@@ -1093,6 +1268,7 @@ pixout WaterPS(v2f_hs IN)
 		half3 refractColor = DecodeHDRBuffer( GetTexture2D(refractionTex, ssMaterialTrilinearClamp, MapScreenTC(refrNewst + refrTC * fRefractionMask.x, CV_HPosScale.xy)) ).xyz;
 	#endif
 	refractColor /= PS_HDR_RANGE_ADAPT_MAX;
+	const half3 oceanSurfaceClearRefraction = refractColor;
 
 #if %_RT_FOG && %_RT_VOLUMETRIC_FOG
 	half3 fogColor = 0;
@@ -1112,13 +1288,23 @@ pixout WaterPS(v2f_hs IN)
 	float volumeDepth = max( fFogDepth  - dot( IN.vView.xyz, CV_CameraFrontVector.xyz ), 0 );
 	half waterVolumeFog = exp2( -params.cOceanFogColorDensity.w * volumeDepth / dot( vView.xyz, CV_CameraFrontVector.xyz ) );
 	refractColor =lerp(params.cOceanFogColorDensity.xyz, refractColor, saturate(waterVolumeFog) );
+	// Code Modification - Ocean Surface Color Blend: Let the material recover a clearer
+	// above-water surface color, similar to the water-volume color blend control, without
+	// changing underwater fog-volume shading.
+	refractColor = lerp(refractColor, oceanSurfaceClearRefraction, saturate(OceanSurfaceColorBlend) * saturate(IN.vView.w));
+	// End of Code Modification - Ocean Surface Color Blend
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////
 	// Get sun specular
 
 	half fNdotL = (dot(vNormal.xyz, CV_SunLightDir.xyz) );
+	// Code Modification - Ocean Sun Specular Shadows: Sampled once here and shared by the sun
+	// glitter, the surface shading and the foam, so each of those works on its own instead of
+	// depending on another permutation being enabled.
+	half fSunShadow = (half)GetOceanSunVisibility(IN.vPosWS.xyz, vNormal, saturate(fNdotE));
+	// End of Code Modification - Ocean Sun Specular Shadows
 #if %SUN_SHINE  
-	SunSpecular(IN, saturate(fNdotL), vNormal, vView, cSpecularAcc);
+	SunSpecular(IN, saturate(fNdotL), vNormal, vView, fSunShadow, cSpecularAcc);
 #endif
 
 	// important step - use gloss map to break reflection repetitive look
@@ -1136,7 +1322,6 @@ pixout WaterPS(v2f_hs IN)
 	half fA = softIntersect;
 	fA *= fCameraSoftIsec;
 
-	half fSunShadow = 1;
 
 	// Fake sun shadows: if sun oposing reflected surface normal, its darker - use this as hint for shadows (doens't work 100% but it's better than nothing)
 	//	- note: this assumption works only for realtime shadows
@@ -1147,7 +1332,16 @@ pixout WaterPS(v2f_hs IN)
 	const half3 surfaceSSSColor = MatDifColor.xyz * SubSurfaceScatteringScale;
 
 	half EdotL = saturate( dot( -CV_SunLightDir.xyz, vView ) );
-	float waveHeightFactor = IN.vPosWS.w * 0.5 + saturate(fNdotE) * (1 - saturate( vNormal.z ));
+	// Code Modification - Ocean Subsurface Scattering Depth: Shape the normalized crest signal
+	// instead of using world-space height, so the control stays stable across wave sizes. A
+	// depth of 0.5 produces exponent 1 and therefore preserves the previous result. Lower
+	// values isolate strong crests; higher values retain more energy down their sides.
+	const float rawWaveHeightFactor = IN.vPosWS.w * 0.5f + saturate(fNdotE) * (1.0f - saturate(vNormal.z));
+	const float crestShapeExponent = exp2(lerp(2.0f, -2.0f, saturate((float)SubSurfaceScatteringDepth)));
+	const float waveHeightFactor =
+		pow(saturate(rawWaveHeightFactor), crestShapeExponent) *
+		max(rawWaveHeightFactor, 1.0f);
+	// End of Code Modification - Ocean Subsurface Scattering Depth
 #if %ENVIRONMENT_MAP
 	refractColor += surfaceSSSColor * GetEnvironmentCMap( envCubeTex, ssMaterialTrilinearClamp, -vView.xyz, clamp( waveHeightFactor, 0.2, 0.7 ) ) * waveHeightFactor * fA;
 #endif

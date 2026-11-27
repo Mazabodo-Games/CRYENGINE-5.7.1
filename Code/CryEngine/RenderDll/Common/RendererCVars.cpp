@@ -463,6 +463,68 @@ int CRendererCVars::CV_r_waterreflections;
 AllocateConstIntCVar(CRendererCVars, CV_r_waterreflections_mgpu);
 AllocateConstIntCVar(CRendererCVars, CV_r_waterreflections_quality);
 AllocateConstIntCVar(CRendererCVars, CV_r_waterreflections_use_min_offset);
+// Code Modification - Complete Planar Reflection CVars: Storage for the dedicated reflection controls registered below.
+int CRendererCVars::CV_r_watervolumeplanarreflection;
+float CRendererCVars::CV_r_watervolumeplanarreflection_resolution_scale;
+int CRendererCVars::CV_r_watervolumeplanarreflection_quality;
+int CRendererCVars::CV_r_watervolumeplanarreflection_update_rate;
+int CRendererCVars::CV_r_watervolumeplanarreflection_update_rate_mode; // Code Modification - Planar Reflection Scheduling: Store the reuse mode.
+float CRendererCVars::CV_r_watervolumeplanarreflection_update_max_camera_distance;
+float CRendererCVars::CV_r_watervolumeplanarreflection_update_max_camera_angle;
+float CRendererCVars::CV_r_watervolumeplanarreflection_objects_max_distance;
+float CRendererCVars::CV_r_watervolumeplanarreflection_ripple_distortion;
+int CRendererCVars::CV_r_watervolumeplanarreflection_clip_plane;
+float CRendererCVars::CV_r_watervolumeplanarreflection_clip_plane_depth;
+float CRendererCVars::CV_r_watervolumeplanarreflection_camera_offset;
+int CRendererCVars::CV_r_watervolumeplanarreflection_svogi;
+int CRendererCVars::CV_r_watervolumeplanarreflection_svogi_update_rate;
+int CRendererCVars::CV_r_watervolumeplanarreflection_scene_probes;
+int CRendererCVars::CV_r_watervolumeplanarreflection_light_entities;
+int CRendererCVars::CV_r_watervolumeplanarreflection_ssdo;
+int CRendererCVars::CV_r_watervolumeplanarreflection_heightmapao;
+int CRendererCVars::CV_r_watervolumeplanarreflection_caustics;
+int CRendererCVars::CV_r_watervolumeplanarreflection_particles;
+int CRendererCVars::CV_r_watervolumeplanarreflection_volumetric_clouds;
+int CRendererCVars::CV_r_watervolumeplanarreflection_volumetric_fog;
+int CRendererCVars::CV_r_watervolumeplanarreflection_selection_mode;
+int CRendererCVars::CV_r_watervolumeplanarreflection_debug;
+float CRendererCVars::CV_r_watervolumeplanarreflection_fade_out_time;
+float CRendererCVars::CV_r_watervolumeplanarreflection_fade_in_time;
+float CRendererCVars::CV_r_watervolumeplanarreflection_pending_confirm_time;
+float CRendererCVars::CV_r_watervolumeplanarreflection_minimum_hold_time;
+float CRendererCVars::CV_r_watervolumeplanarreflection_winner_margin;
+int CRendererCVars::CV_r_oceanplanarreflection;
+float CRendererCVars::CV_r_oceanplanarreflection_resolution_scale;
+float CRendererCVars::CV_r_oceanplanarreflection_camera_offset;
+int CRendererCVars::CV_r_oceanplanarreflection_quality;
+int CRendererCVars::CV_r_oceanplanarreflection_update_rate;
+int CRendererCVars::CV_r_oceanplanarreflection_update_rate_mode; // Code Modification - Planar Reflection Scheduling: Store the reuse mode.
+float CRendererCVars::CV_r_oceanplanarreflection_update_max_camera_distance;
+float CRendererCVars::CV_r_oceanplanarreflection_update_max_camera_angle;
+float CRendererCVars::CV_r_oceanplanarreflection_objects_max_distance;
+float CRendererCVars::CV_r_oceanplanarreflection_ripple_distortion;
+int CRendererCVars::CV_r_oceanplanarreflection_debug;
+int CRendererCVars::CV_r_oceanplanarreflection_svogi;
+int CRendererCVars::CV_r_oceanplanarreflection_svogi_update_rate;
+int CRendererCVars::CV_r_oceanplanarreflection_scene_probes;
+int CRendererCVars::CV_r_oceanplanarreflection_light_entities;
+int CRendererCVars::CV_r_oceanplanarreflection_ssdo;
+int CRendererCVars::CV_r_oceanplanarreflection_heightmapao;
+int CRendererCVars::CV_r_oceanplanarreflection_caustics;
+int CRendererCVars::CV_r_oceanplanarreflection_particles;
+int CRendererCVars::CV_r_oceanplanarreflection_volumetric_clouds;
+int CRendererCVars::CV_r_oceanplanarreflection_volumetric_fog;
+int CRendererCVars::CV_r_oceanplanarreflection_shadows;
+int CRendererCVars::CV_r_oceanplanarreflection_clip_plane;
+float CRendererCVars::CV_r_oceanplanarreflection_clip_plane_depth;
+float CRendererCVars::CV_r_oceanplanarreflection_vegetation_view_dist_ratio;
+float CRendererCVars::CV_r_planarreflection_vegetation_view_dist_ratio;
+int CRendererCVars::CV_r_planarreflection_svogi_temporal_filtering;
+int CRendererCVars::CV_r_planarreflection_terrain_soft_depth;
+int CRendererCVars::CV_r_planarreflection_shadows;
+int CRendererCVars::CV_r_planarreflection_terrain_self_shadows;
+int CRendererCVars::CV_r_planarreflection_particles_multiview;
+// End of Code Modification - Complete Planar Reflection CVars
 float CRendererCVars::CV_r_waterreflections_min_visible_pixels_update;
 float CRendererCVars::CV_r_waterreflections_minvis_updatefactormul;
 float CRendererCVars::CV_r_waterreflections_minvis_updatedistancemul;
@@ -2487,6 +2549,108 @@ void CRendererCVars::InitCVars()
 	                    "Activates water reflections quality setting.\n"
 	                    "Usage: r_WaterReflectionsQuality [0/1/2/3]\n"
 	                    "Default is 0 (terrain only), 1 (terrain + particles), 2 (terrain + particles + brushes), 3 (everything)");
+
+	// Code Modification - Complete Planar Reflection CVars: Register every ocean and water-volume policy used by the 5.5 implementation.
+	REGISTER_CVAR3("r_WaterVolumePlanarReflection", CV_r_watervolumeplanarreflection, 0, VF_DUMPTODISK, "Enables dedicated water-volume planar reflections (0 off, 1 conservative, 2 extended).");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionResolutionScale", CV_r_watervolumeplanarreflection_resolution_scale, 0.5f, VF_DUMPTODISK, "Water-volume planar reflection viewport resolution scale.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionQuality", CV_r_watervolumeplanarreflection_quality, 2, VF_DUMPTODISK, "Water-volume planar reflection quality: 0 sky, 1 terrain, 2 complete scene.");
+	// Code Modification - Planar Reflection Scheduling: Keep the captured projection and ignore camera motion in stable mode.
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionUpdateRateMode", CV_r_watervolumeplanarreflection_update_rate_mode, 0, VF_DUMPTODISK,
+		"Selects the capture scheduling policy (0: camera-aware, 1: cadence-only stable reuse).");
+	// End of Code Modification - Planar Reflection Scheduling
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionUpdateRate", CV_r_watervolumeplanarreflection_update_rate, 1, VF_DUMPTODISK, "Water-volume planar reflection update rate.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionUpdateMaxCameraDistance", CV_r_watervolumeplanarreflection_update_max_camera_distance, 0.1f, VF_DUMPTODISK, "Camera movement threshold forcing a water-volume planar update.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionUpdateMaxCameraAngle", CV_r_watervolumeplanarreflection_update_max_camera_angle, 2.0f, VF_DUMPTODISK, "Camera rotation threshold forcing a water-volume planar update.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionObjectsMaxDistance", CV_r_watervolumeplanarreflection_objects_max_distance, 150.0f, VF_DUMPTODISK, "Maximum object distance in water-volume planar reflections; zero disables the limit.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionRippleDistortion", CV_r_watervolumeplanarreflection_ripple_distortion, 1.0f, VF_DUMPTODISK, "Water-volume planar reflection ripple distortion scale.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionClipPlane", CV_r_watervolumeplanarreflection_clip_plane, 1, VF_DUMPTODISK, "Water-volume planar reflection oblique clip-plane mode.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionClipPlaneDepth", CV_r_watervolumeplanarreflection_clip_plane_depth, 0.035f, VF_DUMPTODISK, "Water-volume planar reflection clip-plane depth bias.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionCameraOffset", CV_r_watervolumeplanarreflection_camera_offset, 0.0f, VF_DUMPTODISK, "Water-volume planar reflection camera offset scale.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionSVOGI", CV_r_watervolumeplanarreflection_svogi, 1, VF_DUMPTODISK, "SVOGI mode for water-volume planar reflections.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionSVOGIUpdateRate", CV_r_watervolumeplanarreflection_svogi_update_rate, 1, VF_DUMPTODISK, "SVOGI update rate for water-volume planar reflections.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionSceneProbes", CV_r_watervolumeplanarreflection_scene_probes, 1, VF_DUMPTODISK, "Enables scene probes in water-volume planar reflections.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionLightEntities", CV_r_watervolumeplanarreflection_light_entities, 1, VF_DUMPTODISK, "Enables light entities in water-volume planar reflections.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionSSDO", CV_r_watervolumeplanarreflection_ssdo, 1, VF_DUMPTODISK, "Enables SSDO in water-volume planar reflections.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionHeightMapAO", CV_r_watervolumeplanarreflection_heightmapao, 1, VF_DUMPTODISK, "Enables height-map AO in water-volume planar reflections.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionCaustics", CV_r_watervolumeplanarreflection_caustics, 1, VF_DUMPTODISK, "Enables caustics in water-volume planar reflections.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionParticles", CV_r_watervolumeplanarreflection_particles, 0, VF_DUMPTODISK, "Enables particles in water-volume planar reflections.");
+	// Code Modification - Water Volume Planar Clouds: Match the 5.5.2 default for active captures.
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionVolumetricClouds", CV_r_watervolumeplanarreflection_volumetric_clouds, 1, VF_DUMPTODISK, "Enables volumetric clouds in water-volume planar reflections.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionVolumetricFog", CV_r_watervolumeplanarreflection_volumetric_fog, 1, VF_DUMPTODISK, "Enables volumetric fog in water-volume planar reflections.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionSelectionMode", CV_r_watervolumeplanarreflection_selection_mode, 2, VF_DUMPTODISK, "Water-volume planar surface selection mode.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionDebug", CV_r_watervolumeplanarreflection_debug, 0, VF_DUMPTODISK, "Enables water-volume planar reflection diagnostics.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionFadeOutTime", CV_r_watervolumeplanarreflection_fade_out_time, 0.15f, VF_DUMPTODISK, "Water-volume planar winner fade-out time.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionFadeInTime", CV_r_watervolumeplanarreflection_fade_in_time, 0.15f, VF_DUMPTODISK, "Water-volume planar winner fade-in time.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionPendingConfirmTime", CV_r_watervolumeplanarreflection_pending_confirm_time, 0.035f, VF_DUMPTODISK, "Water-volume planar candidate confirmation time.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionMinimumHoldTime", CV_r_watervolumeplanarreflection_minimum_hold_time, 0.05f, VF_DUMPTODISK, "Water-volume planar winner minimum hold time.");
+	REGISTER_CVAR3("r_WaterVolumePlanarReflectionWinnerMargin", CV_r_watervolumeplanarreflection_winner_margin, 1.5f, VF_DUMPTODISK, "Water-volume planar winner switching margin.");
+	// Code Modification - Ocean Planar Reflection Console Controls: Preserve the complete 5.5 usage contract in console help so every runtime control documents its range and dependencies.
+	REGISTER_CVAR3("r_OceanPlanarReflection", CV_r_oceanplanarreflection, 1, VF_DUMPTODISK,
+	               "Master switch for the dedicated ocean planar reflection path.\nUsage: r_OceanPlanarReflection [0/1]\nDefault is 1.");
+	REGISTER_CVAR3("r_OceanPlanarReflectionResolutionScale", CV_r_oceanplanarreflection_resolution_scale, 0.5f, VF_DUMPTODISK,
+	               "Scales the target from the current viewport.\nUsage: r_OceanPlanarReflectionResolutionScale [0..1], legacy [2..4] accepted\n0.5 = half resolution, 1 or 4 = full resolution. Default is 0.5.");
+	REGISTER_CVAR3("r_OceanPlanarReflectionCameraOffset", CV_r_oceanplanarreflection_camera_offset, 0.0f, VF_DUMPTODISK,
+	               "Scales the legacy horizontal reflected-camera offset.\nUsage: r_OceanPlanarReflectionCameraOffset [0..2]\n0 = exact mirrored camera, 1 = legacy offset. Default is 0.");
+	REGISTER_CVAR3("r_OceanPlanarReflectionQuality", CV_r_oceanplanarreflection_quality, 2, VF_DUMPTODISK,
+	               "Selects submitted ocean reflection geometry.\nUsage: r_OceanPlanarReflectionQuality [0..2]\n0 = sky, 1 = detailed terrain, 2 = terrain plus objects/entities/decals. Default is 2.");
+	// Code Modification - Planar Reflection Scheduling: Keep the captured projection and ignore camera motion in stable mode.
+	REGISTER_CVAR3("r_OceanPlanarReflectionUpdateRateMode", CV_r_oceanplanarreflection_update_rate_mode, 0, VF_DUMPTODISK,
+		"Selects the capture scheduling policy (0: camera-aware, 1: cadence-only stable reuse).");
+	// End of Code Modification - Planar Reflection Scheduling
+	REGISTER_CVAR3("r_OceanPlanarReflectionUpdateRate", CV_r_oceanplanarreflection_update_rate, 1, VF_DUMPTODISK,
+	               "Limits ocean capture updates.\nUsage: r_OceanPlanarReflectionUpdateRate [1..120]\n1 = every frame, 2..9 = every N frames, 10..120 = updates per second. Default is 1.");
+	REGISTER_CVAR3("r_OceanPlanarReflectionUpdateMaxCameraDistance", CV_r_oceanplanarreflection_update_max_camera_distance, 0.1f, VF_DUMPTODISK,
+	               "Forces refresh after camera movement.\nUsage: r_OceanPlanarReflectionUpdateMaxCameraDistance [0..10]\n0 disables the override. Default is 0.1 meters.");
+	REGISTER_CVAR3("r_OceanPlanarReflectionUpdateMaxCameraAngle", CV_r_oceanplanarreflection_update_max_camera_angle, 2.0f, VF_DUMPTODISK,
+	               "Forces refresh after camera rotation.\nUsage: r_OceanPlanarReflectionUpdateMaxCameraAngle [0..45]\n0 disables the override. Default is 2 degrees.");
+	REGISTER_CVAR3("r_OceanPlanarReflectionObjectsMaxDistance", CV_r_oceanplanarreflection_objects_max_distance, 150.0f, VF_DUMPTODISK,
+	               "Sets absolute brush/entity/decal distance.\nUsage: r_OceanPlanarReflectionObjectsMaxDistance [0..]\n0 disables the limit. Default is 150 meters.");
+	REGISTER_CVAR3("r_OceanPlanarReflectionRippleDistortion", CV_r_oceanplanarreflection_ripple_distortion, 1.0f, VF_DUMPTODISK,
+	               "Scales ripple distortion of planar UVs.\nUsage: r_OceanPlanarReflectionRippleDistortion [0..4]\n0 = stable UVs, 1 = normal distortion. Default is 1.");
+	REGISTER_CVAR3("r_OceanPlanarReflectionDebug", CV_r_oceanplanarreflection_debug, 0, VF_DUMPTODISK,
+	               "Enables ocean planar diagnostics.\nUsage: r_OceanPlanarReflectionDebug [0/1]\nDefault is 0.");
+	REGISTER_CVAR3("r_OceanPlanarReflectionSVOGI", CV_r_oceanplanarreflection_svogi, 1, VF_DUMPTODISK,
+	               "Selects reflection-local SVOGI mode.\nUsage: r_OceanPlanarReflectionSVOGI [0..5]\n0 = off, 1 = full, 2..5 = progressively lower internal tracing resolution. Default is 1.");
+	REGISTER_CVAR3("r_OceanPlanarReflectionSVOGIUpdateRate", CV_r_oceanplanarreflection_svogi_update_rate, 1, VF_DUMPTODISK,
+	               "Limits reflection-local SVOGI refreshes.\nUsage: r_OceanPlanarReflectionSVOGIUpdateRate [1..]\nDefault is 1.");
+	REGISTER_CVAR3("r_OceanPlanarReflectionSceneProbes", CV_r_oceanplanarreflection_scene_probes, 1, VF_DUMPTODISK,
+	               "Enables scene probe entities.\nUsage: r_OceanPlanarReflectionSceneProbes [0/1]\nDefault is 1.");
+	REGISTER_CVAR3("r_OceanPlanarReflectionLightEntities", CV_r_oceanplanarreflection_light_entities, 1, VF_DUMPTODISK,
+	               "Enables point, projector, and area lights.\nUsage: r_OceanPlanarReflectionLightEntities [0/1]\nDefault is 1.");
+	REGISTER_CVAR3("r_OceanPlanarReflectionSSDO", CV_r_oceanplanarreflection_ssdo, 1, VF_DUMPTODISK,
+	               "Enables reflection-local SSDO. Requires r_ssdo > 0.\nUsage: r_OceanPlanarReflectionSSDO [0/1]\nDefault is 1.");
+	REGISTER_CVAR3("r_OceanPlanarReflectionHeightMapAO", CV_r_oceanplanarreflection_heightmapao, 1, VF_DUMPTODISK,
+	               "Enables reflection-local Height Map AO. Requires r_HeightMapAO, r_ssdo, and ocean SSDO.\nUsage: r_OceanPlanarReflectionHeightMapAO [0/1]\nDefault is 1.");
+	REGISTER_CVAR3("r_OceanPlanarReflectionCaustics", CV_r_oceanplanarreflection_caustics, 1, VF_DUMPTODISK,
+	               "Enables caustics in the reflected scene. Requires normal water caustics.\nUsage: r_OceanPlanarReflectionCaustics [0/1]\nDefault is 1.");
+	REGISTER_CVAR3("r_OceanPlanarReflectionParticles", CV_r_oceanplanarreflection_particles, 1, VF_DUMPTODISK,
+	               "Enables particle submission.\nUsage: r_OceanPlanarReflectionParticles [0/1]\nDefault is 1.");
+	REGISTER_CVAR3("r_OceanPlanarReflectionVolumetricClouds", CV_r_oceanplanarreflection_volumetric_clouds, 1, VF_DUMPTODISK,
+	               "Enables procedural volumetric clouds. Requires normal volumetric clouds.\nUsage: r_OceanPlanarReflectionVolumetricClouds [0/1]\nDefault is 1.");
+	REGISTER_CVAR3("r_OceanPlanarReflectionVolumetricFog", CV_r_oceanplanarreflection_volumetric_fog, 1, VF_DUMPTODISK,
+	               "Enables voxel volumetric fog. Requires normal volumetric fog.\nUsage: r_OceanPlanarReflectionVolumetricFog [0/1]\nDefault is 1.");
+	REGISTER_CVAR3("r_OceanPlanarReflectionShadows", CV_r_oceanplanarreflection_shadows, 1, VF_DUMPTODISK,
+	               "Enables reflected shadow passes together with r_PlanarReflectionShadows.\nUsage: r_OceanPlanarReflectionShadows [0/1]\nDefault is 1.");
+	REGISTER_CVAR3("r_OceanPlanarReflectionClipPlane", CV_r_oceanplanarreflection_clip_plane, 1, VF_DUMPTODISK,
+	               "Selects water-plane clipping.\nUsage: r_OceanPlanarReflectionClipPlane [0/1/2]\n0 = off, 1 = clipped depth, 2 = separate unclipped volumetric depth. Default is 1.");
+	REGISTER_CVAR3("r_OceanPlanarReflectionClipPlaneDepth", CV_r_oceanplanarreflection_clip_plane_depth, 0.035f, VF_DUMPTODISK,
+	               "Moves only the reflection clip plane below the ocean surface.\nUsage: r_OceanPlanarReflectionClipPlaneDepth [0..10] meters\nDefault is 0.035.");
+	REGISTER_CVAR3("r_OceanPlanarReflectionVegetationViewDistRatio", CV_r_oceanplanarreflection_vegetation_view_dist_ratio, 1.0f, VF_DUMPTODISK,
+	               "Scales reflected vegetation distance.\nUsage: r_OceanPlanarReflectionVegetationViewDistRatio [0..4]\n0 = engine recursive default, 1 = main-view distance. Default is 1.");
+	// End of Code Modification - Ocean Planar Reflection Console Controls
+	REGISTER_CVAR3("r_PlanarReflectionVegetationViewDistRatio", CV_r_planarreflection_vegetation_view_dist_ratio, 1.0f, VF_DUMPTODISK, "Water-volume planar reflection vegetation distance ratio.");
+	REGISTER_CVAR3("r_PlanarReflectionSVOGITemporalFiltering", CV_r_planarreflection_svogi_temporal_filtering, 1, VF_DUMPTODISK, "Enables temporal filtering for planar-reflection SVOGI.");
+	REGISTER_CVAR3("r_PlanarReflectionTerrainSoftDepth", CV_r_planarreflection_terrain_soft_depth, 1, VF_DUMPTODISK, "Enables terrain soft-depth behavior in planar reflections.");
+	// Code Modification - Planar Reflection Terrain Self Shadows: Keep terrain height rays enabled by default.
+	REGISTER_CVAR3("r_PlanarReflectionTerrainSelfShadows", CV_r_planarreflection_terrain_self_shadows, 1, VF_DUMPTODISK,
+		"Enables height-field self shadows on terrain in water-volume and ocean planar captures.");
+	// End of Code Modification - Planar Reflection Terrain Self Shadows
+	// Code Modification - Planar Reflection Particle Multi-View: Preserve shared particle data only for the opt-in multi-view path.
+	REGISTER_CVAR3("r_PlanarReflectionParticlesMultiView", CV_r_planarreflection_particles_multiview, 0, VF_DUMPTODISK,
+		"Preserve and remap shared dynamic particle data across planar reflection views.");
+	// End of Code Modification - Planar Reflection Particle Multi-View
+	REGISTER_CVAR3("r_PlanarReflectionShadows", CV_r_planarreflection_shadows, 1, VF_DUMPTODISK, "Enables shared planar-reflection shadow passes.");
+	// End of Code Modification - Complete Planar Reflection CVars
 
 	DefineConstIntCVar3("r_WaterReflectionsUseMinOffset", CV_r_waterreflections_use_min_offset, 1, VF_DUMPTODISK,
 	                    "Activates water reflections use min distance offset.");

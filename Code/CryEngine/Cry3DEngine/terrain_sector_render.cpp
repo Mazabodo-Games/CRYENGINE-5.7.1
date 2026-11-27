@@ -464,6 +464,15 @@ void CTerrainNode::DrawArray(const SRenderingPassInfo& passInfo)
 
 		pRenderMesh->SetCustomTexID(m_nTexSet.nTex0);
 
+		// Code Modification - Ocean Planar Reflection Terrain Texgen: The mesh stores level-zero texgen when built, but recursive views require the constants generated for their own camera and recursion level.
+		SetupTexturing(false, passInfo);
+		const int recursiveLevel = passInfo.GetRecursiveLevel();
+		if (!pRenderMesh->GetChunks().empty() && pRenderMesh->GetChunks()[0].pRE)
+		{
+			pRenderMesh->GetChunks()[0].pRE->m_CustomData = GetLeafData()->m_arrTexGen[recursiveLevel];
+		}
+		// End of Code Modification - Ocean Planar Reflection Terrain Texgen
+
 		pRenderMesh->AddRenderElements(GetTerrain()->m_pTerrainEf, pTerrainRenderObject, passInfo, EFSLIST_GENERAL, 1);
 	}
 

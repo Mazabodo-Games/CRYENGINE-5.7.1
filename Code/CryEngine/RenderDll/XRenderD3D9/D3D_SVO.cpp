@@ -101,6 +101,30 @@ void CSvoRenderer::UpdateCompute(CRenderView* pRenderView)
 
 	m_pRenderView = pRenderView;
 
+	// Code Modification - Water Volume Planar SVOGI Sun Injection: The reflected view
+	// runs before the main shadow pass and can lack a sun frustum of its own.
+	m_pWaterVolumeSunDepth = nullptr;
+	m_pWaterVolumeSunColor = nullptr;
+	m_pWaterVolumeSunNormals = nullptr;
+	if (!pRenderView->IsRecursive() && CRenderer::CV_r_watervolumeplanarreflection > 0 &&
+	    CRenderer::CV_r_watervolumeplanarreflection_svogi > 0)
+	{
+		if (const ShadowMapFrustum* pSun = GetRsmSunFrustum(pRenderView))
+		{
+			auto& pipeline = *pRenderView->GetGraphicsPipeline();
+			m_pWaterVolumeSunColor = GetRsmColorMap(pipeline, *pSun);
+			if (m_pWaterVolumeSunColor && CTexture::IsTextureExist(pSun->pDepthTex))
+			{
+				const auto setup = gcpRendD3D->ConfigShadowTexgen(pRenderView, pSun, 0);
+				m_pWaterVolumeSunDepth = pSun->pDepthTex;
+				m_pWaterVolumeSunNormals = GetRsmNormlMap(pipeline, *pSun);
+				m_waterVolumeSunProjection = setup.ShadowMat;
+				m_waterVolumeSunRecpFar = setup.RecpFarDist;
+			}
+		}
+	}
+	// End of Code Modification - Water Volume Planar SVOGI Sun Injection
+
 	m_arrNodesForUpdateIncr.Clear();
 	m_arrNodesForUpdateNear.Clear();
 
@@ -620,10 +644,10 @@ void CSvoRenderer::SetupCommonConstants(SSvoTargetsSet* pTS, T& rp, CTexture* pR
 	{
 		static CCryNameR paramName("SVO_ReprojectionMatrix");
 
-		static int nReprojFrameId = -1;
-		if ((pTS == &m_pPasses->m_tsDiff) && nReprojFrameId != pRenderView->GetFrameId())
+		if ((pTS == &m_pPasses->m_tsDiff) && m_pPasses->reprojectionFrame != pRenderView->GetFrameId())
 		{
-			nReprojFrameId = pRenderView->GetFrameId();
+			const bool bFirstView = m_pPasses->reprojectionFrame < 0;
+			m_pPasses->reprojectionFrame = pRenderView->GetFrameId();
 
 			const CCamera& cam = pRenderView->GetCamera(CCamera::eEye_Left);
 
@@ -638,13 +662,16 @@ void CSvoRenderer::SetupCommonConstants(SSvoTargetsSet* pTS, T& rp, CTexture* pR
 
 			Matrix44A matProj;
 			mathMatrixPerspectiveFov(&matProj, cam.GetFov(), cam.GetProjRatio(), cam.GetNearPlane(), cam.GetFarPlane());
-			static Matrix44A matPrevView = matView;
-			static Matrix44A matPrevProj = matProj;
-			rd->GetReprojectionMatrix(m_matReproj, matView, matProj, matPrevView, matPrevProj, cam.GetFarPlane());
-			matPrevView = matView;
-			matPrevProj = matProj;
+			if (bFirstView)
+			{
+				m_pPasses->previousView = matView;
+				m_pPasses->previousProjection = matProj;
+			}
+			rd->GetReprojectionMatrix(m_pPasses->reprojection, matView, matProj, m_pPasses->previousView, m_pPasses->previousProjection, cam.GetFarPlane());
+			m_pPasses->previousView = matView;
+			m_pPasses->previousProjection = matProj;
 		}
-		rp.SetConstantArray(paramName, (Vec4*)m_matReproj.GetData(), 3);
+		rp.SetConstantArray(paramName, (Vec4*)m_pPasses->reprojection.GetData(), 3);
 	}
 
 	{
@@ -657,7 +684,7 @@ void CSvoRenderer::SetupCommonConstants(SSvoTargetsSet* pTS, T& rp, CTexture* pR
 
 	{
 		static CCryNameR paramName("SVO_CamPos");
-		Vec4 vData(gEnv->pSystem->GetViewCamera().GetPosition(), 0);
+		Vec4 vData(m_bTracingWaterVolume ? pRenderView->GetCamera(CCamera::eEye_Left).GetPosition() : gEnv->pSystem->GetViewCamera().GetPosition(), 0);
 		rp.SetConstantArray(paramName, (Vec4*)&vData, 1);
 	}
 
@@ -670,7 +697,7 @@ void CSvoRenderer::SetupCommonConstants(SSvoTargetsSet* pTS, T& rp, CTexture* pR
 		mViewProj.Transpose();
 
 		rp.SetConstantArray(paramName, alias_cast<Vec4*>(&mViewProj), 4);
-		rp.SetConstantArray(paramNamePrev, alias_cast<Vec4*>(&m_matViewProjPrev), 4);
+		rp.SetConstantArray(paramNamePrev, alias_cast<Vec4*>(&m_pPasses->previousViewProjection), 4);
 	}
 
 	if (pRT)
@@ -678,7 +705,8 @@ void CSvoRenderer::SetupCommonConstants(SSvoTargetsSet* pTS, T& rp, CTexture* pR
 		std::shared_ptr<CGraphicsPipeline> pActivePipeline = pRenderView->GetGraphicsPipeline();
 
 		int nTargetSize = pRT->GetWidth() + pRT->GetHeight() + int(e_svoTI_SkyColorMultiplier > 0) + e_svoTI_Diffuse_Cache + e_svoTI_ShadowsFromSun;
-		bool bNoReprojection = (rp.nPrevTargetSize != nTargetSize) || (pActivePipeline->GetRenderFlags() & SHDF_CUBEMAPGEN) || (rd->GetActiveGPUCount() > 1);
+		const bool bSkipPlanarHistory = m_bTracingWaterVolume && CRenderer::CV_r_planarreflection_svogi_temporal_filtering == 0;
+		bool bNoReprojection = bSkipPlanarHistory || (rp.nPrevTargetSize != nTargetSize) || (pActivePipeline->GetRenderFlags() & SHDF_CUBEMAPGEN) || (rd->GetActiveGPUCount() > 1);
 		rp.nPrevTargetSize = nTargetSize;
 
 		static CCryNameR paramName("SVO_TargetResScale");
@@ -763,7 +791,9 @@ void CSvoRenderer::SetupCommonConstants(SSvoTargetsSet* pTS, T& rp, CTexture* pR
 	}
 
 	{
-		auto screenResolution = Vec2i(CRendererResources::s_renderWidth, CRendererResources::s_renderHeight);
+		const Vec2i screenResolution = m_bTracingWaterVolume
+			? Vec2i(RenderView()->GetRenderResolution())
+			: Vec2i(CRendererResources::s_renderWidth, CRendererResources::s_renderHeight);
 		static CCryNameR paramName("SVO_DepthTargetRes");
 		Vec4 vData((float)screenResolution.x, (float)screenResolution.y, 0, 0);
 		rp.SetConstantArray(paramName, (Vec4*)&vData, 1);
@@ -790,6 +820,44 @@ void CSvoRenderer::DrawPonts(PodArray<SVF_P3F_C4B_T2F>& arrVerts)
 	//gRenDev->DrawPrimitivesInternal(&strip, arrVerts.Count() / max(1, e_svoRender), eptPointList);
 }
 
+// Code Modification - Water Volume Planar SVOGI: Reuse the voxel scene, then trace the reflected GBuffer into independent screen-space targets.
+void CSvoRenderer::UpdateWaterVolumePlanar(CRenderView* pRenderView)
+{
+	m_pWaterVolumeOutputView = nullptr;
+	m_bWaterVolumeSpecularReady = false;
+	m_bWaterVolumeDiffuseReady = false;
+	if (!e_svoEnabled || !e_svoTI_Active || !e_svoTI_Apply || !e_svoRender ||
+	    !m_pShader || !m_texInfo.bSvoReady || m_texInfo.bSvoFreeze || !m_texInfo.pTexTree)
+		return;
+
+	auto pPipeline = pRenderView->GetGraphicsPipeline();
+	if (!m_pWaterVolumePasses || m_pWaterVolumePasses->currentKey != pPipeline->GetKey())
+		m_pWaterVolumePasses = stl::make_unique<SSvoPrimitivePasses>(pPipeline.get());
+
+	m_pPasses.swap(m_pWaterVolumePasses);
+	m_bTracingWaterVolume = true;
+	UpdateRender(pRenderView);
+	m_bTracingWaterVolume = false;
+	m_pPasses.swap(m_pWaterVolumePasses);
+
+	m_pWaterVolumeOutputView = pRenderView;
+	m_waterVolumeOutputFrame = pRenderView->GetFrameId();
+}
+
+CTexture* CSvoRenderer::GetWaterVolumePlanarDiffuse(const CRenderView* pRenderView) const
+{
+	if (!m_bWaterVolumeDiffuseReady || (pRenderView && (pRenderView != m_pWaterVolumeOutputView || pRenderView->GetFrameId() != m_waterVolumeOutputFrame)))
+		return nullptr;
+	return m_pWaterVolumePasses->m_tsDiff.pRT_FIN_OUT_0;
+}
+
+CTexture* CSvoRenderer::GetWaterVolumePlanarSpecular(const CRenderView* pRenderView) const
+{
+	return m_bWaterVolumeSpecularReady && GetWaterVolumePlanarDiffuse(pRenderView)
+		? m_pWaterVolumePasses->m_tsSpec.pRT_FIN_OUT_0.get() : nullptr;
+}
+// End of Code Modification - Water Volume Planar SVOGI
+
 void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 {
 	FUNCTION_PROFILER_RENDERER();
@@ -800,7 +868,7 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 		CRenderer::CV_r_shadersasynccompiling = 0;
 
 	#ifdef FEATURE_SVO_GI_ALLOW_HQ
-	if (e_svoEnabled && e_svoTI_Active && e_svoTI_Apply && m_texInfo.bSvoReady && e_svoTI_Troposphere_Active && m_pRT_AIR_MIN)
+	if (!m_bTracingWaterVolume && e_svoEnabled && e_svoTI_Active && e_svoTI_Apply && m_texInfo.bSvoReady && e_svoTI_Troposphere_Active && m_pRT_AIR_MIN)
 	{
 		PROFILE_LABEL_SCOPE("TI_GEN_AIR");
 
@@ -808,7 +876,7 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 			TropospherePass();
 	}
 
-	if (e_svoEnabled && e_svoTI_Active && e_svoTI_Apply && m_texInfo.bSvoReady && e_svoTI_ShadowsFromSun && m_pRT_SHAD_MIN_MAX)
+	if (!m_bTracingWaterVolume && e_svoEnabled && e_svoTI_Active && e_svoTI_Apply && m_texInfo.bSvoReady && e_svoTI_ShadowsFromSun && m_pRT_SHAD_MIN_MAX)
 	{
 		PROFILE_LABEL_SCOPE("TI_GEN_SHAD");
 
@@ -845,7 +913,7 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 
 		UpscalePass(&m_pPasses->m_tsDiff);
 	}
-	if (GetIntegratioMode() == 2 && e_svoTI_SpecularAmplifier && !e_svoTI_SpecularFromDiffuse)
+	if (GetIntegratioMode() == 2 && e_svoTI_SpecularAmplifier && (m_bTracingWaterVolume || !e_svoTI_SpecularFromDiffuse))
 	{
 		PROFILE_LABEL_SCOPE("TI_UPSCALE_SPEC");
 
@@ -855,8 +923,8 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 	const SRenderViewInfo& viewInfo = pRenderView->GetViewInfo(CCamera::eEye_Left);
 
 	{
-		m_matViewProjPrev = viewInfo.cameraProjMatrix;
-		m_matViewProjPrev.Transpose();
+		m_pPasses->previousViewProjection = viewInfo.cameraProjMatrix;
+		m_pPasses->previousViewProjection.Transpose();
 	}
 
 	if (gEnv->IsEditor())
@@ -1041,7 +1109,9 @@ void CSvoRenderer::SetupSvoTexturesForRead(I3DEngine::SSvoStaticTexInfo& texInfo
 
 void CSvoRenderer::CheckAllocateRT(bool bSpecPass)
 {
-	auto screenResolution = Vec2i(CRendererResources::s_renderWidth, CRendererResources::s_renderHeight);
+	const Vec2i screenResolution = m_bTracingWaterVolume
+			? Vec2i(RenderView()->GetRenderResolution())
+			: Vec2i(CRendererResources::s_renderWidth, CRendererResources::s_renderHeight);
 	int nWidth = screenResolution.x;
 	int nHeight = screenResolution.y;
 
@@ -1064,29 +1134,29 @@ void CSvoRenderer::CheckAllocateRT(bool bSpecPass)
 
 	if (!bSpecPass)
 	{
-		CheckCreateUpdateRT(tsDiff.pRT_ALD_0, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SVO_DIFF_ALD");
-		CheckCreateUpdateRT(tsDiff.pRT_ALD_1, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SV1_DIFF_ALD");
-		CheckCreateUpdateRT(tsDiff.pRT_RGB_0, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SVO_DIFF_RGB");
-		CheckCreateUpdateRT(tsDiff.pRT_RGB_1, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SV1_DIFF_RGB");
+		CheckCreateUpdateRT(tsDiff.pRT_ALD_0, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SVO_PLANAR_DIFF_ALD" : "SVO_DIFF_ALD");
+		CheckCreateUpdateRT(tsDiff.pRT_ALD_1, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SV1_PLANAR_DIFF_ALD" : "SV1_DIFF_ALD");
+		CheckCreateUpdateRT(tsDiff.pRT_RGB_0, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SVO_PLANAR_DIFF_RGB" : "SVO_DIFF_RGB");
+		CheckCreateUpdateRT(tsDiff.pRT_RGB_1, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SV1_PLANAR_DIFF_RGB" : "SV1_DIFF_RGB");
 	}
 	else
 	{
-		CheckCreateUpdateRT(tsSpec.pRT_ALD_0, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SVO_SPEC_ALD");
-		CheckCreateUpdateRT(tsSpec.pRT_ALD_1, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SV1_SPEC_ALD");
-		CheckCreateUpdateRT(tsSpec.pRT_RGB_0, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SVO_SPEC_RGB");
-		CheckCreateUpdateRT(tsSpec.pRT_RGB_1, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SV1_SPEC_RGB");
+		CheckCreateUpdateRT(tsSpec.pRT_ALD_0, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SVO_PLANAR_SPEC_ALD" : "SVO_SPEC_ALD");
+		CheckCreateUpdateRT(tsSpec.pRT_ALD_1, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SV1_PLANAR_SPEC_ALD" : "SV1_SPEC_ALD");
+		CheckCreateUpdateRT(tsSpec.pRT_RGB_0, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SVO_PLANAR_SPEC_RGB" : "SVO_SPEC_RGB");
+		CheckCreateUpdateRT(tsSpec.pRT_RGB_1, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SV1_PLANAR_SPEC_RGB" : "SV1_SPEC_RGB");
 	}
 
 	if (!bSpecPass)
 	{
 	#ifdef FEATURE_SVO_GI_ALLOW_HQ
-		if (e_svoTI_Troposphere_Active)
+		if (!m_bTracingWaterVolume && e_svoTI_Troposphere_Active)
 		{
 			CheckCreateUpdateRT(m_pRT_NID_0, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SVO_NID");
 			CheckCreateUpdateRT(m_pRT_AIR_MIN, nAirW, nAirH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SVO_AIR_MIN");
 			CheckCreateUpdateRT(m_pRT_AIR_MAX, nAirW, nAirH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SVO_AIR_MAX");
 		}
-		if (e_svoTI_ShadowsFromSun || e_svoTI_SpecularFromDiffuse)
+		if (!m_bTracingWaterVolume && e_svoTI_ShadowsFromSun || e_svoTI_SpecularFromDiffuse)
 		{
 			CheckCreateUpdateRT(m_pRT_SHAD_MIN_MAX, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SVO_SHAD_MIN_MAX");
 			CheckCreateUpdateRT(m_pRT_SHAD_FIN_0, nWidth, nHeight, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SVO_SHAD_FIN");
@@ -1094,31 +1164,31 @@ void CSvoRenderer::CheckAllocateRT(bool bSpecPass)
 		}
 	#endif
 
-		CheckCreateUpdateRT(tsDiff.pRT_RGB_DEM_MIN_0, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SVO_DIFF_FIN_RGB_MIN");
-		CheckCreateUpdateRT(tsDiff.pRT_ALD_DEM_MIN_0, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SVO_DIFF_FIN_ALD_MIN");
-		CheckCreateUpdateRT(tsDiff.pRT_RGB_DEM_MAX_0, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SVO_DIFF_FIN_RGB_MAX");
-		CheckCreateUpdateRT(tsDiff.pRT_ALD_DEM_MAX_0, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SVO_DIFF_FIN_ALD_MAX");
-		CheckCreateUpdateRT(tsDiff.pRT_RGB_DEM_MIN_1, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SV1_DIFF_FIN_RGB_MIN");
-		CheckCreateUpdateRT(tsDiff.pRT_ALD_DEM_MIN_1, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SV1_DIFF_FIN_ALD_MIN");
-		CheckCreateUpdateRT(tsDiff.pRT_RGB_DEM_MAX_1, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SV1_DIFF_FIN_RGB_MAX");
-		CheckCreateUpdateRT(tsDiff.pRT_ALD_DEM_MAX_1, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SV1_DIFF_FIN_ALD_MAX");
+		CheckCreateUpdateRT(tsDiff.pRT_RGB_DEM_MIN_0, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SVO_PLANAR_DIFF_FIN_RGB_MIN" : "SVO_DIFF_FIN_RGB_MIN");
+		CheckCreateUpdateRT(tsDiff.pRT_ALD_DEM_MIN_0, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SVO_PLANAR_DIFF_FIN_ALD_MIN" : "SVO_DIFF_FIN_ALD_MIN");
+		CheckCreateUpdateRT(tsDiff.pRT_RGB_DEM_MAX_0, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SVO_PLANAR_DIFF_FIN_RGB_MAX" : "SVO_DIFF_FIN_RGB_MAX");
+		CheckCreateUpdateRT(tsDiff.pRT_ALD_DEM_MAX_0, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SVO_PLANAR_DIFF_FIN_ALD_MAX" : "SVO_DIFF_FIN_ALD_MAX");
+		CheckCreateUpdateRT(tsDiff.pRT_RGB_DEM_MIN_1, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SV1_PLANAR_DIFF_FIN_RGB_MIN" : "SV1_DIFF_FIN_RGB_MIN");
+		CheckCreateUpdateRT(tsDiff.pRT_ALD_DEM_MIN_1, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SV1_PLANAR_DIFF_FIN_ALD_MIN" : "SV1_DIFF_FIN_ALD_MIN");
+		CheckCreateUpdateRT(tsDiff.pRT_RGB_DEM_MAX_1, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SV1_PLANAR_DIFF_FIN_RGB_MAX" : "SV1_DIFF_FIN_RGB_MAX");
+		CheckCreateUpdateRT(tsDiff.pRT_ALD_DEM_MAX_1, nInW, nInH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SV1_PLANAR_DIFF_FIN_ALD_MAX" : "SV1_DIFF_FIN_ALD_MAX");
 
-		CheckCreateUpdateRT(tsDiff.pRT_FIN_OUT_0, nWidth, nHeight, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SVO_FIN_DIFF_OUT");
-		CheckCreateUpdateRT(tsDiff.pRT_FIN_OUT_1, nWidth, nHeight, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SV1_FIN_DIFF_OUT");
+		CheckCreateUpdateRT(tsDiff.pRT_FIN_OUT_0, nWidth, nHeight, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SVO_PLANAR_FIN_DIFF_OUT" : "SVO_FIN_DIFF_OUT");
+		CheckCreateUpdateRT(tsDiff.pRT_FIN_OUT_1, nWidth, nHeight, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SV1_PLANAR_FIN_DIFF_OUT" : "SV1_FIN_DIFF_OUT");
 	}
 	else
 	{
-		CheckCreateUpdateRT(tsSpec.pRT_RGB_DEM_MIN_0, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SVO_SPEC_FIN_RGB_MIN");
-		CheckCreateUpdateRT(tsSpec.pRT_ALD_DEM_MIN_0, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SVO_SPEC_FIN_ALD_MIN");
-		CheckCreateUpdateRT(tsSpec.pRT_RGB_DEM_MAX_0, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SVO_SPEC_FIN_RGB_MAX");
-		CheckCreateUpdateRT(tsSpec.pRT_ALD_DEM_MAX_0, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SVO_SPEC_FIN_ALD_MAX");
-		CheckCreateUpdateRT(tsSpec.pRT_RGB_DEM_MIN_1, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SV1_SPEC_FIN_RGB_MIN");
-		CheckCreateUpdateRT(tsSpec.pRT_ALD_DEM_MIN_1, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SV1_SPEC_FIN_ALD_MIN");
-		CheckCreateUpdateRT(tsSpec.pRT_RGB_DEM_MAX_1, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SV1_SPEC_FIN_RGB_MAX");
-		CheckCreateUpdateRT(tsSpec.pRT_ALD_DEM_MAX_1, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SV1_SPEC_FIN_ALD_MAX");
+		CheckCreateUpdateRT(tsSpec.pRT_RGB_DEM_MIN_0, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SVO_PLANAR_SPEC_FIN_RGB_MIN" : "SVO_SPEC_FIN_RGB_MIN");
+		CheckCreateUpdateRT(tsSpec.pRT_ALD_DEM_MIN_0, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SVO_PLANAR_SPEC_FIN_ALD_MIN" : "SVO_SPEC_FIN_ALD_MIN");
+		CheckCreateUpdateRT(tsSpec.pRT_RGB_DEM_MAX_0, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SVO_PLANAR_SPEC_FIN_RGB_MAX" : "SVO_SPEC_FIN_RGB_MAX");
+		CheckCreateUpdateRT(tsSpec.pRT_ALD_DEM_MAX_0, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SVO_PLANAR_SPEC_FIN_ALD_MAX" : "SVO_SPEC_FIN_ALD_MAX");
+		CheckCreateUpdateRT(tsSpec.pRT_RGB_DEM_MIN_1, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SV1_PLANAR_SPEC_FIN_RGB_MIN" : "SV1_SPEC_FIN_RGB_MIN");
+		CheckCreateUpdateRT(tsSpec.pRT_ALD_DEM_MIN_1, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SV1_PLANAR_SPEC_FIN_ALD_MIN" : "SV1_SPEC_FIN_ALD_MIN");
+		CheckCreateUpdateRT(tsSpec.pRT_RGB_DEM_MAX_1, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SV1_PLANAR_SPEC_FIN_RGB_MAX" : "SV1_SPEC_FIN_RGB_MAX");
+		CheckCreateUpdateRT(tsSpec.pRT_ALD_DEM_MAX_1, specW, specH, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SV1_PLANAR_SPEC_FIN_ALD_MAX" : "SV1_SPEC_FIN_ALD_MAX");
 
-		CheckCreateUpdateRT(tsSpec.pRT_FIN_OUT_0, nWidth, nHeight, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SVO_FIN_SPEC_OUT");
-		CheckCreateUpdateRT(tsSpec.pRT_FIN_OUT_1, nWidth, nHeight, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SV1_FIN_SPEC_OUT");
+		CheckCreateUpdateRT(tsSpec.pRT_FIN_OUT_0, nWidth, nHeight, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SVO_PLANAR_FIN_SPEC_OUT" : "SVO_FIN_SPEC_OUT");
+		CheckCreateUpdateRT(tsSpec.pRT_FIN_OUT_1, nWidth, nHeight, eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, m_bTracingWaterVolume ? "SV1_PLANAR_FIN_SPEC_OUT" : "SV1_FIN_SPEC_OUT");
 	}
 
 	if (!bSpecPass)
@@ -1146,7 +1216,8 @@ void CSvoRenderer::CheckAllocateRT(bool bSpecPass)
 	if (!bSpecPass)
 	{
 	#ifdef FEATURE_SVO_GI_ALLOW_HQ
-		std::swap(m_pRT_SHAD_FIN_0, m_pRT_SHAD_FIN_1);
+		if (!m_bTracingWaterVolume)
+			std::swap(m_pRT_SHAD_FIN_0, m_pRT_SHAD_FIN_1);
 	#endif
 	}
 }
@@ -1623,10 +1694,10 @@ uint64 CSvoRenderer::GetRunTimeFlags(bool bDiffuseMode, bool bPixelShader)
 		rtFlags |= g_HWSR_MaskBit[HWSR_VOLUMETRIC_FOG];
 	#endif
 
-	if (e_svoTI_ShadowsFromSun && bDiffuseMode && bPixelShader)
+	if (!m_bTracingWaterVolume && e_svoTI_ShadowsFromSun && bDiffuseMode && bPixelShader)
 		rtFlags |= g_HWSR_MaskBit[HWSR_REVERSE_DEPTH];
 
-	if (e_svoTI_SpecularFromDiffuse && bDiffuseMode && bPixelShader)
+	if (!m_bTracingWaterVolume && e_svoTI_SpecularFromDiffuse && bDiffuseMode && bPixelShader)
 		rtFlags |= g_HWSR_MaskBit[HWSR_PROJECTION_MULTI_RES];
 
 	if (e_svoTI_ShadowsFromHeightmap && bPixelShader)
@@ -1731,12 +1802,12 @@ void CSvoRenderer::UpscalePass(SSvoTargetsSet* pTS)
 	rp.SetRenderTarget(0, pTS->pRT_FIN_OUT_0);
 
 	#ifdef FEATURE_SVO_GI_ALLOW_HQ
-	if (pTS == &m_pPasses->m_tsDiff && m_pRT_SHAD_FIN_0 && (e_svoTI_ShadowsFromSun || e_svoTI_SpecularFromDiffuse))
+	if (!m_bTracingWaterVolume && pTS == &m_pPasses->m_tsDiff && m_pRT_SHAD_FIN_0 && (e_svoTI_ShadowsFromSun || e_svoTI_SpecularFromDiffuse))
 		rp.SetRenderTarget(1, m_pRT_SHAD_FIN_0);
 	#endif
 
 	// compute specular form results of diffuse tracing
-	if (pTS == &m_pPasses->m_tsDiff && e_svoTI_SpecularFromDiffuse)
+	if (!m_bTracingWaterVolume && pTS == &m_pPasses->m_tsDiff && e_svoTI_SpecularFromDiffuse)
 		rp.SetRenderTarget(2, m_pPasses->m_tsSpec.pRT_FIN_OUT_0);
 
 	rp.SetRequireWorldPos(true);
@@ -1756,7 +1827,7 @@ void CSvoRenderer::UpscalePass(SSvoTargetsSet* pTS)
 		rp.SetTexture(15, m_pPasses->m_tsDiff.pRT_FIN_OUT_0);
 	}
 	#ifdef FEATURE_SVO_GI_ALLOW_HQ
-	else if (pTS == &m_pPasses->m_tsDiff && m_pRT_SHAD_MIN_MAX && e_svoTI_ShadowsFromSun)
+	else if (!m_bTracingWaterVolume && pTS == &m_pPasses->m_tsDiff && m_pRT_SHAD_MIN_MAX && e_svoTI_ShadowsFromSun)
 	{
 		rp.SetTexture(15, m_pRT_SHAD_MIN_MAX);
 	}
@@ -1767,7 +1838,7 @@ void CSvoRenderer::UpscalePass(SSvoTargetsSet* pTS)
 	}
 
 	#ifdef FEATURE_SVO_GI_ALLOW_HQ
-	if (pTS == &m_pPasses->m_tsDiff && m_pRT_SHAD_FIN_1 && e_svoTI_ShadowsFromSun)
+	if (!m_bTracingWaterVolume && pTS == &m_pPasses->m_tsDiff && m_pRT_SHAD_FIN_1 && e_svoTI_ShadowsFromSun)
 		rp.SetTexture(16, m_pRT_SHAD_FIN_1);
 	#endif
 
@@ -1779,7 +1850,16 @@ void CSvoRenderer::UpscalePass(SSvoTargetsSet* pTS)
 
 	SetupCommonConstants(pTS, rp, pTS->pRT_ALD_0);
 
-	rp.Execute();
+	const bool bExecuted = rp.Execute();
+	// Code Modification - Water Volume Planar SVOGI: Keep probes active while the GI shaders compile.
+	if (m_bTracingWaterVolume)
+	{
+		if (pTS == &m_pPasses->m_tsDiff)
+			m_bWaterVolumeDiffuseReady = bExecuted;
+		else
+			m_bWaterVolumeSpecularReady = bExecuted;
+	}
+	// End of Code Modification - Water Volume Planar SVOGI
 }
 
 template<class T>
@@ -1793,7 +1873,16 @@ void CSvoRenderer::SetupRsmSunTextures(T& rp)
 	CTexture* pRsmColorMap = CRendererResources::s_ptexBlack;
 	CTexture* pRsmNormalMap = CRendererResources::s_ptexBlack;
 
-	if (ShadowMapFrustum* pRsmFrustum = GetRsmSunFrustum(RenderView()))
+	// Code Modification - Water Volume Planar SVOGI Sun Injection: Use a matched depth,
+	// color and normal set from the main sun RSM if the recursive view has no RSM.
+	if (m_bTracingWaterVolume && m_pWaterVolumeSunDepth)
+	{
+		pRsmDepthMap = m_pWaterVolumeSunDepth;
+		pRsmColorMap = m_pWaterVolumeSunColor;
+		if (m_pWaterVolumeSunNormals)
+			pRsmNormalMap = m_pWaterVolumeSunNormals;
+	}
+	else if (ShadowMapFrustum* pRsmFrustum = GetRsmSunFrustum(RenderView()))
 	{
 		assert(!pRsmFrustum->bUseShadowsPool);
 
@@ -1806,6 +1895,7 @@ void CSvoRenderer::SetupRsmSunTextures(T& rp)
 			pRsmNormalMap = pNormalMap;
 	}
 
+	// End of Code Modification - Water Volume Planar SVOGI Sun Injection
 	rp.SetTexture(rsmDepthTexSlot, pRsmDepthMap);
 	rp.SetTexture(rsmColorTexSlot, pRsmColorMap);
 	rp.SetTexture(rsmNormlTexSlot, pRsmNormalMap);
@@ -1824,21 +1914,27 @@ void CSvoRenderer::SetupRsmSunConstants(T& rp)
 
 	const auto& viewInfo = RenderView()->GetViewInfo(CCamera::eEye_Left);
 
-	if (pRsmFrustum && GetRsmColorMap(*m_pRenderView->GetGraphicsPipeline().get(), *pRsmFrustum))
+	// Code Modification - Water Volume Planar SVOGI Sun Injection: Translate the
+	// world-space sun projection by the reflected camera origin used by cone tracing.
+	const bool bUseMainSun = m_bTracingWaterVolume && m_pWaterVolumeSunDepth;
+	if (bUseMainSun || (pRsmFrustum && GetRsmColorMap(*m_pRenderView->GetGraphicsPipeline(), *pRsmFrustum)))
 	{
-		CShadowUtils::SShadowsSetupInfo shadowsSetup = gcpRendD3D->ConfigShadowTexgen(RenderView(), pRsmFrustum, 0);
-
-		assert(!pRsmFrustum->bUseShadowsPool);
-
-		// set up shadow matrix
-		shadowMat = shadowsSetup.ShadowMat;
+		float recpFar = m_waterVolumeSunRecpFar;
+		shadowMat = m_waterVolumeSunProjection;
+		if (!bUseMainSun)
+		{
+			assert(!pRsmFrustum->bUseShadowsPool);
+			const auto setup = gcpRendD3D->ConfigShadowTexgen(RenderView(), pRsmFrustum, 0);
+			shadowMat = setup.ShadowMat;
+			recpFar = setup.RecpFarDist;
+		}
 		const Vec4 vEye(viewInfo.cameraOrigin, 0.f);
 		Vec4 vecTranslation(vEye.Dot((Vec4&)shadowMat.m00), vEye.Dot((Vec4&)shadowMat.m10), vEye.Dot((Vec4&)shadowMat.m20), vEye.Dot((Vec4&)shadowMat.m30));
 		shadowMat.m03 += vecTranslation.x;
 		shadowMat.m13 += vecTranslation.y;
 		shadowMat.m23 += vecTranslation.z;
 		shadowMat.m33 += vecTranslation.w;
-		(Vec4&)shadowMat.m20 *= shadowsSetup.RecpFarDist;
+		(Vec4&)shadowMat.m20 *= recpFar;
 		rp.SetConstantArray(lightProjParamName, alias_cast<Vec4*>(&shadowMat), 4);
 
 		Vec4 vData(gEnv->p3DEngine->GetSunColor(), e_svoTI_InjectionMultiplier);
@@ -1859,6 +1955,8 @@ ISvoRenderer* CD3D9Renderer::GetISvoRenderer()
 {
 	return CSvoRenderer::GetInstance(true);
 }
+
+// End of Code Modification - Water Volume Planar SVOGI Sun Injection
 
 template<class T>
 void CSvoRenderer::BindTiledLights(PodArray<I3DEngine::SLightTI>& lightsTI, T& rp)

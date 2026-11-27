@@ -53,6 +53,11 @@ cbuffer CBPerPassWater : register(b5)
 		float4x4 causticViewProjMatr;
 		float4   waterRippleLookup;
 		float4   ssrParams;
+		// Code Modification - Water Volume Planar Reflections: Capture coordinates belong to this main view.
+		float4x4 waterVolumePlanarViewProjection;
+		float4   waterVolumePlanarPlane;
+		float4   waterVolumePlanarParams;
+		// End of Code Modification - Water Volume Planar Reflections
 	} cbPerPassWater;
 
 	// fog parameters
@@ -296,6 +301,13 @@ Texture2D refractionTex  : register(t30) = TS_SceneTarget;
 Texture2D reflectionTex  : register(t31) = TS_WaterVolumeRefl;
 Texture2D linearDepthTex : register(t32) = TS_ZTarget;
 
+// Code Modification - Ocean SSR Fallback: These scene buffers drive a water-local ray march when the planar ocean RT is disabled.
+Texture2D oceanSsrLinearDepthTex : register(t38);
+Texture2D oceanSsrSceneNormalsTex : register(t39);
+Texture2D oceanSsrSceneSpecularTex : register(t41);
+Texture2D oceanSsrSceneColorTex : register(t42);
+// End of Code Modification - Ocean SSR Fallback
+
 // forward sun shadow
 Texture2D<float4> shadowMapTex0 : register(t33) = TS_Shadow0;
 Texture2D<float4> shadowMapTex1 : register(t34) = TS_Shadow2;
@@ -341,6 +353,112 @@ float wvGetSceneDepth(float2 screenTC)
 	float depth = linearDepthTex.Load(pixcoord).x;
 	return depth;
 }
+
+// Code Modification - Water Shadow Controls: Keep the expensive/adaptive water shadow filter local
+// to water shaders so shared forward shadow users, such as particles, keep their original setup.
+bool WaterShadowCascadeSample(Texture2D depthMap, ShadowSamplingContext samplingContext, SShadowSamplingParams params, float4 p, float2 randDirTC, float depthTestBias, float invShadowMapSize, out float fShadow, out float fCascadeBlend)
+{
+	fShadow = 1;
+	fCascadeBlend = 0;
+
+	p.xy /= p.w;
+	p.z -= depthTestBias;
+
+	if (p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1 && p.z <= 1)
+	{
+		const float edgeDistance = min(min(p.x, 1.0f - p.x), min(p.y, 1.0f - p.y));
+		fCascadeBlend = saturate(edgeDistance / 0.08f);
+
+		IrregularFilterKernel filterKernel;
+		filterKernel.taps = params.irreg_kernel_2d;
+		filterKernel.scale = GetKernelSize(params.fKernelRadius.xy);
+		filterKernel.noiseLookupPos = randDirTC * (filterKernel.scale.y * 15.h);
+		filterKernel.adaption = float4(0.02f, max(params.fKernelRadius.w, 0.0f) * 250.0f, 0.35f, 0.0f);
+
+		// Code Modification - Water Shadow Cascade Blend: Use the matching texel size for each
+		// cascade so blur does not jump between cascades with different shadow-map resolution.
+		irregular_filter(depthMap, invShadowMapSize.xx, samplingContext, filterKernel, p, fShadow, params.fKernelRadius.w > 0.0f);
+		// End of Code Modification - Water Shadow Cascade Blend
+		fShadow = pow(fShadow, 2);
+		return true;
+	}
+
+	return false;
+}
+
+float WaterShadowDepthTestAtPos(SShadowSamplingParams params, ShadowCascades shadowCascades, ShadowSamplingContext samplingContext, float3 worldPos)
+{
+	const uint nCascadeMask = GetForwardShadowsCascadeMask(params);
+	float fShadow = 1;
+
+	if (nCascadeMask != 0)
+	{
+		float4 p;
+		ShadowTexSpace(float4(worldPos, 1), params.TexGen0, params.fOneDivFarDist.x, p);
+		const float2 randDirTC = p.xy / p.w * 1000.0;
+
+		float fCascadeShadow = 1;
+		float fCascadeBlend = 0;
+		bool bAnyCascade = WaterShadowCascadeSample(shadowCascades.shadowMap0, samplingContext, params, p, randDirTC, params.fDepthTestBias.x, params.vInvShadowMapSize.x, fCascadeShadow, fCascadeBlend);
+		fShadow = bAnyCascade ? min(fShadow, fCascadeShadow) : fShadow;
+
+		[branch]
+		if (nCascadeMask & FORWARD_SHADOWS_CASCADE_1)
+		{
+			ShadowTexSpace(float4(worldPos, 1), params.TexGen1, params.fOneDivFarDist.y, p);
+			if (WaterShadowCascadeSample(shadowCascades.shadowMap1, samplingContext, params, p, randDirTC, params.fDepthTestBias.y, params.vInvShadowMapSize.y, fCascadeShadow, fCascadeBlend))
+			{
+				bAnyCascade = true;
+				fShadow = min(fShadow, fCascadeShadow);
+			}
+
+			[branch]
+			if (nCascadeMask & FORWARD_SHADOWS_CASCADE_2)
+			{
+				ShadowTexSpace(float4(worldPos, 1), params.TexGen2, params.fOneDivFarDist.z, p);
+				if (WaterShadowCascadeSample(shadowCascades.shadowMap2, samplingContext, params, p, randDirTC, params.fDepthTestBias.z, params.vInvShadowMapSize.z, fCascadeShadow, fCascadeBlend))
+				{
+					bAnyCascade = true;
+					fShadow = min(fShadow, fCascadeShadow);
+				}
+
+				[branch]
+				if (nCascadeMask & FORWARD_SHADOWS_CASCADE_3)
+				{
+					ShadowTexSpace(float4(worldPos, 1), params.TexGen3, params.fOneDivFarDist.w, p);
+					if (WaterShadowCascadeSample(shadowCascades.shadowMap3, samplingContext, params, p, randDirTC, params.fDepthTestBias.w, params.vInvShadowMapSize.w, fCascadeShadow, fCascadeBlend))
+					{
+						bAnyCascade = true;
+						fShadow = min(fShadow, fCascadeShadow);
+					}
+				}
+			}
+		}
+
+		fShadow = bAnyCascade ? fShadow : 1;
+	}
+
+	return fShadow;
+}
+
+float WaterShadowDepthTest(SShadowSamplingParams params, ShadowCascades shadowCascades, ShadowSamplingContext samplingContext, float3 worldPos, half3 waterNormal, half fNdotE)
+{
+	const float baseShadow = WaterShadowDepthTestAtPos(params, shadowCascades, samplingContext, worldPos);
+
+	// Code Modification - Water Shadow Normal Distortion: Distortion can break up a shadow edge,
+	// but it should never erase the stable caster shadow when the ripple offset misses it.
+	const float normalDistortion = max(params.CloudShadowParams.w, 0.0f);
+	[branch]
+	if (normalDistortion > 0.0f)
+	{
+		const float grazingScale = lerp(0.35f, 1.0f, saturate(1.0f - fNdotE));
+		const float3 distortedWorldPos = worldPos + float3(waterNormal.xy * normalDistortion * grazingScale, 0.0f);
+		return min(baseShadow, WaterShadowDepthTestAtPos(params, shadowCascades, samplingContext, distortedWorldPos));
+	}
+
+	return baseShadow;
+}
+// End of Code Modification - Water Shadow Controls
 
 float wvGetLinearDepthScaled(float2 screenTC)
 {

@@ -131,12 +131,40 @@ int GetNextTileLightIndex(uint lightMask, int startIndex)
 	return firstbitlow(lightMask & mask);
 }
 
+// Code Modification - Planar Reflection Scene Probes: Planar reflection RTs can
+// have a different resolution than the main viewport, so their local probe lighting
+// must not depend on the screen-space tiled mask generated for the main depth chain.
+int GetNextForwardLightIndex(const bool bUseLinearLightList, const uint lightCount, const uint bufferIdx, inout int lightIndex, inout uint maskIndex, inout uint curMask)
+{
+	if (bUseLinearLightList)
+	{
+		++lightIndex;
+		return lightIndex < min(lightCount, (uint)TILED_SHADING_MAX_NUM_LIGHTS) ? lightIndex : -1;
+	}
+
+	while (maskIndex < 8)
+	{
+		lightIndex = GetNextTileLightIndex(curMask, lightIndex);
+		if (lightIndex >= 0)
+			return lightIndex;
+
+		++maskIndex;
+		if (maskIndex < 8)
+			curMask = Fwd_TileLightMask[maskIndex + bufferIdx];
+	}
+
+	return -1;
+}
+// End of Code Modification - Planar Reflection Scene Probes
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 #if !TILED_DEFERRED_SHADING_TECHNIQUE
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void TiledForwardShading(in ForwardShadingAttribs attribs, inout float3 diffuseAcc, inout float3 specularAcc, SamplerState ssTrilinearClamp, SamplerComparisonState ssComparison,
-                         const bool shadowHighQualityFiltering, const bool applyProbes, const bool applyNonProbes, const bool bSkipSpecularProbes = false, const bool bOpaque = false)
+                         const bool shadowHighQualityFiltering, const bool applyProbes, const bool applyNonProbes, const bool bSkipSpecularProbes = false, const bool bOpaque = false,
+                         const float ssdoAmountAmbient = 1.0f, const float ssdoAmountReflection = 1.5f,
+                         const bool bUseLinearLightList = false, const uint linearLightCount = TILED_SHADING_MAX_NUM_LIGHTS)
 {
 	uint2 numTiles = ceil( CV_ScreenSize.xy / float2(TILED_SHADING_TILE_SIZE_X, TILED_SHADING_TILE_SIZE_Y) );
 	
@@ -157,33 +185,31 @@ void TiledForwardShading(in ForwardShadingAttribs attribs, inout float3 diffuseA
 	if (bOpaque)
 	{
 		float aoAmount = Fwd_RandomRotations[attribs.screenUV * CV_ScreenSize.xy].w;
-		float occlDiff = saturate(1 - aoAmount * 1.0);
-		occlSpec = saturate(1 - aoAmount * 1.5);
+		float occlDiff = saturate(1 - aoAmount * ssdoAmountAmbient);
+		occlSpec = saturate(1 - aoAmount * ssdoAmountReflection);
 		occlusion.x = occlDiff * occlDiff;
 		occlusion.y = DeriveSpecularOcclusion(NdotV, max(occlSpec * occlSpec, 0.3), attribs.smoothness);
 	}
 	
 	int lightIndex = -1;
 	uint maskIndex = 0;
-	uint curMask = Fwd_TileLightMask[bufferIdx];
-	
+	uint curMask = bUseLinearLightList ? 0 : Fwd_TileLightMask[bufferIdx];
+	lightIndex = GetNextForwardLightIndex(bUseLinearLightList, linearLightCount, bufferIdx, lightIndex, maskIndex, curMask);
+
 	[loop]
 	for (;;)
 	{
-		while (maskIndex < 8)
-		{
-			lightIndex = GetNextTileLightIndex(curMask, lightIndex);
-			if (lightIndex >= 0) break;
-			else curMask = Fwd_TileLightMask[++maskIndex + bufferIdx];
-		}
+		[branch]
+		if (lightIndex < 0)
+			break;
 
 		uint lightShadeInfoIdx = lightIndex + maskIndex * 32;
 		int lightType = Fwd_TiledLightsShadeInfo[lightShadeInfoIdx].lightType;
-		
+
 		[branch]
-		if (lightIndex < 0 || lightType > LIGHT_TYPE_AMBIENT_AREA)
+		if (lightType > LIGHT_TYPE_AMBIENT_AREA)
 			break;
-			
+
 		if (applyProbes)
 		{
 			const float clipVolumeWeight = 1;  // TODO
@@ -232,8 +258,10 @@ void TiledForwardShading(in ForwardShadingAttribs attribs, inout float3 diffuseA
 				}
 			}
 		}
+
+		lightIndex = GetNextForwardLightIndex(bUseLinearLightList, linearLightCount, bufferIdx, lightIndex, maskIndex, curMask);
 	}
-		
+
 #if FEATURE_SVO_GI
 	if (bOpaque)
 	{
@@ -310,7 +338,10 @@ void TiledForwardShading(in ForwardShadingAttribs attribs, inout float3 diffuseA
 					
 					bool bAllowHighQualityShadows = false;
 					
-					if (bOpaque)
+					// Code Modification - Planar Reflection Local-Light Shadows: A recursive linear list
+					// has no matching screen-space shadow mask, so each light samples its own shadow pool.
+					if (bOpaque && !bUseLinearLightList)
+					// End of Code Modification - Planar Reflection Local-Light Shadows
 					{
 						int3 sampleCoords = int3(attribs.screenUV * CV_ScreenSize.xy, Fwd_TiledLightsShadeInfo[lightShadeInfoIdx].shadowMaskIndex);
 						shadowOccl = 1 - Fwd_SunShadowMask[sampleCoords];
@@ -368,12 +399,7 @@ void TiledForwardShading(in ForwardShadingAttribs attribs, inout float3 diffuseA
             }
 		}
 		
-		while (maskIndex < 8)
-		{
-			lightIndex = GetNextTileLightIndex(curMask, lightIndex);
-			if (lightIndex >= 0) break;
-			else curMask = Fwd_TileLightMask[++maskIndex + bufferIdx];
-		}
+		lightIndex = GetNextForwardLightIndex(bUseLinearLightList, linearLightCount, bufferIdx, lightIndex, maskIndex, curMask);
 	}
 }
 

@@ -46,6 +46,11 @@ vert2fragZ Common_ZPassVS(app2vertGBuffer IN_common)
 	vPos += g_VS_WorldViewPos.xyz;
 #endif
 	
+	// Code Modification - Planar Reflection Clip Plane Depth: Camera-relative world position
+	// for the per-fragment water-plane rejection in the pixel shader.
+	OUT.worldPos = vPos.xyz - g_VS_WorldViewPos.xyz;
+	// End of Code Modification - Planar Reflection Clip Plane Depth
+
 	float3 worldTangentS = mul((const float3x3)vertPassPos.InstMatrix, vertPassPos.ObjToTangentSpace[0]);
 	float3 worldTangentT = mul((const float3x3)vertPassPos.InstMatrix, vertPassPos.ObjToTangentSpace[1]);
 	float3 worldTangentN = mul((const float3x3)vertPassPos.InstMatrix, vertPassPos.ObjToTangentSpace[2]);
@@ -226,7 +231,23 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
 #endif
 
 	pixout_gbuffer OUT = (pixout_gbuffer) 0;
-	
+
+	// Code Modification - Planar Reflection Geometry Clipping: Discard fragments on the far side
+	// of the reflecting water surface, in world space. The oblique projection only skews the near
+	// plane, so geometry crossing the water line keeps part of itself and still writes depth,
+	// normals and albedo into the reflection GBuffer. Voxel GI and ambient occlusion then trace
+	// from that GBuffer, which is why a clipped object could still shade the objects behind it.
+	// The plane is zero in every ordinary pass, so this is one uniform comparison elsewhere.
+	// Code Modification - Planar Reflection Clip Plane Depth: Reject fragments on the far side
+	// of the reflecting water surface in world space. The plane is zero for ordinary cameras,
+	// so main-view behaviour is unchanged and this costs one uniform comparison there.
+	if (dot(CP_PlanarReflectionClipPlane.xyz, CP_PlanarReflectionClipPlane.xyz) > 0.000001f)
+	{
+		clip(dot(CP_PlanarReflectionClipPlane.xyz, IN.worldPos + GetWorldViewPos()) - CP_PlanarReflectionClipPlane.w + 0.001f);
+	}
+	// End of Code Modification - Planar Reflection Clip Plane Depth
+	// End of Code Modification - Planar Reflection Geometry Clipping
+
 	////////////////////////////////////////////////////////////////////////////////////////////////
 	// Setup tangent to world basis
 

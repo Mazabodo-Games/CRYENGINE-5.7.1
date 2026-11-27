@@ -70,7 +70,16 @@ public:
 		ePerPassTexture_ShadowMap1            = 34,
 		ePerPassTexture_ShadowMap2            = 35,
 		ePerPassTexture_ShadowMap3            = 36,
+		// Code Modification - Ocean SSR Fallback: Bind current opaque-scene inputs so the ocean can ray trace from its own surface when planar rendering is disabled.
+		ePerPassTexture_OceanSsrLinearDepth   = 38,
+		ePerPassTexture_OceanSsrSceneNormals  = 39,
+		ePerPassTexture_OceanSsrSceneSpecular = 41,
+		ePerPassTexture_OceanSsrSceneColor    = 42,
+		// End of Code Modification - Ocean SSR Fallback
 
+		// Code Modification - Water Volume Planar Reflections: Keep the dedicated capture separate from legacy SSR.
+		ePerPassTexture_WaterVolumePlanar = 50, // Keep t43 available for the forward fog cubemap.
+		// End of Code Modification - Water Volume Planar Reflections
 		ePerPassTexture_Count
 	};
 	static_assert(int32(ePerPassTexture_PerlinNoiseMap) == int32(CSceneGBufferStage::ePerPassTexture_PerlinNoiseMap), "Per instance texture count must be same in water stage to ensure using same resource layout.");

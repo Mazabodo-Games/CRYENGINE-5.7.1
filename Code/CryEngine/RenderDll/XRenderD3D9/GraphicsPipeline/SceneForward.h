@@ -20,6 +20,17 @@ public:
 		Vec4 CloudShadingColorSky;
 	};
 
+	// Code Modification - Planar Reflection Forward Policy: Explicit per-view flags distinguish ocean and water-volume captures from unrelated secondary views and route their lighting CVars into shaders.
+	struct SPlanarReflectionParams
+	{
+		Vec4 Params;
+		Vec4 Params2;
+		Vec4 Params3;
+		Vec4 Params4;
+		Vec4 ClipPlane;
+	};
+	// End of Code Modification - Planar Reflection Forward Policy
+
 	enum EPerPassTexture
 	{
 		ePerPassTexture_PerlinNoiseMap   = CSceneGBufferStage::ePerPassTexture_PerlinNoiseMap,
@@ -39,7 +50,11 @@ public:
 		ePass_Forward          = 0,
 		ePass_ForwardPrepassed = 1,
 		ePass_ForwardRecursive = 2,
-		ePass_ForwardMobile    = 3,
+		// Code Modification - Ocean Planar Reflection Exclusive Fog: Stable PSO families let clip mode 1 use forward voxel fog while modes 0 and 2 reserve opaque receivers for fullscreen voxel fog.
+		ePass_ForwardRecursivePlanarVolumetric = 3,
+		ePass_ForwardRecursivePlanarVolumetricForward = 4,
+		// End of Code Modification - Ocean Planar Reflection Exclusive Fog
+		ePass_ForwardMobile    = 5,
 
 		ePass_Count
 	};
@@ -70,6 +85,11 @@ public:
 	void         ExecuteAfterPostProcessLDR();
 	void         ExecuteMobile();
 	void         ExecuteMinimum(CTexture* pColorTex, CTexture* pDepthTex);
+	// Code Modification - Ocean Planar Reflection Exclusive Fog: Opaque receivers must finish before fullscreen fog, while transparent geometry consumes the local voxel volume afterwards at its own depth.
+	void         ExecuteMinimumOpaque(CTexture* pColorTex, CTexture* pDepthTex, bool bPlanarVolumetricFog, bool bPlanarForwardVolumetricFog);
+	void         ExecuteMinimumTransparent(CTexture* pColorTex, CTexture* pDepthTex, bool bPlanarVolumetricFog, bool bPlanarForwardVolumetricFog);
+	CConstantBufferPtr GetPerPassConstantBuffer() const { return m_pPerPassCB; }
+	// End of Code Modification - Ocean Planar Reflection Exclusive Fog
 
 	bool IsTransparentLoResEnabled()      const { return CRendererCVars::CV_r_ParticlesHalfRes > 0; }
 	bool IsTransparentDepthFixupEnabled() const { return CRendererCVars::CV_r_TranspDepthFixup > 0; }

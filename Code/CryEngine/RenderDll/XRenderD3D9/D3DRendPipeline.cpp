@@ -613,6 +613,11 @@ void CD3D9Renderer::RT_RenderScene(CRenderView* pRenderView)
 		{
 			PROFILE_FRAME(WaitForParticleRendItems);
 			SyncComputeVerticesJobs();
+			// Code Modification - Planar Reflection Particle Multi-View: Preserve populated ranges before recursive unmap.
+			if (pRenderView->IsRecursive() && (pRenderView->GetShaderRenderingFlags() & SHDF_PLANAR_REFLECTION) &&
+			    CV_r_planarreflection_particles_multiview > 0)
+				GetParticleBufferSet().PreserveForRelock(GetRenderFrameID());
+			// End of Code Modification - Planar Reflection Particle Multi-View
 			UnLockParticleVideoMemory(GetRenderFrameID());
 		}
 
@@ -692,6 +697,17 @@ void CD3D9Renderer::SubmitRenderViewForRendering(int nFlags, const SRenderingPas
 			}
 		}
 	}
+
+	// Code Modification - Water Volume Planar Reflections: Capture on the main thread after the visible water list is ready.
+	pRenderView->m_waterVolumePlanarTarget = nullptr;
+	if (passInfo.IsGeneralPass() && (nFlags & SHDF_ALLOWPOSTPROCESS))
+	{
+		if (CV_r_watervolumeplanarreflection > 0)
+			SubmitWaterVolumePlanarReflection(passInfo);
+		else if (!m_waterVolumePlanarSchedules.empty())
+			m_waterVolumePlanarSchedules.clear();
+	}
+	// End of Code Modification - Water Volume Planar Reflections
 
 	// Setup stereo rendering context
 	const bool performStereoRendering = m_pStereoRenderer->IsStereoEnabled() && !passInfo.IsRecursivePass();

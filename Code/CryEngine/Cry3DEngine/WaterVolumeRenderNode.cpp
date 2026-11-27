@@ -7,6 +7,8 @@
 #include "TimeOfDay.h"
 #include <CryMath/Cry_Geo.h>
 #include <CryMath/Cry_GeoOverlap.h>
+#include <CryMath/Cry_GeoIntersect.h>
+#include <mutex>
 #include <CryThreading/IJobManager_JobDelegator.h>
 
 DECLARE_JOB("CWaterVolume_Render", TCWaterVolume_Render, CWaterVolumeRenderNode::Render_JobEntry);
@@ -28,6 +30,23 @@ inline static Vec3 MapVertexToFogPlane(const Vec3& v, const Plane& p)
 
 //////////////////////////////////////////////////////////////////////////
 // CWaterVolumeRenderNode implementation
+
+// Code Modification - Water Volume Planar Selection: Track node lifetime independently of octree registration.
+namespace
+{
+struct SLivePlanarWaterVolumes
+{
+	std::mutex lock;
+	std::vector<CWaterVolumeRenderNode*> nodes;
+};
+
+SLivePlanarWaterVolumes& GetLivePlanarWaterVolumes()
+{
+	static SLivePlanarWaterVolumes registry;
+	return registry;
+}
+}
+// End of Code Modification - Water Volume Planar Selection
 
 CWaterVolumeRenderNode::CWaterVolumeRenderNode()
 	: m_volumeType(IWaterVolumeRenderNode::eWVT_Unknown)
@@ -81,10 +100,22 @@ CWaterVolumeRenderNode::CWaterVolumeRenderNode()
 			m_pSurfaceRE[i]->m_pParams = &m_wvParams[i];
 		}
 	}
+	// Code Modification - Water Volume Planar Selection: Publish the volume only once the render elements exist.
+	auto& registry = GetLivePlanarWaterVolumes();
+	std::lock_guard<std::mutex> guard(registry.lock);
+	registry.nodes.push_back(this);
+	// End of Code Modification - Water Volume Planar Selection
 }
 
 CWaterVolumeRenderNode::~CWaterVolumeRenderNode()
 {
+	// Code Modification - Water Volume Planar Selection: Withdraw the volume before destroying its geometry.
+	{
+		auto& registry = GetLivePlanarWaterVolumes();
+		std::lock_guard<std::mutex> guard(registry.lock);
+		registry.nodes.erase(std::remove(registry.nodes.begin(), registry.nodes.end(), this), registry.nodes.end());
+	}
+	// End of Code Modification - Water Volume Planar Selection
 	GetInstCount(GetRenderNodeType())--;
 
 	Dephysicalize();
@@ -545,6 +576,115 @@ IPhysicalEntity* CWaterVolumeRenderNode::SetAndCreatePhysicsArea(const Vec3* pVe
 
 	return CreatePhysicsAreaFromSettings();
 }
+
+// Code Modification - Water Volume Planar Selection: Bound snapshot writes across count and copy calls.
+uint32 CWaterVolumeRenderNode::GetLiveWaterVolumeRenderNodes(IRenderNode** objects, uint32 capacity)
+{
+	auto& registry = GetLivePlanarWaterVolumes();
+	std::lock_guard<std::mutex> guard(registry.lock);
+	const uint32 count = static_cast<uint32>(registry.nodes.size());
+	if (!objects)
+		return count;
+
+	const uint32 copied = min(count, capacity);
+	for (uint32 i = 0; i < copied; ++i)
+		objects[i] = registry.nodes[i];
+	return copied;
+}
+// End of Code Modification - Water Volume Planar Selection
+
+bool CWaterVolumeRenderNode::GetWaterPlane(Plane& waterPlane) const
+{
+	// Code Modification - Water Volume Planar Reflections: Expose the current world
+	// water plane to the renderer so forced nearest-volume reflection selection does
+	// not depend on the water surface being visible in the main view render list.
+	if (m_volumeType == IWaterVolumeRenderNode::eWVT_Unknown)
+		return false;
+
+	waterPlane.n = m_fogPlane.n;
+	// The water-volume planar reflection renderer stores planes as dot(n, p) - d = 0.
+	// CryEngine Plane stores the same plane internally as dot(n, p) + d = 0, so expose
+	// the converted distance to keep recursive rendering and shader-side ownership tests
+	// on the same authored water surface.
+	waterPlane.d = -m_fogPlane.d;
+	return waterPlane.n.GetLengthSquared() > 1e-6f;
+	// End of Code Modification - Water Volume Planar Reflections
+}
+
+// Code Modification - Water Volume Planar Reflection Selection Stability: Keep sampled
+// visibility tied to the persistent WaterVolume mesh instead of EFSLIST_WATER, whose
+// submission can be absent for an individual frame under threaded rendering.
+bool CWaterVolumeRenderNode::GetWaterSurfaceBounds(AABB& waterSurfaceBounds) const
+{
+	if (m_waterSurfaceVertices.empty())
+		return false;
+
+	waterSurfaceBounds.Reset();
+	for (const SVF_P3F_C4B_T2F& vertex : m_waterSurfaceVertices)
+		waterSurfaceBounds.Add(m_parentEntityWorldTM.TransformPoint(vertex.xyz));
+
+	if (waterSurfaceBounds.IsReset())
+		return false;
+
+	waterSurfaceBounds.Expand(Vec3(0.05f));
+	return true;
+}
+
+bool CWaterVolumeRenderNode::IntersectWaterSurface(const Vec3& rayOrigin, const Vec3& rayDirection, Vec3& hitPosition, float& hitDistance) const
+{
+	if (m_waterSurfaceVertices.size() < 3 || rayDirection.GetLengthSquared() <= 1e-6f)
+		return false;
+
+	Ray ray;
+	ray.origin = rayOrigin;
+	ray.direction = rayDirection.GetNormalized();
+	bool foundHit = false;
+	float nearestHitDistanceSq = FLT_MAX;
+	Vec3 nearestHitPosition(ZERO);
+
+	const auto testTriangle = [this, &ray, &foundHit, &nearestHitDistanceSq, &nearestHitPosition](const uint16 index0, const uint16 index1, const uint16 index2)
+	{
+		if (index0 >= m_waterSurfaceVertices.size() || index1 >= m_waterSurfaceVertices.size() || index2 >= m_waterSurfaceVertices.size())
+			return;
+
+		const Vec3 v0 = m_parentEntityWorldTM.TransformPoint(m_waterSurfaceVertices[index0].xyz);
+		const Vec3 v1 = m_parentEntityWorldTM.TransformPoint(m_waterSurfaceVertices[index1].xyz);
+		const Vec3 v2 = m_parentEntityWorldTM.TransformPoint(m_waterSurfaceVertices[index2].xyz);
+		Vec3 candidateHitPosition(ZERO);
+		if (!Intersect::Ray_Triangle(ray, v0, v1, v2, candidateHitPosition) &&
+		    !Intersect::Ray_Triangle(ray, v0, v2, v1, candidateHitPosition))
+		{
+			return;
+		}
+
+		const float candidateDistanceSq = (candidateHitPosition - ray.origin).GetLengthSquared();
+		if (!foundHit || candidateDistanceSq < nearestHitDistanceSq)
+		{
+			foundHit = true;
+			nearestHitDistanceSq = candidateDistanceSq;
+			nearestHitPosition = candidateHitPosition;
+		}
+	};
+
+	if (m_waterSurfaceIndices.size() >= 3)
+	{
+		for (size_t index = 0; index + 2 < m_waterSurfaceIndices.size(); index += 3)
+			testTriangle(m_waterSurfaceIndices[index], m_waterSurfaceIndices[index + 1], m_waterSurfaceIndices[index + 2]);
+	}
+	else
+	{
+		for (size_t vertexIndex = 1; vertexIndex + 1 < m_waterSurfaceVertices.size(); ++vertexIndex)
+			testTriangle(0, static_cast<uint16>(vertexIndex), static_cast<uint16>(vertexIndex + 1));
+	}
+
+	if (!foundHit)
+		return false;
+
+	hitPosition = nearestHitPosition;
+	hitDistance = sqrt_tpl(nearestHitDistanceSq);
+	return true;
+}
+// End of Code Modification - Water Volume Planar Reflection Selection Stability
 
 const char* CWaterVolumeRenderNode::GetEntityClassName() const
 {

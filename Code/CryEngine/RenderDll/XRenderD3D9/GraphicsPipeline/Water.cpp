@@ -2,6 +2,8 @@
 
 #include "StdAfx.h"
 #include "Water.h"
+// Code Modification - Water Volume Reflection Debug: Publish the actual water color binding to the overlay.
+#include "DebugRenderTargets.h"
 
 #include "D3DPostProcess.h"
 #include "Common/ReverseDepth.h"
@@ -23,6 +25,11 @@ struct SPerPassWater
 	Matrix44 causticViewProjMatr;
 	Vec4     waterRippleLookup;
 	Vec4     ssrParams;
+	// Code Modification - Water Volume Planar Reflections: Match the water shader's per-view capture payload.
+	Matrix44 waterVolumePlanarViewProjection;
+	Vec4     waterVolumePlanarPlane;
+	Vec4     waterVolumePlanarParams;
+	// End of Code Modification - Water Volume Planar Reflections
 };
 
 // fog parameters
@@ -1183,6 +1190,31 @@ bool CWaterStage::UpdatePerPassResources(bool bOnInit, EPass passId)
 			resources.SetTexture(ePerPassTexture_SceneLinearDepth, m_graphicsPipelineResources.m_pTexLinearDepth, EDefaultResourceViews::Default, EShaderStage_Pixel);
 		}
 
+		// Code Modification - Water Volume Planar Reflections: Bind a fallback at initialization and when no visible volume was captured.
+		CTexture* waterVolumePlanarTarget = bOnInit ? nullptr : pRenderView->m_waterVolumePlanarTarget.get();
+		resources.SetTexture(ePerPassTexture_WaterVolumePlanar,
+			waterVolumePlanarTarget ? waterVolumePlanarTarget : CRendererResources::s_ptexBlack,
+			EDefaultResourceViews::Default, EShaderStage_Pixel);
+		// End of Code Modification - Water Volume Planar Reflections
+
+		// Code Modification - Water Volume Reflection Debug: Resolve SSR ping-pong while the current water view is available.
+		if (!bOnInit && passId == ePass_WaterSurface)
+		{
+			if (auto* debugStage = m_graphicsPipeline.GetStage<CDebugRenderTargetsStage>())
+			{
+				const auto* reflection = CTexture::IsTextureExist(waterVolumePlanarTarget) ? waterVolumePlanarTarget : pCurrWaterVolRefl;
+				debugStage->SetWaterVolumeReflection(reflection ? reflection->GetNameCRC() : CCryNameTSCRC(""));
+			}
+		}
+		// End of Code Modification - Water Volume Reflection Debug
+
+		// Code Modification - Ocean SSR Fallback: Use pre-water scene buffers instead of an SSR result whose ray direction belongs to opaque geometry below the ocean.
+		resources.SetTexture(ePerPassTexture_OceanSsrLinearDepth, m_graphicsPipelineResources.m_pTexLinearDepthScaled[0], EDefaultResourceViews::Default, EShaderStage_Pixel);
+		resources.SetTexture(ePerPassTexture_OceanSsrSceneNormals, m_graphicsPipelineResources.m_pTexSceneNormalsMap, EDefaultResourceViews::Default, EShaderStage_Pixel);
+		resources.SetTexture(ePerPassTexture_OceanSsrSceneSpecular, m_graphicsPipelineResources.m_pTexSceneSpecular, EDefaultResourceViews::Default, EShaderStage_Pixel);
+		resources.SetTexture(ePerPassTexture_OceanSsrSceneColor, m_graphicsPipelineResources.m_pTexSceneTarget, EDefaultResourceViews::Default, EShaderStage_Pixel);
+		// End of Code Modification - Ocean SSR Fallback
+
 		// forward shadow textures.
 		CShadowUtils::SShadowCascades cascades;
 		if (bOnInit)
@@ -1297,11 +1329,20 @@ void CWaterStage::UpdatePerPassResources(EPass passId)
 		cbWater.reprojectToPrev = GetCurrentViewInfo().GetReprojection();
 		cbWater.causticViewProjMatr = causticInfo.m_mCausticMatr;
 		cbWater.waterRippleLookup = pWaterRipplesStage->GetWaterRippleLookupParam();
+		// Code Modification - Ocean SSR Fallback: Publish live CVar state through the per-pass buffer because the compiled ocean per-draw buffer is not rebuilt when a console variable changes.
 		cbWater.ssrParams = Vec4(
-			false ? 2.0f : 1.0f,
-			false ? 2.0f : 1.0f,
+			(CRenderer::CV_r_oceanplanarreflection > 0) ? 1.0f : 0.0f,
+			CRenderer::CV_r_SSReflections > 0 ? 1.0f : 0.0f,
 			CRenderer::CV_r_SSReflDistance,
 			CRenderer::CV_r_SSReflSamples * 1.0f);
+		// End of Code Modification - Ocean SSR Fallback
+
+		// Code Modification - Water Volume Planar Reflections: Enable sampling only for a capture submitted for this view.
+		cbWater.waterVolumePlanarViewProjection = RenderView()->m_waterVolumePlanarViewProjection;
+		cbWater.waterVolumePlanarPlane = RenderView()->m_waterVolumePlanarPlane;
+		cbWater.waterVolumePlanarParams = Vec4(RenderView()->m_waterVolumePlanarTarget ? 1.0f : 0.0f,
+			clamp_tpl(CRenderer::CV_r_watervolumeplanarreflection_ripple_distortion, 0.0f, 4.0f), RenderView()->m_waterVolumePlanarBlend, 0);
+		// End of Code Modification - Water Volume Planar Reflections
 
 		// fog
 		auto& cbFog = cb->cbPerPassFog;

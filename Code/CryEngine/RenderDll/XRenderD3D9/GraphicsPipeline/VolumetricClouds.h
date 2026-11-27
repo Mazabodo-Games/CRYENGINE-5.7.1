@@ -27,7 +27,9 @@ public:
 	void Update() final;
 
 	void ExecuteShadowGen();
-	void Execute();
+	// Code Modification - Planar Reflection Cloud Target: Composite recursive clouds into the active environment texture instead of the pipeline HDR target.
+	void Execute(CTexture* pColorTargetOverride = nullptr);
+	// End of Code Modification - Planar Reflection Cloud Target
 
 private:
 	void  ExecuteVolumetricCloudShadowGen();

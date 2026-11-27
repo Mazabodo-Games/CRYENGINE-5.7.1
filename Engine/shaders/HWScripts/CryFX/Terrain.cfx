@@ -385,8 +385,10 @@ void GatherMaterialAttribs(in half3x3 mTangentToWS, in float2 baseTC, in float2 
 	#endif
 		}
 		
-		// Self shadowing
-		if (mdQuality == MICRO_DETAIL_QUALITY_POM || mdQuality == MICRO_DETAIL_QUALITY_OBM)
+		// Code Modification - Planar Reflection Terrain Self Shadows: Respect the reflected view's height-ray cost policy.
+		[branch]
+		if (CV_TerrainInfo.w < 0.5f && (mdQuality == MICRO_DETAIL_QUALITY_POM || mdQuality == MICRO_DETAIL_QUALITY_OBM))
+		// End of Code Modification - Planar Reflection Terrain Self Shadows
 		{
 			const float3 light = normalize(mul((float3x3)mTangentToWS, CV_SunLightDir.xyz) * pomAdjustRayForNonSquareTexres);
 			const float2 lightDelta = float2(light.x, light.y) * mdDisplacement;
@@ -535,6 +537,20 @@ pixout TerrainPS(vert2fragTerrain IN)
 
 	OUT.Color = half4(vColor.xyz, 1);
 
+	// Code Modification - Water Volume Planar Terrain Fog: The base terrain pass is separate
+	// from TerrainLayerPS, so clip mode 1 planar reflections need the same forward fog hook
+	// here, otherwise volumetric fog lands only on the detail layers and the terrain base in
+	// the reflection stays unfogged while everything around it is fogged.
+#if %_RT_SECONDARY_VIEW
+	if (cbPlanarReflection.Params2.w > 0.5f)
+	{
+		const float3 cameraToWorldPos = IN.worldPos.xyz;
+		const float3 worldPos = cameraToWorldPos + GetWorldViewPos();
+		Fwd_ApplyFog(worldPos, cameraToWorldPos, IN.WPos, OUT.Color.rgb);
+	}
+#endif
+	// End of Code Modification - Water Volume Planar Terrain Fog
+
 	return OUT;
 }
 
@@ -639,6 +655,17 @@ technique Layer
 
 pixout_gbuffer TerrainGBufferPS(vert2fragTerrain IN)
 {
+	// Code Modification - Planar Reflection Terrain Clipping: Terrain has its own GBuffer
+	// shader, so it needs the same world-plane cut as mesh GBuffer pixels. Without it the
+	// terrain below the reflection plane survives in depth and normals and keeps feeding GI,
+	// ambient occlusion and fog. The clip runs before encoding so the voxel GI receives a
+	// genuinely clipped input rather than black masked terrain.
+	if (dot(CP_PlanarReflectionClipPlane.xyz, CP_PlanarReflectionClipPlane.xyz) > 0.000001f)
+	{
+		clip(dot(CP_PlanarReflectionClipPlane.xyz, IN.worldPos.xyz + GetWorldViewPos()) - CP_PlanarReflectionClipPlane.w + 0.001f);
+	}
+	// End of Code Modification - Planar Reflection Terrain Clipping
+
 	MaterialAttribsCommon commonAttribs;
 	
 	// Base layer

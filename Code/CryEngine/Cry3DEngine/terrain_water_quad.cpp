@@ -24,6 +24,53 @@ namespace
 {
 static const float OCEAN_FOG_DENSITY_MINIMUM = 0.0001f;
 
+// Code Modification - Ocean Underwater Fog Darkness: The underwater fog is rendered by
+// WaterFogVolume.cfx rather than Water.cfx, so the ocean material parameter cannot reach that
+// pass through the regular surface-material constants. This helper bridges the
+// OceanUnderwaterFogDarkness material value to m_wvoParams.m_underwaterFogDarkness; the render
+// element then packs it into cUnderWaterInScatterConst.y for WaterFogVolume.cfx. Without this
+// bridge, the GPU fog pass would always receive the default darkness value.
+float GetOceanMaterialFloatParam(IMaterial* pMaterial, const char* szParamName, const float defaultValue)
+{
+	if (!pMaterial || !szParamName)
+	{
+		return defaultValue;
+	}
+
+	SShaderItem& shaderItem = pMaterial->GetShaderItem(0);
+	if (!shaderItem.m_pShaderResources)
+	{
+		return defaultValue;
+	}
+
+	DynArrayRef<SShaderParam>& shaderParams = shaderItem.m_pShaderResources->GetParameters();
+	for (int i = 0; i < shaderParams.size(); ++i)
+	{
+		const SShaderParam& shaderParam = shaderParams[i];
+		if (stricmp(shaderParam.m_Name, szParamName) != 0)
+		{
+			continue;
+		}
+
+		switch (shaderParam.m_Type)
+		{
+		case eType_HALF:
+		case eType_FLOAT:
+			return shaderParam.m_Value.m_Float;
+		case eType_SHORT:
+			return static_cast<float>(shaderParam.m_Value.m_Short);
+		case eType_INT:
+		case eType_TEXTURE_HANDLE:
+			return static_cast<float>(shaderParam.m_Value.m_Int);
+		default:
+			return defaultValue;
+		}
+	}
+
+	return defaultValue;
+}
+// End of Code Modification - Ocean Underwater Fog Darkness
+
 std::tuple<uint32, uint32> GenerateOceanSurfaceVertices(
   SVF_P3F_C4B_T2F* pDestVertices,
   vtx_idx* pDestIndices,
@@ -680,6 +727,12 @@ void COcean::RenderFog(const SRenderingPassInfo& passInfo)
 				m_wvoParams[fillThreadID].m_fogColor = m_p3DEngine->m_oceanFogColor;
 				m_wvoParams[fillThreadID].m_fogColorShallow = m_p3DEngine->m_oceanFogColorShallow;
 				m_wvoParams[fillThreadID].m_fogDensity = max(OCEAN_FOG_DENSITY_MINIMUM, m_p3DEngine->m_oceanFogDensity);
+				// Code Modification - Ocean Underwater Fog Darkness: Forward the ocean material
+				// slider through the ocean-specific fog parameters, since the underwater pass is
+				// rendered by WaterFogVolume.cfx instead of the surface shader.
+				m_wvoParams[fillThreadID].m_underwaterFogDarkness =
+					clamp_tpl(GetOceanMaterialFloatParam(m_pMaterial, "OceanUnderwaterFogDarkness", 0.0f), 0.0f, 1.0f);
+				// End of Code Modification - Ocean Underwater Fog Darkness
 
 				m_pWVRE[fillThreadID]->m_pOceanParams = &m_wvoParams[fillThreadID];
 			}

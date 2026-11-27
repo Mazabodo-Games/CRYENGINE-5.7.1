@@ -1067,6 +1067,12 @@ struct IWaterVolumeRenderNode : public IRenderNode
 	virtual void             SetRiverPhysicsArea(const Vec3* pVertices, unsigned int numVertices, bool keepSerializationParams = false) = 0;
 
 	virtual IPhysicalEntity* SetAndCreatePhysicsArea(const Vec3* pVertices, unsigned int numVertices) = 0;
+
+	// Code Modification - Water Volume Planar Selection: Expose the authored plane and mesh to the reflection selector.
+	virtual bool GetWaterPlane(Plane& waterPlane) const = 0;
+	virtual bool GetWaterSurfaceBounds(AABB& waterSurfaceBounds) const = 0;
+	virtual bool IntersectWaterSurface(const Vec3& rayOrigin, const Vec3& rayDirection, Vec3& hitPosition, float& hitDistance) const = 0;
+	// End of Code Modification - Water Volume Planar Selection
 	// </interfuscator:shuffle>
 };
 

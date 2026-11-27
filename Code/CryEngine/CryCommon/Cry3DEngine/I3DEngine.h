@@ -2340,6 +2340,10 @@ struct I3DEngine : public IProcess
 	//! \param szBinaryStream - decoded stream + size.
 	virtual IStatObj* LoadDesignerObject(int nVersion, const char* szBinaryStream, int size) = 0;
 
+	// Code Modification - Water Volume Planar Selection: Query live volumes even when their surface is not submitted to the main view.
+	virtual uint32 GetLiveWaterVolumeRenderNodes(IRenderNode** objects, uint32 capacity = 0) = 0;
+	// End of Code Modification - Water Volume Planar Selection
+
 	// </interfuscator:shuffle>
 };
 

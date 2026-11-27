@@ -57,7 +57,7 @@ public:
 	void                  Update() final;
 
 	void                  GenerateLightList();
-	void                  Execute();
+	void                  Execute(bool forceSeparateCulling = false);
 
 	static inline bool    IsSeparateVolumeListGen()
 	{

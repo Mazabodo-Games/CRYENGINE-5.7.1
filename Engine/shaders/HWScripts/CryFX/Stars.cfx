@@ -244,6 +244,12 @@ pixout SkyPassPS(vtxOut IN)
 	}
 #endif
 
+	// Code Modification - Ocean Planar Reflection Exclusive Fog: Only the explicit mode-1 voxel permutation owns sky fog here; the normal analytical branch remains excluded while volumetric fog is active.
+	#if %_RT_VOLUMETRIC_FOG
+		Fwd_ApplyFog(worldPos, cameraToWorldPos, IN.WPos, OUT.Color.xyz);
+	#endif
+	// End of Code Modification - Ocean Planar Reflection Exclusive Fog
+
 	return OUT;
 }
 

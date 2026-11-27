@@ -1398,7 +1398,7 @@ void CTiledLightVolumesStage::ExecuteVolumeListGen(uint32 dispatchSizeX, uint32 
 	m_passLightVolumes.Execute();
 }
 
-void CTiledLightVolumesStage::Execute()
+void CTiledLightVolumesStage::Execute(bool forceSeparateCulling)
 {
 	FUNCTION_PROFILER_RENDERER();
 	PROFILE_LABEL_SCOPE("TILED_LIGHT_VOLUMES");
@@ -1414,7 +1414,7 @@ void CTiledLightVolumesStage::Execute()
 	uint32 dispatchSizeX = gridWidth  / LightTileSizeX + (gridWidth  % LightTileSizeX > 0 ? 1 : 0);
 	uint32 dispatchSizeY = gridHeight / LightTileSizeY + (gridHeight % LightTileSizeY > 0 ? 1 : 0);
 
-	bool bSeparateCullingPass = IsSeparateVolumeListGen();
+	const bool bSeparateCullingPass = forceSeparateCulling || IsSeparateVolumeListGen();
 
 	if (bSeparateCullingPass)
 	{

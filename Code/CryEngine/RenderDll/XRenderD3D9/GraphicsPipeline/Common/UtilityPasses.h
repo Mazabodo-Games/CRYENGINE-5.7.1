@@ -318,6 +318,8 @@ public:
 	}
 	void           Execute(CTexture* pTex, int nAmount, float fScale, float fDistribution, bool bAlphaOnly);
 
+	void ExecutePlanarReflection(CTexture* pTex, CTexture* pDepthTex, float scale, const Vec2& direction, bool preserveUndilutedBase);
+
 	static EPassId GetPassId() { return EPassId::AnisotropicVerticalBlurPass; }
 
 	std::array<CFullscreenPass, 2> m_passBlurAnisotropicVertical;

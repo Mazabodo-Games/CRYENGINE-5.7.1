@@ -67,6 +67,12 @@ public:
 
 	void Execute();
 	void ExecuteMinimumZpass();
+	// Code Modification - Ocean Planar Reflection Depth Bridge: Mode 2 records a regular-projection depth field without replacing the clipped final reflection depth.
+	void ExecuteMinimumZpass(CTexture* pDepthTarget);
+	// End of Code Modification - Ocean Planar Reflection Depth Bridge
+	// Code Modification - Planar Reflection Mini GBuffer: Recursive planar pipelines need reflected depth and material attributes before SSDO, HMAO, volumetric fog, and forward lighting execute.
+	bool ExecutePlanarReflectionGBuffer();
+	// End of Code Modification - Planar Reflection Mini GBuffer
 	void ExecuteMicroGBuffer();
 	void ExecuteGBufferVisualization();
 
@@ -82,9 +88,19 @@ private:
 	void ExecuteSceneOpaque();
 	void ExecuteSceneOverlays();
 
+public:
+	// Code Modification - Planar Reflection Clip Plane Depth: Supplies the water-surface plane
+	// so the GBuffer and Z prepass can reject fragments the oblique projection only partly
+	// removes. An all-zero plane, or bEnable false, restores unclipped behaviour.
+	void SetPlanarReflectionClipPlane(const Vec4& plane, bool bEnable);
+
 private:
 	CDeviceResourceSetPtr    m_pPerPassResourceSet;
 	CDeviceResourceSetDesc   m_perPassResources;
+	CConstantBufferPtr       m_pPerPassConstantBuffer;
+	Vec4                     m_planarReflectionClipPlane = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
+	bool                     m_bPlanarReflectionClipPlane = false;
+	// End of Code Modification - Planar Reflection Clip Plane Depth
 	CDeviceResourceLayoutPtr m_pResourceLayout;
 
 	CSceneRenderPass         m_depthPrepass;

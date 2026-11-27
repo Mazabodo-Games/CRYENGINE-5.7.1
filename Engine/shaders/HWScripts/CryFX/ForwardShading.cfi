@@ -87,6 +87,17 @@ cbuffer CBPerPassForward : register(b5)
 	{
 		float4 IntegrationMode;
 	} cbSVOGI;
+
+	// Code Modification - Planar Reflection Forward Policy: This layout mirrors CSceneForwardStage::SPlanarReflectionParams and identifies only dedicated planar captures.
+	struct
+	{
+		float4 Params;
+		float4 Params2;
+		float4 Params3;
+		float4 Params4;
+		float4 ClipPlane;
+	} cbPlanarReflection;
+	// End of Code Modification - Planar Reflection Forward Policy
 };
 
 #include "TiledShading.cfi"
@@ -303,6 +314,22 @@ void Fwd_StandardOpaqueShading(in MaterialAttribsCommon commonAttribs, inout For
 	fwdAttribs.albedo = commonAttribs.Albedo;
 	fwdAttribs.smoothness = commonAttribs.Smoothness;
     fwdAttribs.areaAttribs = (AreaLightShadingAttribs) 0; // will be filled out by TiledForwardShading
+	// Code Modification - Planar Reflection Forward Policy: Secondary cubemaps keep legacy behavior; only explicitly tagged ocean/water-volume views use planar lighting controls.
+	const bool bPlanarReflectionView = cbPlanarReflection.Params.z > 0.5f;
+	// End of Code Modification - Planar Reflection Forward Policy
+	// Code Modification - Planar Reflection SSDO: The Sun path runs before tiled
+	// lighting, so sample the reflection-local SceneNormalsBent target explicitly.
+	// This makes terrain and opaque objects consume the same direct-light occlusion
+	// authored by r_ssdoAmountDirect while ambient/probe AO remains in tiled shading.
+	half planarReflectionDirectOcclusion = 1.0h;
+	if (bPlanarReflectionView && cbPlanarReflection.Params.y > 0.5f)
+	{
+		const float4 planarOcclusionData = Fwd_RandomRotations.SampleLevel(ssMaterialBilinearClamp, fwdAttribs.screenUV, 0);
+		const float3 planarBentDirection = planarOcclusionData.xyz * 2.0f - 1.0f;
+		planarReflectionDirectOcclusion = 1.0h - saturate(dot(CV_SunLightDir.xyz, planarBentDirection) * cbPlanarReflection.Params3.x);
+		planarReflectionDirectOcclusion *= planarReflectionDirectOcclusion;
+	}
+	// End of Code Modification - Planar Reflection SSDO
 	
 	// Sun shading
 	{
@@ -315,23 +342,120 @@ void Fwd_StandardOpaqueShading(in MaterialAttribsCommon commonAttribs, inout For
 		ForwardLightParams lightParams;
 		lightParams.type = LIGHT_TYPE_SUN;
 		lightParams.lightVec = CV_SunLightDir.xyz;
-		lightParams.illuminance = CV_SunColor.xyz * (1 - shadowMask);
-		Callback_ShadingDirect(fwdAttribs, lightParams, diffuseAcc, specularAcc);
+		lightParams.illuminance = CV_SunColor.xyz * (1 - shadowMask) * planarReflectionDirectOcclusion;
+		// Code Modification - Planar Reflection Sun Specular: Secondary reflected views must honor the environment Sun Specular Multiplier independently from diffuse illuminance.
+		half3 sunDiffuseAcc = 0.0h;
+		half3 sunSpecularAcc = 0.0h;
+		Callback_ShadingDirect(fwdAttribs, lightParams, sunDiffuseAcc, sunSpecularAcc);
+		diffuseAcc += sunDiffuseAcc;
+	#if %_RT_SECONDARY_VIEW
+		specularAcc += sunSpecularAcc * (bPlanarReflectionView ? CV_SunColor.w : 1.0f);
+	#else
+		specularAcc += sunSpecularAcc;
+	#endif
+		// End of Code Modification - Planar Reflection Sun Specular
   }
 	
 #if %_RT_SECONDARY_VIEW	
 	// Global environment probe
+	// Code Modification - Planar Reflection Scene Probes: Dedicated captures use actual tiled scene probes and never inject the unrelated fallback cubemap.
+	if (!bPlanarReflectionView)
 	{
 		diffuseAcc += Fwd_GlobalProbe.SampleLevel(ssMaterialTrilinear, fwdAttribs.normal, 8);
 		float3 viewVec = normalize(-fwdAttribs.worldPos);
 		float NdotV = saturate(dot(viewVec, fwdAttribs.normal));
 		specularAcc += GetEnvironmentCMap(Fwd_GlobalProbe, ssMaterialTrilinearClamp, reflect(-viewVec, fwdAttribs.normal), fwdAttribs.smoothness) * GetEnvmapFresnel(fwdAttribs.reflectance, fwdAttribs.smoothness, NdotV);
 	}
+	// End of Code Modification - Planar Reflection Scene Probes
 #endif
 	
+	// Code Modification - Planar Reflection Tiled Lighting: Scene probes, local Light Entities, and SSDO follow their independent runtime CVars in tagged captures.
+	const bool bApplyPlanarProbes = !bPlanarReflectionView || cbPlanarReflection.Params2.z > 0.5f;
+	const bool bApplyPlanarLights = !bPlanarReflectionView || cbPlanarReflection.Params4.y > 0.5f;
+	const bool bApplyPlanarSSDO = !bPlanarReflectionView || cbPlanarReflection.Params.y > 0.5f;
+	// Reflected objects walk the light list built for their own camera; the main view's tile mask has a different resolution.
+	const bool bUsePlanarLinearLightList = bPlanarReflectionView;
+	const uint planarLinearLightCount = (uint)max(cbPlanarReflection.Params4.z, 0.0f);
+#if FEATURE_SVO_GI
+	// Code Modification - Water Volume Planar SVOGI: Compose reflected irradiance
+	// after the direct light and probe paths, as in the 5.5 water-volume shader.
+	if (cbPlanarReflection.Params.x > 0.5f)
+	{
+		const float2 halfTexel = 0.5f / CV_ScreenSize.xy;
+		const float2 giUV = clamp(fwdAttribs.screenUV, halfTexel, 1.0f - halfTexel);
+		const float4 planarDiffuseGI = Fwd_GiDiffuseRT.SampleLevel(ssMaterialTrilinearClamp, giUV, 0);
+		const int giMode = (int)cbSVOGI.IntegrationMode.y;
+		const bool hasPlanarGI = giMode >= 0 && planarDiffuseGI.w > 0.000001f;
+		float3 probeDiffuse = 0.0f;
+		float3 probeSpecular = 0.0f;
+		float3 localDiffuse = 0.0f;
+		float3 localSpecular = 0.0f;
 #if %_RT_TILED_SHADING
-	TiledForwardShading(fwdAttribs, diffuseAcc, specularAcc, ssFwdBilinearWrap, ssFwdComparison, true, true, true, false, true);
+		// Code Modification - Planar Reflection Cubemap Specular: This view deliberately takes
+		// its specular from environment probes in EVERY GI integration mode, including mode 2.
+		//
+		// Mode 2 normally hands specular to the voxel pass, but no voxel specular is traced for
+		// the reflected camera: the GI targets that exist belong to the main view and carry its
+		// projection and resolution. Honouring mode 2 here therefore skipped the probe pass and
+		// left reflected objects with no specular source at all, which is what made them render
+		// black in the reflection while looking correct in the main view.
+		//
+		// If voxel reflections are ever wanted inside planar captures, do NOT simply restore the
+		// integration-mode condition below - that only brings the black result back. It needs a
+		// dedicated cone trace for the reflected camera writing its own GI targets at the capture
+		// resolution, and this branch should then choose between those targets and the probes.
+		// Diffuse is unaffected and still takes GI irradiance when it is available, so the
+		// diffuse-side GI controls keep working here.
+		if (bApplyPlanarProbes)
+		{
+			TiledForwardShading(fwdAttribs, probeDiffuse, probeSpecular,
+				ssFwdBilinearWrap, ssFwdComparison, true, true, false, false, false, 1.0f, 1.5f, bUsePlanarLinearLightList, planarLinearLightCount);
+		}
+		if (bApplyPlanarLights)
+		{
+			TiledForwardShading(fwdAttribs, localDiffuse, localSpecular,
+				ssFwdBilinearWrap, ssFwdComparison, true, false, true, false, false, 1.0f, 1.5f, bUsePlanarLinearLightList, planarLinearLightCount);
+		}
+
 #endif
+
+		if (hasPlanarGI && giMode == 0)
+			probeSpecular *= lerp(planarDiffuseGI.xyz, 1.0f, fwdAttribs.smoothness * GetLuminance(fwdAttribs.reflectance));
+
+		float3 indirectDiffuse = hasPlanarGI ? planarDiffuseGI.rgb : probeDiffuse;
+		if (bApplyPlanarSSDO)
+		{
+			const float4 ao = Fwd_RandomRotations.SampleLevel(ssMaterialBilinearClamp, giUV, 0);
+			const float diffuseOcclusion = saturate(1.0f - ao.a * cbPlanarReflection.Params.w);
+			indirectDiffuse *= diffuseOcclusion * diffuseOcclusion;
+		}
+
+		diffuseAcc += localDiffuse + indirectDiffuse;
+		specularAcc += localSpecular + probeSpecular;
+	}
+	else
+#endif
+	// End of Code Modification - Water Volume Planar SVOGI
+	{
+#if %_RT_TILED_SHADING
+		TiledForwardShading(
+			fwdAttribs,
+			diffuseAcc,
+			specularAcc,
+			ssFwdBilinearWrap,
+			ssFwdComparison,
+			true,
+			bApplyPlanarProbes,
+			bApplyPlanarLights,
+			false,
+			bApplyPlanarSSDO,
+			bPlanarReflectionView ? cbPlanarReflection.Params.w : 1.0f,
+			bPlanarReflectionView ? cbPlanarReflection.Params4.x : 1.5f,
+			bUsePlanarLinearLightList,
+			planarLinearLightCount);
+#endif
+	}
+	// End of Code Modification - Planar Reflection Tiled Lighting
 
 	// Apply albedo (using simple energy conservation between specular and diffuse)
 	diffuseAcc *= fwdAttribs.albedo * saturate(1 - GetLuminance(fwdAttribs.reflectance));

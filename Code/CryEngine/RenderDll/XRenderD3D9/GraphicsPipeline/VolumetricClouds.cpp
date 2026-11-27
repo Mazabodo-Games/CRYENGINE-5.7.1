@@ -451,38 +451,47 @@ void CVolumetricCloudsStage::Init()
 
 	const uint32 rtFlags = FT_NOMIPS | FT_USAGE_UNORDERED_ACCESS | FT_USAGE_RENDERTARGET;
 
+	// Code Modification - Volumetric Cloud Reflection Resources: Main and reflected views resize independently and must retain separate temporal histories and UAVs.
+	const auto createCloudTarget = [this](const char* baseName, ETEX_Type type, uint32 flags)
+	{
+		const std::string name = baseName + m_graphicsPipeline.GetUniqueIdentifierName();
+		return CTexture::GetOrCreateTextureObject(name.c_str(), 0, 0, 0, type, flags, eTF_Unknown);
+	};
+
 	for (int e = 0; e < MaxEyeNum; ++e)
 	{
 		for (int i = 0; i < 2; ++i)
 		{
 			CRY_ASSERT(m_pDownscaledMaxTex[e][i] == nullptr);
-			m_pDownscaledMaxTex[e][i] = CTexture::GetOrCreateTextureObject(tname[e][i], 0, 0, 0, eTT_2D, rtFlags, eTF_Unknown);
+			m_pDownscaledMaxTex[e][i] = createCloudTarget(tname[e][i], eTT_2D, rtFlags);
 
 			CRY_ASSERT(m_pDownscaledMinTex[e][i] == nullptr);
-			m_pDownscaledMinTex[e][i] = CTexture::GetOrCreateTextureObject(tnameMin[e][i], 0, 0, 0, eTT_2D, rtFlags, eTF_Unknown);
+			m_pDownscaledMinTex[e][i] = createCloudTarget(tnameMin[e][i], eTT_2D, rtFlags);
 		}
 
 		CRY_ASSERT(m_pScaledPrevDepthTex[e] == nullptr);
-		m_pScaledPrevDepthTex[e] = CTexture::GetOrCreateTextureObject(tnamePrevDepth[e], 0, 0, 0, eTT_2D, m_graphicsPipelineResources.m_pTexLinearDepthScaled[0]->GetFlags(), eTF_Unknown);
+		m_pScaledPrevDepthTex[e] = createCloudTarget(tnamePrevDepth[e], eTT_2D, m_graphicsPipelineResources.m_pTexLinearDepthScaled[0]->GetFlags());
 	}
 
 	CRY_ASSERT(m_pCloudDepthTex == nullptr);
-	m_pCloudDepthTex = CTexture::GetOrCreateTextureObject("$VolCloudDepthScaled", 0, 0, 0, eTT_2D, rtFlags, eTF_Unknown);
+	m_pCloudDepthTex = createCloudTarget("$VolCloudDepthScaled", eTT_2D, rtFlags);
 
 	CRY_ASSERT(m_pDownscaledMaxTempTex == nullptr);
-	m_pDownscaledMaxTempTex = CTexture::GetOrCreateTextureObject("$VolCloudMaxTmp", 0, 0, 0, eTT_2D, rtFlags, eTF_Unknown);
+	m_pDownscaledMaxTempTex = createCloudTarget("$VolCloudMaxTmp", eTT_2D, rtFlags);
 
 	CRY_ASSERT(m_pDownscaledMinTempTex == nullptr);
-	m_pDownscaledMinTempTex = CTexture::GetOrCreateTextureObject("$VolCloudMinTmp", 0, 0, 0, eTT_2D, rtFlags, eTF_Unknown);
+	m_pDownscaledMinTempTex = createCloudTarget("$VolCloudMinTmp", eTT_2D, rtFlags);
 
 	CRY_ASSERT(m_pDownscaledLeftEyeTex == nullptr);
-	m_pDownscaledLeftEyeTex = CTexture::GetOrCreateTextureObject("$VolCloudLeftEye", 0, 0, 0, eTT_2D, rtFlags, eTF_Unknown);
+	m_pDownscaledLeftEyeTex = createCloudTarget("$VolCloudLeftEye", eTT_2D, rtFlags);
 
 	CRY_ASSERT(m_pCloudDensityTex == nullptr);
-	m_pCloudDensityTex = CTexture::GetOrCreateTextureObject("$VolCloudDensityTmp", 0, 0, 0, eTT_3D, rtFlags, eTF_Unknown);
+	m_pCloudDensityTex = createCloudTarget("$VolCloudDensityTmp", eTT_3D, rtFlags);
 
 	CRY_ASSERT(m_pCloudShadowTex == nullptr);
-	m_pCloudShadowTex = CTexture::GetOrCreateTextureObject("$VolCloudShadowTmp", 0, 0, 0, eTT_3D, rtFlags, eTF_Unknown);
+	m_pCloudShadowTex = createCloudTarget("$VolCloudShadowTmp", eTT_3D, rtFlags);
+
+	// End of Code Modification - Volumetric Cloud Reflection Resources
 
 	CRY_ASSERT(m_pCloudShadowConstantBuffer.get() == nullptr);
 	m_pCloudShadowConstantBuffer = gcpRendD3D->m_DevBufMan.CreateConstantBuffer(sizeof(SCloudShadowShaderParam));
@@ -686,7 +695,7 @@ void CVolumetricCloudsStage::ExecuteShadowGen()
 	m_nUpdateFrameID[currEye] = nCurrentFrameID;
 }
 
-void CVolumetricCloudsStage::Execute()
+void CVolumetricCloudsStage::Execute(CTexture* pColorTargetOverride)
 {
 	FUNCTION_PROFILER_RENDERER();
 
@@ -694,6 +703,12 @@ void CVolumetricCloudsStage::Execute()
 
 	if (!AreTexturesValid())
 		return;
+
+	// Code Modification - Planar Reflection Cloud Target: The dedicated recursive capture owns its final color texture while all raymarch intermediates remain pipeline-local.
+	CTexture* pCompositeTarget = pColorTargetOverride ? pColorTargetOverride : m_graphicsPipelineResources.m_pTexHDRTarget;
+	if (!pCompositeTarget)
+		return;
+	// End of Code Modification - Planar Reflection Cloud Target
 
 	PROFILE_LABEL_SCOPE("VOLUMETRIC_CLOUDS");
 
@@ -854,7 +869,7 @@ void CVolumetricCloudsStage::Execute()
 
 			CTexture* zTarget = RenderView()->GetDepthTarget();
 
-			if (pass.IsDirty(inputFlag, CRenderer::CV_r_VolumetricClouds, currMinTex->GetID(), currMaxTex->GetID(), zTarget->GetID(), context.scaledZTarget->GetID()))
+			if (pass.IsDirty(inputFlag, CRenderer::CV_r_VolumetricClouds, currMinTex->GetID(), currMaxTex->GetID(), zTarget->GetID(), context.scaledZTarget->GetID(), pCompositeTarget->GetID()))
 			{
 				uint64 rtMask = 0;
 				rtMask |= context.bScreenSpaceCloudBlocker ? g_HWSR_MaskBit[HWSR_SAMPLE4] : 0;
@@ -871,7 +886,7 @@ void CVolumetricCloudsStage::Execute()
 				pass.SetPrimitiveFlags(CRenderPrimitive::eFlags_None);
 				pass.SetTechnique(pShader, shaderName, rtMask);
 
-				pass.SetRenderTarget(0, m_graphicsPipelineResources.m_pTexHDRTarget);
+				pass.SetRenderTarget(0, pCompositeTarget);
 				pass.SetDepthTarget(zTarget);
 
 				// using GS_BLDST_SRCALPHA because GS_BLDST_ONEMINUSSRCALPHA causes banding artifact when alpha value is very low.

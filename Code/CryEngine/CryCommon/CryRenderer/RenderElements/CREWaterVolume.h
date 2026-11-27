@@ -88,12 +88,18 @@ public:
 			: m_fogColor(0.2f, 0.5f, 0.7f)
 			, m_fogColorShallow(0.2f, 0.5f, 0.7f)
 			, m_fogDensity(0.2f)
+			// Code Modification - Ocean Underwater Fog Darkness: Carries the ocean material
+			// slider down to WaterFogVolume.cfx, which renders the underwater pass and
+			// therefore cannot reach the surface material's own constants.
+			, m_underwaterFogDarkness(0.0f)
+			// End of Code Modification - Ocean Underwater Fog Darkness
 		{
 		}
 
 		Vec3  m_fogColor;
 		Vec3  m_fogColorShallow;
 		float m_fogDensity;
+		float m_underwaterFogDarkness;
 	};
 
 private:
