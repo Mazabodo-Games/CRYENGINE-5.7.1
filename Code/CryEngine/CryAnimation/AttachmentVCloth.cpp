@@ -18,9 +18,56 @@
 
 void CAttachmentVCLOTH::ReleaseSoftwareRenderMeshes()
 {
+	// Code Modification - SVOGI Deformable Reflections: The counters belong to the released meshes.
+	m_simulationMeshes[0] = SSimulationMesh();
+	m_simulationMeshes[1] = SSimulationMesh();
 	m_pRenderMeshsSW[0] = NULL;
 	m_pRenderMeshsSW[1] = NULL;
 }
+
+// Code Modification - SVOGI Deformable Reflections: The vertex animation job releases its mesh streams before decrementing the counter.
+IRenderMesh* CAttachmentVCLOTH::GetCompletedSimulationMesh(IRenderMesh*& pTopology, uint32& lod, int& frameId) const
+{
+	if (!m_pRenderSkin || !gEnv->pRenderer)
+		return nullptr;
+	const int poolFrame = gEnv->pRenderer->EF_GetSkinningPoolID();
+	const unsigned newest = m_vertexAnimation.m_RenderMeshId & 1;
+	for (unsigned index : { newest, 1u - newest })
+	{
+		const SSimulationMesh& simulation = m_simulationMeshes[index];
+		if (!m_pRenderMeshsSW[index] || !simulation.pPendingUpdates || simulation.frameId < poolFrame - 1 ||
+		    CryInterlockedCompareExchange(alias_cast<volatile LONG*>(simulation.pPendingUpdates), 0, 0) != 0)
+			continue;
+
+		pTopology = m_pRenderSkin->GetIRenderMesh(simulation.lod);
+		if (pTopology)
+		{
+			lod = simulation.lod;
+			frameId = simulation.frameId;
+			return m_pRenderMeshsSW[index].get();
+		}
+	}
+	return nullptr;
+}
+// End of Code Modification - SVOGI Deformable Reflections
+
+// Code Modification - BVH Cloth Fallback: Match the hardware skinning input in RenderAttachment.
+IRenderMesh* CAttachmentVCLOTH::GetBindSkinningSource(uint32 lod, DynArray<uint16>& jointRemap, Vec3& meshOffset, bool& linearSkinning) const
+{
+	if (!m_pRenderSkin || m_arrRemapTable.empty())
+		return nullptr;
+
+	const CModelMesh* pModelMesh = m_pRenderSkin->GetModelMesh(lod);
+	if (!pModelMesh || !pModelMesh->m_pIRenderMesh)
+		return nullptr;
+
+	jointRemap.resize(m_arrRemapTable.size());
+	std::copy(m_arrRemapTable.begin(), m_arrRemapTable.end(), jointRemap.begin());
+	meshOffset = pModelMesh->m_vRenderMeshOffset;
+	linearSkinning = false;
+	return pModelMesh->m_pIRenderMesh.get();
+}
+// End of Code Modification - BVH Cloth Fallback
 
 uint32 CAttachmentVCLOTH::Immediate_AddBinding(IAttachmentObject* pIAttachmentObject, ISkin* pISkinRender, uint32 nLoadingFlags)
 {
@@ -411,6 +458,8 @@ void CAttachmentVCLOTH::GetMemoryUsage(ICrySizer *pSizer) const
 
 _smart_ptr<IRenderMesh> CAttachmentVCLOTH::CreateVertexAnimationRenderMesh(uint lod, uint id)
 {
+	// Code Modification - SVOGI Deformable Reflections: Clear the previous completion counter before replacing its owner.
+	m_simulationMeshes[id] = SSimulationMesh();
 	m_pRenderMeshsSW[id] = NULL; // smart pointer release
 
 	if (m_pRenderSkin == 0)
@@ -478,6 +527,213 @@ _smart_ptr<IRenderMesh> CAttachmentVCLOTH::CreateVertexAnimationRenderMesh(uint 
 	return m_pRenderMeshsSW[id];
 }
 
+// Code Modification - BVH Offscreen Cloth: The BVH shares raster's skinning-pool frame and double-buffered output.
+bool CAttachmentVCLOTH::PrepareClothFrame(const Matrix34& worldTM, int nRenderLOD, bool bNeedSWskinning, bool reflectionOnly)
+{
+	bool bNewFrame = false;
+	if (m_vertexAnimation.m_skinningPoolID != gEnv->pRenderer->EF_GetSkinningPoolID())
+	{
+		m_vertexAnimation.m_skinningPoolID = gEnv->pRenderer->EF_GetSkinningPoolID();
+		++m_vertexAnimation.m_RenderMeshId;
+		bNewFrame = true;
+	}
+
+	if (bNeedSWskinning && bNewFrame && nRenderLOD < m_clothPiece.GetNumLods())
+	{
+		const bool visible = reflectionOnly || m_clothPiece.IsAlwaysVisible();
+		if (m_clothPiece.PrepareCloth(m_pAttachmentManager->m_pSkelInstance->m_SkeletonPose, worldTM, visible, nRenderLOD, reflectionOnly))
+		{
+			m_AttFlags |= FLAGS_ATTACH_SW_SKINNING;
+			m_vertexAnimation.SetClothData(&m_clothPiece);
+		}
+		else
+		{
+			m_AttFlags &= ~FLAGS_ATTACH_SW_SKINNING;
+			m_vertexAnimation.SetClothData(NULL);
+
+			CryWarning(VALIDATOR_MODULE_ANIMATION, VALIDATOR_WARNING, "[Cloth] Character cloth buffer exceeds maximum (results in flickering between skinning & simulation). Increase buffer size with global 'ca_ClothMaxChars'.");
+		}
+	}
+	return bNewFrame;
+}
+// End of Code Modification - BVH Offscreen Cloth
+
+// Code Modification - BVH Offscreen Cloth: Queue the same vertex animation job without allocating a draw object.
+bool CAttachmentVCLOTH::QueueSoftwareMesh(int nRenderLOD, uint iCurrentRenderMeshID, SSkinningData* pSkinningData, bool& hasMotion)
+{
+	CreateVertexAnimationRenderMesh(nRenderLOD, iCurrentRenderMeshID);
+	CVertexAnimation::RegisterSoftwareRenderMesh(this);
+
+	IRenderMesh* pRenderMesh = m_pRenderMeshsSW[iCurrentRenderMeshID];
+	if (!pRenderMesh)
+		return false;
+
+	SVertexAnimationJob* pVertexAnimation = static_cast<SVertexAnimationJob*>(pSkinningData->pCustomData);
+	CModelMesh* pModelMesh = m_pRenderSkin->GetModelMesh(nRenderLOD);
+	CSoftwareMesh& geometry = pModelMesh->m_softwareMesh;
+
+	CRY_ASSERT(pRenderMesh->GetVerticesCount() == geometry.GetVertexCount());
+	CRY_ASSERT(pRenderMesh->GetIndicesCount() == geometry.GetIndexCount());
+
+	SVertexSkinData vertexSkinData = SVertexSkinData();
+	vertexSkinData.pTransformations = pSkinningData->pBoneQuatsS;
+	vertexSkinData.pTransformationRemapTable = pSkinningData->pRemapTable;
+	vertexSkinData.transformationCount = pSkinningData->nNumBones;
+	vertexSkinData.pVertexPositions = geometry.GetPositions();
+	vertexSkinData.pVertexColors = geometry.GetColors();
+	vertexSkinData.pVertexCoords = geometry.GetCoords();
+	vertexSkinData.pVertexTransformIndices = geometry.GetBlendIndices();
+	vertexSkinData.pVertexTransformWeights = geometry.GetBlendWeights();
+	vertexSkinData.vertexTransformCount = geometry.GetBlendCount();
+	vertexSkinData.pIndices = geometry.GetIndices();
+	vertexSkinData.indexCount = geometry.GetIndexCount();
+	vertexSkinData.pVertexQTangents = geometry.GetTangents();
+	vertexSkinData.pTangentUpdateTriangles = geometry.GetTangentUpdateData();
+	vertexSkinData.tangetUpdateTriCount = geometry.GetTangentUpdateDataCount();
+	vertexSkinData.pTangentUpdateVertIds = geometry.GetTangentUpdateVertIds();
+	vertexSkinData.tangetUpdateVertIdsCount = geometry.GetTangentUpdateTriIdsCount();
+	vertexSkinData.vertexCount = geometry.GetVertexCount();
+	m_vertexAnimation.SetSkinData(vertexSkinData);
+
+#if CRY_PLATFORM_DURANGO
+	const uint fslCreate = FSL_VIDEO_CREATE;
+	const uint fslRead = FSL_READ | FSL_VIDEO;
+#else
+	const uint fslCreate = FSL_SYSTEM_CREATE;
+	const uint fslRead = FSL_READ;
+#endif
+
+	pVertexAnimation->m_pRenderMesh = pRenderMesh;
+
+	pRenderMesh->LockForThreadAccess();
+
+	SVF_P3F_C4B_T2F *pGeneral = (SVF_P3F_C4B_T2F*)pRenderMesh->GetPosPtrNoCache(pVertexAnimation->vertexData.pPositions.iStride, fslCreate);
+
+	pVertexAnimation->vertexData.pPositions.data = pGeneral ? &pGeneral[0].xyz : nullptr;
+	pVertexAnimation->vertexData.pPositions.iStride = sizeof(pGeneral[0]);
+	pVertexAnimation->vertexData.pColors.data = pGeneral ? reinterpret_cast<uint32*>(&pGeneral[0].color) : nullptr;
+	pVertexAnimation->vertexData.pColors.iStride = sizeof(pGeneral[0]);
+	pVertexAnimation->vertexData.pCoords.data = pGeneral ? &pGeneral[0].st : nullptr;
+	pVertexAnimation->vertexData.pCoords.iStride = sizeof(pGeneral[0]);
+	pVertexAnimation->vertexData.pVelocities.data = (Vec3*)pRenderMesh->GetVelocityPtr(pVertexAnimation->vertexData.pVelocities.iStride, fslCreate);
+	pVertexAnimation->vertexData.pTangents.data = (SPipTangents*)pRenderMesh->GetTangentPtr(pVertexAnimation->vertexData.pTangents.iStride, fslCreate);
+	pVertexAnimation->vertexData.pIndices = pRenderMesh->GetIndexPtr(fslCreate);
+	pVertexAnimation->vertexData.m_vertexCount = pRenderMesh->GetVerticesCount();
+	pVertexAnimation->vertexData.m_indexCount = pRenderMesh->GetIndicesCount();
+
+	if (!pVertexAnimation->vertexData.pPositions ||
+		!pVertexAnimation->vertexData.pVelocities ||
+		!pVertexAnimation->vertexData.pTangents ||
+		!pVertexAnimation->vertexData.pIndices)
+	{
+		pRenderMesh->UnlockStream(VSF_GENERAL);
+		pRenderMesh->UnlockStream(VSF_TANGENTS);
+		pRenderMesh->UnlockStream(VSF_VERTEX_VELOCITY);
+		pRenderMesh->UnlockIndexStream();
+		pRenderMesh->UnLockForThreadAccess();
+		return false;
+	}
+
+	// If memory was pre-allocated for the command buffer, recompile into it.
+	if (pVertexAnimation->commandBufferLength)
+	{
+		CVertexCommandBufferAllocatorStatic commandBufferAllocator(
+			(uint8*)pSkinningData->pCustomData + sizeof(SVertexAnimationJob),
+			pVertexAnimation->commandBufferLength);
+		pVertexAnimation->commandBuffer.Initialize(commandBufferAllocator);
+		m_vertexAnimation.CompileCommands(pVertexAnimation->commandBuffer);
+	}
+
+	// avoid motion blur, if the same skin is used for actual and previous time-step
+	// (in that case, vertex-velocities would be zero, thus, motion blur is not possible / additionally, avoid waiting for skinning-job [i.e., WaitForJob])
+	pVertexAnimation->vertexData.pPreviousPositions = strided_pointer<const Vec3>(nullptr);
+	const bool applyMotionBlur = pSkinningData != pSkinningData->pPreviousSkinningRenderData;
+	if (applyMotionBlur && hasMotion)
+	{
+		if (pSkinningData->pPreviousSkinningRenderData)
+		{
+			gEnv->pJobManager->WaitForJob(*pSkinningData->pPreviousSkinningRenderData->pAsyncJobs);
+		}
+
+		IRenderMesh* pRenderMeshPrevious = m_pRenderMeshsSW[1 - iCurrentRenderMeshID];
+		if (pRenderMeshPrevious)
+		{
+			pRenderMeshPrevious->LockForThreadAccess();
+
+			Vec3* pPrevPositions = (Vec3*)pRenderMeshPrevious->GetPosPtrNoCache(pVertexAnimation->vertexData.pPreviousPositions.iStride, fslRead);
+			if (pPrevPositions)
+			{
+				pVertexAnimation->vertexData.pPreviousPositions.data = pPrevPositions;
+				pVertexAnimation->m_pPreviousRenderMesh = pRenderMeshPrevious;
+			}
+			else
+			{
+				pRenderMeshPrevious->UnlockStream(VSF_GENERAL);
+				pRenderMeshPrevious->UnLockForThreadAccess();
+			}
+		}
+	}
+	else
+	{
+		hasMotion = false;
+	}
+
+	pVertexAnimation->pRenderMeshSyncVariable = pRenderMesh->SetAsyncUpdateState();
+	// Code Modification - SVOGI Deformable Reflections: Publish the slot identity before the worker can complete.
+	if (pVertexAnimation->commandBufferLength && (m_AttFlags & FLAGS_ATTACH_SW_SKINNING) && (Console::GetInst().ca_DrawCloth & 1))
+		m_simulationMeshes[iCurrentRenderMeshID] = { pVertexAnimation->pRenderMeshSyncVariable,
+		                                             int(m_vertexAnimation.m_skinningPoolID), uint32(nRenderLOD) };
+	// End of Code Modification - SVOGI Deformable Reflections
+
+	SSkinningData *pCurrentJobSkinningData = *pSkinningData->pMasterSkinningDataList;
+
+	pSkinningData->isSimulation = true;
+
+	if (pCurrentJobSkinningData == NULL)
+	{
+		pVertexAnimation->Begin(pSkinningData->pAsyncJobs);
+		gEnv->pRenderer->EnqueueSkinningSimulationJob(pSkinningData->pAsyncJobs);
+	}
+	else
+	{
+		// try to append to list
+		pSkinningData->pNextSkinningData = pCurrentJobSkinningData;
+		void *pUpdatedJobSkinningData = CryInterlockedCompareExchangePointer(alias_cast<void *volatile *>(pSkinningData->pMasterSkinningDataList), pSkinningData, pCurrentJobSkinningData);
+
+		// in case we failed (job has finished in the meantime), we need to start the job from the main thread
+		if (pUpdatedJobSkinningData == NULL)
+		{
+			pVertexAnimation->Begin(pSkinningData->pAsyncJobs);
+			gEnv->pRenderer->EnqueueSkinningSimulationJob(pSkinningData->pAsyncJobs);
+		}
+	}
+	return true;
+}
+// End of Code Modification - BVH Offscreen Cloth
+
+// Code Modification - BVH Offscreen Cloth: Keep the native distance, simulation and buffer limits for culled characters.
+void CAttachmentVCLOTH::RequestReflectionCloth(const Matrix34& worldTM, const SRenderingPassInfo& passInfo)
+{
+	const Console& console = Console::GetInst();
+	if (!console.ca_VClothMode || !console.ca_vaEnable || !(console.ca_DrawCloth & 1) ||
+	    m_vertexAnimation.m_skinningPoolID == gEnv->pRenderer->EF_GetSkinningPoolID() ||
+	    !m_pIAttachmentObject || !InitializeCloth() || !m_clothPiece.GetSimulator().IsVisible(true) ||
+	    !m_pRenderSkin->GetIRenderMesh(0) || !m_pSimSkin->GetIRenderMesh(0))
+		return;
+
+	m_clothPiece.GetSimulator().HandleCameraDistance();
+	if (m_clothPiece.GetSimulator().IsGpuSkinning() || !PrepareClothFrame(worldTM, 0, true, true))
+		return;
+
+	m_pRenderSkin->m_arrModelMeshes[0].m_stream.nFrameId = passInfo.GetMainFrameID();
+	m_pSimSkin->m_arrModelMeshes[0].m_stream.nFrameId = passInfo.GetMainFrameID();
+	SSkinningData* pSkinningData = GetVertexTransformationData(true, 0, passInfo);
+	pSkinningData->vecAdditionalOffset = m_pRenderSkin->m_arrModelMeshes[0].m_vRenderMeshOffset;
+	bool useMotionBlur = false;
+	QueueSoftwareMesh(0, m_vertexAnimation.m_RenderMeshId & 1u, pSkinningData, useMotionBlur);
+}
+// End of Code Modification - BVH Offscreen Cloth
+
 void CAttachmentVCLOTH::RenderAttachment(SRendParams& RendParams, const SRenderingPassInfo &passInfo)
 {
 	if (!m_clothPiece.GetSimulator().IsVisible() || Console::GetInst().ca_VClothMode == 0) return;
@@ -516,31 +772,7 @@ void CAttachmentVCLOTH::RenderAttachment(SRendParams& RendParams, const SRenderi
 	if (RendParams.pMaterial == 0)
 		RendParams.pMaterial = (IMaterial*)m_pRenderSkin->GetIMaterial(nRenderLOD); //as a fall back take the Base-Material from the model
 
-	bool bNewFrame = false;
-	if (m_vertexAnimation.m_skinningPoolID != gEnv->pRenderer->EF_GetSkinningPoolID())
-	{
-		m_vertexAnimation.m_skinningPoolID = gEnv->pRenderer->EF_GetSkinningPoolID();
-		++m_vertexAnimation.m_RenderMeshId;
-		bNewFrame = true;
-	}
-
-	if (bNeedSWskinning && bNewFrame && nRenderLOD < m_clothPiece.GetNumLods())
-	{
-		bool visible = m_clothPiece.IsAlwaysVisible();
-		//  			|| g_pCharacterManager->GetClothManager()->QueryVisibility((uint64)m_pAttachmentManager, center, passInfo.IsGeneralPass());
-		if (m_clothPiece.PrepareCloth(m_pAttachmentManager->m_pSkelInstance->m_SkeletonPose, *RendParams.pMatrix, visible, nRenderLOD))
-		{
-			m_AttFlags |= FLAGS_ATTACH_SW_SKINNING;
-			m_vertexAnimation.SetClothData(&m_clothPiece);
-		}
-		else
-		{
-			m_AttFlags &= ~FLAGS_ATTACH_SW_SKINNING;
-			m_vertexAnimation.SetClothData(NULL);
-
-			CryWarning(VALIDATOR_MODULE_ANIMATION, VALIDATOR_WARNING, "[Cloth] Character cloth buffer exceeds maximum (results in flickering between skinning & simulation). Increase buffer size with global 'ca_ClothMaxChars'.");
-		}
-	}
+	const bool bNewFrame = PrepareClothFrame(*RendParams.pMatrix, nRenderLOD, bNeedSWskinning, false);
 
 	//---------------------------------------------------------------------------------------------
 	//---------------------------------------------------------------------------------------------
@@ -650,149 +882,14 @@ void CAttachmentVCLOTH::RenderAttachment(SRendParams& RendParams, const SRenderi
 
 		if (bNewFrame)
 		{
-			CreateVertexAnimationRenderMesh(nRenderLOD, iCurrentRenderMeshID);
-			CVertexAnimation::RegisterSoftwareRenderMesh((CAttachmentVCLOTH*)this);
-		}
-
-		pRenderMesh = m_pRenderMeshsSW[iCurrentRenderMeshID];
-
-		IF(pRenderMesh && bNewFrame, 1)
-		{
-			CModelMesh* pModelMesh = m_pRenderSkin->GetModelMesh(nRenderLOD);
-			CSoftwareMesh& geometry = pModelMesh->m_softwareMesh;
-
-			CRY_ASSERT(pRenderMesh->GetVerticesCount() == geometry.GetVertexCount());
-			CRY_ASSERT(pRenderMesh->GetIndicesCount() == geometry.GetIndexCount());
-
-			SVertexSkinData vertexSkinData = SVertexSkinData();
-			vertexSkinData.pTransformations = pD->m_pSkinningData->pBoneQuatsS;
-			vertexSkinData.pTransformationRemapTable = pD->m_pSkinningData->pRemapTable;
-			vertexSkinData.transformationCount = pD->m_pSkinningData->nNumBones;
-			vertexSkinData.pVertexPositions = geometry.GetPositions();
-			vertexSkinData.pVertexColors = geometry.GetColors();
-			vertexSkinData.pVertexCoords = geometry.GetCoords();
-			vertexSkinData.pVertexTransformIndices = geometry.GetBlendIndices();
-			vertexSkinData.pVertexTransformWeights = geometry.GetBlendWeights();
-			vertexSkinData.vertexTransformCount = geometry.GetBlendCount();
-			vertexSkinData.pIndices = geometry.GetIndices();
-			vertexSkinData.indexCount = geometry.GetIndexCount();
-			vertexSkinData.pVertexQTangents = geometry.GetTangents();
-			vertexSkinData.pTangentUpdateTriangles = geometry.GetTangentUpdateData();
-			vertexSkinData.tangetUpdateTriCount = geometry.GetTangentUpdateDataCount();
-			vertexSkinData.pTangentUpdateVertIds = geometry.GetTangentUpdateVertIds();
-			vertexSkinData.tangetUpdateVertIdsCount = geometry.GetTangentUpdateTriIdsCount();
-			vertexSkinData.vertexCount = geometry.GetVertexCount();
-			m_vertexAnimation.SetSkinData(vertexSkinData);
-
-#if CRY_PLATFORM_DURANGO
-			const uint fslCreate = FSL_VIDEO_CREATE;
-			const uint fslRead = FSL_READ | FSL_VIDEO;
-#else
-			const uint fslCreate = FSL_SYSTEM_CREATE;
-			const uint fslRead = FSL_READ;
-#endif
-
-			pVertexAnimation->m_pRenderMesh = pRenderMesh;
-
-			pRenderMesh->LockForThreadAccess();
-
-			SVF_P3F_C4B_T2F *pGeneral = (SVF_P3F_C4B_T2F*)pRenderMesh->GetPosPtrNoCache(pVertexAnimation->vertexData.pPositions.iStride, fslCreate);
-
-			pVertexAnimation->vertexData.pPositions.data = (Vec3*)(&pGeneral[0].xyz);
-			pVertexAnimation->vertexData.pPositions.iStride = sizeof(pGeneral[0]);
-			pVertexAnimation->vertexData.pColors.data = (uint32*)(&pGeneral[0].color);
-			pVertexAnimation->vertexData.pColors.iStride = sizeof(pGeneral[0]);
-			pVertexAnimation->vertexData.pCoords.data = (Vec2*)(&pGeneral[0].st);
-			pVertexAnimation->vertexData.pCoords.iStride = sizeof(pGeneral[0]);
-			pVertexAnimation->vertexData.pVelocities.data = (Vec3*)pRenderMesh->GetVelocityPtr(pVertexAnimation->vertexData.pVelocities.iStride, fslCreate);
-			pVertexAnimation->vertexData.pTangents.data = (SPipTangents*)pRenderMesh->GetTangentPtr(pVertexAnimation->vertexData.pTangents.iStride, fslCreate);
-			pVertexAnimation->vertexData.pIndices = pRenderMesh->GetIndexPtr(fslCreate);
-			pVertexAnimation->vertexData.m_vertexCount = pRenderMesh->GetVerticesCount();
-			pVertexAnimation->vertexData.m_indexCount = pRenderMesh->GetIndicesCount();
-
-			if (!pVertexAnimation->vertexData.pPositions ||
-				!pVertexAnimation->vertexData.pVelocities ||
-				!pVertexAnimation->vertexData.pTangents)
-			{
-				pRenderMesh->UnlockStream(VSF_GENERAL);
-				pRenderMesh->UnlockStream(VSF_TANGENTS);
-				pRenderMesh->UnlockStream(VSF_VERTEX_VELOCITY);
-				pRenderMesh->UnlockIndexStream();
-				pRenderMesh->UnLockForThreadAccess();
+			// Code Modification - BVH Offscreen Cloth: Share the deformation job with reflection-only characters.
+			bool useMotionBlur = hasMotion;
+			if (!QueueSoftwareMesh(nRenderLOD, iCurrentRenderMeshID, pD->m_pSkinningData, useMotionBlur))
 				return;
-			}
-
-			// If memory was pre-allocated for the command buffer, recompile into it.
-			if (pVertexAnimation->commandBufferLength)
-			{
-				CVertexCommandBufferAllocatorStatic commandBufferAllocator(
-					(uint8*)pD->m_pSkinningData->pCustomData + sizeof(SVertexAnimationJob),
-					pVertexAnimation->commandBufferLength);
-				pVertexAnimation->commandBuffer.Initialize(commandBufferAllocator);
-				m_vertexAnimation.CompileCommands(pVertexAnimation->commandBuffer);
-			}
-
-			// avoid motion blur, if the same skin is used for actual and previous time-step
-			// (in that case, vertex-velocities would be zero, thus, motion blur is not possible / additionally, avoid waiting for skinning-job [i.e., WaitForJob])
-			pVertexAnimation->vertexData.pPreviousPositions = strided_pointer<const Vec3>(nullptr);
-			const bool applyMotionBlur = pD->m_pSkinningData != pD->m_pSkinningData->pPreviousSkinningRenderData;
-			if (applyMotionBlur && hasMotion)
-			{
-				if (pD->m_pSkinningData->pPreviousSkinningRenderData)
-				{
-					gEnv->pJobManager->WaitForJob(*pD->m_pSkinningData->pPreviousSkinningRenderData->pAsyncJobs);
-				}
-
-				IRenderMesh* pRenderMeshPrevious = m_pRenderMeshsSW[1 - iCurrentRenderMeshID];
-				if (pRenderMeshPrevious)
-				{
-					pRenderMeshPrevious->LockForThreadAccess();
-
-					Vec3* pPrevPositions = (Vec3*)pRenderMeshPrevious->GetPosPtrNoCache(pVertexAnimation->vertexData.pPreviousPositions.iStride, fslRead);
-					if (pPrevPositions)
-					{
-						pVertexAnimation->vertexData.pPreviousPositions.data = pPrevPositions;
-						pVertexAnimation->m_pPreviousRenderMesh = pRenderMeshPrevious;
-					}
-					else
-					{
-						pRenderMeshPrevious->UnlockStream(VSF_GENERAL);
-						pRenderMeshPrevious->UnLockForThreadAccess();
-					}
-				}
-			}
-			else
-			{
+			pRenderMesh = m_pRenderMeshsSW[iCurrentRenderMeshID];
+			if (!useMotionBlur)
 				pObj->m_ObjFlags &= ~FOB_MOTION_BLUR;
-			}
-
-			pVertexAnimation->pRenderMeshSyncVariable = pRenderMesh->SetAsyncUpdateState();
-
-			SSkinningData *pCurrentJobSkinningData = *pD->m_pSkinningData->pMasterSkinningDataList;
-
-			if (pD->m_pSkinningData)
-			{
-				pD->m_pSkinningData->isSimulation = true;
-			}
-
-			if (pCurrentJobSkinningData == NULL)
-			{
-				pVertexAnimation->Begin(pD->m_pSkinningData->pAsyncJobs);
-				gEnv->pRenderer->EnqueueSkinningSimulationJob(pD->m_pSkinningData->pAsyncJobs);
-			}
-			else
-			{
-				// try to append to list
-				pD->m_pSkinningData->pNextSkinningData = pCurrentJobSkinningData;
-				void *pUpdatedJobSkinningData = CryInterlockedCompareExchangePointer(alias_cast<void *volatile *>(pD->m_pSkinningData->pMasterSkinningDataList), pD->m_pSkinningData, pCurrentJobSkinningData);
-
-				// in case we failed (job has finished in the meantime), we need to start the job from the main thread
-				if (pUpdatedJobSkinningData == NULL)
-				{
-					pVertexAnimation->Begin(pD->m_pSkinningData->pAsyncJobs);
-					gEnv->pRenderer->EnqueueSkinningSimulationJob(pD->m_pSkinningData->pAsyncJobs);
-				}
-			}
+			// End of Code Modification - BVH Offscreen Cloth
 
 			if ((Console::GetInst().ca_DebugSWSkinning > 0) || (pMaster->m_CharEditMode & CA_CharacterAuxEditor))
 			{
@@ -806,6 +903,7 @@ void CAttachmentVCLOTH::RenderAttachment(SRendParams& RendParams, const SRenderi
 				return;
 			}
 		}
+		pRenderMesh = m_pRenderMeshsSW[iCurrentRenderMeshID];
 	}
 
 	if (pRenderMesh)
@@ -1093,10 +1191,11 @@ void CClothSimulator::GetVerticesFaded(Vector4* pWorldCoords)
 	}
 }
 
-bool CClothSimulator::IsVisible()
+bool CClothSimulator::IsVisible(bool reflectionOnly)
 {
 	if (GetParams().hide) return false;
-	if (m_pAttachmentManager->m_pSkelInstance->GetISkeletonPose() && !m_pAttachmentManager->m_pSkelInstance->IsCharacterVisible()) return false;
+	// Code Modification - BVH Offscreen Cloth: Raster visibility is irrelevant for a requested reflection pose.
+	if (!reflectionOnly && m_pAttachmentManager->m_pSkelInstance->GetISkeletonPose() && !m_pAttachmentManager->m_pSkelInstance->IsCharacterVisible()) return false;
 	return true;
 }
 
@@ -2809,7 +2908,7 @@ void CClothPiece::WaitForJob(bool bPrev)
 	}
 }
 
-bool CClothPiece::PrepareCloth(CSkeletonPose& skeletonPose, const Matrix34& worldMat, bool visible, int lod)
+bool CClothPiece::PrepareCloth(CSkeletonPose& skeletonPose, const Matrix34& worldMat, bool visible, int lod, bool reflectionOnly)
 {
 	CRY_PROFILE_FUNCTION(PROFILE_ANIMATION);
 
@@ -2838,6 +2937,8 @@ bool CClothPiece::PrepareCloth(CSkeletonPose& skeletonPose, const Matrix34& worl
 		}
 	}
 
+	// Code Modification - BVH Offscreen Cloth: Publish visibility policy after the previous job relinquishes its buffers.
+	m_reflectionOnly = reflectionOnly;
 	m_currentLod = min(lod, m_numLods - 1);
 	m_charLocation = QuatT(worldMat); // TODO: direct conversion
 
@@ -2893,7 +2994,7 @@ void CClothPiece::UpdateSimulation(const DualQuat* pTransformations, const uint 
 {
 	CRY_PROFILE_FUNCTION(PROFILE_ANIMATION);
 
-	if (!m_simulator.IsVisible())
+	if (!m_simulator.IsVisible(m_reflectionOnly))
 		return;
 	if (m_pVClothAttachment->GetClothParams().hide)
 		return;

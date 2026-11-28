@@ -696,6 +696,32 @@ CTexture* CTexture::GetOrCreateTextureArray(const char* name, uint32 nWidth, uin
 	return pTex;
 }
 
+// Code Modification - SVOGI Dynamic Sky Environment: A cube needs six physical array slices even though shaders see it
+// as one TextureCube.
+CTexture* CTexture::GetOrCreateTextureCube(const char* name, uint32 nSize, int nMips, uint32 nFlags, ETEX_Format eFormat, int nCustomID)
+{
+	if (nMips <= 0)
+		nMips = CTexture::CalcNumMips(nSize, nSize);
+
+	CTexture* pTex = GetOrCreateTextureObject(name, nSize, nSize, 1, eTT_Cube, nFlags, eFormat, nCustomID);
+	pTex->SetWidth(nSize);
+	pTex->SetHeight(nSize);
+	pTex->m_nMips = nMips;
+	pTex->m_nArraySize = 6;
+	pTex->m_nDepth = 1;
+
+	STexDataPtr td = new STexData;
+	td->m_eFormat = eFormat;
+	td->m_nDepth = 1;
+	td->m_nWidth = nSize;
+	td->m_nHeight = nSize;
+	td->m_nMips = nMips;
+	pTex->CreateShaderResource(std::move(td));
+	pTex->PostCreate();
+	return pTex;
+}
+// End of Code Modification - SVOGI Dynamic Sky Environment
+
 CTexture* CTexture::GetOrCreateRenderTarget(const char* name, uint32 nWidth, uint32 nHeight, const ColorF& cClear, ETEX_Type eTT, uint32 nFlags, ETEX_Format eFormat, int nCustomID)
 {
 	CTexture* pTex = GetOrCreateTextureObject(name, nWidth, nHeight, 1, eTT, nFlags | FT_USAGE_RENDERTARGET, eFormat, nCustomID);

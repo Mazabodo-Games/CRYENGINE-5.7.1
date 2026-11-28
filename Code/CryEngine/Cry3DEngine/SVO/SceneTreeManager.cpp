@@ -150,8 +150,54 @@ void CSvoManager::UpdateSubSystems(const CCamera& _newCam, CCamera& newCam)
 
 }
 
+// Code Modification - SVOGI Screen Trace Exclusion: While the screen space depth trace of the voxel cones is above 0,
+// the screen space reflections are switched off, and they get their previous value back when the trace returns to 0.
+// The console variable itself is changed, so the console and the editor show what is really in effect.
+static void UpdateScreenTraceExclusion()
+{
+	static ICVar* s_pSSReflections = gEnv->pConsole ? gEnv->pConsole->GetCVar("r_SSReflections") : nullptr;
+	static int s_valueBeforeTrace = 0;
+	static bool s_bSwitchedOff = false;
+
+	if (!s_pSSReflections)
+		return;
+
+	// The depth trace only does work while voxel GI is applied to the level. With GI off its value means nothing, so the
+	// reflections are left alone (and handed back, if they were switched off before).
+	const CVars* pCVars = Cry3DEngineBase::GetCVars();
+	const bool bDepthTraceRunning = pCVars->e_svoTI_SSDepthTraceDisablesSSReflections > 0
+	                                && pCVars->e_svoTI_Active > 0 && pCVars->e_svoTI_Apply > 0
+	                                // The depth trace is part of the voxel specular, which only runs from mode 2 on.
+	                                && pCVars->e_svoTI_IntegrationMode >= 2
+	                                && pCVars->e_svoTI_SSDepthTrace > 0.0f;
+
+	if (bDepthTraceRunning)
+	{
+		if (!s_bSwitchedOff)
+		{
+			// Remember what the reflections were set to at the moment the trace came on; that is what gets restored.
+			s_valueBeforeTrace = s_pSSReflections->GetIVal();
+			s_bSwitchedOff = true;
+		}
+		// Checked every frame: setting the reflections back on by hand does not stick while the trace runs.
+		if (s_pSSReflections->GetIVal() != 0)
+			s_pSSReflections->Set(0);
+	}
+	else if (s_bSwitchedOff)
+	{
+		s_pSSReflections->Set(s_valueBeforeTrace);
+		s_bSwitchedOff = false;
+	}
+}
+// End of Code Modification - SVOGI Screen Trace Exclusion
+
 void CSvoManager::OnFrameStart(const SRenderingPassInfo& passInfo)
 {
+	// Code Modification - SVOGI Screen Trace Exclusion: Runs once per frame on the main thread, whether or not voxel
+	// GI is active, so the reflections also come back when GI is switched off.
+	UpdateScreenTraceExclusion();
+	// End of Code Modification - SVOGI Screen Trace Exclusion
+
 	CVoxelSegment::m_currPassMainFrameID = passInfo.GetMainFrameID();
 	//	if(GetCVars()->e_rsMode != RS_RENDERFARM)
 	CVoxelSegment::SetVoxCamera(passInfo.GetCamera());
@@ -171,7 +217,8 @@ void CSvoManager::Release()
 	SAFE_DELETE(gSvoEnv);
 }
 
-void CSvoManager::Render(bool bSyncUpdate)
+// Code Modification - BVH Offscreen Cloth: Carry the main view to BVH character gathering.
+void CSvoManager::Render(bool bSyncUpdate, const SRenderingPassInfo* pPassInfo)
 {
 	CRY_PROFILE_FUNCTION(PROFILE_LOADING_ONLY);
 	MEMSTAT_CONTEXT(EMemStatContextType::Other, "CSvoManager::Render");
@@ -241,7 +288,8 @@ void CSvoManager::Render(bool bSyncUpdate)
 			}
 			else
 			{
-				gSvoEnv->Render();
+				// Code Modification - BVH Offscreen Cloth: Schedule at most once per frame, outside the loading update loop.
+				gSvoEnv->Render(pPassInfo);
 			}
 		}
 	}

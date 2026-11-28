@@ -456,6 +456,25 @@ technique TextureToTexture
   }
 }
 
+// Code Modification - BVH Hit Materials: Preserve signed XY when a normal map is stored in the UNORM atlas.
+pixout TextureSignedXYToUnormPS(vtxOutTexToTex IN)
+{
+	pixout OUT = (pixout)0;
+	const float4 source = GetTexture2D(Tx2Tx_Source, Tx2Tx_Sampler, IN.baseTC.xy);
+	OUT.Color = float4(source.xy * 0.5f + 0.5f, source.zw);
+	return OUT;
+}
+
+technique TextureSignedXYToUnorm
+{
+	pass p0
+	{
+		VertexShader = TexToTexVS() ResolveVS;
+		PixelShader = TextureSignedXYToUnormPS() ResolvePS;
+	}
+}
+// End of Code Modification - BVH Hit Materials
+
 technique TextureToTextureReg
 {
   pass p0

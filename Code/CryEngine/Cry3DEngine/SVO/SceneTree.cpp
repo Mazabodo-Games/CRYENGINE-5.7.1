@@ -97,7 +97,8 @@ Vec3* GeneratePointsOnHalfSphere(int n);
 static Vec3* pKernelPoints = 0;
 const int kRaysNum = 512;
 
-bool CSvoEnv::Render()
+// Code Modification - BVH Offscreen Cloth: Carry the initial render view to the BVH gather.
+bool CSvoEnv::Render(const SRenderingPassInfo* pPassInfo)
 {
 	FUNCTION_PROFILER_3DENGINE;
 
@@ -110,6 +111,13 @@ bool CSvoEnv::Render()
 	CollectLights();
 
 	CollectAnalyticalOccluders();
+	// Code Modification - SVOGI Triangle Reflections Scene: Only integration mode 3 pays for the triangle set. Leaving
+	// the mode frees it, so modes 0 to 2 cost exactly what they did before.
+	if (GetCVars()->e_svoTI_IntegrationMode == 3 && GetCVars()->e_svoTI_Apply)
+		m_bvhScene.Update(CVoxelSegment::m_voxCam.GetPosition(), pPassInfo);
+	else if (m_bvhScene.GetGeometry())
+		m_bvhScene.Reset();
+	// End of Code Modification - SVOGI Triangle Reflections Scene
 
 	if (Get3DEngine()->m_pObjectsTree)
 	{
@@ -1634,6 +1642,11 @@ bool CSvoEnv::GetSvoStaticTextures(I3DEngine::SSvoStaticTexInfo& svoInfo, PodArr
 	svoInfo.pTexTriA = GetRenderer()->EF_GetTextureByID(gSvoEnv->m_arrRTPoolTris.m_textureId);
 	svoInfo.pTexTexA = GetRenderer()->EF_GetTextureByID(gSvoEnv->m_arrRTPoolTexs.m_textureId);
 	svoInfo.pTexIndA = GetRenderer()->EF_GetTextureByID(gSvoEnv->m_arrRTPoolInds.m_textureId);
+	// Code Modification - SVOGI Triangle Reflections Scene: Hand the current snapshots to the renderer. This function
+	// and CSvoEnv::Render share m_csLockTree, so the pair is always consistent.
+	svoInfo.pBvhGeometry = m_bvhScene.GetGeometry();
+	svoInfo.pBvhInstances = m_bvhScene.GetInstances();
+	// End of Code Modification - SVOGI Triangle Reflections Scene
 
 	GetGlobalEnvProbeProperties(svoInfo.pGlobalSpecCM, svoInfo.fGlobalSpecCM_Mult);
 
@@ -2345,6 +2358,14 @@ void C3DEngine::UpdateTISettings()
 	GetCVars()->e_svoTI_UseTODSkyColor = ti.useTodSkyColor;
 
 	GetCVars()->e_svoTI_HighGlossOcclusion = tiAdv.highGlossOcclusion;
+	// Code Modification - SVOGI Dynamic Sky Environment: The level owns the toggle, as for every other GI setting.
+	GetCVars()->e_svoTI_ReflectSkyClouds = tiAdv.reflectSkyClouds ? 1 : 0;
+	GetCVars()->e_svoTI_ReflectSkyCloudsQuality = clamp_tpl(tiAdv.reflectSkyCloudsQuality, 0, 2);
+	GetCVars()->e_svoTI_ReflectSkyCloudsBrightness = max(tiAdv.reflectSkyCloudsBrightness, 0.0f);
+	// End of Code Modification - SVOGI Dynamic Sky Environment
+	// Code Modification - SVOGI Reflection Fog: The level owns the toggle, as for every other GI setting.
+	GetCVars()->e_svoTI_ReflectFog = tiAdv.reflectFog ? 1 : 0;
+	// End of Code Modification - SVOGI Reflection Fog
 	GetCVars()->e_svoTI_TranslucentBrightness = tiAdv.translucentBrightness;
 
 	#ifdef FEATURE_SVO_GI_ALLOW_HQ

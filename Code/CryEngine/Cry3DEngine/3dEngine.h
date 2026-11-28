@@ -521,6 +521,8 @@ public:
 
 	void                                   StartWindGridJob(const Vec3& vPos);
 	void                                   FinishWindGridJob();
+	// Code Modification - BVH Vegetation: Read the submitted buffer while the worker fills the other one.
+	const SWindGrid&                       GetSubmittedWindGrid() const { return m_WindGrid[1 - m_nCurWind]; }
 	void                                   UpdateWindGridJobEntry(Vec3 vPos);
 	void                                   UpdateWindGridArea(SWindGrid& rWindGrid, const SOptimizedOutdoorWindArea& windArea, const AABB& windBox);
 	void                                   RasterWindAreas(std::vector<SOptimizedOutdoorWindArea>* pWindAreas, float fElapsedTime);

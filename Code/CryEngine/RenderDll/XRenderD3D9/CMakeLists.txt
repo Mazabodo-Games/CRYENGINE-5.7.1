@@ -59,6 +59,8 @@ add_sources("CryRenderer_uber_5_dx12_dx12.cpp"
 add_sources("NoUberFile"
 	PROJECTS CryRenderD3D12
 	SOURCE_GROUP "DX12"
+		"DX12/SvoBvhHardwareScene_D3D12.cpp"
+		"DX12/SvoBvhHardwareScene_D3D12.h"
 		"DX12/CCryDX12Object.cpp"
 		"DX12/CCryDX12Object.hpp"
 		"DX12/CryDX12.cpp"

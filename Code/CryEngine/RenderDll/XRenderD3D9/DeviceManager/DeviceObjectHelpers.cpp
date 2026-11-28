@@ -8,6 +8,10 @@
 extern CD3D9Renderer gcpRendD3D;
 
 #include "XRenderD3D9/D3DHWShader.h" // CHWShader_D3D
+#if (CRY_RENDERER_DIRECT3D >= 120)
+// Code Modification - BVH DXR Shader Diagnostics: Use the existing backend log switch for activation details.
+#include <CrySystem/ICmdLine.h>
+#endif
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 EShaderStage SDeviceObjectHelpers::GetShaderInstanceInfo(THwShaderInfo& result, ::CShader* pShader, const CCryNameTSCRC& technique, uint64 rtFlags, uint32 mdFlags, EVertexModifier mdvFlags, const UPipelineState pipelineState[eHWSC_Num], bool bAllowTesselation)
@@ -69,7 +73,8 @@ EShaderStage SDeviceObjectHelpers::GetShaderInstanceInfo(THwShaderInfo& result, 
 				Ident.m_pipelineState = pipelineState ? pipelineState[shaderStage] : UPipelineState();
 
 				bool isShaderValid = false;
-				if (auto pInstance = pHWShaderD3D->mfGetInstance(Ident, 0))
+				auto pInstance = pHWShaderD3D->mfGetInstance(Ident, 0);
+				if (pInstance)
 				{
 					if (pHWShaderD3D->CheckActivation(pShader, pInstance, 0))
 					{
@@ -91,6 +96,41 @@ EShaderStage SDeviceObjectHelpers::GetShaderInstanceInfo(THwShaderInfo& result, 
 
 				if (!isShaderValid)
 				{
+#if (CRY_RENDERER_DIRECT3D >= 120)
+					// Code Modification - BVH DXR Shader Diagnostics: Separate pending compilation from a rejected shader.
+					static const bool logBvhBackend = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Pre, "bvhreflectionbackendlog") != nullptr;
+					static const CCryNameTSCRC rayGen("BvhReflectionRayGenPass");
+					static const CCryNameTSCRC shade("BvhReflectionShadeHardwarePass");
+					static const CCryNameTSCRC shadeMeta("BvhReflectionShadeHardwareMetaPass");
+					if (logBvhBackend && (technique == rayGen || technique == shade || technique == shadeMeta)
+					    && gRenDev->GetRenderFrameID() % 120 == 0)
+					{
+						CryLogAlways("DXR BVH shader activation: shader=%s stage=%u rt=0x%llx instance=%d status=%d queued=%d activating=%d",
+							pHWShaderD3D->m_Name.c_str(), unsigned(shaderStage), static_cast<unsigned long long>(Ident.m_RTMask),
+							pInstance != nullptr, pInstance ? int(pInstance->m_Handle.m_bStatus) : -1,
+							pInstance && pInstance->m_pAsync, pInstance && pInstance->m_bAsyncActivating);
+					}
+					// End of Code Modification - BVH DXR Shader Diagnostics
+#endif
+					// Code Modification - RT Reflection Probe Permutation Fallback: Report why a reflection trace permutation is
+					// rejected on any renderer (missing instance, failed status, or pending compilation), once per mask.
+					{
+						static const bool logReflectionShaders = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Pre, "bvhreflectionbackendlog") != nullptr;
+						static const CCryNameTSCRC trace("BvhReflectionTracePass");
+						static const CCryNameTSCRC traceMeta("BvhReflectionTraceMetaPass");
+						static std::vector<uint64> s_reportedMasks;
+						const uint64 reportKey = Ident.m_RTMask ^ (uint64(shaderStage) << 60);
+						if (logReflectionShaders && (technique == trace || technique == traceMeta)
+						    && std::find(s_reportedMasks.begin(), s_reportedMasks.end(), reportKey) == s_reportedMasks.end())
+						{
+							s_reportedMasks.push_back(reportKey);
+							CryLogAlways("BVH reflection shader activation: shader=%s stage=%u rt=0x%llx instance=%d status=%d queued=%d activating=%d",
+								pHWShaderD3D->m_Name.c_str(), unsigned(shaderStage), static_cast<unsigned long long>(Ident.m_RTMask),
+								pInstance != nullptr, pInstance ? int(pInstance->m_Handle.m_bStatus) : -1,
+								pInstance && pInstance->m_pAsync, pInstance && pInstance->m_bAsyncActivating);
+						}
+					}
+					// End of Code Modification - RT Reflection Probe Permutation Fallback
 					return EShaderStage_None;
 				}
 			}

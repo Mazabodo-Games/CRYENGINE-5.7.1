@@ -564,6 +564,9 @@ struct CVars : public Cry3DEngineBase
 	int    e_MergedMeshesPool;
 	int    e_MergedMeshesPoolSpines;
 	int    e_MergedMeshesTesselationSupport;
+	// Code Modification - Auto Merge: Select the fixed simulation rate independently of the frame rate.
+	int    e_MergedMeshesSimulationFPS;
+	// End of Code Modification - Auto Merge
 	float  e_MergedMeshesViewDistRatio;
 	float  e_MergedMeshesLodRatio;
 	float  e_MergedMeshesInstanceDist;

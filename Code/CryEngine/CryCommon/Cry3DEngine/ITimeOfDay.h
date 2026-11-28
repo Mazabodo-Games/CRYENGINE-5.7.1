@@ -336,6 +336,14 @@ struct ITimeOfDay
 		float rtMaxDistCam;
 		float rtMinGloss;
 		float rtMinRefl;
+		// Code Modification - SVOGI Dynamic Sky Environment: Level settings of the reflected sky and clouds.
+		bool  reflectSkyClouds;
+		int   reflectSkyCloudsQuality;
+		float reflectSkyCloudsBrightness;
+		// End of Code Modification - SVOGI Dynamic Sky Environment
+		// Code Modification - SVOGI Reflection Fog: Level setting that puts the fog of the level into the reflections.
+		bool  reflectFog;
+		// End of Code Modification - SVOGI Reflection Fog
 	};
 
 	//! Access to variables that control time of the day appearance.

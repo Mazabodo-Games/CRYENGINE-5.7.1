@@ -8,6 +8,9 @@
 #include "GraphicsPipeline/VolumetricFog.h"
 #include "GraphicsPipeline/Fog.h"
 #include "Common/TypedConstantBuffer.h"
+// Code Modification - SVOGI Dynamic Sky Environment: The reflected sky reads the inputs of the sky stage.
+#include "Sky.h"
+// End of Code Modification - SVOGI Dynamic Sky Environment
 
 //////////////////////////////////////////////////////////////////////////
 //#define ENABLE_DETAILED_PROFILING
@@ -72,6 +75,28 @@ struct SCloudShadowShaderParam
 	Vec4 cloudBlockerPos[4];   // xyz: the center position of the cloud blocker, w: number of blockers
 	Vec4 cloudBlockerParam[4]; // x: reciprocal of length between decay start and end, y: decay start, z: decay influence, w: one minus decay influence
 };
+
+// Code Modification - SVOGI Dynamic Sky Environment: Mirrors CBSvoSkyEnvironment in Clouds.cfx.
+struct SSvoSkyEnvironmentShaderParam
+{
+	Vec4 partialMie;
+	Vec4 partialRayleigh;
+	Vec4 sunDirection;
+	Vec4 phaseFunction;
+	Vec4 nightColorBase;
+	Vec4 nightColorDelta;
+	Vec4 nightZenithShift;
+	Vec4 moonDirectionSize;
+	Vec4 moonTexGenRight;
+	Vec4 moonTexGenUp;
+	Vec4 moonColor;
+	Vec4 moonInnerCorona;
+	Vec4 moonOuterCorona;
+	Vec4 starParams;
+	Vec4 outputParams;     // x = face size, y = cloud samples, z = clouds on, w = cloud self shadow samples
+	Vec4 fallbackSkyColor; // xyz = below the horizon, w = cloud brightness
+};
+// End of Code Modification - SVOGI Dynamic Sky Environment
 
 struct SReprojectionParam
 {
@@ -694,6 +719,183 @@ void CVolumetricCloudsStage::ExecuteShadowGen()
 
 	m_nUpdateFrameID[currEye] = nCurrentFrameID;
 }
+
+// Code Modification - SVOGI Dynamic Sky Environment: Evaluate the procedural sky and the live cloud density into a small
+// cube.
+//
+// How it works: every frame, between the SVOGI update and the specular trace (StandardGraphicsPipeline), one compute
+// dispatch writes the six faces of a 64 or 128 texel cube (e_svoTI_ReflectSkyCloudsQuality). For each texel it takes
+// the direction, evaluates the sky from the same Mie/Rayleigh tables, moon and stars the visible sky pass uses
+// (CSkyStage::GetSvoSkyEnvironmentData), then marches 12 or 24 steps through the cloud layer with the same density
+// function as the visible clouds. Below the horizon it blends to the level probe. The SVOGI specular cone trace and the
+// triangle reflections read this cube where their rays find nothing (CSvoRenderer::BindSkyEnvironment, slot 6), so the
+// reflected sky moves with time of day and wind. Cost: one small dispatch per frame; nothing runs in modes 0 and 1 or
+// with e_svoTI_ReflectSkyClouds 0. Only integration modes 2 and 3 read it, so nothing runs in modes 0 and 1, and switching it off releases
+// everything the feature owns.
+void CVolumetricCloudsStage::ExecuteSvoSkyEnvironment(CSkyStage* pSkyStage, CTexture* pFallbackEnvironment)
+{
+	static ICVar* s_pEnable = gEnv->pConsole->GetCVar("e_svoTI_ReflectSkyClouds");
+	static ICVar* s_pQuality = gEnv->pConsole->GetCVar("e_svoTI_ReflectSkyCloudsQuality");
+	static ICVar* s_pBrightness = gEnv->pConsole->GetCVar("e_svoTI_ReflectSkyCloudsBrightness");
+	// Code Modification - SVOGI Sky Environment Cadence
+	static ICVar* s_pUpdateInterval = gEnv->pConsole->GetCVar("e_svoTI_ReflectSkyCloudsUpdateInterval");
+	// End of Code Modification - SVOGI Sky Environment Cadence
+	static ICVar* s_pMode = gEnv->pConsole->GetCVar("e_svoTI_IntegrationMode");
+	static ICVar* s_pActive = gEnv->pConsole->GetCVar("e_svoTI_Active");
+	static ICVar* s_pApply = gEnv->pConsole->GetCVar("e_svoTI_Apply");
+
+	const bool bEnabled = s_pEnable && s_pEnable->GetIVal() != 0
+	                      && s_pMode && s_pMode->GetIVal() >= 2
+	                      && s_pActive && s_pActive->GetIVal() != 0
+	                      && s_pApply && s_pApply->GetIVal() != 0;
+	// Code Modification - SVOGI Dynamic Sky Environment Release: Passes keep the cube in their resource sets until they
+	// are rebuilt, which happens on their next execution. Freeing it right away left them pointing at a released
+	// texture; a few frames later every one of them has been rebound to the probe.
+	// Code Modification - SVOGI Sky Environment Cadence: Refresh on re-enable even during the release grace period.
+	if (!bEnabled)
+		m_svoSkyEnvironmentUpdatedFrame = -1;
+	// End of Code Modification - SVOGI Sky Environment Cadence
+	if (!bEnabled && m_pSvoSkyEnvironmentTexture && ++m_svoSkyEnvironmentDisabledFrames < 8)
+		return;
+	m_svoSkyEnvironmentDisabledFrames = 0;
+	// End of Code Modification - SVOGI Dynamic Sky Environment Release
+	if (!bEnabled)
+	{
+		if (m_pSvoSkyEnvironmentTexture)
+		{
+			m_pSvoSkyEnvironmentTexture = nullptr;
+			m_pSvoSkyEnvironmentConstantBuffer = nullptr;
+			m_svoSkyEnvironmentQuality = -1;
+		}
+		m_pPassSvoSkyEnvironment.reset();
+		return;
+	}
+
+	// Recursive views (planar reflections) render their own sky; they keep the original environment.
+	if (!pSkyStage || !RenderView() || RenderView()->IsRecursive())
+		return;
+
+	SSvoSkyEnvironmentData skyData;
+	if (!pSkyStage->GetSvoSkyEnvironmentData(skyData))
+		return;
+
+	const int32 quality = clamp_tpl(s_pQuality ? s_pQuality->GetIVal() : 2, 0, 2);
+	const float cloudBrightness = max(s_pBrightness ? s_pBrightness->GetFVal() : 0.5f, 0.0f);
+	const int32 faceSize = quality == 0 ? 64 : 128;
+	const int32 cloudSampleCount = quality == 0 ? 12 : 24;
+	const int32 sunShadowSampleCount = quality == 2 ? 4 : 0;
+
+	if (!m_pSvoSkyEnvironmentTexture || m_svoSkyEnvironmentQuality != quality || !CTexture::IsTextureExist(m_pSvoSkyEnvironmentTexture))
+	{
+		if (m_pSvoSkyEnvironmentTexture && CTexture::IsTextureExist(m_pSvoSkyEnvironmentTexture))
+			m_pSvoSkyEnvironmentTexture->ReleaseDeviceTexture(false);
+		m_pSvoSkyEnvironmentTexture = CTexture::GetOrCreateTextureCube("$SvoDynamicSkyEnvironment", faceSize, 1,
+		                                                               FT_DONT_STREAM | FT_NOMIPS | FT_USAGE_UNORDERED_ACCESS, eTF_R16G16B16A16F);
+		m_svoSkyEnvironmentQuality = quality;
+		// Code Modification - SVOGI Sky Environment Cadence: A new texture has no rendered faces yet.
+		m_svoSkyEnvironmentUpdatedFrame = -1;
+		// End of Code Modification - SVOGI Sky Environment Cadence
+	}
+	if (!m_pSvoSkyEnvironmentTexture || !CTexture::IsTextureExist(m_pSvoSkyEnvironmentTexture))
+		return;
+
+	if (!m_pSvoSkyEnvironmentConstantBuffer)
+		m_pSvoSkyEnvironmentConstantBuffer = gcpRendD3D->m_DevBufMan.CreateConstantBuffer(sizeof(SSvoSkyEnvironmentShaderParam));
+	if (!m_pSvoSkyEnvironmentConstantBuffer)
+		return;
+	if (!m_pPassSvoSkyEnvironment)
+		m_pPassSvoSkyEnvironment.reset(new CComputeRenderPass());
+
+	// The cloud constants this frame; the visible cloud pass fills the same buffer again later with the same values.
+	const bool bCloudsEnabled = gcpRendD3D->m_bVolumetricCloudsEnabled && AreTexturesValid();
+	// Code Modification - SVOGI Sky Environment Cadence: Refresh all six faces together and reuse the previous cube in between.
+	const int interval = clamp_tpl(s_pUpdateInterval ? s_pUpdateInterval->GetIVal() : 1, 1, 8);
+	const int frame = RenderView()->GetFrameId();
+	if (interval > 1 && m_svoSkyEnvironmentUpdatedFrame >= 0 && frame >= m_svoSkyEnvironmentUpdatedFrame
+	    && frame - m_svoSkyEnvironmentUpdatedFrame < interval
+	    && m_svoSkyEnvironmentBrightness == cloudBrightness && m_svoSkyEnvironmentClouds == bCloudsEnabled)
+		return;
+	// End of Code Modification - SVOGI Sky Environment Cadence
+	VCCloudRenderContext cloudContext;
+	ZeroStruct(cloudContext);
+	if (bCloudsEnabled)
+		GenerateCloudShaderParam(cloudContext);
+
+	CTexture* pCloudVolumeTexture = CRendererResources::s_ptexBlack;
+	CTexture* pCloudNoiseTexture = m_pNoiseTex;
+	CTexture* pCloudEdgeNoiseTexture = m_pNoiseTex;
+	if (bCloudsEnabled)
+	{
+		if (cloudContext.cloudVolumeTexId > 0)
+			if (CTexture* pTexture = CTexture::GetByID(cloudContext.cloudVolumeTexId)) pCloudVolumeTexture = pTexture;
+		if (cloudContext.cloudNoiseTexId > 0)
+			if (CTexture* pTexture = CTexture::GetByID(cloudContext.cloudNoiseTexId)) pCloudNoiseTexture = pTexture;
+		if (cloudContext.edgeNoiseTexId > 0)
+			if (CTexture* pTexture = CTexture::GetByID(cloudContext.edgeNoiseTexId)) pCloudEdgeNoiseTexture = pTexture;
+	}
+
+	CTexture* pFallbackCube = pFallbackEnvironment ? pFallbackEnvironment : CRendererResources::s_ptexBlackCM;
+	const uint64 rtMask =
+	  ((bCloudsEnabled && cloudContext.bCloudVolTex) ? g_HWSR_MaskBit[HWSR_SAMPLE3] : 0) |
+	  ((bCloudsEnabled && cloudContext.bCloudBlocker) ? g_HWSR_MaskBit[HWSR_SAMPLE4] : 0);
+
+	CComputeRenderPass& pass = *m_pPassSvoSkyEnvironment;
+	if (pass.IsDirty(rtMask, faceSize, skyData.pMieTexture->GetID(), skyData.pRayleighTexture->GetID(),
+	                 skyData.pMoonTexture->GetID(), pFallbackCube->GetID(), pCloudVolumeTexture->GetID(),
+	                 pCloudNoiseTexture->GetID(), pCloudEdgeNoiseTexture->GetID(), m_pCloudMiePhaseFuncTex->GetID()))
+	{
+		static CCryNameTSCRC techniqueName("SvoSkyEnvironment");
+		pass.SetTechnique(CShaderMan::s_ShaderClouds, techniqueName, rtMask);
+		pass.SetOutputUAV(3, m_pSvoSkyEnvironmentTexture);
+		pass.SetTexture(0, skyData.pMieTexture);
+		pass.SetTexture(1, skyData.pRayleighTexture);
+		pass.SetTexture(2, skyData.pMoonTexture);
+		pass.SetTexture(6, pCloudNoiseTexture);
+		pass.SetTexture(7, pCloudEdgeNoiseTexture);
+		pass.SetTexture(10, pFallbackCube);
+		// Same normalised phase table as the visible clouds, or the reflected clouds come out several times too bright.
+		pass.SetTexture(12, m_pCloudMiePhaseFuncTex);
+		pass.SetTexture(15, pCloudVolumeTexture);
+		pass.SetSampler(1, EDefaultSamplerStates::TrilinearWrap);
+		pass.SetSampler(2, EDefaultSamplerStates::TrilinearClamp);
+	}
+
+	CTypedConstantBuffer<SSvoSkyEnvironmentShaderParam, 256> cb(m_pSvoSkyEnvironmentConstantBuffer);
+	cb->partialMie = skyData.partialMie;
+	cb->partialRayleigh = skyData.partialRayleigh;
+	cb->sunDirection = skyData.sunDirection;
+	cb->phaseFunction = skyData.phaseFunction;
+	cb->nightColorBase = skyData.nightColorBase;
+	cb->nightColorDelta = skyData.nightColorDelta;
+	cb->nightZenithShift = skyData.nightZenithShift;
+	cb->moonDirectionSize = skyData.moonDirectionSize;
+	cb->moonTexGenRight = skyData.moonTexGenRight;
+	cb->moonTexGenUp = skyData.moonTexGenUp;
+	cb->moonColor = skyData.moonColor;
+	cb->moonInnerCorona = skyData.moonInnerCorona;
+	cb->moonOuterCorona = skyData.moonOuterCorona;
+	cb->starParams = skyData.starParams;
+	cb->outputParams = Vec4((float)faceSize, (float)cloudSampleCount, bCloudsEnabled ? 1.0f : 0.0f, (float)sunShadowSampleCount);
+	cb->fallbackSkyColor = Vec4(skyData.nightColorBase.x, skyData.nightColorBase.y, skyData.nightColorBase.z, cloudBrightness);
+	cb.CopyToDevice();
+
+	pass.SetInlineConstantBuffer(3, m_pRenderCloudConstantBuffer);
+	pass.SetInlineConstantBuffer(4, m_pSvoSkyEnvironmentConstantBuffer);
+	pass.SetDispatchSize((faceSize + 7) / 8, (faceSize + 7) / 8, 6);
+	// Code Modification - SVOGI Sky Environment Profiling: Measure the shared cube separately from the screen cloud pass.
+	PROFILE_LABEL_SCOPE("TI_SKY_ENVIRONMENT");
+	pass.PrepareResourcesForUse(GetDeviceObjectFactory().GetCoreCommandList());
+	pass.Execute(GetDeviceObjectFactory().GetCoreCommandList(), EShaderStage_Compute);
+	// Code Modification - SVOGI Sky Environment Cadence: Compilation may leave a dispatch pending for the next frame.
+	if (!pass.IsDirty())
+	{
+		m_svoSkyEnvironmentUpdatedFrame = frame;
+		m_svoSkyEnvironmentBrightness = cloudBrightness;
+		m_svoSkyEnvironmentClouds = bCloudsEnabled;
+	}
+	// End of Code Modification - SVOGI Sky Environment Cadence
+}
+// End of Code Modification - SVOGI Dynamic Sky Environment
 
 void CVolumetricCloudsStage::Execute(CTexture* pColorTargetOverride)
 {

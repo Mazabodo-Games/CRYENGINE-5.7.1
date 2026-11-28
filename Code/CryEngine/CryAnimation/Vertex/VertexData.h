@@ -74,6 +74,12 @@ public:
 	uint                                             GetVertexCount() const  { return uint(m_vertices.size()); }
 	strided_pointer<const Vec3>                      GetPositions() const    { return strided_pointer<const Vec3>(&m_vertices[0].position, sizeof(m_vertices[0])); }
 	strided_pointer<const uint32>                    GetColors() const       { return strided_pointer<const uint32>(&m_vertices[0].color, sizeof(m_vertices[0])); }
+	// Code Modification - VCloth Pinning: Software vertices retain the source's channel order for rendering.
+	uint8 GetVertexColorRed(uint vertex) const
+	{
+		return reinterpret_cast<const uint8*>(&m_vertices[vertex].color)[m_redChannelByte];
+	}
+	// End of Code Modification - VCloth Pinning
 	strided_pointer<const Vec2>                      GetCoords() const       { return strided_pointer<const Vec2>(&m_vertices[0].coord, sizeof(m_vertices[0])); }
 	strided_pointer<const Quat>                      GetTangents() const     { return strided_pointer<const Quat>(&m_vertices[0].tangent, sizeof(m_vertices[0])); }
 	strided_pointer<const SoftwareVertexBlendIndex>  GetBlendIndices() const { return strided_pointer<const SoftwareVertexBlendIndex>(&m_vertices[0].indices[0], sizeof(m_vertices[0])); }
@@ -106,6 +112,7 @@ private:
 private:
 	DynArray<SSoftwareVertexFormat>   m_vertices;
 	uint                              m_blendCount;
+	uint8                             m_redChannelByte = 0; // Code Modification - VCloth Pinning: CMesh stores RGBA.
 
 	CSoftwareVertexFrames             m_vertexFrames;
 

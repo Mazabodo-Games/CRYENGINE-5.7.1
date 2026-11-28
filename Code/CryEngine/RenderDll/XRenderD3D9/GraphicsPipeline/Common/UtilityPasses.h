@@ -256,7 +256,8 @@ public:
 		}
 	}
 
-	void           Execute(CTexture* pScrDestRT, int mipCount = 0);
+	// Code Modification - BVH Material Atlas: A source can supply its authored filtering at every destination mip.
+	void           Execute(CTexture* pScrDestRT, int mipCount = 0, CTexture* pAuthoredSource = nullptr);
 
 	static EPassId GetPassId() { return EPassId::MipmapGenPass; }
 

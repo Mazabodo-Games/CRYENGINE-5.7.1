@@ -2253,6 +2253,91 @@ struct I3DEngine : public IProcess
 		float type;
 	};
 
+	// Code Modification - SVOGI Triangle Reflections Snapshots: The 3D engine builds the reflected triangle set on the
+	// main thread; the renderer uploads it on the render thread. Each publish is a new immutable object held by
+	// reference count, so the renderer can read one while the next is being built and no lock spans an upload.
+	struct SSvoBvhBuffer
+	{
+		std::vector<uint8> data;
+		uint32             stride = 0;
+
+		uint32 Count() const { return stride ? uint32(data.size() / stride) : 0; }
+	};
+
+	// The GPU data of one mesh. Immutable once published; every geometry snapshot that contains the mesh refers to the
+	// same object, so appending a mesh to the set never copies the others.
+	struct SSvoBvhMeshData : public CMultiThreadRefCount
+	{
+		SSvoBvhBuffer nodes;        // SSvoBvhNode, 64 bytes
+		SSvoBvhBuffer triangles;    // float4, three per triangle
+		SSvoBvhBuffer attributes;   // uint2, three per triangle
+		// Code Modification - SVOGI Deformable Reflections: DXR must opt into refits at the initial BLAS build.
+		bool          bDeformable = false;
+	};
+
+	// Where one mesh sits in the GPU buffers.
+	struct SSvoBvhMeshRange
+	{
+		_smart_ptr<SSvoBvhMeshData> pData;
+		uint32                      nodeOffset = 0;
+		uint32                      triOffset = 0;
+		uint32                      numNodes = 0;
+		uint32                      numTriangles = 0;
+	};
+
+	// The set of meshes and their places. Within one layout the list only grows at the end and no offset changes, which
+	// lets the renderer upload just the new meshes; a new layout (compaction) means everything is uploaded again.
+	struct SSvoBvhGeometry : public CMultiThreadRefCount
+	{
+		std::vector<SSvoBvhMeshRange> meshes;
+		uint32                        numNodes = 0;
+		uint32                        numTriangles = 0;
+		uint32                        layoutGeneration = 0;
+		uint32                        generation = 0;
+	};
+
+	// Code Modification - BVH Hair Texture Coordinates: Traversal and shading share this per-material transform.
+	struct SSvoBvhMaterial
+	{
+		float diffuseAndAlphaRef[4];
+		float emissiveAndSlice[4];
+		float specularAndSmoothness[4];
+		float diffuseUvScaleOffset[4] = { 1.0f, 1.0f, 0.0f, 0.0f };
+	};
+	static_assert(sizeof(SSvoBvhMaterial) == 64, "Match the software and DXR BVH material layouts");
+	// End of Code Modification - BVH Hair Texture Coordinates
+
+	// Code Modification - BVH Hit Material Detail: The atlas resolves texture IDs into slices without changing the DXR geometry ABI.
+	struct SSvoBvhHitMaterialMaps
+	{
+		Vec4i maps = Vec4i(0, 0, 0, 0); // normal, specular, smoothness, emittance
+		int32 detailMap = 0;
+		uint32 modulateDetailByAlpha = 0;
+		Vec2 detailTiling = Vec2(1.0f, 1.0f);
+		Vec4 detailAndEmission = Vec4(0.0f, 0.0f, 0.0f, 1.0f); // detail normal, albedo, gloss, emittance gamma
+	};
+	static_assert(sizeof(SSvoBvhHitMaterialMaps) == 48, "Match the BVH hit shader's material map stride");
+	// End of Code Modification - BVH Hit Material Detail
+
+	// Changes whenever an instance moves, appears, leaves, or a material changes.
+	struct SSvoBvhInstances : public CMultiThreadRefCount
+	{
+		SSvoBvhBuffer     tlasNodes;               // SSvoBvhNode
+		SSvoBvhBuffer     instances;               // SSvoBvhInstance, in leaf order
+		SSvoBvhBuffer     materials;               // SSvoBvhMaterial; the renderer fills in the atlas slice
+		std::vector<int>  materialTextureIds;      // diffuse texture of each material record, 0 = none
+		std::vector<Vec3> materialFallbackTints;   // average colour of that texture, used when it has no atlas slice
+		uint32            generation = 0;
+		uint32            geometryGeneration = 0;  // the geometry these instances index into
+		// Code Modification - SVOGI Triangle Reflections Terrain: Where the level's terrain base colour sits in the
+		// terrain colour pool: x, y = offset, z = scale (applied to world y, x as the terrain shader does),
+		// w = terrain texture multiplier. w = 0 when the root terrain texture is not loaded.
+		Vec4              terrainBaseTexGen = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
+		// End of Code Modification - SVOGI Triangle Reflections Terrain
+		// Code Modification - BVH Hit Materials: Keep texture IDs outside the DXR material ABI.
+		std::vector<SSvoBvhHitMaterialMaps> hitMaterialMaps;
+	};
+	// End of Code Modification - SVOGI Triangle Reflections Snapshots
 	struct SSvoStaticTexInfo
 	{
 		SSvoStaticTexInfo()
@@ -2277,6 +2362,10 @@ struct I3DEngine : public IProcess
 		_smart_ptr<ITexture> pTexTriA;
 		_smart_ptr<ITexture> pTexTexA;
 		_smart_ptr<ITexture> pTexIndA;
+		// Code Modification - SVOGI Triangle Reflections Snapshots: Null unless integration mode 3 is active.
+		_smart_ptr<SSvoBvhGeometry>  pBvhGeometry;
+		_smart_ptr<SSvoBvhInstances> pBvhInstances;
+		// End of Code Modification - SVOGI Triangle Reflections Snapshots
 
 		_smart_ptr<ITexture> pGlobalSpecCM;
 

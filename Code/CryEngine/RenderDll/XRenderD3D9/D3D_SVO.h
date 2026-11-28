@@ -6,6 +6,11 @@
 
 	#include "GraphicsPipeline/Common/ComputeRenderPass.h"
 	#include "GraphicsPipeline/Common/FullscreenPass.h"
+	// Code Modification - SVOGI Triangle Reflections Hardware Backend: Only the Direct3D 12 renderer has ray tracing hardware to use.
+	#if (CRY_RENDERER_DIRECT3D >= 120)
+		#include "DX12/SvoBvhHardwareScene_D3D12.h"
+	#endif
+	// End of Code Modification - SVOGI Triangle Reflections Hardware Backend
 
 class CSvoComputePass : public CComputeRenderPass
 {
@@ -48,6 +53,79 @@ struct SSvoTargetsSet
 	CSvoFullscreenPass   passUpscale;
 };
 
+// Code Modification - SVOGI Triangle Reflections GPU Scene: What integration mode 3 keeps on the GPU. The geometry
+// buffers follow the snapshots published by the 3D engine; the atlases hold the diffuse textures of the materials a
+// reflection ray can hit, so a hit shows the real texture of the mesh and not a voxel average.
+// The mip chain of a material atlas slice is built with the stock mip generation pass.
+#include "GraphicsPipeline/Common/UtilityPasses.h"
+
+struct SSvoBvhMaterialAtlas
+{
+	struct SItem
+	{
+		_smart_ptr<CTexture> pTexture;
+		int                  accessFrame = -1;
+		// Top mip level the source texture had loaded when the slice was last filled (100 = never filled). A streamed
+		// texture delivers coarse levels first, so the slice is filled again when a finer level has arrived.
+		int8                 lowestTransferredMip = 100;
+	};
+
+	_smart_ptr<CTexture> pTexArray;
+	std::vector<SItem>   items;
+};
+
+struct SSvoBvhGpuScene
+{
+	enum EBuffer
+	{
+		eBuffer_TlasNodes,
+		eBuffer_Instances,
+		eBuffer_BlasNodes,
+		eBuffer_Triangles,
+		eBuffer_Attributes,
+		eBuffer_Materials,
+		// Code Modification - BVH Hit Materials: Preserve the material layout used by DXR alpha tests.
+		eBuffer_HitMaterialMaps,
+		eBuffer_Count
+	};
+
+	// One uncompressed array. Every diffuse texture is drawn into its slice, so the size, aspect and format of the
+	// source do not matter. Copying compressed blocks instead only worked for square textures of a few formats.
+	enum { eAtlasCount = 1 };
+
+	CGpuBuffer           buffers[eBuffer_Count];
+	uint32               capacity[eBuffer_Count] = {};
+	// CPU writable buffers the newly arrived mesh data passes through on its way into the persistent ones
+	// (nodes, triangles, attributes).
+	CGpuBuffer           staging[3];
+	uint32               stagingCapacity[3] = {};
+
+	// Which layout of the geometry the mesh buffers hold, and how many of its meshes have been copied in so far.
+	uint32               layoutGeneration = 0;
+	uint32               numUploadedMeshes = 0;
+	// Code Modification - SVOGI Deformable Reflections: Track the payload at each stable mesh offset.
+	std::vector<_smart_ptr<I3DEngine::SSvoBvhMeshData>> uploadedMeshData;
+	uint32               uploadedGeometryGeneration = 0;
+	// End of Code Modification - SVOGI Deformable Reflections
+	// The instance snapshot on the GPU. It is only replaced by one whose meshes are all uploaded, so a ray never
+	// follows an instance into geometry that is still on its way.
+	_smart_ptr<I3DEngine::SSvoBvhInstances> pInstances;
+	uint32               numTlasNodes = 0;
+	bool                 bReady = false;
+#if (CRY_RENDERER_DIRECT3D >= 120)
+	float                uploadRetentionDeadline = 0.0f; // Code Modification - DX12 BVH Mode Transitions: Bound the upload buffers' idle lifetime.
+#endif
+
+	SSvoBvhMaterialAtlas atlases[eAtlasCount];
+	// Where a texture is resized and gets its mip chain before it is copied into its slice.
+	_smart_ptr<CTexture> pAtlasScratch;
+	int                  atlasSize = 0;
+	std::vector<uint8>   materials;          // material records with the atlas slices filled in
+	std::vector<uint8>   uploadedMaterials;  // what the GPU buffer currently holds
+	// Code Modification - BVH Hit Materials: Upload the slice table only when it changes.
+	std::vector<I3DEngine::SSvoBvhHitMaterialMaps> uploadedHitMaps;
+};
+// End of Code Modification - SVOGI Triangle Reflections GPU Scene
 struct SSvoPrimitivePasses
 {
 	SSvoTargetsSet m_tsDiff, m_tsSpec;
@@ -60,6 +138,44 @@ struct SSvoPrimitivePasses
 	CSvoComputePass      m_passPropagateLighting_1to2;
 	CSvoComputePass      m_passPropagateLighting_2to3;
 	CSvoFullscreenPass   m_passTroposphere;
+	// Code Modification - SVOGI Triangle Reflections Passes: Like the voxel targets, these belong to one pipeline.
+	CSvoFullscreenPass   m_passBvhTrace;
+	CSvoFullscreenPass   m_passBvhCompose;
+	// Code Modification - BVH Reflection Denoiser: Reconstruct at trace resolution before composing.
+	CSvoFullscreenPass   m_passBvhReconstruct;
+	CSvoFullscreenPass   m_passBvhTemporal;
+	CSvoFullscreenPass   m_passBvhRayGen;          // hardware backend only
+	CSvoFullscreenPass   m_passBvhShadeHardware;   // hardware backend only
+	CSvoComputePass      m_passBvhAppendNodes;     // copy newly arrived mesh data into the persistent buffers
+	CSvoComputePass      m_passBvhAppendTriangles;
+	CSvoComputePass      m_passBvhAppendAttributes;
+	CSvoFullscreenPass   m_passBvhAtlasBlit;       // draws one diffuse texture into the scratch target
+	CMipmapGenPass       m_passBvhAtlasMips;       // builds the mip chain of the scratch target
+	_smart_ptr<CTexture> pRT_BVH_TRACE;            // radiance of the hit (rgb) and its weight over the voxel specular (a)
+	// Code Modification - BVH Reflection Denoiser: Separate ray validity from the legacy signed coverage.
+	_smart_ptr<CTexture> pRT_BVH_TRACE_META;
+	_smart_ptr<CTexture> pRT_BVH_RECON;
+	// Code Modification - BVH Reflection Temporal History: Keep the reflected signal and receiver guides per pipeline.
+	_smart_ptr<CTexture> pRT_BVH_HISTORY[2];
+	_smart_ptr<CTexture> pRT_BVH_HISTORY_GUIDE[2];
+	Vec3 bvhHistoryCameraPosition = Vec3(ZERO);
+	Vec3 bvhHistoryCameraDirection = Vec3(ZERO);
+	Matrix44A bvhHistoryProjection;
+	Vec4 bvhHistoryTraceSettings;
+	Vec4 bvhHistoryShadingSettings;
+	uint32 bvhHistoryLayout = 0;
+	int bvhHistoryFrame = -1;
+	int bvhHistoryIndex = 0;
+	bool bBvhHistoryHardware = false;
+	// End of Code Modification - BVH Reflection Temporal History
+	// End of Code Modification - BVH Reflection Denoiser
+	_smart_ptr<CTexture> pRT_BVH_FIN_OUT;          // voxel specular with the triangle reflections laid over it
+	_smart_ptr<CTexture> pRT_BVH_RAY_ORIGIN;       // hardware backend: ray origin (xyz) and pixel weight (w)
+	_smart_ptr<CTexture> pRT_BVH_RAY_DIRECTION;    // hardware backend: ray direction (xyz) and longest distance (w)
+	_smart_ptr<CTexture> pRT_BVH_HIT;              // hardware backend: distance, barycentrics, sun visibility
+	_smart_ptr<CTexture> pRT_BVH_IDS;              // hardware backend: instance index and triangle slot
+	bool                 bBvhSpecularReady = false;
+	// End of Code Modification - SVOGI Triangle Reflections Passes
 
 	SGraphicsPipelineKey currentKey;
 
@@ -117,6 +233,9 @@ public:
 	CTexture*            GetRsmPoolNor()           { return IsActive() ? s_pRsmPoolNor.get() : NULL; }
 	static void          GetRsmTextures(_smart_ptr<CTexture>& pRsmColorMap, _smart_ptr<CTexture>& pRsmNormlMap, _smart_ptr<CTexture>& pRsmPoolCol, _smart_ptr<CTexture>& pRsmPoolNor);
 	ColorF               GetSkyColor()             { return m_texInfo.vSkyColorTop; }
+	// Code Modification - SVOGI Dynamic Sky Environment: The level probe stays the fallback below the horizon.
+	CTexture*            GetGlobalSpecularCubemap() const { return static_cast<CTexture*>(m_texInfo.pGlobalSpecCM.get()); }
+	// End of Code Modification - SVOGI Dynamic Sky Environment
 
 	void                 FillForwardParams(SForwardParams& svogiParams, bool enable = true) const;
 
@@ -142,6 +261,7 @@ protected:
 	void                   UpscalePass(SSvoTargetsSet* pTS);
 	void                   DemosaicPass(SSvoTargetsSet* pTS);
 	void                   ConeTracePass(SSvoTargetsSet* pTS);
+	CTexture* GetScreenDepthTraceHistory() const; // Code Modification - SVOGI Screen Depth Trace History: Bind only a matching previous view.
 
 	template<class T> void SetupCommonSamplers(T& rp);
 	template<class T> void SetupCommonConstants(SSvoTargetsSet* pTS, T& rp, CTexture* pRT);
@@ -221,6 +341,61 @@ protected:
 	float                             m_arrNodesForUpdate[SVO_MAX_NODE_GROUPS][4][4];
 	int                               m_nCurPropagationPassID;
 	I3DEngine::SSvoStaticTexInfo      m_texInfo;
+
+	// Code Modification - SVOGI Triangle Reflections Renderer
+	bool IsFullGIMode() const { return e_svoTI_IntegrationMode >= 2; }
+	// Code Modification - SVOGI Dynamic Sky Environment: The cube specular misses read, or null when the feature is off,
+	// the mode is below 2, the pass traces diffuse, or this is the planar water view (which renders its own sky).
+	CTexture* GetDynamicSkyEnvironment(bool bDiffuse);
+	void      BindSkyEnvironment(CSvoFullscreenPass& rp, bool bDiffuse);
+	// End of Code Modification - SVOGI Dynamic Sky Environment
+	// Code Modification - SVOGI Reflection Fog: Fog of the level along the reflected path of the specular passes of
+	// integration modes 2 and 3. Inactive passes keep their original permutation and bind nothing.
+	bool   IsReflectionFogActive() const;
+	uint64 GetReflectionFogFlags(bool bActive) const;
+	void   BindReflectionFogTextures(CSvoFullscreenPass& rp, bool bActive);
+	void   SetupReflectionFogConstants(CSvoFullscreenPass& rp, bool bActive);
+	bool   m_bReflectionFogVolume = false;   // the fog volume of the volumetric fog stage was bound for this pass
+	// End of Code Modification - SVOGI Reflection Fog
+	void UpdateBvhGpuScene();
+	void ReleaseBvhGpuScene(bool retainUploadBuffers); // Code Modification - DX12 BVH Mode Transitions: Separate upload allocations from the scene.
+	bool UploadBvhBuffer(SSvoBvhGpuScene::EBuffer id, const void* pData, uint32 count, uint32 stride); // Code Modification - BVH Buffer Allocation Failure: Publish only successful uploads.
+	bool AppendBvhElements(CSvoComputePass& rp, const char* szTechnique, int stagingId, SSvoBvhGpuScene::EBuffer dstId, const void* pData, uint32 count, uint32 stride, uint32 dstOffset);
+	bool CheckBvhMaterialAtlases();
+	int  GetBvhMaterialSliceCode(int textureId);
+	void UploadBvhMaterialAtlases();
+	// Code Modification - BVH DXR Fallback: Report whether the selected producer ran.
+	bool BvhReflectionShadePass(CSvoFullscreenPass& rp, const char* szTechnique, CTexture* pTarget, CTexture* pSecondTarget, CTexture* pHardwareHit, CTexture* pHardwareIds, bool bRayGen = false);
+	// Code Modification - BVH Reflection Stability: Propagate trace submission failure to composition.
+	bool BvhReflectionTracePass(CTexture* pMetadata);
+	// Code Modification - BVH Reflection Denoiser: Use the legacy output whenever reconstruction is unavailable.
+	bool BvhReflectionReconstructPass(CTexture* pMetadata);
+	void BvhReflectionComposePass(CTexture* pReconstruction);
+	CTexture* BvhReflectionTemporalPass(bool bHardware);
+	bool CanReuseBvhReflectionHistory(bool bHardware, int width, int height) const;
+	void GetBvhReflectionHistorySettings(Vec4& traceSettings, Vec4& shadingSettings) const;
+	// End of Code Modification - BVH Reflection Denoiser
+	bool BvhReflectionHardwarePasses(CTexture* pMetadata);
+
+	SSvoBvhGpuScene m_bvhGpu;
+	// End of Code Modification - SVOGI Triangle Reflections Renderer
+	// Code Modification - SVOGI Triangle Reflections Hardware Backend
+	#if (CRY_RENDERER_DIRECT3D >= 120)
+	bool InitBvhHardware();
+	bool BvhHardwareTrace(CTexture* pRayOrigin, CTexture* pRayDirection, CTexture* pHit, CTexture* pIds, const Vec3& vSunDirection);
+
+	CSvoBvhHardwareScene     m_bvhHardwareScene;
+	CSvoBvhHardwareTracePass m_bvhHardwareTrace;
+	// What the acceleration structures were built from, so they follow the software buffers step by step.
+	uint32                                  m_bvhHardwareLayoutGeneration = 0;
+	// Code Modification - SVOGI Deformable Reflections: Match DXR BLAS data to the uploaded triangle revisions.
+	uint32                                  m_bvhHardwareGeometryGeneration = 0;
+	std::vector<_smart_ptr<I3DEngine::SSvoBvhMeshData>> m_bvhHardwareMeshData;
+	// End of Code Modification - SVOGI Deformable Reflections
+	_smart_ptr<I3DEngine::SSvoBvhInstances> m_pBvhHardwareInstances;
+	bool                                    m_bBvhHardwareInitTried = false;
+	#endif
+	// End of Code Modification - SVOGI Triangle Reflections Hardware Backend
 	static CSvoRenderer*              s_pInstance;
 	PodArray<I3DEngine::SSvoNodeInfo> m_arrNodeInfo;
 
@@ -296,6 +471,29 @@ protected:
 	  INIT_SVO_CVAR(float, e_svoTI_RT_MaxDistCam);                  \
 	  INIT_SVO_CVAR(float, e_svoTI_RT_MinGloss);                    \
 	  INIT_SVO_CVAR(float, e_svoTI_RT_MinRefl);                     \
+	  /* Code Modification - SVOGI Triangle Reflections CVars: Values the renderer reads every frame. */ \
+	  INIT_SVO_CVAR(int,   e_svoTI_BVH_Backend);                    \
+	  INIT_SVO_CVAR(float, e_svoTI_BVH_MaxDistRay);                 \
+	  INIT_SVO_CVAR(float, e_svoTI_BVH_MaxDistCam);                 \
+	  INIT_SVO_CVAR(float, e_svoTI_BVH_MinSmoothness);              \
+	  INIT_SVO_CVAR(float, e_svoTI_BVH_ResScale);                   \
+	  INIT_SVO_CVAR(int, e_svoTI_BVH_ReflectionDenoiser);           \
+	  INIT_SVO_CVAR(float, e_svoTI_BVH_ReflectionDenoiserStrength); \
+	  INIT_SVO_CVAR(int, e_svoTI_BVH_HitMaterialMaps);              \
+	  INIT_SVO_CVAR(int,   e_svoTI_BVH_Samples);                    \
+	  INIT_SVO_CVAR(int,   e_svoTI_BVH_UploadKBPerFrame);           \
+	  INIT_SVO_CVAR(int,   e_svoTI_BVH_SunShadowRay);               \
+	  INIT_SVO_CVAR(float, e_svoTI_BVH_HitIndirect);                \
+	  INIT_SVO_CVAR(int,   e_svoTI_BVH_HitIndirectCones);           \
+	  INIT_SVO_CVAR(int,   e_svoTI_BVH_HitSecondaryIndirectCones); /* Code Modification - BVH Secondary Hit Indirect */ \
+	  INIT_SVO_CVAR(int,   e_svoTI_BVH_MirrorCheckerboard); /* Code Modification - BVH Mirror Ray Density */ \
+	  INIT_SVO_CVAR(int,   e_svoTI_BVH_DXRBatchRefits); /* Code Modification - BVH DXR Refit Batching */ \
+	  INIT_SVO_CVAR(int,   e_svoTI_BVH_MaterialTexRes);             \
+	  INIT_SVO_CVAR(int,   e_svoTI_BVH_MaterialSlices);             \
+	  INIT_SVO_CVAR(int,   e_svoTI_BVH_Debug);                      \
+	  INIT_SVO_CVAR(float, e_svoTI_BVH_VoxelFallback);              \
+	  INIT_SVO_CVAR(float, e_svoTI_BVH_HitSpecular);                \
+	  /* End of Code Modification - SVOGI Triangle Reflections CVars */ \
 	  INIT_SVO_CVAR(float, e_svoTI_ShadowsSoftness);                \
 	  INIT_SVO_CVAR(float, e_svoTI_Specular_Sev);                   \
 	  INIT_SVO_CVAR(float, e_svoTI_SSAOAmount);                     \
@@ -313,6 +511,12 @@ protected:
 	  INIT_SVO_CVAR(float, e_svoTI_PointLightsMultiplier);          \
 	  INIT_SVO_CVAR(float, e_svoTI_TemporalFilteringBase);          \
 	  INIT_SVO_CVAR(float, e_svoTI_HighGlossOcclusion);             \
+	  /* Code Modification - SVOGI Dynamic Sky Environment */        \
+	  INIT_SVO_CVAR(int,   e_svoTI_ReflectSkyClouds);               \
+	  /* End of Code Modification - SVOGI Dynamic Sky Environment */ \
+	  /* Code Modification - SVOGI Reflection Fog */                 \
+	  INIT_SVO_CVAR(int,   e_svoTI_ReflectFog);                     \
+	  /* End of Code Modification - SVOGI Reflection Fog */          \
 	  INIT_SVO_CVAR(float, e_svoTI_VegetationMaxOpacity);           \
 	  INIT_SVO_CVAR(float, e_svoTI_MinReflectance);                 \
 	  INIT_SVO_CVAR(int, e_svoTI_DualTracing);                      \
