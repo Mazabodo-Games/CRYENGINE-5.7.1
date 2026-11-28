@@ -1156,6 +1156,9 @@ static inline void WrapRenderVertexToSimMesh(
 
 	// if render particle is very close to sim particle, then use direct mapping to that position
 	const float threshold2 = 0.001f * 0.001f;
+	// Code Modification - VCloth Mapping: An empty simulation mesh cannot supply a valid particle or triangle.
+	if (closestIdx < 0)
+		return;
 	if (closestDistance2 < threshold2)
 	{
 		renderVtxMapOut.iMap = closestIdx;
@@ -1268,7 +1271,8 @@ namespace Helper
 		int numUnmapped = 0;
 		for (int i = 0; i < nVtx; i++)
 		{
-			// init as 'no skinning/triangle-mapping found', this is used below to detect the number of unmapped vertices
+			// Code Modification - VCloth Mapping: A direct particle mapping leaves the triangle index unset.
+			skinMap[i].iMap = -1;
 			skinMap[i].iTri = -1;
 
 			// wrap render mesh to sim mesh
@@ -1276,10 +1280,11 @@ namespace Helper
 			SSkinMapEntry& renderVtxMap = skinMap[i];
 			WrapRenderVertexToSimMesh(simMesh, simAdjTris, renderVtx, renderVtxMap); // determine best wrapping in 'renderVtxMap', i.e. skinMap[i]
 
-			if (skinMap[i].iTri < 0)
+			if (skinMap[i].iMap < 0)
 			{
 				numUnmapped++;
 			}
+			// End of Code Modification - VCloth Mapping
 		}
 		if (numUnmapped)
 			CryLog("[Character cloth] Unmapped vertices: %d", numUnmapped);
@@ -1339,7 +1344,6 @@ SClothGeometry* CharacterManager::LoadVClothGeometry(const CAttachmentVCLOTH& pA
 	int nSimIndices = geometry.GetIndexCount();
 
 	const strided_pointer<const Vec3> pVertices = geometry.GetPositions();
-	const strided_pointer<const uint32> pColors = geometry.GetColors();
 	const vtx_idx* pSimIndices = geometry.GetIndices();
 
 	// find welded vertices and prune them, to avoid simulation issues due to very short edges
@@ -1367,8 +1371,8 @@ SClothGeometry* CharacterManager::LoadVClothGeometry(const CAttachmentVCLOTH& pA
 	ret.weights = new float[ret.nUniqueVtx];
 	for (int i = 0; i < ret.nVtx; i++)
 	{
-		static const uint32 red = 0xff;
-		const float alpha = 1.0f - (float)(pColors[i] & red) / 255.0f;
+		// Code Modification - VCloth Pinning: Match the Resource Compiler's authored red channel on either mesh path.
+		const float alpha = 1.0f - float(geometry.GetVertexColorRed(i)) / 255.0f;
 		ret.weights[ret.weldMap[i]] = alpha;
 	}
 

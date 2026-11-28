@@ -107,7 +107,6 @@
 #define MMRM_PLASTICITY_TIME (10000)
 
 // The fixed timestep for the simulator
-#define MMRM_FIXED_STEP (0.035f)
 
 // The enable debug visualization of the clusters
 #define MMRM_CLUSTER_VISUALIZATION 1
@@ -478,6 +477,10 @@ public:
 	void UpdateStreamingPriority(const SUpdateStreamingPriorityContext& streamingContext) override;
 
 	Vec3 GetSamplePos(size_t, size_t) const;
+	// Code Modification - BVH Auto-Merged Vegetation: Share the placement used by the merged mesh renderer.
+	bool GetSampleTransform(size_t group, size_t sample, Matrix34& transform) const;
+	// Code Modification - BVH Auto Merge Physics: Read only completed spine simulation state.
+	bool GetSampleSpinePose(size_t group, size_t sample, const Matrix34& transform, std::vector<DualQuat>& pose) const;
 	AABB GetSampleAABB(size_t, size_t) const;
 
 	bool PostRender(const SRenderingPassInfo& passInfo);
@@ -622,6 +625,9 @@ class CMergedMeshesManager
 	NodeArrayT       m_StreamedOutNodes;
 	NodeArrayT       m_VisibleNodes;
 	NodeArrayT       m_PostRenderNodes;
+	// Code Modification - Auto Merge Shadows: Keep caster submissions separate from the simulation queue.
+	std::vector<std::pair<CMergedMeshRenderNode*, SRenderingPassInfo>> m_DeferredShadowCasters;
+	// End of Code Modification - Auto Merge Shadows
 	ProjectileArrayT m_Projectiles;
 	InstanceSectors  m_InstanceSectors;
 	volatile int     m_ProjectileLock;
@@ -694,6 +700,10 @@ public:
 
 	void                   PostRenderMeshes(const SRenderingPassInfo& passInfo);
 	void                   RegisterForPostRender(CMergedMeshRenderNode*);
+	// Code Modification - Auto Merge: Share fixed-step modes and queue the original shadow view.
+	static float           GetFixedSimulationStep();
+	void                   RegisterShadowCaster(CMergedMeshRenderNode* node, const SRenderingPassInfo& passInfo);
+	// End of Code Modification - Auto Merge
 
 	// Called once a frame
 	void   Update(const SRenderingPassInfo& passInfo);

@@ -2698,6 +2698,15 @@ void CMergedMeshRenderNode::Render(const struct SRendParams& EntDrawParams, cons
 	if (!passInfo.RenderVegetation() || GetCVars()->e_MergedMeshes == 0)
 		return;
 
+	// Code Modification - Auto Merge Shadows: Shadow views are prepared before the main view builds the merged mesh.
+	if (passInfo.IsShadowPass())
+	{
+		if (GroupsCastShadows(RUT_STATIC) || GroupsCastShadows(RUT_DYNAMIC))
+			Cry3DEngineBase::m_pMergedMeshesManager->RegisterShadowCaster(this, passInfo);
+		return;
+	}
+	// End of Code Modification - Auto Merge Shadows
+
 	size_t i = 0;
 	extents = (m_visibleAABB.max - m_visibleAABB.min) * 0.5f;
 	origin = m_pos - extents;
@@ -3713,6 +3722,72 @@ Vec3 CMergedMeshRenderNode::GetSamplePos(size_t group, size_t sample) const
 	return Vec3(-1, -1, -1);
 }
 
+// Code Modification - BVH Auto-Merged Vegetation: Decode authored instances without depending on the raster view's culling.
+bool CMergedMeshRenderNode::GetSampleTransform(size_t group, size_t sample, Matrix34& transform) const
+{
+	if (group >= m_nGroups)
+		return false;
+	const SMMRMGroupHeader& header = m_groups[group];
+	if (!header.instances || sample >= header.numSamples)
+		return false;
+	const SMMRMInstance& instance = header.instances[sample];
+	const float scale = instance.scale * (1.0f / VEGETATION_CONV_FACTOR);
+	if (scale <= 0.0f)
+		return false;
+	Quat rotation;
+	DecompressQuat(rotation, instance);
+	transform = CreateRotationQ(rotation, GetSamplePos(group, sample)) * Matrix34::CreateScale(Vec3(scale));
+	return true;
+}
+// End of Code Modification - BVH Auto-Merged Vegetation
+
+// Code Modification - BVH Auto Merge Physics: Reconstruct the local skin palette from the same joints used by the raster mesh.
+bool CMergedMeshRenderNode::GetSampleSpinePose(size_t group, size_t sample, const Matrix34& transform, std::vector<DualQuat>& pose) const
+{
+	if (!GetCVars()->e_MergedMeshesUseSpines || !m_SpinesActive || m_updateState.IsRunning() || group >= m_nGroups)
+		return false;
+	const SMMRMGroupHeader& header = m_groups[group];
+	const SMMRMGeometry* geometry = header.procGeom;
+	if (!header.spines || header.deform_vertices || !geometry || !geometry->numSpines || sample >= header.numSamples)
+		return false;
+
+	const SMMRMSpineVtxBase* points = header.spines + sample * geometry->numSpineVtx;
+#if MMRM_SIMULATION_USES_FP32
+	const Matrix34 worldToLocal = transform.GetInverted();
+	const auto readPoint = [&](size_t index) { return worldToLocal.TransformPoint(points[index].pt); };
+#else
+	const auto readPoint = [&](size_t index) { return points[index].pt.ToVec3(); };
+#endif
+	pose.assign(1, DualQuat(Quat(IDENTITY), Vec3(ZERO)));
+	for (size_t spine = 0, first = 0; spine < geometry->numSpines; ++spine)
+	{
+		const size_t count = geometry->pSpineInfo[spine].nSpineVtx;
+		// Code Modification - BVH Auto Merge Pose Updates: Adjacent segments share the decoded joint position.
+		if (count < 2)
+		{
+			first += count;
+			continue;
+		}
+		Vec3 position = readPoint(first);
+		// End of Code Modification - BVH Auto Merge Pose Updates
+		for (size_t point = first; point + 1 < first + count; ++point)
+		{
+			const Vec3 bind = geometry->pSpineVtx[point].pt;
+			const Vec3 direction = (geometry->pSpineVtx[point + 1].pt - bind).GetNormalizedSafe(Vec3(0, 0, 1));
+			// Code Modification - BVH Auto Merge Pose Updates: Decode each endpoint once per spine.
+			const Vec3 nextPosition = readPoint(point + 1);
+			const Vec3 bent = (nextPosition - position).GetNormalizedSafe(direction);
+			const Quat rotation = Quat::CreateRotationV0V1(direction, bent);
+			pose.emplace_back(rotation, position - rotation * bind);
+			position = nextPosition;
+			// End of Code Modification - BVH Auto Merge Pose Updates
+		}
+		first += count;
+	}
+	return pose.size() > 1;
+}
+// End of Code Modification - BVH Auto Merge Physics
+
 AABB CMergedMeshRenderNode::GetSampleAABB(size_t group, size_t sample) const
 {
 	AABB bb;
@@ -3858,6 +3933,8 @@ void CMergedMeshesManager::Shutdown()
 	stl::free_container(m_VisibleNodes);
 	stl::free_container(m_Projectiles);
 	stl::free_container(m_PostRenderNodes);
+	// Code Modification - Auto Merge Shadows: Release deferred views on manager shutdown.
+	stl::free_container(m_DeferredShadowCasters);
 
 	if (s_MergedMeshPool)
 	{
@@ -4603,6 +4680,21 @@ skip:
 	return 1;
 }
 
+// Code Modification - Auto Merge Physics: Preserve the original 35 ms step as a fallback.
+float CMergedMeshesManager::GetFixedSimulationStep()
+{
+	static constexpr float steps[] = { 0.035f, 1.0f / 60.0f, 1.0f / 90.0f, 1.0f / 120.0f };
+	return steps[clamp_tpl(GetCVars()->e_MergedMeshesSimulationFPS, 0, 3)];
+}
+// End of Code Modification - Auto Merge Physics
+
+// Code Modification - Auto Merge Shadows: Retain the specific cascade or light view until meshes are ready.
+void CMergedMeshesManager::RegisterShadowCaster(CMergedMeshRenderNode* node, const SRenderingPassInfo& passInfo)
+{
+	m_DeferredShadowCasters.emplace_back(node, passInfo);
+}
+// End of Code Modification - Auto Merge Shadows
+
 void CMergedMeshesManager::RegisterForPostRender(CMergedMeshRenderNode* node)
 {
 	assert(node);
@@ -4643,6 +4735,24 @@ void CMergedMeshesManager::PostRenderMeshes(const SRenderingPassInfo& passInfo)
 		}
 	}
 	while (true);
+
+	// Code Modification - Auto Merge Shadows: Submit casters before the renderer closes the shadow views.
+	for (const auto& caster : m_DeferredShadowCasters)
+	{
+		CMergedMeshRenderNode* node = caster.first;
+		const SRenderingPassInfo& shadowPass = caster.second;
+		const float distance = (shadowPass.GetCamera().GetPosition() - node->m_pos).len();
+		for (const auto type : { CMergedMeshRenderNode::RUT_STATIC, CMergedMeshRenderNode::RUT_DYNAMIC })
+		{
+			if (!node->m_renderMeshes[type].empty() && node->GroupsCastShadows(type))
+			{
+				Get3DEngine()->CheckAndCreateRenderNodeTempData(node, shadowPass);
+				node->RenderRenderMesh(type, distance, shadowPass);
+			}
+		}
+	}
+	m_DeferredShadowCasters.clear();
+	// End of Code Modification - Auto Merge Shadows
 }
 
 void CMergedMeshesManager::ResetActiveNodes()

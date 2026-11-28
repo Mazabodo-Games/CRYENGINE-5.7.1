@@ -1785,7 +1785,8 @@ void C3DEngine::RenderScene(const int nRenderFlags, const SRenderingPassInfo& pa
 #if defined(FEATURE_SVO_GI)
 	if (passInfo.IsGeneralPass() && (nRenderFlags & SHDF_ALLOW_AO))
 	{
-		CSvoManager::Render((nRenderFlags & SHDF_CUBEMAPGEN) != 0);
+		// Code Modification - BVH Offscreen Cloth: Provide the main render view for skinning jobs.
+		CSvoManager::Render((nRenderFlags & SHDF_CUBEMAPGEN) != 0, &passInfo);
 	}
 #endif
 

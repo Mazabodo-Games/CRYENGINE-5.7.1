@@ -256,11 +256,21 @@ void TotalIllumAdvImpl::ResetVariables()
 	rtMaxDistCam = 24.f;
 	rtMinGloss = 0.9f;
 	rtMinRefl = 0.9f;
+	// Code Modification - SVOGI Dynamic Sky Environment: On by default; levels saved before the setting existed get it too.
+	reflectSkyClouds = true;
+	reflectSkyCloudsQuality = 2;
+	reflectSkyCloudsBrightness = 0.5f;
+	// End of Code Modification - SVOGI Dynamic Sky Environment
+	// Code Modification - SVOGI Reflection Fog: On by default, so levels saved before the setting existed get it too.
+	reflectFog = true;
+	// End of Code Modification - SVOGI Reflection Fog
 }
 
 void TotalIllumAdvImpl::Serialize(Serialization::IArchive& ar)
 {
-	SerializeSvoTi(ar, integrationMode, 0, 2, "IntegrationMode", "Integration Mode");
+	// Code Modification - SVOGI Triangle Reflections Mode: The level settings overwrite the cvar every update, so a
+	// range that stops at 2 would silently turn mode 3 back into mode 2.
+	SerializeSvoTi(ar, integrationMode, 0, 3, "IntegrationMode", "Integration Mode");
 	SerializeSvoTi(ar, portalsDeform, 0.0f, 1.0f, "PortalsDeform", "Portals Deform");
 	SerializeSvoTi(ar, portalsInject, 0.0f, 10.0f, "PortalsInject", "Portals Inject");
 	SerializeSvoTi(ar, diffuseAmplifier, 0.0f, 10.0f, "DiffuseAmplifier", "Diffuse Amplifier");
@@ -292,6 +302,14 @@ void TotalIllumAdvImpl::Serialize(Serialization::IArchive& ar)
 	SerializeSvoTi(ar, translucentBrightness, 0.0f, 8.0f, "TranslucentBrightness", "Translucent Brightness");
 	SerializeSvoTi(ar, pointLightsBias, 0.0f, 1.0f, "PointLightsBias", "Point Lights Bias");
 	SerializeSvoTi(ar, highGlossOcclusion, -100.0f, 1.0f, "HighGlossOcclusion", "High Gloss Occlusion");
+	// Code Modification - SVOGI Dynamic Sky Environment: Panel controls; they only take effect in integration modes 2 and 3.
+	SerializeSvoTi(ar, reflectSkyClouds, "ReflectSkyClouds", "Reflect Sky And Clouds");
+	SerializeSvoTi(ar, reflectSkyCloudsQuality, 0, 2, "ReflectSkyCloudsQuality", "Reflect Sky Quality");
+	SerializeSvoTi(ar, reflectSkyCloudsBrightness, 0.0f, 2.0f, "ReflectSkyCloudsBrightness", "Reflect Clouds Brightness");
+	// End of Code Modification - SVOGI Dynamic Sky Environment
+	// Code Modification - SVOGI Reflection Fog: Panel control; it only takes effect in integration modes 2 and 3.
+	SerializeSvoTi(ar, reflectFog, "ReflectFog", "Reflect Fog");
+	// End of Code Modification - SVOGI Reflection Fog
 
 //  ** Early version of RT is excluded from UI until we integrate proper version from Neon Noir branch **
 // 	SerializeSvoTi(ar, rtActive, "RT_Active", "RT Active", "e_svoTI_");

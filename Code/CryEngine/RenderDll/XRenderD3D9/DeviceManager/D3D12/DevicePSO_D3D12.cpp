@@ -168,6 +168,9 @@ CDeviceGraphicsPSO::EInitResult CDeviceGraphicsPSO_DX12::Init(const CDeviceGraph
 #endif
 
 	m_pDevice->GetPSOCache().GetOrCreatePSO(psoInitParams, m_pGraphicsPSO);
+	// Code Modification - DX12 PSO Diagnostics: Identify the shader behind a rejected graphics pipeline.
+	if (!m_pGraphicsPSO && hwShaders[eHWSC_Pixel].pHwShader)
+		DX12_ERROR("Graphics PSO shader: %s", hwShaders[eHWSC_Pixel].pHwShader->m_Name.c_str());
 
 	m_isValid = (m_pGraphicsPSO != nullptr);
 	return (m_isValid ? EInitResult::Success : EInitResult::Failure);
@@ -203,6 +206,9 @@ bool CDeviceComputePSO_DX12::Init(const CDeviceComputePSODesc& psoDesc)
 	}
 
 	m_pDevice->GetPSOCache().GetOrCreatePSO(psoInitParams, m_pComputePSO);
+	// Code Modification - DX12 PSO Diagnostics: Identify the shader behind a rejected compute pipeline.
+	if (!m_pComputePSO && hwShaders[eHWSC_Compute].pHwShader)
+		DX12_ERROR("Compute PSO shader: %s", hwShaders[eHWSC_Compute].pHwShader->m_Name.c_str());
 
 	return (m_isValid = (m_pComputePSO != nullptr));
 }

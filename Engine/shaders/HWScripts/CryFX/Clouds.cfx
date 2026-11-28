@@ -639,6 +639,266 @@ cbuffer CBVolumetricClouds : register(b3)
 	} vc;
 };
 
+// Code Modification - SVOGI Dynamic Sky Environment: This isolated compute entry point
+// evaluates the same atmospheric LUTs and live cloud density as the visible sky. It writes
+// a real TextureCube through its six UAV slices; no camera or scene capture is involved.
+RWTexture2DArray<float4> SvoSkyEnvironmentOUT : register(u3);
+
+cbuffer CBSvoSkyEnvironment : register(b4)
+{
+	struct SSvoSkyEnvironmentParams
+	{
+		float4 partialMie;
+		float4 partialRayleigh;
+		float4 sunDirection;
+		float4 phaseFunction;
+		float4 nightColorBase;
+		float4 nightColorDelta;
+		float4 nightZenithShift;
+		float4 moonDirectionSize;
+		float4 moonTexGenRight;
+		float4 moonTexGenUp;
+		float4 moonColor;
+		float4 moonInnerCorona;
+		float4 moonOuterCorona;
+		float4 starParams;
+		float4 outputParams; // x: face size, y: cloud samples, z: clouds enabled, w: secondary sun-shadow samples
+		float4 fallbackSkyColor; // xyz: lower-hemisphere fallback, w: cloud in-scattering multiplier
+	} svoSky;
+};
+
+float3 SvoSkyCubeDirection(uint face, float2 uv)
+{
+	float2 p = uv * 2.0f - 1.0f;
+	if (face == 0) return normalize(float3( 1.0f, -p.y, -p.x));
+	if (face == 1) return normalize(float3(-1.0f, -p.y,  p.x));
+	if (face == 2) return normalize(float3( p.x,  1.0f,  p.y));
+	if (face == 3) return normalize(float3( p.x, -1.0f, -p.y));
+	if (face == 4) return normalize(float3( p.x, -p.y,  1.0f));
+	return normalize(float3(-p.x, -p.y, -1.0f));
+}
+
+float2 SvoSkyDirectionToDomeUV(float3 skyDir)
+{
+	float azimuth = atan2(skyDir.y, skyDir.x);
+	float u = frac(azimuth * (0.5f / 3.14159265359f) + 1.0f);
+	float v = saturate(acos(saturate(skyDir.z)) * (2.0f / 3.14159265359f));
+	return float2(u, v);
+}
+
+float SvoSkyHash(float3 p)
+{
+	p = frac(p * 0.1031f);
+	p += dot(p, p.yzx + 33.33f);
+	return frac((p.x + p.y) * p.z);
+}
+
+float3 SvoEvaluateAtmosphere(float3 skyDir)
+{
+	float2 domeUV = SvoSkyDirectionToDomeUV(skyDir);
+	float3 mie = linearDepthBuffer.SampleLevel(VolCloudTrilinearClampSState, domeUV, 0.0f).xyz;
+	float3 rayleigh = LeftEyeColorBuffer.SampleLevel(VolCloudTrilinearClampSState, domeUV, 0.0f).xyz;
+	float cosine = -dot(svoSky.sunDirection.xyz, skyDir);
+	float cosine2 = cosine * cosine;
+	float miePhase = (1.0f + cosine2) * pow(max(svoSky.phaseFunction.y + svoSky.phaseFunction.x * cosine, 1e-4f), -1.5f);
+	float rayleighPhase = 0.75f * (1.0f + cosine2);
+	float3 color = mie * svoSky.partialMie.xyz * miePhase + rayleigh * svoSky.partialRayleigh.xyz * rayleighPhase;
+
+	float nightGradient = saturate(skyDir.z * svoSky.nightZenithShift.x + svoSky.nightZenithShift.y);
+	nightGradient *= 2.0f - nightGradient;
+	color += svoSky.nightColorBase.xyz + svoSky.nightColorDelta.xyz * nightGradient;
+
+	float2 moonUV = float2(dot(svoSky.moonTexGenRight.xyz, skyDir), dot(svoSky.moonTexGenUp.xyz, skyDir)) * svoSky.moonDirectionSize.w + 0.5f;
+	float4 moonAlbedo = LeftEyeDepthBuffer.SampleLevel(VolCloudTrilinearClampSState, moonUV, 0.0f);
+	color += svoSky.moonColor.xyz * moonAlbedo.xyz * moonAlbedo.a;
+	float moonDistance = 1.0f - dot(skyDir, svoSky.moonDirectionSize.xyz);
+	color += svoSky.moonInnerCorona.xyz / (1.05f + moonDistance * svoSky.moonInnerCorona.w);
+	color += svoSky.moonOuterCorona.xyz / (1.05f + moonDistance * svoSky.moonOuterCorona.w);
+
+	// A deterministic celestial field avoids temporal noise while retaining fine night-sky detail.
+	float3 starCell = floor(skyDir * 2048.0f);
+	float star = step(0.9975f, SvoSkyHash(starCell)) * svoSky.starParams.x;
+	color += star.xxx;
+
+	// The visible sun is represented analytically because the atmospheric LUT contains its halo, not its finite disc.
+	float sunDisc = smoothstep(0.99986f, 0.99994f, dot(skyDir, -normalize(svoSky.sunDirection.xyz)));
+	color += sunDisc * max(svoSky.partialMie.xyz + svoSky.partialRayleigh.xyz, 1.0f.xxx) * 8.0f;
+	return min(color, 16384.0f.xxx);
+}
+
+float SvoTraceDirectionalTransmittance(float3 samplePosition, float3 lightDirection, int shadowSampleCount,
+	float extinctionCoefficient, CloudGenParam cloudGenParam)
+{
+	if (shadowSampleCount <= 0)
+		return 1.0f;
+
+	// March only until the light ray leaves the cloud slab. Near-horizontal sunlight is
+	// intentionally bounded by the regular cloud ray distance so sunrise/sunset cannot
+	// turn this optional quality mode into an unbounded workload.
+	float layerBoundary = lightDirection.z >= 0.0f
+		? cloudGenParam.altitude + cloudGenParam.thickness
+		: cloudGenParam.altitude;
+	float shadowDistance = abs(lightDirection.z) > 0.02f
+		? max((layerBoundary - samplePosition.z) / lightDirection.z, 0.0f)
+		: cloudGenParam.thickness * 6.0f;
+	shadowDistance = min(shadowDistance, vc.cloudRaymarchParams.y);
+	float shadowStepLength = shadowDistance / max((float)shadowSampleCount, 1.0f);
+	float shadowOpticalDepth = 0.0f;
+
+	[loop]
+	for (int shadowSampleIndex = 0; shadowSampleIndex < 8; ++shadowSampleIndex)
+	{
+		if (shadowSampleIndex >= shadowSampleCount || shadowOpticalDepth > 12.0f)
+			break;
+		float shadowDistanceAlongRay = (shadowSampleIndex + 0.5f) * shadowStepLength;
+		float shadowDensity = GetCloudDensity(samplePosition + lightDirection * shadowDistanceAlongRay, cloudGenParam);
+		shadowOpticalDepth += max(extinctionCoefficient * shadowDensity * shadowStepLength, 0.0f);
+	}
+
+	return exp(-shadowOpticalDepth);
+}
+
+float4 SvoEvaluateClouds(float3 rayDir, float3 skyColor)
+{
+	if (svoSky.outputParams.z < 0.5f || vc.cloudGenParams.z <= 1e-4f || abs(rayDir.z) <= 1e-5f)
+		return float4(skyColor, 0.0f);
+
+	float bottomDistance = (vc.cloudGenParams.x - vc.cameraPos.z) / rayDir.z;
+	float topDistance = (vc.cloudGenParams.x + vc.cloudGenParams.y - vc.cameraPos.z) / rayDir.z;
+	float distanceStart = max(min(bottomDistance, topDistance), 0.0f);
+	float distanceEnd = min(max(bottomDistance, topDistance), vc.cloudRaymarchParams.y);
+	if (distanceEnd <= distanceStart)
+		return float4(skyColor, 0.0f);
+
+	CloudGenParam cloudGenParam;
+	cloudGenParam.cloudiness = vc.cloudGenParams.z;
+	cloudGenParam.altitude = vc.cloudGenParams.x;
+	cloudGenParam.thickness = vc.cloudGenParams.y;
+	cloudGenParam.noiseSizeScale = vc.cloudNoiseParams.xyz;
+	cloudGenParam.baseSizeScale = vc.cloudBaseScaleParams.xyz;
+	cloudGenParam.baseOffset = vc.cloudBaseOffsetParams.xyz;
+	cloudGenParam.edgeNoiseSizeScale = vc.edgeNoiseScaleParams.xyz;
+	cloudGenParam.baseTexRemap = vc.densityParams.yz;
+	cloudGenParam.edgeErode = vc.edgeTurbulenceParams;
+	cloudGenParam.cloudDensityScale = vc.densityParams.x;
+	cloudGenParam.additionalNoiseIntensity = vc.densityParams.w;
+	cloudGenParam.cloudBlockerPos = vc.cloudBlockerPos;
+	cloudGenParam.cloudBlockerParam = vc.cloudBlockerParam;
+	cloudGenParam.noiseTex = VolCloudNoiseTex;
+	cloudGenParam.edgeNoiseTex = VolCloudEdgeNoiseTex;
+	cloudGenParam.linearWrapSampler = VolCloudTrilinearWrapSState;
+
+	int sampleCount = (int)svoSky.outputParams.y;
+	int shadowSampleCount = (int)svoSky.outputParams.w;
+	float stepLength = (distanceEnd - distanceStart) / max((float)sampleCount, 1.0f);
+	float transmittance = 1.0f;
+	float3 scattering = 0.0f;
+	float opticalDepth = 0.0f;
+
+	// Match the visible volumetric-cloud pass instead of adding raw sun and sky colors.
+	// Its phase normalization is essential in an HDR cube; omitting it overexposes clouds
+	// by roughly 4*PI and makes night clouds inherit an incorrect warm tint.
+	float3 sunLightDir = normalize(vc.sunLightDirection);
+	float phaseAngle = acos(clamp(dot(rayDir, sunLightDir), -1.0f, 1.0f)) * ONE_OVER_PI;
+	float3 miePhase = VolCloudMiePhaseTex.SampleLevel(VolCloudTrilinearClampSState, float2(phaseAngle, 0.0f), 0.0f)
+		* vc.sunScatteringParams.x * (1.0f / 12.71f);
+	float anisotropy = vc.sunScatteringParams.z;
+	float lowOrderPhase = GetVolumetricFogInscatteringSchlickPhaseFunction(
+		dot(rayDir, sunLightDir), anisotropy, 1.0f - anisotropy * anisotropy);
+	float3 directSunLight = vc.shadeColorFromSun * (miePhase + vc.sunScatteringParams.y * lowOrderPhase);
+	float isotropicPhase = 0.25f * ONE_OVER_PI;
+	float3 highOrderSunLight = vc.shadeColorFromSun * vc.sunScatteringParams.w * isotropicPhase;
+	float3 skyLight = vc.skylightRayleighInScatter.xyz * vc.skylightRayleighInScatter.w * isotropicPhase;
+	float sunUp = saturate(dot(sunLightDir, float3(0.0f, 0.0f, 1.0f)));
+	float3 groundSource = vc.shadeColorFromSun * sunUp + vc.skylightRayleighInScatter.xyz;
+	float3 groundLight = groundSource * vc.groundLightingParams.xyz * vc.groundLightingParams.w * isotropicPhase;
+
+	[loop]
+	for (int sampleIndex = 0; sampleIndex < 32; ++sampleIndex)
+	{
+		if (sampleIndex >= sampleCount || transmittance < 0.01f)
+			break;
+		float distance = distanceStart + (sampleIndex + 0.5f) * stepLength;
+		float3 samplePosition = vc.cameraPos + rayDir * distance;
+		float density = GetCloudDensity(samplePosition, cloudGenParam);
+		if (density <= 1e-5f)
+			continue;
+		float extinctionPerMeter = max(vc.cloudRenderParams.y * density, 0.0f);
+		float sampleTransmittance = exp(-extinctionPerMeter * stepLength);
+		opticalDepth += extinctionPerMeter * stepLength;
+		float powder = 1.0f - exp(-opticalDepth * vc.cloudRenderParams.z);
+		float sunVisibility = shadowSampleCount > 0
+			? SvoTraceDirectionalTransmittance(samplePosition, sunLightDir, shadowSampleCount,
+				vc.cloudRenderParams.y, cloudGenParam)
+			// Quality 1 intentionally keeps simplified cloud lighting because applying view-ray
+			// optical depth as a sun shadow drives later samples in dense clouds toward black.
+			: 1.0f;
+		float skyVisibility = shadowSampleCount > 0
+			? SvoTraceDirectionalTransmittance(samplePosition, float3(0.0f, 0.0f, 1.0f), 2,
+				vc.cloudRenderParams.y, cloudGenParam)
+			: 1.0f;
+		float groundVisibility = shadowSampleCount > 0
+			? SvoTraceDirectionalTransmittance(samplePosition, float3(0.0f, 0.0f, -1.0f), 2,
+				vc.cloudRenderParams.y, cloudGenParam)
+			: 1.0f;
+		float3 directIncidentLight = directSunLight;
+		float3 ambientIncidentLight = highOrderSunLight + skyLight;
+		float3 unshadowedIncidentLight = directIncidentLight + ambientIncidentLight + groundLight;
+		float incidentVisibility = 1.0f;
+		// Code Modification - SVOGI Dynamic Sky Cloud Self-Shadowing: Quality 2 derives one energy-weighted
+		// shadow factor after assembling the unshadowed light. This retains directional depth while
+		// preserving the visible cloud hue instead of independently tinting sun, sky, and ground light.
+		if (shadowSampleCount > 0)
+		{
+			const float3 luminanceWeights = float3(0.2126f, 0.7152f, 0.0722f);
+			float directEnergy = dot(max(directIncidentLight, 0.0f.xxx), luminanceWeights);
+			float ambientEnergy = dot(max(ambientIncidentLight, 0.0f.xxx), luminanceWeights);
+			float groundEnergy = dot(max(groundLight, 0.0f.xxx), luminanceWeights);
+			float totalEnergy = max(directEnergy + ambientEnergy + groundEnergy, 1e-4f);
+			float directionalVisibility = (directEnergy * sunVisibility
+				+ ambientEnergy * skyVisibility + groundEnergy * groundVisibility) / totalEnergy;
+			// Four directional samples systematically overestimate long-path extinction when
+			// used as a single shadow factor for direct and ambient energy. Approximate unresolved
+			// multiple scattering with a softened response and a conservative fill floor so
+			// Quality 2 retains depth without becoming darker than the visible cloud pass.
+			float multipleScatteringVisibility = pow(saturate(directionalVisibility), 0.75f);
+			incidentVisibility = lerp(0.25f, 1.0f, multipleScatteringVisibility);
+		}
+		// End of Code Modification - SVOGI Dynamic Sky Cloud Self-Shadowing
+		float3 incidentLight = unshadowedIncidentLight * incidentVisibility;
+		float3 source = vc.cloudRenderParams.x * density * incidentLight * powder;
+		float3 integratedSource = extinctionPerMeter > 1e-7f
+			? source * (1.0f - sampleTransmittance) / extinctionPerMeter
+			: source * stepLength;
+		scattering += transmittance * integratedSource;
+		transmittance *= sampleTransmittance;
+	}
+	return float4(scattering * svoSky.fallbackSkyColor.w + skyColor * transmittance, 1.0f - transmittance);
+}
+
+[numthreads(8, 8, 1)]
+void SvoSkyEnvironmentCS(uint3 dispatchThreadID : SV_DispatchThreadID)
+{
+	uint faceSize = (uint)svoSky.outputParams.x;
+	if (dispatchThreadID.x >= faceSize || dispatchThreadID.y >= faceSize || dispatchThreadID.z >= 6)
+		return;
+	float2 uv = (float2(dispatchThreadID.xy) + 0.5f) / (float)faceSize;
+	float3 rayDir = SvoSkyCubeDirection(dispatchThreadID.z, uv);
+	float3 fallback = VolFogGlobalEnvProbeTex0.SampleLevel(VolCloudTrilinearClampSState, rayDir, 0.0f).xyz;
+	float horizonBlend = smoothstep(-0.08f, 0.03f, rayDir.z);
+	float3 sky = lerp(max(fallback, svoSky.fallbackSkyColor.xyz), SvoEvaluateAtmosphere(rayDir), horizonBlend);
+	SvoSkyEnvironmentOUT[dispatchThreadID] = SvoEvaluateClouds(rayDir, sky);
+}
+
+technique SvoSkyEnvironment
+{
+	pass p0
+	{
+		ComputeShader = SvoSkyEnvironmentCS();
+	}
+}
+// End of Code Modification - SVOGI Dynamic Sky Environment
+
 struct VolCloudGlobalShadowContext
 {
 	Texture3D shadowTex;

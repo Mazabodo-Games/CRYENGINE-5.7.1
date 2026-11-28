@@ -180,6 +180,10 @@ add_sources("Cry3DEngine_main_3_uber.cpp"
 		"SVO/SceneTreeManager.h"
 		"SVO/VoxelSegment.h"
 		"SVO/SceneTreeCVars.inl"
+		"SVO/SvoBvhBuilder.h"
+		"SVO/SvoBvhPacking.h"
+		"SVO/SvoBvhScene.cpp"
+		"SVO/SvoBvhScene.h"
 )
 
 add_sources("Cry3DEngine_objects_uber.cpp"

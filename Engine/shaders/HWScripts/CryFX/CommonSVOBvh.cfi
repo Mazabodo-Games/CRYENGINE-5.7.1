@@ -1,0 +1,565 @@
+// Code Modification - SVOGI Triangle Reflections Traversal: Define the packed scene layout and software traversal
+// for triangle hits and occlusion queries. Software reflections use it for primary rays, and both reflection backends
+// use it for secondary rays. The Shader Model 5 layout must match SvoBvhBuilder.h and SvoBvhScene.cpp byte for byte.
+// The reflection method selects this path independently of the diffuse GI mode.
+//
+// Two levels:
+//   Top level:    binary tree over the world space bounds of the mesh instances, rebuilt on the CPU when instances change.
+//                 Its leaves are ranges of instances.
+//   Bottom level: object-space trees over mesh triangles. Static instances share a tree; deforming geometry can have a refitted tree.
+//                 Its leaves are ranges of triangle slots, relative to the instance's triOffset.
+// Node (64 bytes): the boxes of both children plus a reference to each. A reference with the top bit set is a leaf:
+// bits 0..27 are the first primitive, bits 28..30 the primitive count minus one. Otherwise it is the index of another
+// node (bottom level indices are relative to the instance's nodeOffset). Node 0 is the root and is always interior.
+// Keeping the child boxes in the parent means one buffer read per step of the walk, and leaves cost no read at all.
+// Triangle slot: three float4. xyz = object space position; v0.w = subset index, v1.w = integer UV base (int16 u | v),
+// both stored as raw bits.
+
+#define SVO_BVH_INSTANCE_ALPHATEST  2u
+
+#define SVO_BVH_TLAS_STACK          24
+#define SVO_BVH_BLAS_STACK          32
+// Upper bound on the nodes one ray may visit. A corrupt tree then ends the search instead of hanging the GPU.
+#define SVO_BVH_MAX_VISITS          2048
+
+#define SVO_BVH_LEAF_FLAG           0x80000000u
+
+struct SSvoBvhNode
+{
+	float3 vLeftMin;
+	uint   left;
+	float3 vLeftMax;
+	uint   right;
+	float3 vRightMin;
+	uint   pad0;
+	float3 vRightMax;
+	uint   pad1;
+};
+
+struct SSvoBvhInstance
+{
+	float4 worldToObject0;
+	float4 worldToObject1;
+	float4 worldToObject2;
+	float4 objectToWorld0;
+	float4 objectToWorld1;
+	float4 objectToWorld2;
+	uint   nodeOffset;
+	uint   triOffset;
+	uint   instanceId;
+	uint   flags;
+	// First entry of this instance's subsets in svoBvhMaterials.
+	uint   materialOffset;
+	// Index of the mesh in the packed geometry; used by the hardware backend only.
+	uint   meshIndex;
+	// Code Modification - BVH Traversal Bounds: Counts refer to this mesh, not the full shared buffer.
+	uint   numNodes;
+	uint   numTriangles;
+	// End of Code Modification - BVH Traversal Bounds
+};
+
+struct SSvoBvhMaterial
+{
+	// rgb = linear diffuse albedo, a = alpha test reference (0 = opaque, above 1 = subset that is never drawn).
+	float4 diffuseAndAlphaRef;
+	// rgb = emitted radiance, a = place of the diffuse texture in the material atlases (see SvoBvhSampleMaterialAtlas),
+	// negative = no texture, constant colour only.
+	float4 emissiveAndSlice;
+	// rgb = specular colour, a = smoothness: the reflection a reflected surface shows itself.
+	float4 specularAndSmoothness;
+	float4 diffuseUvScaleOffset; // Code Modification - BVH Hair Texture Coordinates: UV scale and offset for the diffuse slot.
+};
+
+struct SSvoBvhHit
+{
+	float  t;
+	float2 barycentrics;   // weights of the second and third vertex
+	uint   instanceIndex;
+	uint   triangleSlot;
+	uint   nodeVisits;
+	// Code Modification - BVH Reflection Denoiser: A truncated traversal is distinct from a confirmed miss.
+	bool   bIncomplete;
+	bool   bHit;
+};
+
+#ifndef SVO_BVH_EXTERNAL_BINDINGS
+// Slots 50 to 62 are not used by any include of Total_Illumination.cfx and stay below the 64 views a resource set holds.
+StructuredBuffer<SSvoBvhNode>     svoBvhTlasNodes  : register(t50);
+StructuredBuffer<SSvoBvhInstance> svoBvhInstances  : register(t51);
+StructuredBuffer<SSvoBvhNode>     svoBvhBlasNodes  : register(t52);
+StructuredBuffer<float4>          svoBvhTriangles  : register(t53);
+StructuredBuffer<uint2>           svoBvhAttributes : register(t54);
+StructuredBuffer<SSvoBvhMaterial> svoBvhMaterials  : register(t55);
+#endif
+
+#ifdef SVO_BVH_MATERIAL_ATLAS
+// The diffuse textures of the traced materials: each one is drawn into a slice of one uncompressed texture array, with
+// a generated mip chain, so the size, aspect and format of the source texture do not matter.
+// SSvoBvhMaterial::emissiveAndSlice.a = slice index, negative when the material has no slice yet.
+// The slice holds linear colour: the texture is read through its default view, which converts sRGB textures.
+Texture2DArray svoBvhMaterialAtlas0 : register(t56);
+	#ifndef SVO_BVH_ATLAS_SAMPLER
+		#define SVO_BVH_ATLAS_SAMPLER ssSvoLinearWrap
+	#endif
+
+float4 SvoBvhSampleMaterialAtlas(float2 vUV, float fSliceCode, float fLod)
+{
+	return svoBvhMaterialAtlas0.SampleLevel(SVO_BVH_ATLAS_SAMPLER, float3(vUV, fSliceCode), fLod);
+}
+#endif
+
+// Slab test: (entry, exit) distances along the ray. entry > exit means the ray misses the box.
+float2 SvoBvhRayBox(float3 vOrigin, float3 vInvDir, float3 vBoxMin, float3 vBoxMax)
+{
+	float3 t0 = (vBoxMin - vOrigin) * vInvDir;
+	float3 t1 = (vBoxMax - vOrigin) * vInvDir;
+	float3 tNear3 = min(t0, t1);
+	float3 tFar3 = max(t0, t1);
+	float tNear = max(tNear3.x, max(tNear3.y, tNear3.z));
+	float tFar = min(tFar3.x, min(tFar3.y, tFar3.z));
+	return float2(tNear, tFar);
+}
+
+// Reciprocal direction without infinities: a zero component would turn the slab test into 0 * inf = NaN.
+float3 SvoBvhSafeInverse(float3 vDir)
+{
+	float3 vSafe = float3(
+		abs(vDir.x) > 1e-12f ? vDir.x : (vDir.x >= 0.0f ? 1e-12f : -1e-12f),
+		abs(vDir.y) > 1e-12f ? vDir.y : (vDir.y >= 0.0f ? 1e-12f : -1e-12f),
+		abs(vDir.z) > 1e-12f ? vDir.z : (vDir.z >= 0.0f ? 1e-12f : -1e-12f));
+	return 1.0f / vSafe;
+}
+
+// Per ray constants of the watertight triangle test: the dominant axis of the direction and the shear that aligns the
+// ray with it. Two triangles sharing an edge then evaluate that edge with the same numbers, so no ray slips between them.
+struct SSvoBvhWatertightRay
+{
+	int    kx;
+	int    ky;
+	int    kz;
+	float3 vShear;
+};
+
+SSvoBvhWatertightRay SvoBvhMakeWatertightRay(float3 vDir)
+{
+	SSvoBvhWatertightRay ray;
+	float3 vAbsDir = abs(vDir);
+	ray.kz = vAbsDir.x > vAbsDir.y ? (vAbsDir.x > vAbsDir.z ? 0 : 2) : (vAbsDir.y > vAbsDir.z ? 1 : 2);
+	ray.kx = ray.kz == 2 ? 0 : ray.kz + 1;
+	ray.ky = ray.kx == 2 ? 0 : ray.kx + 1;
+	if (vDir[ray.kz] < 0.0f)
+	{
+		int nSwap = ray.kx;
+		ray.kx = ray.ky;
+		ray.ky = nSwap;
+	}
+	float fDirZ = vDir[ray.kz];
+	fDirZ = abs(fDirZ) > 1e-12f ? fDirZ : 1e-12f;
+	ray.vShear = float3(vDir[ray.kx] / fDirZ, vDir[ray.ky] / fDirZ, 1.0f / fDirZ);
+	return ray;
+}
+
+// Watertight, two sided ray / triangle test. Returns true with the distance and the barycentrics for a hit nearer than fMaxT.
+bool SvoBvhIntersectTriangle(float3 vOrigin, SSvoBvhWatertightRay ray, float3 v0, float3 v1, float3 v2, float fMaxT, out float fOutT, out float2 vOutBarycentrics)
+{
+	fOutT = 0.0f;
+	vOutBarycentrics = 0.0f;
+
+	float3 a = v0 - vOrigin;
+	float3 b = v1 - vOrigin;
+	float3 c = v2 - vOrigin;
+
+	float ax = a[ray.kx] - ray.vShear.x * a[ray.kz];
+	float ay = a[ray.ky] - ray.vShear.y * a[ray.kz];
+	float bx = b[ray.kx] - ray.vShear.x * b[ray.kz];
+	float by = b[ray.ky] - ray.vShear.y * b[ray.kz];
+	float cx = c[ray.kx] - ray.vShear.x * c[ray.kz];
+	float cy = c[ray.ky] - ray.vShear.y * c[ray.kz];
+
+	float u = cx * by - cy * bx;
+	float v = ax * cy - ay * cx;
+	float w = bx * ay - by * ax;
+
+	if ((u < 0.0f || v < 0.0f || w < 0.0f) && (u > 0.0f || v > 0.0f || w > 0.0f))
+	{
+		return false;
+	}
+
+	float fDet = u + v + w;
+	if (fDet == 0.0f)
+	{
+		return false;
+	}
+
+	float az = ray.vShear.z * a[ray.kz];
+	float bz = ray.vShear.z * b[ray.kz];
+	float cz = ray.vShear.z * c[ray.kz];
+	float t = u * az + v * bz + w * cz;
+
+	float fInvDet = 1.0f / fDet;
+	float fHitT = t * fInvDet;
+	// Written as a positive test so that a NaN distance is rejected too.
+	if (!(fHitT > 0.0f && fHitT < fMaxT))
+	{
+		return false;
+	}
+
+	fOutT = fHitT;
+	vOutBarycentrics = float2(v * fInvDet, w * fInvDet);
+	return true;
+}
+
+void SvoBvhLoadTriangle(uint nSlot, out float3 v0, out float3 v1, out float3 v2)
+{
+	v0 = svoBvhTriangles[nSlot * 3 + 0].xyz;
+	v1 = svoBvhTriangles[nSlot * 3 + 1].xyz;
+	v2 = svoBvhTriangles[nSlot * 3 + 2].xyz;
+}
+
+float2 SvoBvhUnpackUV(uint nPacked)
+{
+	return f16tof32(uint2(nPacked & 0xFFFFu, nPacked >> 16));
+}
+
+// Octahedral unit vector stored as two signed 16 bit values.
+float3 SvoBvhDecodeNormal(uint nPacked)
+{
+	float2 vOct = float2(int2(nPacked << 16, nPacked) >> 16) * (1.0f / 32767.0f);
+	float3 n = float3(vOct, 1.0f - abs(vOct.x) - abs(vOct.y));
+	float t = saturate(-n.z);
+	n.xy += float2(n.x >= 0.0f ? -t : t, n.y >= 0.0f ? -t : t);
+	float fLenSq = dot(n, n);
+	return fLenSq > 1e-12f ? n * rsqrt(fLenSq) : float3(0, 0, 1);
+}
+
+// Texture coordinate and subset of a hit. The integer base keeps the half precision offsets small on tiled surfaces.
+float2 SvoBvhGetHitUV(uint nSlot, float2 vBarycentrics, out uint nOutSubset)
+{
+	nOutSubset = asuint(svoBvhTriangles[nSlot * 3 + 0].w);
+	uint nBasePacked = asuint(svoBvhTriangles[nSlot * 3 + 1].w);
+	float2 vBase = float2(int2(nBasePacked << 16, nBasePacked) >> 16);
+	float w0 = 1.0f - vBarycentrics.x - vBarycentrics.y;
+	return vBase
+	       + SvoBvhUnpackUV(svoBvhAttributes[nSlot * 3 + 0].x) * w0
+	       + SvoBvhUnpackUV(svoBvhAttributes[nSlot * 3 + 1].x) * vBarycentrics.x
+	       + SvoBvhUnpackUV(svoBvhAttributes[nSlot * 3 + 2].x) * vBarycentrics.y;
+}
+
+#ifdef SVO_BVH_MATERIAL_ATLAS
+// Alpha tested subsets (leaves, fences): the candidate only counts where the texture is opaque enough. Rejecting it here,
+// before the ray is shortened, lets the search continue to whatever is behind the cut out.
+bool SvoBvhAlphaTestPasses(SSvoBvhInstance instance, uint nSlot, float2 vBarycentrics)
+{
+	uint nSubset;
+	float2 vUV = SvoBvhGetHitUV(nSlot, vBarycentrics, nSubset);
+	SSvoBvhMaterial material = svoBvhMaterials[instance.materialOffset + nSubset];
+	if (material.diffuseAndAlphaRef.a > 1.0f)
+	{
+		return false;
+	}
+	if (material.diffuseAndAlphaRef.a <= 0.0f || material.emissiveAndSlice.a < 0.0f)
+	{
+		return true;
+	}
+	// Code Modification - BVH Hair Texture Coordinates: Traverse the same texels the hit shader will shade.
+	vUV = vUV * material.diffuseUvScaleOffset.xy + material.diffuseUvScaleOffset.zw;
+	return SvoBvhSampleMaterialAtlas(vUV, material.emissiveAndSlice.a, 0.0f).a >= material.diffuseAndAlphaRef.a;
+}
+#endif
+
+// Tests the triangles of one leaf; keeps the nearest accepted one in the hit.
+void SvoBvhIntersectLeaf(SSvoBvhInstance instance, uint nInstanceIndex, uint nLeaf, float3 vOrigin, SSvoBvhWatertightRay ray, bool bAnyHit, inout SSvoBvhHit hit)
+{
+	const uint nLocalFirst = nLeaf & 0x0FFFFFFFu;
+	const uint nCount = ((nLeaf >> 28) & 7u) + 1u;
+	// Code Modification - BVH Traversal Bounds: A bad leaf must not read another mesh's triangles.
+	if (nLocalFirst >= instance.numTriangles || nCount > instance.numTriangles - nLocalFirst)
+	{
+		hit.bIncomplete = true;
+		return;
+	}
+	// End of Code Modification - BVH Traversal Bounds
+	const uint nFirst = instance.triOffset + nLocalFirst;
+
+	[loop]
+	for (uint i = 0; i < nCount; ++i)
+	{
+		uint nSlot = nFirst + i;
+		float3 v0, v1, v2;
+		SvoBvhLoadTriangle(nSlot, v0, v1, v2);
+		float t;
+		float2 vBarycentrics;
+		bool bAccepted = SvoBvhIntersectTriangle(vOrigin, ray, v0, v1, v2, hit.t, t, vBarycentrics);
+#ifdef SVO_BVH_MATERIAL_ATLAS
+		[branch]
+		if (bAccepted && (instance.flags & SVO_BVH_INSTANCE_ALPHATEST) != 0)
+		{
+			bAccepted = SvoBvhAlphaTestPasses(instance, nSlot, vBarycentrics);
+		}
+#endif
+		if (bAccepted)
+		{
+			hit.t = t;
+			hit.barycentrics = vBarycentrics;
+			hit.instanceIndex = nInstanceIndex;
+			hit.triangleSlot = nSlot;
+			hit.bHit = true;
+			// Code Modification - BVH Shadow Traversal: A confirmed occluder already answers the visibility ray.
+			if (bAnyHit)
+				return;
+		}
+	}
+}
+
+// Walks the triangles of one instance; updates the hit when it finds a nearer one. With bAnyHit the walk ends at the
+// first triangle found, which is all a shadow ray needs.
+void SvoBvhTraceInstance(uint nInstanceIndex, float3 vWorldOrigin, float3 vWorldDir, bool bAnyHit, inout SSvoBvhHit hit)
+{
+	SSvoBvhInstance instance = svoBvhInstances[nInstanceIndex];
+
+	// The direction is not normalised after the transform: the ray parameter then means the same distance in both
+	// spaces, so hits of differently scaled instances can be compared directly.
+	float4 vWorldOrigin4 = float4(vWorldOrigin, 1.0f);
+	float4 vWorldDir4 = float4(vWorldDir, 0.0f);
+	float3 vOrigin = float3(dot(instance.worldToObject0, vWorldOrigin4), dot(instance.worldToObject1, vWorldOrigin4), dot(instance.worldToObject2, vWorldOrigin4));
+	float3 vDir = float3(dot(instance.worldToObject0, vWorldDir4), dot(instance.worldToObject1, vWorldDir4), dot(instance.worldToObject2, vWorldDir4));
+	float3 vInvDir = SvoBvhSafeInverse(vDir);
+	SSvoBvhWatertightRay ray = SvoBvhMakeWatertightRay(vDir);
+
+	uint stack[SVO_BVH_BLAS_STACK];
+	int nStackSize = 0;
+	uint nCurrent = 0;
+
+	[loop]
+	while (hit.nodeVisits < SVO_BVH_MAX_VISITS)
+	{
+		[branch]
+		if (nCurrent & SVO_BVH_LEAF_FLAG)
+		{
+			SvoBvhIntersectLeaf(instance, nInstanceIndex, nCurrent, vOrigin, ray, bAnyHit, hit);
+			if ((bAnyHit && hit.bHit) || nStackSize == 0)
+			{
+				break;
+			}
+			nCurrent = stack[--nStackSize];
+		}
+		else
+		{
+			// Code Modification - BVH Traversal Bounds: Reject child references outside this mesh.
+			if (nCurrent >= instance.numNodes)
+			{
+				hit.bIncomplete = true;
+				return;
+			}
+			// End of Code Modification - BVH Traversal Bounds
+			SSvoBvhNode node = svoBvhBlasNodes[instance.nodeOffset + nCurrent];
+			hit.nodeVisits++;
+
+			float2 vLeftRange = SvoBvhRayBox(vOrigin, vInvDir, node.vLeftMin, node.vLeftMax);
+			float2 vRightRange = SvoBvhRayBox(vOrigin, vInvDir, node.vRightMin, node.vRightMax);
+			// A child counts only when the ray enters its box before the closest hit so far.
+			bool bLeftHit = vLeftRange.x <= vLeftRange.y && vLeftRange.y >= 0.0f && vLeftRange.x <= hit.t;
+			bool bRightHit = vRightRange.x <= vRightRange.y && vRightRange.y >= 0.0f && vRightRange.x <= hit.t;
+
+			if (bLeftHit && bRightHit)
+			{
+				// Nearer child now, farther one later: a hit in the nearer child usually shortens the ray enough that
+				// the farther one is skipped when it comes off the stack.
+				bool bLeftFirst = vLeftRange.x <= vRightRange.x;
+				if (nStackSize < SVO_BVH_BLAS_STACK)
+				{
+					stack[nStackSize++] = bLeftFirst ? node.right : node.left;
+				}
+				else
+				{
+					hit.bIncomplete = true;
+				}
+				nCurrent = bLeftFirst ? node.left : node.right;
+			}
+			else if (bLeftHit)
+			{
+				nCurrent = node.left;
+			}
+			else if (bRightHit)
+			{
+				nCurrent = node.right;
+			}
+			else
+			{
+				if (nStackSize == 0)
+				{
+					break;
+				}
+				nCurrent = stack[--nStackSize];
+			}
+		}
+	}
+}
+
+SSvoBvhHit SvoBvhTraceInternal(float3 vOrigin, float3 vDir, float fMaxT, uint2 sceneCounts, bool bAnyHit)
+{
+	SSvoBvhHit hit;
+	hit.t = fMaxT;
+	hit.barycentrics = 0.0f;
+	hit.instanceIndex = 0;
+	hit.triangleSlot = 0;
+	hit.nodeVisits = 0;
+	hit.bIncomplete = false;
+	hit.bHit = false;
+
+	if (sceneCounts.x == 0 || sceneCounts.y == 0 || !(fMaxT > 0.0f))
+	{
+		return hit;
+	}
+
+	float3 vInvDir = SvoBvhSafeInverse(vDir);
+	uint stack[SVO_BVH_TLAS_STACK];
+	int nStackSize = 0;
+	uint nCurrent = 0;
+
+	[loop]
+	while (hit.nodeVisits < SVO_BVH_MAX_VISITS)
+	{
+		[branch]
+		if (nCurrent & SVO_BVH_LEAF_FLAG)
+		{
+			const uint nFirst = nCurrent & 0x0FFFFFFFu;
+			const uint nCount = ((nCurrent >> 28) & 7u) + 1u;
+			// Code Modification - BVH Traversal Bounds: Reject leaves outside the published instance snapshot.
+			if (nFirst >= sceneCounts.y || nCount > sceneCounts.y - nFirst)
+			{
+				hit.bIncomplete = true;
+				return hit;
+			}
+			// End of Code Modification - BVH Traversal Bounds
+			[loop]
+			for (uint i = 0; i < nCount; ++i)
+			{
+				SvoBvhTraceInstance(nFirst + i, vOrigin, vDir, bAnyHit, hit);
+				// Code Modification - BVH Shadow Traversal: Skip the remaining instances after a confirmed occluder.
+				if (bAnyHit && hit.bHit)
+					return hit;
+			}
+			if ((bAnyHit && hit.bHit) || nStackSize == 0)
+			{
+				break;
+			}
+			nCurrent = stack[--nStackSize];
+		}
+		else
+		{
+			// Code Modification - BVH Traversal Bounds: The snapshot count excludes spare GPU capacity.
+			if (nCurrent >= sceneCounts.x)
+			{
+				hit.bIncomplete = true;
+				return hit;
+			}
+			// End of Code Modification - BVH Traversal Bounds
+			SSvoBvhNode node = svoBvhTlasNodes[nCurrent];
+			hit.nodeVisits++;
+
+			float2 vLeftRange = SvoBvhRayBox(vOrigin, vInvDir, node.vLeftMin, node.vLeftMax);
+			float2 vRightRange = SvoBvhRayBox(vOrigin, vInvDir, node.vRightMin, node.vRightMax);
+			bool bLeftHit = vLeftRange.x <= vLeftRange.y && vLeftRange.y >= 0.0f && vLeftRange.x <= hit.t;
+			bool bRightHit = vRightRange.x <= vRightRange.y && vRightRange.y >= 0.0f && vRightRange.x <= hit.t;
+
+			if (bLeftHit && bRightHit)
+			{
+				bool bLeftFirst = vLeftRange.x <= vRightRange.x;
+				if (nStackSize < SVO_BVH_TLAS_STACK)
+				{
+					stack[nStackSize++] = bLeftFirst ? node.right : node.left;
+				}
+				else
+				{
+					hit.bIncomplete = true;
+				}
+				nCurrent = bLeftFirst ? node.left : node.right;
+			}
+			else if (bLeftHit)
+			{
+				nCurrent = node.left;
+			}
+			else if (bRightHit)
+			{
+				nCurrent = node.right;
+			}
+			else
+			{
+				if (nStackSize == 0)
+				{
+					break;
+				}
+				nCurrent = stack[--nStackSize];
+			}
+		}
+	}
+
+	hit.bIncomplete = hit.bIncomplete || hit.nodeVisits >= SVO_BVH_MAX_VISITS;
+	return hit;
+}
+
+// Code Modification - BVH Traversal Bounds: Pass the published node and instance counts to both ray types.
+SSvoBvhHit SvoBvhTrace(float3 vOrigin, float3 vDir, float fMaxT, uint2 sceneCounts)
+{
+	return SvoBvhTraceInternal(vOrigin, vDir, fMaxT, sceneCounts, false);
+}
+
+// Shadow ray: true when anything lies between the origin and fMaxT. Far cheaper than looking for the closest hit.
+bool SvoBvhTraceShadow(float3 vOrigin, float3 vDir, float fMaxT, uint2 sceneCounts)
+{
+	return SvoBvhTraceInternal(vOrigin, vDir, fMaxT, sceneCounts, true).bHit;
+}
+// End of Code Modification - BVH Traversal Bounds
+
+// World space geometric normal of a hit, not yet turned toward the ray.
+float3 SvoBvhGetHitGeometricNormal(SSvoBvhHit hit)
+{
+	SSvoBvhInstance instance = svoBvhInstances[hit.instanceIndex];
+	float3 v0, v1, v2;
+	SvoBvhLoadTriangle(hit.triangleSlot, v0, v1, v2);
+	float3x3 mObjectToWorld = float3x3(instance.objectToWorld0.xyz, instance.objectToWorld1.xyz, instance.objectToWorld2.xyz);
+	float3 vEdge1 = mul(mObjectToWorld, v1 - v0);
+	float3 vEdge2 = mul(mObjectToWorld, v2 - v0);
+	float3 n = cross(vEdge1, vEdge2);
+	float fLenSq = dot(n, n);
+	return fLenSq > 1e-20f ? n * rsqrt(fLenSq) : float3(0, 0, 1);
+}
+
+// Interpolated vertex normal of a hit in world space, on the same side as the geometric normal passed in.
+float3 SvoBvhGetHitShadingNormal(SSvoBvhHit hit, float3 vGeometricNormal)
+{
+	SSvoBvhInstance instance = svoBvhInstances[hit.instanceIndex];
+	float w0 = 1.0f - hit.barycentrics.x - hit.barycentrics.y;
+	float3 vObjectNormal = SvoBvhDecodeNormal(svoBvhAttributes[hit.triangleSlot * 3 + 0].y) * w0
+	                       + SvoBvhDecodeNormal(svoBvhAttributes[hit.triangleSlot * 3 + 1].y) * hit.barycentrics.x
+	                       + SvoBvhDecodeNormal(svoBvhAttributes[hit.triangleSlot * 3 + 2].y) * hit.barycentrics.y;
+	// Normals transform with the inverse transpose, which is the columns of the world to object rows.
+	float3 vWorldNormal = vObjectNormal.x * instance.worldToObject0.xyz + vObjectNormal.y * instance.worldToObject1.xyz + vObjectNormal.z * instance.worldToObject2.xyz;
+	float fLenSq = dot(vWorldNormal, vWorldNormal);
+	vWorldNormal = fLenSq > 1e-20f ? vWorldNormal * rsqrt(fLenSq) : vGeometricNormal;
+	return dot(vWorldNormal, vGeometricNormal) < 0.0f ? -vWorldNormal : vWorldNormal;
+}
+// Mip level for the texture of a hit. A ray carries no screen space derivatives, so the footprint is estimated the way
+// a cone would grow: one pixel's angle times the distance travelled (camera to receiver plus receiver to hit), widened
+// at grazing angles, converted to texels through the triangle's own texel density.
+float SvoBvhGetHitTextureLod(SSvoBvhHit hit, float3 vWorldDir, float fTravelled, float fPixelAngle, float fTextureSize)
+{
+	SSvoBvhInstance instance = svoBvhInstances[hit.instanceIndex];
+	float3 v0, v1, v2;
+	SvoBvhLoadTriangle(hit.triangleSlot, v0, v1, v2);
+	float3x3 mObjectToWorld = float3x3(instance.objectToWorld0.xyz, instance.objectToWorld1.xyz, instance.objectToWorld2.xyz);
+	float3 vCross = cross(mul(mObjectToWorld, v1 - v0), mul(mObjectToWorld, v2 - v0));
+	float fWorldArea = max(length(vCross), 1e-12f);
+
+	float2 vUV0 = SvoBvhUnpackUV(svoBvhAttributes[hit.triangleSlot * 3 + 0].x);
+	float2 vD1 = SvoBvhUnpackUV(svoBvhAttributes[hit.triangleSlot * 3 + 1].x) - vUV0;
+	float2 vD2 = SvoBvhUnpackUV(svoBvhAttributes[hit.triangleSlot * 3 + 2].x) - vUV0;
+	float fUVArea = abs(vD1.x * vD2.y - vD1.y * vD2.x);
+
+	float fTexelsPerMeter = sqrt(fUVArea / fWorldArea) * fTextureSize;
+	float fFacing = max(abs(dot(vCross, vWorldDir)) / fWorldArea, 0.2f);
+	float fFootprint = fTravelled * fPixelAngle / fFacing;
+	return max(log2(max(fFootprint * fTexelsPerMeter, 1e-6f)), 0.0f);
+}
+// End of Code Modification - SVOGI Triangle Reflections Traversal

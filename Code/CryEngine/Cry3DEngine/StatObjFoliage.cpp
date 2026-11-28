@@ -151,6 +151,48 @@ void CStatObjFoliage::ComputeSkinningTransformations(uint32 nList)
 	}
 }
 
+// Code Modification - BVH Foliage Physics: Sample the same rope segments as raster skinning, including off-screen foliage.
+bool CStatObjFoliage::GetReflectionSkinningPose(const Matrix34& objectToWorld, std::vector<DualQuat>& pose)
+{
+	if (!m_pStatObj || !m_pRopes)
+		return false;
+
+	const Matrix34 worldToObject = objectToWorld.GetInverted();
+	pose.resize(ComputeSkinningTransformationsCount());
+	pose[0] = DualQuat(Quat(IDENTITY), Vec3(ZERO));
+	std::vector<Vec3> points;
+	size_t joint = 1;
+	for (int i = 0; i < m_pStatObj->m_nSpines; ++i)
+	{
+		const auto& spine = m_pStatObj->m_pSpines[i];
+		IPhysicalEntity* rope = GetBranchPhysics(i);
+		if (!rope)
+		{
+			for (int segment = 0; segment + 1 < spine.nVtx; ++segment)
+				pose[joint++] = DualQuat(Quat(IDENTITY), Vec3(ZERO));
+			continue;
+		}
+
+		pe_status_rope status;
+		if (!rope->GetStatus(&status) || status.nSegments + 1 != spine.nVtx)
+			return false;
+		points.resize(spine.nVtx);
+		status.pPoints = points.data();
+		if (!rope->GetStatus(&status))
+			return false;
+		for (int segment = 0; segment < status.nSegments; ++segment)
+		{
+			const Vec3 start = worldToObject * points[segment];
+			const Vec3 end = worldToObject * points[segment + 1];
+			const Vec3 bindDirection = (spine.pVtx[segment + 1] - spine.pVtx[segment]).GetNormalizedSafe(Vec3(0, 0, 1));
+			const Quat rotation = Quat::CreateRotationV0V1(bindDirection, (end - start).GetNormalizedSafe(bindDirection));
+			pose[joint++] = DualQuat(rotation, start - rotation * spine.pVtx[segment]);
+		}
+	}
+	return true;
+}
+// End of Code Modification - BVH Foliage Physics
+
 SSkinningData* CStatObjFoliage::GetSkinningData(const Matrix34& RenderMat34, const SRenderingPassInfo& passInfo)
 {
 	int nList = passInfo.ThreadID();

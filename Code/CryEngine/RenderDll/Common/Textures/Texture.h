@@ -1304,6 +1304,9 @@ public:
 	// High-level functions calling Create...()
 	static CTexture*   GetOrCreateTextureObject(const char* name, uint32 nWidth, uint32 nHeight, int nDepth, ETEX_Type eTT, uint32 nFlags, ETEX_Format eFormat, int nCustomID = -1);
 	static CTexture*   GetOrCreateTextureArray(const char* name, uint32 nWidth, uint32 nHeight, uint32 nArraySize, int nMips, ETEX_Type eType, uint32 nFlags, ETEX_Format eFormat, int nCustomID = -1);
+	// Code Modification - SVOGI Dynamic Sky Environment: A shader readable cube whose six faces can also be written as UAV array slices.
+	static CTexture*   GetOrCreateTextureCube(const char* name, uint32 nSize, int nMips, uint32 nFlags, ETEX_Format eFormat, int nCustomID = -1);
+	// End of Code Modification - SVOGI Dynamic Sky Environment
 
 	// High-level functions calling GetOrCreate...() and Create...()
 	static CTexture*   GetOrCreateRenderTarget(const char* name, uint32 nWidth, uint32 nHeight, const ColorF& cClear, ETEX_Type eTT, uint32 nFlags, ETEX_Format eSrcFormat, int nCustomID = -1);

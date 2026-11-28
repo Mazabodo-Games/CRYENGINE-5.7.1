@@ -185,7 +185,16 @@ void CStandardGraphicsPipeline::ExecuteHDRPostProcessing()
 
 	// Note: MB uses m_pTexHDRTargetPrev to avoid doing another copy, so this should be right before the MB pass
 	{
-		m_FrameToFramePass->Execute(m_pipelineResources.m_pTexHDRTarget, m_pipelineResources.m_pTexHDRTargetPrev[GetCurrentRenderView()->GetCurrentEye()]);
+		// Code Modification - SVOGI Screen Depth Trace History: Track the view whose HDR was copied.
+		const CRenderView* pView = GetCurrentRenderView();
+		const int eye = pView->GetCurrentEye();
+		CTexture* pHistory = m_pipelineResources.m_pTexHDRTargetPrev[eye];
+		CTexture* pCurrent = m_pipelineResources.m_pTexHDRTarget;
+		m_FrameToFramePass->Execute(pCurrent, pHistory);
+		m_pipelineResources.m_hdrTargetPrevFrame[eye] = CTexture::IsTextureExist(pCurrent) && CTexture::IsTextureExist(pHistory)
+			&& pCurrent->GetWidth() == pHistory->GetWidth() && pCurrent->GetHeight() == pHistory->GetHeight()
+			&& CShaderMan::s_shPostEffects ? pView->GetFrameId() : -1;
+		// End of Code Modification - SVOGI Screen Depth Trace History
 	}
 
 	if (GetStage<CDepthOfFieldStage>()->IsStageActive(m_renderingFlags))
@@ -328,6 +337,10 @@ void CStandardGraphicsPipeline::Execute()
 				PROFILE_LABEL_SCOPE("SVOGI");
 
 				CSvoRenderer::GetInstance()->UpdateCompute(pRenderView);
+				// Code Modification - SVOGI Dynamic Sky Environment: After SVOGI has found the level probe (the fallback
+				// below the horizon) and before the specular trace reads the cube.
+				GetStage<CVolumetricCloudsStage>()->ExecuteSvoSkyEnvironment(GetStage<CSkyStage>(), CSvoRenderer::GetInstance()->GetGlobalSpecularCubemap());
+				// End of Code Modification - SVOGI Dynamic Sky Environment
 				CSvoRenderer::GetInstance()->UpdateRender(pRenderView);
 			}
 #endif

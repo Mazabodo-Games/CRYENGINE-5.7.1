@@ -4,6 +4,10 @@
 
 #if defined(FEATURE_SVO_GI)
 
+// Code Modification - SVOGI Triangle Reflections Scene: Included before the pack pragma below, so the class has the
+// same member alignment here as in its own translation unit.
+#include "SvoBvhScene.h"
+// End of Code Modification - SVOGI Triangle Reflections Scene
 #pragma pack(push,4)
 
 typedef std::unordered_map<uint64, std::pair<byte, byte>> PvsMap;
@@ -133,10 +137,14 @@ class CSvoEnv : public Cry3DEngineBase
 public:
 
 	CSvoEnv(const AABB& worldBox);
+	// Code Modification - SVOGI Triangle Reflections Scene: The reflected triangle set of integration mode 3.
+	CSvoBvhScene m_bvhScene;
+	// End of Code Modification - SVOGI Triangle Reflections Scene
 	~CSvoEnv();
 	bool GetSvoStaticTextures(I3DEngine::SSvoStaticTexInfo& svoInfo, PodArray<I3DEngine::SLightTI>* pLightsTI_S, PodArray<I3DEngine::SLightTI>* pLightsTI_D);
 	void GetSvoBricksForUpdate(PodArray<I3DEngine::SSvoNodeInfo>& arrNodeInfo, float nodeSize, PodArray<SVF_P3F_C4B_T2F>* pVertsOut);
-	bool Render();
+	// Code Modification - BVH Offscreen Cloth: A render view is available only during normal frame updates.
+	bool Render(const SRenderingPassInfo* pPassInfo = nullptr);
 	void ProcessSvoRootTeleport();
 	void CheckUpdateMeshPools();
 	template<class T> void ProcessIncrementalTextureUpdate(PodArrayRT<T>& rAr, ETEX_Format texFormat, const char* szComment);

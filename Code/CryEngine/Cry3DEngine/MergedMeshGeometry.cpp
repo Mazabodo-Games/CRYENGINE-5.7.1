@@ -3225,6 +3225,8 @@ static void MergeInstanceList(SMMRMInstanceContext& context)
 {
 	using namespace NVMath;
 	MEMORY_SCOPE_CHECK_HEAP();
+	// Code Modification - Auto Merge Physics: Use one step size for integration and remainder storage in this job.
+	const float fixedStep = CMergedMeshesManager::GetFixedSimulationStep();
 	SMMRMGeometry* geom = context.geom;
 	SMMRMUpdateContext* update = context.update;
 	SMMRMSpineVtxBase* spines = context.use_spines ? context.spines : NULL;
@@ -3414,9 +3416,9 @@ static void MergeInstanceList(SMMRMInstanceContext& context)
 				}
 				for (size_t lc = 0; lc < geom->numSpineVtx; contacts[lc++].i = -1)
 					;
-				while (dtcur > MMRM_FIXED_STEP)
+				while (dtcur > fixedStep)
 				{
-					dtcur -= (dt = MMRM_FIXED_STEP);
+					dtcur -= (dt = fixedStep);
 					rdt = 1.f / dt;
 
 					kL = 1.f / (float)(max_iter = context.max_iter);
@@ -3843,10 +3845,10 @@ static void MergeInstanceList(SMMRMInstanceContext& context)
 				// ... and convert back to fp16
 				opt[off + 0] = ((iwmat * opt[off + 0]) * rScale);
 #if MMRM_SIMULATION_USES_FP32
-				spines[base + off + 0].vel.y += clamp_tpl(dtcur, 0.0f, MMRM_FIXED_STEP + (1.f / 1000.f)) * 1000.f;
+				spines[base + off + 0].vel.y += clamp_tpl(dtcur, 0.0f, fixedStep + (1.f / 1000.f)) * 1000.f;
 				spines[base + off + 0].vel.x = max(spines[base + off + 0].vel.x - spines[base + off + 0].vel.y, 0.f);
 #else
-				spines[base + off + 0].vel.y += static_cast<int16>(clamp_tpl(dtcur, 0.0f, MMRM_FIXED_STEP + (1.f / 1000.f)) * 1000.f);
+				spines[base + off + 0].vel.y += static_cast<int16>(clamp_tpl(dtcur, 0.0f, fixedStep + (1.f / 1000.f)) * 1000.f);
 				spines[base + off + 0].vel.x = max(spines[base + off + 0].vel.x - spines[base + off + 0].vel.y, 0);
 #endif
 				for (i = 1; i < (int)geomSpineInfo[j].nSpineVtx; ++i)
@@ -3948,6 +3950,8 @@ static void MergeInstanceList(SMMRMInstanceContext& context)
 static inline void MergeInstanceListDeform(SMMRMInstanceContext& context)
 {
 	MEMORY_SCOPE_CHECK_HEAP();
+	// Code Modification - Auto Merge Physics: Match the fixed step used by the spine simulation.
+	const float fixedStep = CMergedMeshesManager::GetFixedSimulationStep();
 	SMMRMGeometry* geom = context.geom;
 	SMMRMUpdateContext* update = context.update;
 	SMMRMDeformVertex* deform_vertices = context.deform;
@@ -4000,9 +4004,9 @@ static inline void MergeInstanceListDeform(SMMRMInstanceContext& context)
 		off = k * deform->nvertices;
 		// Simple PBD based deform
 		dtcur = dttot;
-		while (dtcur > MMRM_FIXED_STEP)
+		while (dtcur > fixedStep)
 		{
-			dtcur -= (dt = min(MMRM_FIXED_STEP, dtcur));
+			dtcur -= (dt = fixedStep);
 			rdt = 1.f / dt;
 			for (i = 0; i < (int)deform->nvertices; ++i, i_f += i_step)
 			{
@@ -4141,7 +4145,7 @@ static inline void MergeInstanceListDeform(SMMRMInstanceContext& context)
 				mmrm_assert(deform_vertices[off + i].pos[0].IsValid());
 			}
 		}
-		update->dtscale += clamp_tpl(dtcur, 0.0f, MMRM_FIXED_STEP + (1.f / 1000.f));
+		update->dtscale += clamp_tpl(dtcur, 0.0f, fixedStep + (1.f / 1000.f));
 
 		// Skip if not visible
 		int nLod = sample.lastLod;

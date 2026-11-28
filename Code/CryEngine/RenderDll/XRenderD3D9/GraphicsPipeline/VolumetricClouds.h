@@ -27,6 +27,10 @@ public:
 	void Update() final;
 
 	void ExecuteShadowGen();
+	// Code Modification - SVOGI Dynamic Sky Environment: Fill the cube that reflected rays read where they find nothing.
+	void      ExecuteSvoSkyEnvironment(class CSkyStage* pSkyStage, CTexture* pFallbackEnvironment);
+	CTexture* GetSvoSkyEnvironmentTexture() const { return m_pSvoSkyEnvironmentTexture.get(); }
+	// End of Code Modification - SVOGI Dynamic Sky Environment
 	// Code Modification - Planar Reflection Cloud Target: Composite recursive clouds into the active environment texture instead of the pipeline HDR target.
 	void Execute(CTexture* pColorTargetOverride = nullptr);
 	// End of Code Modification - Planar Reflection Cloud Target
@@ -70,6 +74,19 @@ private:
 	_smart_ptr<CTexture> m_pVolCloudEdgeNoiseTex;
 
 	CComputeRenderPass   m_passGenerateCloudShadow;
+	// Code Modification - SVOGI Dynamic Sky Environment: Created on first use and destroyed when switched off, so the
+	// disabled path keeps no pass, texture or constant buffer.
+	std::unique_ptr<CComputeRenderPass> m_pPassSvoSkyEnvironment;
+	_smart_ptr<CTexture> m_pSvoSkyEnvironmentTexture;
+	CConstantBufferPtr   m_pSvoSkyEnvironmentConstantBuffer;
+	int32                m_svoSkyEnvironmentQuality = -1;
+	// Code Modification - SVOGI Sky Environment Cadence: Keep the last complete cube between updates.
+	int                  m_svoSkyEnvironmentUpdatedFrame = -1;
+	float                m_svoSkyEnvironmentBrightness = 0.0f;
+	bool                 m_svoSkyEnvironmentClouds = false;
+	// End of Code Modification - SVOGI Sky Environment Cadence
+	int32                m_svoSkyEnvironmentDisabledFrames = 0; // frames since it was switched off, see ExecuteSvoSkyEnvironment
+	// End of Code Modification - SVOGI Dynamic Sky Environment
 	CComputeRenderPass   m_passComputeDensityAndShadow[MaxEyeNum];
 	CComputeRenderPass   m_passRenderClouds[MaxEyeNum];
 	CFullscreenPass      m_passTemporalReprojectionDepthMax[MaxEyeNum][2];

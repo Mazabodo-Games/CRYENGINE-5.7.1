@@ -271,6 +271,70 @@ static void FillSkyTextureData(CTexture* pTexture, const void* pData, const uint
 	GetDeviceObjectFactory().GetCoreCommandList().GetCopyInterface()->Copy(pData, pTexture->GetDevTexture(), layout);
 }
 
+// Code Modification - SVOGI Dynamic Sky Environment: Same tables and constants the visible sky pass uses this frame, so
+// the reflected sky follows time of day, moon and stars exactly.
+bool CSkyStage::GetSvoSkyEnvironmentData(SSvoSkyEnvironmentData& data)
+{
+	const auto threadID = gRenDev->GetRenderThreadID();
+	if (!gcpRendD3D->m_p3DEngineCommon[threadID].m_SkyInfo.m_bApplySkyDome || !m_pSkyDomeTextureMie || !m_pSkyDomeTextureRayleigh)
+		return false;
+
+	I3DEngine* const p3DEngine = gEnv->p3DEngine;
+	const SSkyLightRenderParams* const pRenderParams = p3DEngine->GetSkyLightRenderParams();
+	if (!pRenderParams)
+		return false;
+
+	// The sky pass runs after SVOGI in the frame; refresh the tables here so the reflection does not lag a frame behind.
+	if (m_skyDomeTextureLastTimeStamp != pRenderParams->m_skyDomeTextureTimeStamp)
+	{
+		FillSkyTextureData(m_pSkyDomeTextureMie, pRenderParams->m_pSkyDomeTextureDataMie,
+		                   SSkyLightRenderParams::skyDomeTextureWidth, SSkyLightRenderParams::skyDomeTextureHeight, pRenderParams->m_skyDomeTexturePitch);
+		FillSkyTextureData(m_pSkyDomeTextureRayleigh, pRenderParams->m_pSkyDomeTextureDataRayleigh,
+		                   SSkyLightRenderParams::skyDomeTextureWidth, SSkyLightRenderParams::skyDomeTextureHeight, pRenderParams->m_skyDomeTexturePitch);
+		m_skyDomeTextureLastTimeStamp = pRenderParams->m_skyDomeTextureTimeStamp;
+	}
+
+	const string moonTextureName = p3DEngine->GetMoonTextureName();
+	data.pMieTexture = m_pSkyDomeTextureMie;
+	data.pRayleighTexture = m_pSkyDomeTextureRayleigh;
+	data.pMoonTexture = !moonTextureName.empty() ? CTexture::ForName(moonTextureName, FT_DONT_STREAM, eTF_Unknown) : CRendererResources::s_ptexBlack;
+	data.partialMie = pRenderParams->m_partialMieInScatteringConst;
+	data.partialRayleigh = pRenderParams->m_partialRayleighInScatteringConst;
+	data.sunDirection = pRenderParams->m_sunDirection;
+	data.phaseFunction = pRenderParams->m_phaseFunctionConsts;
+
+	Vec3 nightHorizon, nightZenith;
+	p3DEngine->GetGlobalParameter(E3DPARAM_NIGHSKY_HORIZON_COLOR, nightHorizon);
+	p3DEngine->GetGlobalParameter(E3DPARAM_NIGHSKY_ZENITH_COLOR, nightZenith);
+	const float zenithShift = p3DEngine->GetGlobalParameter(E3DPARAM_NIGHSKY_ZENITH_SHIFT);
+	const float minGradient = -0.1f;
+	const float gradientRange = max(zenithShift - minGradient, 1e-4f);
+	data.nightColorBase = Vec4(nightHorizon, 0.0f);
+	data.nightColorDelta = Vec4(nightZenith - nightHorizon, 0.0f);
+	data.nightZenithShift = Vec4(1.0f / gradientRange, -minGradient / gradientRange, 0.0f, 0.0f);
+
+	Vec3 moonRotation;
+	p3DEngine->GetGlobalParameter(E3DPARAM_SKY_MOONROTATION, moonRotation);
+	const float moonLatitude = -gf_PI + gf_PI * moonRotation.x / 180.0f;
+	const float moonLongitude = 0.5f * gf_PI - gf_PI * moonRotation.y / 180.0f;
+	data.moonTexGenRight = Vec4(-cosf(moonLatitude + 0.5f * gf_PI), -sinf(moonLatitude + 0.5f * gf_PI), 0.0f, 0.0f);
+	data.moonTexGenUp = Vec4(sinf(moonLongitude + 0.5f * gf_PI) * cosf(moonLatitude), sinf(moonLongitude + 0.5f * gf_PI) * sinf(moonLatitude), cosf(moonLongitude + 0.5f * gf_PI), 0.0f);
+
+	Vec3 moonDirection, moonColor, innerCoronaColor, outerCoronaColor;
+	p3DEngine->GetGlobalParameter(E3DPARAM_NIGHSKY_MOON_DIRECTION, moonDirection);
+	p3DEngine->GetGlobalParameter(E3DPARAM_NIGHSKY_MOON_COLOR, moonColor);
+	p3DEngine->GetGlobalParameter(E3DPARAM_NIGHSKY_MOON_INNERCORONA_COLOR, innerCoronaColor);
+	p3DEngine->GetGlobalParameter(E3DPARAM_NIGHSKY_MOON_OUTERCORONA_COLOR, outerCoronaColor);
+	const float moonSize = 25.0f - 24.0f * clamp_tpl(p3DEngine->GetGlobalParameter(E3DPARAM_NIGHSKY_MOON_SIZE), 0.0f, 1.0f);
+	data.moonDirectionSize = Vec4(moonDirection, moonSize);
+	data.moonColor = Vec4(moonColor, 0.0f);
+	data.moonInnerCorona = Vec4(innerCoronaColor, 1.0f + 1000.0f * p3DEngine->GetGlobalParameter(E3DPARAM_NIGHSKY_MOON_INNERCORONA_SCALE));
+	data.moonOuterCorona = Vec4(outerCoronaColor, 1.0f + 1000.0f * p3DEngine->GetGlobalParameter(E3DPARAM_NIGHSKY_MOON_OUTERCORONA_SCALE));
+	data.starParams = Vec4(p3DEngine->GetGlobalParameter(E3DPARAM_NIGHSKY_STAR_INTENSITY), m_graphicsPipeline.GetAnimationTime().GetSeconds(), 0.0f, 0.0f);
+	return data.pMieTexture && data.pRayleighTexture && data.pMoonTexture;
+}
+// End of Code Modification - SVOGI Dynamic Sky Environment
+
 void CSkyStage::Execute(CTexture* pColorTex, CTexture* pDepthTex)
 {
 	FUNCTION_PROFILER_RENDERER();
@@ -365,6 +429,7 @@ void CSkyStage::Execute(CTexture* pColorTex, CTexture* pDepthTex)
 	// Code Modification - Ocean Planar Reflection Exclusive Fog: Bind the same reflection-local volume and constants already consumed by terrain and object forward passes.
 	if (applyOceanPlanarForwardVolumetricFog)
 	{
+		// Code Modification - Ocean Planar Reflection Fog Binding: Match the forward fog sampler slot (s4).
 		m_graphicsPipeline.GetStage<CVolumetricFogStage>()->BindVolumetricFogResources(m_skyPass, 42, 4);
 		m_skyPass.SetInlineConstantBuffer(
 			eConstantBufferShaderSlot_PerPass,

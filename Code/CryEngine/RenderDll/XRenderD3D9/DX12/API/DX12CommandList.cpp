@@ -866,7 +866,13 @@ void CCommandList::ClearUnorderedAccessView(const CView& view, const UINT rgba[4
 
 	PendingResourceBarriers();
 
-	m_pCmdList->ClearUnorderedAccessViewUint(GetDevice()->GetUnorderedAccessCacheHeap().GetHandleGPUFromCPU(view.GetDescriptorHandle()), view.GetDescriptorHandle(), view.GetD3D12Resource(), rgba, NumRects, pRect);
+	// Code Modification - DX12 UAV Clear: The GPU descriptor must come from the bound shader-visible heap.
+	auto& heap = GetResourceHeap();
+	m_pD3D12Device->CopyDescriptorsSimple(1, heap.GetHandleOffsetCPU(0), view.GetDescriptorHandle(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+	const auto gpuHandle = heap.GetHandleOffsetGPU(0);
+	heap.IncrementCursor();
+	m_pCmdList->ClearUnorderedAccessViewUint(gpuHandle, view.GetDescriptorHandle(), view.GetD3D12Resource(), rgba, NumRects, pRect);
+	// End of Code Modification - DX12 UAV Clear
 	m_nCommands += CLCOUNT_CLEAR;
 }
 
@@ -879,7 +885,13 @@ void CCommandList::ClearUnorderedAccessView(const CView& view, const FLOAT rgba[
 
 	PendingResourceBarriers();
 
-	m_pCmdList->ClearUnorderedAccessViewFloat(GetDevice()->GetUnorderedAccessCacheHeap().GetHandleGPUFromCPU(view.GetDescriptorHandle()), view.GetDescriptorHandle(), view.GetD3D12Resource(), rgba, NumRects, pRect);
+	// Code Modification - DX12 UAV Clear: The GPU descriptor must come from the bound shader-visible heap.
+	auto& heap = GetResourceHeap();
+	m_pD3D12Device->CopyDescriptorsSimple(1, heap.GetHandleOffsetCPU(0), view.GetDescriptorHandle(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+	const auto gpuHandle = heap.GetHandleOffsetGPU(0);
+	heap.IncrementCursor();
+	m_pCmdList->ClearUnorderedAccessViewFloat(gpuHandle, view.GetDescriptorHandle(), view.GetD3D12Resource(), rgba, NumRects, pRect);
+	// End of Code Modification - DX12 UAV Clear
 	m_nCommands += CLCOUNT_CLEAR;
 }
 
