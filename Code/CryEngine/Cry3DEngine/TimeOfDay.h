@@ -64,6 +64,12 @@ public:
 
 	void  Reset();
 
+	// Code Modification - Independent Indirect Lighting: Mission XML owns these settings.
+	const SLevelIndirectLighting* GetLevelIndirectLighting() const override;
+	bool SetLevelIndirectLighting(const SLevelIndirectLighting* pSettings) override;
+	SLevelIndirectLighting GetInheritedLevelIndirectLighting() const override;
+	// End of Code Modification - Independent Indirect Lighting
+
 protected:
 	virtual bool RegisterListenerImpl(IListener* const pListener, const char* const szDbgName, const bool staticName) override;
 	virtual void UnRegisterListenerImpl(IListener* const pListener) override;
@@ -105,4 +111,10 @@ private:
 	ICVar*              m_pTimeOfDaySpeedCVar;
 	CryAudio::ControlId m_timeOfDayRtpcId;
 	TListenerSet        m_listeners;
+	// Code Modification - Independent Indirect Lighting: Preserve future or invalid payloads through level saves.
+	SLevelIndirectLighting m_levelIndirectLighting;
+	bool                   m_hasLevelIndirectLighting = false;
+	int                    m_inheritedSsr = 0;
+	XmlNodeRef             m_unsupportedIndirectLighting;
+	// End of Code Modification - Independent Indirect Lighting
 };

@@ -352,6 +352,8 @@ public:
 	CTerrainNode*                 FindMinNodeContainingBox(const AABB& someBox);
 	int                           GetTerrainLightmapTexId(Vec4& vTexGenInfo);
 	void                          GetAtlasTexId(int& nTex0, int& nTex1, int& nTex2);
+	// Code Modification - SVOGI Distant Terrain: Expose the root height patch without assuming an atlas slot.
+	Vec4                          GetReflectionHeightAtlasParams();
 
 	_smart_ptr<IRenderMesh>       MakeAreaRenderMesh(const Vec3& vPos, float fRadius, IMaterial* pMat, const char* szLSourceName, Plane* planes);
 

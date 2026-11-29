@@ -505,6 +505,10 @@ void CController::TogglePlaybackMode()
 
 void CController::OnEditorNotifyEvent(EEditorNotifyEvent event)
 {
+	// Code Modification - Independent Indirect Lighting: Publish the loaded level even if its preset did not change.
+	if (event == eNotify_OnEndLoad)
+		signalLevelLoaded();
+
 	if (event == eNotify_OnIdleUpdate)
 	{
 		if (&m_editor.GetTimeOfDay()->GetCurrentPreset() == m_editor.GetPreset() && m_playbackMode == PlaybackMode::Play)

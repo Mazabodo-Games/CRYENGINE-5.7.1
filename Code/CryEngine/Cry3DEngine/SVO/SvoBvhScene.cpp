@@ -483,10 +483,26 @@ void CSvoBvhScene::GatherInstances(const Vec3& vCameraPos, float radius, const S
 	const size_t nearInterval = size_t(clamp_tpl(GetCVars()->e_svoTI_BVH_AutoMergeNearInterval, 1, 60));
 	const size_t farUpdates = min(size_t(max(GetCVars()->e_svoTI_BVH_AutoMergeFarUpdates, 0)), distantCount);
 	const size_t distantStart = farUpdates ? (size_t(m_frameId) * farUpdates) % distantCount : 0;
+	// Code Modification - BVH Auto Merge Cadence: Replace missed updates with a bounded number of extra probes.
+	const bool retryDistant = farUpdates != 0 && GetCVars()->e_svoTI_BVH_AutoMergeFarRetry != 0;
+	const size_t distantProbes = retryDistant ? min(farUpdates * 2, distantCount) : farUpdates;
+	const size_t probeStart = retryDistant ? (size_t(m_frameId) * distantProbes) % distantCount : distantStart;
+	size_t distantRefitsRemaining = farUpdates;
+	// End of Code Modification - BVH Auto Merge Cadence
 	// End of Code Modification - BVH Auto Merge Cadence
 	// Code Modification - BVH Auto Merge Pose Updates: Reuse the palette across the scheduled plants.
 	std::vector<DualQuat> mergedPosePalette;
 	// End of Code Modification - BVH Auto Merge Pose Updates
+	// Code Modification - BVH Auto Merge Diagnostics: Count completed refits independently of cached poses.
+	static const bool logMergedCadence = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Pre, "bvhreflectionmergedcadencelog") != nullptr;
+	const uint32 startingBudget = m_vegetationTrianglesRemaining;
+	uint32 distantFitted = 0;
+	uint32 distantScheduled = 0;
+	uint32 nearRefitted = 0;
+	uint32 distantRefitted = 0;
+	uint32 distantUnchanged = 0;
+	uint32 distantNoSimulation = 0;
+	// End of Code Modification - BVH Auto Merge Diagnostics
 	for (size_t rank = 0; rank < mergedCandidates.size() && m_vegetationTrianglesRemaining; ++rank)
 	{
 		const auto& candidate = mergedCandidates[rank];
@@ -494,10 +510,32 @@ void CSvoBvhScene::GatherInstances(const Vec3& vCameraPos, float radius, const S
 		// Code Modification - BVH Auto Merge Cadence: Keep the last pose visible when it is not scheduled.
 		const bool updatePose = rank < nearbyCount
 			? (rank + m_frameId) % nearInterval == 0
-			: farUpdates && (rank - nearbyCount + distantCount - distantStart) % distantCount < farUpdates;
+			: distantRefitsRemaining && (rank - nearbyCount + distantCount - probeStart) % distantCount < distantProbes;
 		// End of Code Modification - BVH Auto Merge Cadence
+		// Code Modification - BVH Auto Merge Diagnostics: Distinguish the scheduled work from what fits and what changes.
+		const bool distant = rank >= nearbyCount;
+		if (logMergedCadence && distant && instance.pBlas->numTriangles <= m_vegetationTrianglesRemaining)
+		{
+			++distantFitted;
+			distantScheduled += updatePose ? 1u : 0u;
+		}
+		EMergedPoseUpdate poseUpdate = EMergedPoseUpdate::NotUpdated;
 		const TBlasPtr posed = RefitMergedVegetation(*candidate.pNode, candidate.group, candidate.sample, instance.objectToWorld,
-		                                            *candidate.pObject, *instance.pMaterial, instance.pBlas, updatePose, mergedPosePalette);
+		                                            *candidate.pObject, *instance.pMaterial, instance.pBlas, updatePose, mergedPosePalette,
+		                                            (logMergedCadence || (retryDistant && distant && updatePose)) ? &poseUpdate : nullptr);
+		// Code Modification - BVH Auto Merge Cadence: Only completed refits consume the retry quota.
+		if (retryDistant && distant && poseUpdate == EMergedPoseUpdate::Refitted)
+			--distantRefitsRemaining;
+		// End of Code Modification - BVH Auto Merge Cadence
+		if (distant)
+		{
+			distantRefitted += poseUpdate == EMergedPoseUpdate::Refitted;
+			distantUnchanged += poseUpdate == EMergedPoseUpdate::Unchanged;
+			distantNoSimulation += poseUpdate == EMergedPoseUpdate::NoSimulation;
+		}
+		else
+			nearRefitted += poseUpdate == EMergedPoseUpdate::Refitted;
+		// End of Code Modification - BVH Auto Merge Diagnostics
 		if (posed != instance.pBlas)
 		{
 			instance.pFallbackBlas = instance.pBlas;
@@ -505,6 +543,12 @@ void CSvoBvhScene::GatherInstances(const Vec3& vCameraPos, float radius, const S
 			posed->lastUsedFrame = m_frameId;
 		}
 	}
+	// Code Modification - BVH Auto Merge Diagnostics: Log frame numbers for alignment with the benchmark stages.
+	if (logMergedCadence && !mergedCandidates.empty())
+		PrintMessage("SVO BVH merged cadence: frame=%u budget=%u remaining=%u nearQuotaInterval=%u farQuota=%u eligibleFar=%u fittingFar=%u scheduledFar=%u refitNear=%u refitFar=%u unchangedFar=%u noSimulationFar=%u",
+		             m_frameId, startingBudget, m_vegetationTrianglesRemaining, uint32(nearInterval), uint32(farUpdates), uint32(distantCount),
+		             distantFitted, distantScheduled, nearRefitted, distantRefitted, distantUnchanged, distantNoSimulation);
+	// End of Code Modification - BVH Auto Merge Diagnostics
 	// End of Code Modification - BVH Auto Merge
 }
 
@@ -560,7 +604,7 @@ void CSvoBvhScene::GatherMergedVegetation(const CMergedMeshRenderNode& node, con
 // Code Modification - BVH Auto Merge Physics: Refit from the completed raster spine pose within the existing vegetation budget.
 CSvoBvhScene::TBlasPtr CSvoBvhScene::RefitMergedVegetation(const CMergedMeshRenderNode& node, uint32 group, uint32 sample,
                                                         const Matrix34& transform, CStatObj& object, IMaterial& material,
-	                                                    const TBlasPtr& source, bool updatePose, std::vector<DualQuat>& palette)
+	                                                    const TBlasPtr& source, bool updatePose, std::vector<DualQuat>& palette, EMergedPoseUpdate* pPoseUpdate)
 {
 	if (source->numTriangles > m_vegetationTrianglesRemaining)
 		return source;
@@ -571,6 +615,9 @@ CSvoBvhScene::TBlasPtr CSvoBvhScene::RefitMergedVegetation(const CMergedMeshRend
 	const bool cachedPose = found != m_mergedVegetation.end() && found->second.pSource == pMesh && found->second.poseSignature;
 	if (!updatePose || !node.GetSampleSpinePose(group, sample, transform, palette))
 	{
+		// Code Modification - BVH Auto Merge Diagnostics: Keep unscheduled instances distinct from missing poses.
+		if (pPoseUpdate && updatePose)
+			*pPoseUpdate = EMergedPoseUpdate::NoSimulation;
 		if (!cachedPose)
 			return source;
 		m_vegetationTrianglesRemaining -= found->second.pBlas->numTriangles;
@@ -589,7 +636,9 @@ CSvoBvhScene::TBlasPtr CSvoBvhScene::RefitMergedVegetation(const CMergedMeshRend
 
 	SSkinnedBlas& mesh = found->second;
 	const uint64 signature = HashBytes(1469598103934665603ull, palette.data(), palette.size() * sizeof(DualQuat));
-	if (signature != mesh.poseSignature)
+	// Code Modification - BVH Auto Merge Diagnostics: A matching signature is a valid, unchanged simulation sample.
+	const bool changed = signature != mesh.poseSignature;
+	if (changed)
 	{
 		if (!UpdateSkinnedBlas(mesh, palette, Vec3(ZERO), false, 0.0f))
 			return source;
@@ -597,6 +646,9 @@ CSvoBvhScene::TBlasPtr CSvoBvhScene::RefitMergedVegetation(const CMergedMeshRend
 			PrintMessage("SVO BVH Auto Merge physics: %u joints, %u triangles", uint32(palette.size()), mesh.pBlas->numTriangles);
 		mesh.poseSignature = signature;
 	}
+	if (pPoseUpdate)
+		*pPoseUpdate = changed ? EMergedPoseUpdate::Refitted : EMergedPoseUpdate::Unchanged;
+	// End of Code Modification - BVH Auto Merge Diagnostics
 	m_vegetationTrianglesRemaining -= mesh.pBlas->numTriangles;
 	return mesh.pBlas;
 }
@@ -1854,11 +1906,28 @@ uint32 CSvoBvhScene::AddMaterialTable(IMaterial* pMaterial, uint32 numSubsets, s
 				AddMaterialTable(pLayer, 1, materials, textureIds, fallbackTints, hitMaps, bLayerAlphaTest);
 				// Terrain.cfx shows the layer texture as it is when the layer material sets "Use Original Diffuse Map"
 				// (%USE_ORIGINAL_DIFFUSE_MAP, mask 0x200000 in Terrain.ext). Without it the texture only adds detail to the
-				// level base colour; alpha reference -1 tells the reflection shader to do that blend. Never alpha tested.
+				// level base colour; a negative alpha reference marks that blend. Never alpha tested.
 				const uint64 kUseOriginalDiffuseMap = 0x200000;
 				IShader* pLayerShader = pLayer->GetShaderItem(0).m_pShader;
 				const bool bOriginalDiffuse = pLayerShader && (pLayerShader->GetGenerationMask() & kUseOriginalDiffuseMap) != 0;
-				materials.back().diffuseAndAlphaRef[3] = bOriginalDiffuse ? 0.0f : -1.0f;
+				materials.back().diffuseAndAlphaRef[3] = bOriginalDiffuse ? 0.0f : -2.0f;
+				// Code Modification - SVOGI Terrain Reflection Color: The macro-blended layer uses these channels for its terrain parameters.
+				auto& layer = materials.back();
+				auto* pResources = pLayer->GetShaderItem(0).m_pShaderResources;
+				if (const auto* pDiffuse = pResources ? pResources->GetTexture(EFTT_DIFFUSE) : nullptr)
+				{
+					layer.diffuseUvScaleOffset[0] = pDiffuse->GetTiling(0);
+					layer.diffuseUvScaleOffset[1] = pDiffuse->GetTiling(1);
+					layer.diffuseUvScaleOffset[2] = pDiffuse->GetOffset(0);
+					layer.diffuseUvScaleOffset[3] = pDiffuse->GetOffset(1);
+				}
+				if (!bOriginalDiffuse)
+				{
+					layer.emissiveAndSlice[0] = pResources ? ReadShaderFloat(*pResources, "DetailTextureStrength", 1.0f) : 1.0f;
+					layer.emissiveAndSlice[1] = pResources ? ReadShaderFloat(*pResources, "DetailTextureStrengthFade", 1.0f) : 1.0f;
+					layer.emissiveAndSlice[2] = pResources ? ReadShaderFloat(*pResources, "DetailTextureHighPassRange", 15.0f) : 15.0f;
+				}
+				// End of Code Modification - SVOGI Terrain Reflection Color
 				continue;
 			}
 
@@ -1994,8 +2063,11 @@ uint32 CSvoBvhScene::AddMaterialTable(IMaterial* pMaterial, uint32 numSubsets, s
 						if (numTexels > 0)
 						{
 							sum *= 1.0f / (255.0f * float(numTexels));
-							// Stored sRGB encoded, like the texels the shader would have read.
-							fallbackTint = Vec3(powf(sum.x, 2.2f), powf(sum.y, 2.2f), powf(sum.z, 2.2f));
+							// Code Modification - SVOGI Reflection Diffuse: The renderer's CPU copy and the hit atlas both supply linear albedo.
+							fallbackTint = GetCVars()->e_svoTI_KeepLowResDiffuse
+							               ? sum
+							               : Vec3(powf(sum.x, 2.2f), powf(sum.y, 2.2f), powf(sum.z, 2.2f));
+							// End of Code Modification - SVOGI Reflection Diffuse
 						}
 					}
 				}

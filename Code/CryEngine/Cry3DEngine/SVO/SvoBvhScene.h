@@ -208,9 +208,12 @@ private:
 	};
 	void            GatherMergedVegetation(const CMergedMeshRenderNode& node, const Vec3& cameraPosition, float radiusSquared,
 	                                       size_t maxInstances, std::vector<SMergedPoseCandidate>& candidates);
+	// Code Modification - BVH Auto Merge Diagnostics: Distinguish a missing simulation from a pose that did not change.
+	enum class EMergedPoseUpdate { NotUpdated, NoSimulation, Unchanged, Refitted };
 	// Code Modification - BVH Auto Merge Physics: Preserve independent poses for instances of the same plant.
 	TBlasPtr        RefitMergedVegetation(const CMergedMeshRenderNode& node, uint32 group, uint32 sample, const Matrix34& transform,
-	                                     CStatObj& object, IMaterial& material, const TBlasPtr& source, bool updatePose, std::vector<DualQuat>& palette);
+	                                     CStatObj& object, IMaterial& material, const TBlasPtr& source, bool updatePose, std::vector<DualQuat>& palette,
+	                                     EMergedPoseUpdate* pPoseUpdate);
 	std::map<std::tuple<const CMergedMeshRenderNode*, uint32, uint32>, SSkinnedBlas> m_mergedVegetation;
 	// End of Code Modification - BVH Auto Merge Physics
 	void            AddRenderNode(IRenderNode* pNode, const Vec3& vCameraPos, float radiusSq);

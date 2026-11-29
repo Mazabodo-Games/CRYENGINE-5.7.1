@@ -111,13 +111,13 @@ bool CSvoEnv::Render(const SRenderingPassInfo* pPassInfo)
 	CollectLights();
 
 	CollectAnalyticalOccluders();
-	// Code Modification - SVOGI Triangle Reflections Scene: Only integration mode 3 pays for the triangle set. Leaving
-	// the mode frees it, so modes 0 to 2 cost exactly what they did before.
-	if (GetCVars()->e_svoTI_IntegrationMode == 3 && GetCVars()->e_svoTI_Apply)
+	// Code Modification - Independent Indirect Lighting: Build triangle geometry only for Ray Tracing.
+	if (ITimeOfDay::ResolveReflectionMethod(GetCVars()->e_svoTI_ReflectionMethod, GetCVars()->e_svoTI_IntegrationMode)
+		== ITimeOfDay::EReflectionMethod::RayTracing && GetCVars()->e_svoTI_Apply)
 		m_bvhScene.Update(CVoxelSegment::m_voxCam.GetPosition(), pPassInfo);
 	else if (m_bvhScene.GetGeometry())
 		m_bvhScene.Reset();
-	// End of Code Modification - SVOGI Triangle Reflections Scene
+	// End of Code Modification - Independent Indirect Lighting
 
 	if (Get3DEngine()->m_pObjectsTree)
 	{
@@ -152,7 +152,8 @@ bool CSvoEnv::Render(const SRenderingPassInfo* pPassInfo)
 	}
 
 	static int s_updateLightingPrev = GetCVars()->e_svoTI_UpdateLighting;
-	if ((!s_updateLightingPrev || gEnv->IsEditing()) && GetCVars()->e_svoTI_UpdateLighting && GetCVars()->e_svoTI_IntegrationMode && m_bReady && m_pSvoRoot)
+	if ((!s_updateLightingPrev || gEnv->IsEditing()) && GetCVars()->e_svoTI_UpdateLighting
+		&& (GetCVars()->e_svoTI_IntegrationMode || m_specularOnlyRadiance) && m_bReady && m_pSvoRoot) // Code Modification - Independent Indirect Lighting
 		DetectMovement_StatLights();
 	s_updateLightingPrev = GetCVars()->e_svoTI_UpdateLighting;
 
@@ -939,6 +940,9 @@ Vec3* GeneratePointsOnHalfSphere(int n)
 }
 
 CSvoEnv::CSvoEnv(const AABB& worldBox)
+	// Code Modification - Independent Indirect Lighting: Freeze the data layout before starting voxel workers.
+	: m_specularOnlyRadiance(CVoxelSegment::IsSpecularOnlyRadianceRequested())
+	, m_voxelSubSetsNum(CVoxelSegment::GetRequestedSubSetsNum(m_specularOnlyRadiance))
 {
 	gSvoEnv = this;
 
@@ -987,6 +991,8 @@ CSvoEnv::CSvoEnv(const AABB& worldBox)
 
 CSvoEnv::~CSvoEnv()
 {
+	// Code Modification - SVO GI Diffuse Texture Readiness: Join background reads while the renderer and level textures still exist.
+	CVoxelSegment::ResetDiffusePrecache();
 	SAFE_DELETE(m_pStreamEngine);
 	assert(CVoxelSegment::m_streamingTasksInProgress == 0);
 
@@ -1648,6 +1654,23 @@ bool CSvoEnv::GetSvoStaticTextures(I3DEngine::SSvoStaticTexInfo& svoInfo, PodArr
 	svoInfo.pBvhInstances = m_bvhScene.GetInstances();
 	// End of Code Modification - SVOGI Triangle Reflections Scene
 
+	// Code Modification - SVOGI Distant Terrain: Use each root atlas slot directly, since streamed sectors can occupy different slots.
+	svoInfo.terrainReflectionColor = Vec4(ZERO);
+	svoInfo.terrainReflectionHeight = Vec4(ZERO);
+	if (CTerrain* pTerrain = GetTerrain())
+	{
+		CTerrainNode* pRoot = pTerrain->GetParentNode();
+		if (pRoot && pRoot->m_nNodeTexSet.nSlot0 != 0xffff)
+		{
+			float x, y, scale;
+			pRoot->CalculateTexGen(pRoot, x, y, scale);
+			svoInfo.terrainReflectionColor = Vec4(x, y, scale, pTerrain->GetTerrainTextureMultiplier());
+
+			svoInfo.terrainReflectionHeight = pTerrain->GetReflectionHeightAtlasParams();
+		}
+	}
+	// End of Code Modification - SVOGI Distant Terrain
+
 	GetGlobalEnvProbeProperties(svoInfo.pGlobalSpecCM, svoInfo.fGlobalSpecCM_Mult);
 
 	svoInfo.nTexDimXY = CVoxelSegment::m_voxTexPoolDimXY;
@@ -1656,6 +1679,20 @@ bool CSvoEnv::GetSvoStaticTextures(I3DEngine::SSvoStaticTexInfo& svoInfo, PodArr
 
 	svoInfo.bSvoReady = (m_streamingStartTime < 0);
 	svoInfo.bSvoFreeze = (m_svoFreezeTime >= 0) || m_bRootTeleportSkipFrame;
+
+	// Code Modification - Independent Indirect Lighting: Only publish a snapshot compatible with the current root and atlas geometry.
+	const auto* pCVars = GetCVars();
+	if ((m_basicDiffuseFallback.pTree || m_basicDiffuseFallback.pOpacity)
+	    && (svoInfo.bSvoReady || pCVars->e_svoTI_IntegrationMode != 0 || !pCVars->e_svoTI_Active || !pCVars->e_svoTI_Apply
+	    || !m_basicDiffuseFallback.pTree || !m_basicDiffuseFallback.pOpacity || !(m_basicDiffuseFallback.originAndSize == m_vSvoOriginAndSize)
+	    || m_basicDiffuseFallback.pOpacity->GetWidth() != svoInfo.nTexDimXY
+	    || m_basicDiffuseFallback.pOpacity->GetDepth() != svoInfo.nTexDimZ))
+	{
+		m_basicDiffuseFallback = {};
+	}
+	svoInfo.pBasicDiffuseTree = m_basicDiffuseFallback.pTree;
+	svoInfo.pBasicDiffuseOpacity = m_basicDiffuseFallback.pOpacity;
+	// End of Code Modification - Independent Indirect Lighting
 
 	m_bRootTeleportSkipFrame = false;
 
@@ -1831,7 +1868,7 @@ void CSvoEnv::GetSvoBricksForUpdate(PodArray<I3DEngine::SSvoNodeInfo>& arrNodeIn
 
 		bool bEditing = gEnv->IsEditing();
 
-		if (GetCVars()->e_svoTI_UpdateLighting && GetCVars()->e_svoTI_IntegrationMode)
+		if (GetCVars()->e_svoTI_UpdateLighting && (GetCVars()->e_svoTI_IntegrationMode || m_specularOnlyRadiance)) // Code Modification - Independent Indirect Lighting
 		{
 			int autoUpdateVoxNum = 0;
 
@@ -2289,6 +2326,7 @@ void C3DEngine::UpdateTISettings()
 {
 	const auto ti = GetTimeOfDay()->GetTotalIlluminationParams();
 	const auto tiAdv = GetTimeOfDay()->GetTotalIlluminationAdvParams();
+	const auto* pLevelLighting = GetTimeOfDay()->GetLevelIndirectLighting(); // Code Modification - Independent Indirect Lighting
 
 	if (GetCVars()->e_svoTI_Active >= 0)
 		GetCVars()->e_svoTI_Apply = ti.active ? 1 : 0;
@@ -2334,7 +2372,7 @@ void C3DEngine::UpdateTISettings()
 	GetCVars()->e_svoTI_PortalsInject = tiAdv.portalsInject;
 	GetCVars()->e_svoTI_ObjectsMaxViewDistance = tiAdv.objectsMaxViewDistance;
 	GetCVars()->e_svoTI_SunRSMInject = tiAdv.sunRSMInject;
-	GetCVars()->e_svoTI_SSDepthTrace = tiAdv.SSDepthTrace;
+	GetCVars()->e_svoTI_SSDepthTrace = pLevelLighting ? pLevelLighting->ssDepthTrace : tiAdv.SSDepthTrace; // Code Modification - Independent Indirect Lighting
 
 	GetCVars()->e_svoTI_ShadowsFromSun = tiAdv.shadowsFromSun ? 1 : 0;
 	GetCVars()->e_svoTI_ShadowsSoftness = tiAdv.shadowsSoftness;
@@ -2366,12 +2404,23 @@ void C3DEngine::UpdateTISettings()
 	// Code Modification - SVOGI Reflection Fog: The level owns the toggle, as for every other GI setting.
 	GetCVars()->e_svoTI_ReflectFog = tiAdv.reflectFog ? 1 : 0;
 	// End of Code Modification - SVOGI Reflection Fog
+	// Code Modification - SVOGI Volumetric Cloud Shadows: The level owns the toggle, as for every other GI setting.
+	GetCVars()->e_svoTI_VolumetricCloudShadows = tiAdv.volumetricCloudShadows ? 1 : 0;
+	GetCVars()->e_svoTI_VoxelReflectionCloudShadows = pLevelLighting ? pLevelLighting->voxelReflectionCloudShadows : -1; // Code Modification - Independent Indirect Lighting
+	// End of Code Modification - SVOGI Volumetric Cloud Shadows
 	GetCVars()->e_svoTI_TranslucentBrightness = tiAdv.translucentBrightness;
 
 	#ifdef FEATURE_SVO_GI_ALLOW_HQ
-	GetCVars()->e_svoTI_IntegrationMode = tiAdv.integrationMode;
+	// Code Modification - Independent Indirect Lighting: Keep legacy renderer flags for imported levels. Reserved Probe GI previews advanced diffuse.
+	GetCVars()->e_svoTI_IntegrationMode = pLevelLighting
+		? (pLevelLighting->preserveLegacyFullDiffuse ? 2 : min(pLevelLighting->diffuseMode, 1))
+		: tiAdv.integrationMode;
+	GetCVars()->e_svoTI_ReflectionMethod = pLevelLighting ? static_cast<int>(pLevelLighting->reflections) : -1;
+	GetCVars()->e_svoTI_LegacyReflectionComposition = pLevelLighting && pLevelLighting->preserveLegacyReflectionComposition;
 	#else
 	GetCVars()->e_svoTI_IntegrationMode = 0;
+	GetCVars()->e_svoTI_ReflectionMethod = -1;
+	GetCVars()->e_svoTI_LegacyReflectionComposition = 0;
 	#endif
 
 	GetCVars()->e_svoTI_RT_Active = tiAdv.rtActive;
@@ -2384,7 +2433,7 @@ void C3DEngine::UpdateTISettings()
 		GetCVars()->e_svoStreamVoxels = tiAdv.streamVoxels ? 1 : 0;
 
 	// fall back to run-time voxelization if voxel file data is not prepared
-	if (CSvoNode::IsStreamingActive())
+	if (CSvoNode::IsStreamingActive(true)) // Code Modification - Independent Indirect Lighting: Validate the layout requested by the new settings.
 	{
 		char szFileName[256];
 		const char* pLevelPath = Cry3DEngineBase::Get3DEngine()->GetLevelFilePath(COMPILED_SVO_FOLDER_NAME);
@@ -2457,7 +2506,7 @@ void CSvoEnv::CollectLights()
 
 	Vec3 vCamPos = CVoxelSegment::m_voxCam.GetPosition();
 
-	if (GetCVars()->e_svoTI_IntegrationMode || GetCVars()->e_svoTI_PointLightsMultiplier)
+	if (GetCVars()->e_svoTI_IntegrationMode || GetCVars()->e_svoTI_PointLightsMultiplier || m_specularOnlyRadiance) // Code Modification - Independent Indirect Lighting
 	{
 		if (int objCount = gEnv->p3DEngine->GetObjectsByTypeInBox(eERType_Light, nodeBox, (IRenderNode**)0))
 		{
@@ -2809,8 +2858,11 @@ void CSvoEnv::GetGlobalEnvProbeProperties(_smart_ptr<ITexture>& specEnvCM, float
 	mult = m_pGlobalEnvProbe->GetSpecularMult();
 }
 
-bool CSvoNode::IsStreamingActive()
+bool CSvoNode::IsStreamingActive(bool bUseRequestedLayout)
 {
+	// Code Modification - Independent Indirect Lighting: Compiled mode-0 bricks may contain opacity only.
+	if (gSvoEnv && !bUseRequestedLayout ? gSvoEnv->m_specularOnlyRadiance : CVoxelSegment::IsSpecularOnlyRadianceRequested())
+		return false;
 	return (!gEnv->IsEditor() && Cry3DEngineBase::GetCVars()->e_svoStreamVoxels) || Cry3DEngineBase::GetCVars()->e_svoStreamVoxels == 2;
 }
 

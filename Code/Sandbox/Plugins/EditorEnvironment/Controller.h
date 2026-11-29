@@ -64,6 +64,8 @@ public:
 
 	CCrySignal<void()>                             signalAssetOpened;
 	CCrySignal<void()>                             signalAssetClosed;
+	// Code Modification - Independent Indirect Lighting: A new level can reuse the already open preset.
+	CCrySignal<void()>                             signalLevelLoaded;
 
 	CCrySignal<void()>                             signalNewVariableSelected;
 	CCrySignal<void()>                             signalVariableTreeChanged;

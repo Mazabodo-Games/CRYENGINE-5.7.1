@@ -3,6 +3,8 @@
 #include <StdAfx.h>
 #include "DeviceResourceSet_D3D12.h"	
 #include "DevicePSO_D3D12.h"
+// Code Modification - DX12 GPU Validation: Read the startup flag before naming native pipeline objects.
+#include <CrySystem/ICmdLine.h>
 
 static struct
 {
@@ -27,6 +29,7 @@ CDeviceGraphicsPSO::EInitResult CDeviceGraphicsPSO_DX12::Init(const CDeviceGraph
 {
 	m_isValid = false;
 	m_updateCount++;
+	m_hasPendingShaders = false; // Code Modification - Ray Tracing Warmup: Retry updates the status of the cached PSO.
 
 	if (psoDesc.m_pResourceLayout == NULL)
 		return EInitResult::Failure;
@@ -37,7 +40,7 @@ CDeviceGraphicsPSO::EInitResult CDeviceGraphicsPSO_DX12::Init(const CDeviceGraph
 
 	SDeviceObjectHelpers::THwShaderInfo hwShaders;
 	::EShaderStage validShaderStages = SDeviceObjectHelpers::GetShaderInstanceInfo(hwShaders, psoDesc.m_pShader, psoDesc.m_technique, 
-		psoDesc.m_ShaderFlags_RT, psoDesc.m_ShaderFlags_MD, psoDesc.m_ShaderFlags_MDV, nullptr, psoDesc.m_bAllowTesselation);
+		psoDesc.m_ShaderFlags_RT, psoDesc.m_ShaderFlags_MD, psoDesc.m_ShaderFlags_MDV, nullptr, psoDesc.m_bAllowTesselation, &m_hasPendingShaders); // Code Modification - Ray Tracing Warmup
 
 	if (validShaderStages == EShaderStage_None)
 		return CDeviceGraphicsPSO::EInitResult::Failure;
@@ -171,6 +174,19 @@ CDeviceGraphicsPSO::EInitResult CDeviceGraphicsPSO_DX12::Init(const CDeviceGraph
 	// Code Modification - DX12 PSO Diagnostics: Identify the shader behind a rejected graphics pipeline.
 	if (!m_pGraphicsPSO && hwShaders[eHWSC_Pixel].pHwShader)
 		DX12_ERROR("Graphics PSO shader: %s", hwShaders[eHWSC_Pixel].pHwShader->m_Name.c_str());
+
+	// Code Modification - DX12 GPU Validation: Identify the shader in asynchronous descriptor validation messages.
+#if CRY_PLATFORM_WINDOWS
+	static const bool nameValidationPipelines = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Pre, "dx12gbv") != nullptr;
+	if (nameValidationPipelines && m_pGraphicsPSO && hwShaders[eHWSC_Pixel].pHwShader)
+	{
+		wchar_t shaderName[256];
+		const char* name = hwShaders[eHWSC_Pixel].pHwShader->m_Name.c_str();
+		if (MultiByteToWideChar(CP_UTF8, 0, name, -1, shaderName, CRY_ARRAY_COUNT(shaderName)) > 0)
+			m_pGraphicsPSO->GetD3D12PipelineState()->SetName(shaderName);
+	}
+#endif
+	// End of Code Modification - DX12 GPU Validation
 
 	m_isValid = (m_pGraphicsPSO != nullptr);
 	return (m_isValid ? EInitResult::Success : EInitResult::Failure);

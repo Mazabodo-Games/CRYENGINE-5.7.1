@@ -117,6 +117,9 @@ public:
 	}
 
 	bool Execute();
+#if (CRY_RENDERER_DIRECT3D >= 120)
+	bool HasPendingShaders() const { return m_primitive.HasPendingShaders(); } // Code Modification - Ray Tracing Warmup
+#endif
 	void ResetPrimitive() { m_primitive.Reset(); }
 
 	void SetCustomViewport(const D3DViewPort& viewport)

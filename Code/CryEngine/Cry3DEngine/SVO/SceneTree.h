@@ -98,7 +98,7 @@ public:
 	void                 RegisterMovement(const AABB& objBox);
 	Vec3i                GetStatGeomCheckSumm();
 	CSvoNode*            FindNodeByPoolAffset(int allocatedAtlasOffset);
-	static bool          IsStreamingActive();
+	static bool          IsStreamingActive(bool bUseRequestedLayout = false); // Code Modification - Independent Indirect Lighting
 
 	AABB                       m_nodeBox;
 	CSvoNode**                 m_ppChilds;
@@ -201,6 +201,19 @@ public:
 	int                       m_texAldiPoolId;
 	int                       m_texTrisPoolId;
 
+	// Code Modification - Independent Indirect Lighting: Voxel worker jobs keep a fixed brick layout for this tree.
+	const bool                                        m_specularOnlyRadiance;
+	const int                                         m_voxelSubSetsNum;
+	// End of Code Modification - Independent Indirect Lighting
+	// Code Modification - Independent Indirect Lighting: Retain only the read-only inputs of Basic diffuse tracing.
+	struct SBasicDiffuseFallback
+	{
+		_smart_ptr<ITexture> pTree;
+		_smart_ptr<ITexture> pOpacity;
+		Vec4 originAndSize = Vec4(ZERO);
+	};
+	SBasicDiffuseFallback m_basicDiffuseFallback;
+	// End of Code Modification - Independent Indirect Lighting
 	ETEX_Format                                       m_voxTexFormat;
 	TDoublyLinkedList<CVoxelSegment>                  m_arrSegForUnload;
 	CCustomSVOPoolAllocator<struct SBrickSubSet, 128> m_brickSubSetAllocator;

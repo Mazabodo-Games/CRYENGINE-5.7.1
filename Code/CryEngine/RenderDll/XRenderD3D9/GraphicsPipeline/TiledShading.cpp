@@ -73,6 +73,9 @@ void CTiledShadingStage::Execute()
 	{
 		bool bSpecularTargetIsReady = false;
 		int nModeGI = CSvoRenderer::GetInstance()->GetIntegratioMode(bSpecularTargetIsReady);
+		// Code Modification - Independent Indirect Lighting: Specialize only when specular differs from legacy composition.
+		if (CSvoRenderer::GetInstance()->GetIndependentSpecularResolve())
+			rtFlags |= g_HWSR_MaskBit[HWSR_SAMPLE5];
 
 		if (nModeGI == 0 && CSvoRenderer::GetInstance()->GetUseLightProbes())
 		{

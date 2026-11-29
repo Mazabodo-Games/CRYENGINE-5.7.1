@@ -6,6 +6,20 @@
 #include <CrySerialization/IArchive.h>
 #include <CrySerialization/Decorators/Range.h>
 #include <CrySerialization/Decorators/Resources.h>
+#include <CrySerialization/Enum.h>
+
+// Code Modification - Independent Indirect Lighting: Register the reflection labels used by the level property tree.
+SERIALIZATION_ENUM_BEGIN_NESTED(ITimeOfDay, EReflectionMethod, "Reflection Method")
+SERIALIZATION_ENUM(ITimeOfDay::EReflectionMethod::Default, "Default", "Default")
+SERIALIZATION_ENUM(ITimeOfDay::EReflectionMethod::Voxel, "Voxel", "Voxel")
+SERIALIZATION_ENUM(ITimeOfDay::EReflectionMethod::RayTracing, "RayTracing", "Ray Tracing")
+SERIALIZATION_ENUM_END()
+SERIALIZATION_ENUM_BEGIN_NESTED(ITimeOfDay, EDiffuseGIMode, "Diffuse GI Mode")
+SERIALIZATION_ENUM(ITimeOfDay::EDiffuseGIMode::Basic, "Basic", "0 - Basic Diffuse GI")
+SERIALIZATION_ENUM(ITimeOfDay::EDiffuseGIMode::Advanced, "Advanced", "1 - Advanced Diffuse GI")
+SERIALIZATION_ENUM(ITimeOfDay::EDiffuseGIMode::ProbeGI, "ProbeGI", "2 - Probe GI (Unavailable)")
+SERIALIZATION_ENUM_END()
+// End of Code Modification - Independent Indirect Lighting
 
 namespace
 {
@@ -30,6 +44,24 @@ void SerializeSvoTi(Serialization::IArchive& ar, T& val, const char* name, const
 	ar(val, name, userName);
 	AddHelp(ar, name, prefix);
 }
+
+// Code Modification - Ray Tracing Quality Controls: Only send edits made in the property tree to the console.
+template<typename T, typename TField>
+void SerializeReflectionConsoleValue(Serialization::IArchive& ar, T& displayed, TField&& field,
+	const char* name, const char* label, const char* help = nullptr)
+{
+	ICVar* const pCVar = gEnv->pConsole ? gEnv->pConsole->GetCVar(name) : nullptr;
+	if (!pCVar)
+		return;
+
+	if (ar.isOutput())
+		displayed = static_cast<T>(pCVar->GetFVal());
+	const T previous = displayed;
+	if (ar(field, name, label) && ar.isInput() && displayed != previous)
+		pCVar->Set(static_cast<float>(displayed));
+	ar.doc(string().Format("%s\nSession console setting. Changes apply immediately.", help ? help : pCVar->GetHelp()));
+}
+// End of Code Modification - Ray Tracing Quality Controls
 } // unnamed namespace
 
 //////////////////////////////////////////////////////////////////////////
@@ -264,17 +296,73 @@ void TotalIllumAdvImpl::ResetVariables()
 	// Code Modification - SVOGI Reflection Fog: On by default, so levels saved before the setting existed get it too.
 	reflectFog = true;
 	// End of Code Modification - SVOGI Reflection Fog
+	// Code Modification - SVOGI Volumetric Cloud Shadows: On by default, so levels saved before the setting existed get it too.
+	volumetricCloudShadows = true;
+	// End of Code Modification - SVOGI Volumetric Cloud Shadows
 }
 
 void TotalIllumAdvImpl::Serialize(Serialization::IArchive& ar)
 {
-	// Code Modification - SVOGI Triangle Reflections Mode: The level settings overwrite the cvar every update, so a
-	// range that stops at 2 would silently turn mode 3 back into mode 2.
-	SerializeSvoTi(ar, integrationMode, 0, 3, "IntegrationMode", "Integration Mode");
+	// Code Modification - Independent Indirect Lighting: Edit the level settings while leaving the shared preset fields intact.
+	auto* pLevelEdit = ar.isEdit() ? ar.context<ITimeOfDay::SLevelIndirectLightingEdit>() : nullptr;
+	const bool showLegacyFields = !pLevelEdit;
+	const bool showVoxelFields = pLevelEdit && pLevelEdit->available
+		&& pLevelEdit->settings.reflections == ITimeOfDay::EReflectionMethod::Voxel;
+	const bool showRayTracingFields = pLevelEdit && pLevelEdit->available
+		&& pLevelEdit->settings.reflections == ITimeOfDay::EReflectionMethod::RayTracing;
+	if (pLevelEdit)
+	{
+		if (pLevelEdit->available)
+		{
+			auto& settings = pLevelEdit->settings;
+			// Mode 2 is reserved in the level schema. Until Probe GI is available it previews Advanced Diffuse GI.
+			auto diffuseMode = static_cast<ITimeOfDay::EDiffuseGIMode>(settings.diffuseMode);
+			if (ar(diffuseMode, "LevelDiffuseMode", "Integration Mode") && ar.isInput())
+				settings.diffuseMode = static_cast<int>(diffuseMode);
+			ar.doc("Selects diffuse indirect lighting. Probe GI is reserved for a future renderer. Until then it previews Advanced Diffuse GI.");
+			ar(settings.reflections, "LevelReflections", "Reflections");
+			ar.doc("Default uses environment cubemaps and available screen traces. Voxel uses voxel radiance. Ray Tracing traces scene geometry using a BVH.");
+			if (!pLevelEdit->reflectionBackendStatus.empty())
+			{
+				string backend = pLevelEdit->reflectionBackendStatus;
+				ar(backend, "EffectiveReflectionBackend", "!Effective Ray Tracing Backend");
+				ar.doc("Backend that produced the latest main-view reflection result, including software fallback.");
+			}
+			if (!pLevelEdit->screenTraceStatus.empty())
+			{
+				string status = pLevelEdit->screenTraceStatus;
+				ar(status, "EffectiveScreenTraces", "!Screen Trace Status");
+				ar.doc("The effective SSR setting and the latest main-view SVOGI Depth Trace state.");
+			}
+			const int ssr = settings.ssr;
+			bool useSsr = ssr > 0;
+			if (ar(useSsr, "LevelSSR", "SSR") && ar.isInput() && useSsr != (ssr > 0))
+				settings.ssr = useSsr ? 1 : 0;
+			AddHelp(ar, "SSReflections", "r_");
+			ar(yasli::Range<float>(settings.ssDepthTrace, 0.0f, 1.4f), "LevelSSDepthTrace", "SVOGI Depth Trace");
+			AddHelp(ar, "SSDepthTrace", "e_svoTI_");
+			if (showVoxelFields)
+			{
+				const bool previous = settings.voxelReflectionCloudShadows < 0
+					? pLevelEdit->inheritedVoxelCloudShadows : settings.voxelReflectionCloudShadows > 0;
+				bool enabled = previous;
+				if (ar(enabled, "LevelVoxelReflectionCloudShadows", "Volumetric Cloud Shadows") && ar.isInput() && enabled != previous)
+					settings.voxelReflectionCloudShadows = enabled ? 1 : 0;
+				ar.doc("Apply the volumetric cloud shadow volume to voxel reflections. Requires volumetric clouds with shadows. Diffuse GI keeps its own shadow settings.");
+			}
+		}
+	}
+	else
+	{
+		// Legacy presets still use mode 3 to request the combined voxel and triangle path.
+		SerializeSvoTi(ar, integrationMode, 0, 3, "IntegrationMode", "Integration Mode");
+	}
+	// End of Code Modification - Independent Indirect Lighting
 	SerializeSvoTi(ar, portalsDeform, 0.0f, 1.0f, "PortalsDeform", "Portals Deform");
 	SerializeSvoTi(ar, portalsInject, 0.0f, 10.0f, "PortalsInject", "Portals Inject");
 	SerializeSvoTi(ar, diffuseAmplifier, 0.0f, 10.0f, "DiffuseAmplifier", "Diffuse Amplifier");
-	SerializeSvoTi(ar, specularFromDiffuse, "SpecularFromDiffuse", "Specular From Diffuse");
+	if (showLegacyFields || showVoxelFields)
+		SerializeSvoTi(ar, specularFromDiffuse, "SpecularFromDiffuse", "Specular From Diffuse");
 	SerializeSvoTi(ar, numberOfBounces, 0, 3, "NumberOfBounces", "Number Of Bounces");
 	SerializeSvoTi(ar, saturation, 0.0f, 4.0f, "Saturation", "Saturation");
 	SerializeSvoTi(ar, propagationBooster, 0.0f, 4.0f, "PropagationBooster", "Propagation Booster");
@@ -288,7 +376,8 @@ void TotalIllumAdvImpl::Serialize(Serialization::IArchive& ar)
 	SerializeSvoTi(ar, voxelPoolResolution, 128, 256, "VoxelPoolResolution", "Voxel Pool Resolution", "e_svo");
 	SerializeSvoTi(ar, objectsMaxViewDistance, 0.0f, 128.0f, "ObjectsMaxViewDistance", "Objects Max View Distance");
 	SerializeSvoTi(ar, sunRSMInject, 0, 16, "SunRSMInject", "Sun RSM Inject");
-	SerializeSvoTi(ar, SSDepthTrace, 0.0f, 1.4f, "SSDepthTrace", "SS Depth Trace");
+	if (!pLevelEdit) // Code Modification - Independent Indirect Lighting: Keep the original preset field in file archives.
+		SerializeSvoTi(ar, SSDepthTrace, 0.0f, 1.4f, "SSDepthTrace", "SS Depth Trace");
 	SerializeSvoTi(ar, shadowsFromSun, "ShadowsFromSun", "Shadows From Sun");
 	SerializeSvoTi(ar, shadowsSoftness, 0.2f, 5.0f, "ShadowsSoftness", "Shadows Softness");
 	SerializeSvoTi(ar, shadowsFromHeightmap, "ShadowsFromHeightmap", "Shadows From Heightmap");
@@ -302,14 +391,59 @@ void TotalIllumAdvImpl::Serialize(Serialization::IArchive& ar)
 	SerializeSvoTi(ar, translucentBrightness, 0.0f, 8.0f, "TranslucentBrightness", "Translucent Brightness");
 	SerializeSvoTi(ar, pointLightsBias, 0.0f, 1.0f, "PointLightsBias", "Point Lights Bias");
 	SerializeSvoTi(ar, highGlossOcclusion, -100.0f, 1.0f, "HighGlossOcclusion", "High Gloss Occlusion");
-	// Code Modification - SVOGI Dynamic Sky Environment: Panel controls; they only take effect in integration modes 2 and 3.
-	SerializeSvoTi(ar, reflectSkyClouds, "ReflectSkyClouds", "Reflect Sky And Clouds");
-	SerializeSvoTi(ar, reflectSkyCloudsQuality, 0, 2, "ReflectSkyCloudsQuality", "Reflect Sky Quality");
-	SerializeSvoTi(ar, reflectSkyCloudsBrightness, 0.0f, 2.0f, "ReflectSkyCloudsBrightness", "Reflect Clouds Brightness");
-	// End of Code Modification - SVOGI Dynamic Sky Environment
-	// Code Modification - SVOGI Reflection Fog: Panel control; it only takes effect in integration modes 2 and 3.
-	SerializeSvoTi(ar, reflectFog, "ReflectFog", "Reflect Fog");
-	// End of Code Modification - SVOGI Reflection Fog
+	// Code Modification - Independent Indirect Lighting: Keep full preset serialization while filtering the level UI by method.
+	if (showLegacyFields || showVoxelFields || showRayTracingFields)
+	{
+		SerializeSvoTi(ar, reflectSkyClouds, "ReflectSkyClouds", "Reflect Sky And Clouds");
+		if (showLegacyFields || reflectSkyClouds)
+		{
+			SerializeSvoTi(ar, reflectSkyCloudsQuality, 0, 2, "ReflectSkyCloudsQuality", "Reflect Sky Quality");
+			SerializeSvoTi(ar, reflectSkyCloudsBrightness, 0.0f, 2.0f, "ReflectSkyCloudsBrightness", "Reflect Clouds Brightness");
+		}
+		SerializeSvoTi(ar, reflectFog, "ReflectFog", "Reflect Fog");
+	}
+	// Code Modification - Ray Tracing Quality Controls: Expose the current triangle renderer's controls.
+	if (showRayTracingFields && ar.openBlock("RayTracingQuality", "Ray Tracing Quality"))
+	{
+		auto& edit = *pLevelEdit;
+		SerializeReflectionConsoleValue(ar, edit.preferHardwareReflections, edit.preferHardwareReflections,
+			"r_RT_Reflections_Backend", "Prefer Hardware Ray Tracing", "Prefer DXR on supported DX12 hardware. The renderer uses software tracing when DXR is unavailable.");
+		SerializeReflectionConsoleValue(ar, edit.reflectionRayDistance, edit.reflectionRayDistance,
+			"r_RT_Reflections_MaxRayDistance", "Ray Distance", "Maximum reflection ray distance in meters.");
+		SerializeReflectionConsoleValue(ar, edit.reflectionCameraDistance, edit.reflectionCameraDistance,
+			"r_RT_Reflections_MaxCameraDistance", "Camera Distance", "Maximum camera distance in meters at which surfaces can receive ray-traced reflections.");
+		SerializeReflectionConsoleValue(ar, edit.reflectionMinSmoothness, yasli::Range<float>(edit.reflectionMinSmoothness, 0.0f, 1.0f),
+			"r_RT_Reflections_MinSmoothness", "Minimum Smoothness");
+		SerializeReflectionConsoleValue(ar, edit.reflectionResolutionScale, yasli::Range<float>(edit.reflectionResolutionScale, 0.25f, 1.0f),
+			"r_RT_Reflections_ResolutionScale", "Trace Resolution Scale");
+		SerializeReflectionConsoleValue(ar, edit.reflectionSamples, yasli::Range<int>(edit.reflectionSamples, 1, 4),
+			"r_RT_Reflections_Samples", "Software Samples");
+		SerializeReflectionConsoleValue(ar, edit.reflectionDenoiser, yasli::Range<int>(edit.reflectionDenoiser, 0, 2),
+			"r_RT_Reflections_Denoiser", "Denoiser");
+		SerializeReflectionConsoleValue(ar, edit.roughnessTraceReduction, yasli::Range<float>(edit.roughnessTraceReduction, 0.0f, 1.0f),
+			"r_RT_Reflections_RoughnessTraceReduction", "Roughness Ray Reduction");
+		if (edit.reflectionDenoiser > 0)
+			SerializeReflectionConsoleValue(ar, edit.roughReflectionBlur, yasli::Range<float>(edit.roughReflectionBlur, 0.0f, 2.0f),
+				"r_RT_Reflections_RoughBlur", "Rough Reflection Blur");
+		SerializeReflectionConsoleValue(ar, edit.contactBlur, yasli::Range<float>(edit.contactBlur, 0.0f, 1.0f),
+			"r_RT_Reflections_ContactBlur", "Contact Blur");
+		SerializeReflectionConsoleValue(ar, edit.mirrorContactBlur, yasli::Range<float>(edit.mirrorContactBlur, 0.0f, 1.0f),
+			"r_RT_Reflections_MirrorContactBlur", "Mirror Contact Blur");
+		if (edit.mirrorContactBlur > 0.0f)
+			SerializeReflectionConsoleValue(ar, edit.mirrorContactBlurHeight, edit.mirrorContactBlurHeight,
+				"r_RT_Reflections_MirrorContactBlurHeight", "Mirror Contact Blur Height");
+		if (edit.reflectionDenoiser > 0 && edit.reflectionResolutionScale < 1.0f)
+			SerializeReflectionConsoleValue(ar, edit.reflectionUpscale, edit.reflectionUpscale,
+				"r_RT_Reflections_Upscale", "Reflection Upscale");
+		if (edit.reflectionDenoiser > 0 && (edit.reflectionResolutionScale >= 1.0f || edit.reflectionUpscale))
+			SerializeReflectionConsoleValue(ar, edit.reflectionDenoiserStrength, yasli::Range<float>(edit.reflectionDenoiserStrength, 0.0f, 3.0f),
+				"r_RT_Reflections_DenoiserStrength", "Denoiser Strength");
+		ar.closeBlock();
+	}
+	// End of Code Modification - Ray Tracing Quality Controls
+	if (showLegacyFields)
+		SerializeSvoTi(ar, volumetricCloudShadows, "VolumetricCloudShadows", "Volumetric Cloud Shadows");
+	// End of Code Modification - Independent Indirect Lighting
 
 //  ** Early version of RT is excluded from UI until we integrate proper version from Neon Noir branch **
 // 	SerializeSvoTi(ar, rtActive, "RT_Active", "RT Active", "e_svoTI_");

@@ -26,13 +26,25 @@ PodArray<ICVar*> m_arrVars;
 
 #endif
 
+// Code Modification - Ray Tracing CVar Names: Keep legacy commands functional and list only the public names.
+#ifdef CVAR_CPP
+	#define REGISTER_RT_REFLECTION_CVAR(_type, _var, _public, _def_val, _flags, _comment) \
+	  REGISTER_CVAR_AUTO(_type, _var, _def_val, (_flags) | VF_INVISIBLE, _comment); \
+	  m_arrVars.Add(REGISTER_CVAR3(#_public, _var, _var, _flags, _comment))
+#else
+	#define REGISTER_RT_REFLECTION_CVAR(_type, _var, _public, _def_val, _flags, _comment) \
+	  REGISTER_CVAR_AUTO(_type, _var, _def_val, _flags, _comment)
+#endif
+// End of Code Modification - Ray Tracing CVar Names
+
 REGISTER_CVAR_AUTO(int, e_svoLoadTree, 0, VF_NULL, "Start SVO generation or loading from disk");
 REGISTER_CVAR_AUTO(int, e_svoDispatchX, 64, VF_NULL, "Controls parameters of SVO compute shaders execution");
 REGISTER_CVAR_AUTO(int, e_svoDispatchY, SVO_BRICK_ALLOC_CHUNK_SIZE, VF_NULL, "Controls parameters of SVO compute shaders execution");
 REGISTER_CVAR_AUTO(int, e_svoDVR, 0, VF_NULL, "Activate Direct Volume Rendering of SVO (trace and output results to the screen)");
 REGISTER_CVAR_AUTO(float, e_svoDVR_DistRatio, 0, VF_NULL, "Controls voxels LOD ratio for streaming and tracing");
 REGISTER_CVAR_AUTO(int, e_svoEnabled, 0, VF_NULL, "Activates SVO subsystem");
-REGISTER_CVAR_AUTO(int, e_svoDebug, 0, VF_NULL, "6 = Visualize voxels, different colors shows different LOD\n7 = Visualize postponed nodes and not ready meshes");
+// Code Modification - SVO GI Albedo Debug: Expose the voxel color separately from lighting and LOD.
+REGISTER_CVAR_AUTO(int, e_svoDebug, 0, VF_NULL, "6 = Visualize voxel LOD\n7 = Visualize postponed nodes and not ready meshes\n8 = Visualize stored voxel albedo");
 REGISTER_CVAR_AUTO(int, e_svoMaxBricksOnCPU, /*800*/ 1024 * 8, VF_NULL, "Maximum number of voxel bricks allowed to cache on CPU side");
 REGISTER_CVAR_AUTO(int, e_svoMaxBrickUpdates, 8, VF_NULL, "Limits the number of bricks uploaded from CPU to GPU per frame");
 REGISTER_CVAR_AUTO(int, e_svoMaxStreamRequests, 256, VF_NULL, "Limits the number of brick streaming or building requests per frame");
@@ -48,9 +60,18 @@ REGISTER_CVAR_AUTO(float, e_svoTI_PointLightsMultiplier, 1.f, VF_NULL, "Modulate
 REGISTER_CVAR_AUTO(float, e_svoTI_EmissiveMultiplier, 4.f, VF_NULL, "Modulates emissive materials light injection\nAllows controlling emission separately from post process glow");
 REGISTER_CVAR_AUTO(float, e_svoTI_VegetationMaxOpacity, .18f, VF_NULL, "Limits the opacity of vegetation voxels");
 REGISTER_CVAR_AUTO(int, e_svoTI_VoxelizationPostpone, 2, VF_NULL, "1 - Postpone voxelization until all needed meshes are streamed in\n2 - Postpone voxelization and request streaming of missing meshes\nUse e_svoDebug = 7 to visualize postponed nodes and not ready meshes");
+// Code Modification - SVO GI Diffuse Textures: Match the source engine's default diffuse sampling.
+REGISTER_CVAR_AUTO(int, e_svoTI_KeepLowResDiffuse, 1, VF_NULL, "Enable 32-bit diffuse copies and static diffuse UV transforms in SVOGI. Rebuild voxel geometry after changing.");
+// Code Modification - SVO GI Terrain Detail Layers: Match the source engine's default painted layer sampling.
+REGISTER_CVAR_AUTO(int, e_svoTI_TerrainDetailLayerColor, 1, VF_NULL, "Sample painted terrain detail diffuse layers when building voxels. Rebuild voxel geometry after changing.");
+// Code Modification - SVOGI Distant Terrain: Restore terrain beyond local reflection coverage with the root heightfield.
+REGISTER_CVAR_AUTO(int, e_svoTI_DistantTerrainReflections, 1, VF_NULL, "Use terrain height and macro color when a specular ray continues beyond SVOGI coverage.");
 REGISTER_CVAR_AUTO(float, e_svoTI_MinVoxelOpacity, 0.1f, VF_NULL, "Voxelize only geometry with opacity higher than specified value");
 REGISTER_CVAR_AUTO(float, e_svoTI_MinReflectance, 0.2f, VF_NULL, "Controls light bouncing from very dark surfaces (and from surfaces missing in RSM)");
 REGISTER_CVAR_AUTO(int, e_svoTI_ObjectsLod, 1, VF_NULL, "Mesh LOD used for voxelization\nChanges are visible only after re-voxelization (click <Update geometry> or restart)");
+// Code Modification - SVOGI Diffuse Energy: This changes the diffuse color stored in freshly voxelized geometry.
+REGISTER_CVAR_AUTO(int, e_svoTI_MaterialDiffuseEnergy, 0, VF_REQUIRE_LEVEL_RELOAD,
+                   "Apply Illum diffuse energy conservation to voxelized materials with constant specular color. 0 = legacy (default), 1 = enabled. Set before voxelization and regenerate any compiled voxel data.");
 REGISTER_CVAR_AUTO(float, e_svoTI_AnalyticalOccludersRange, 4.f, VF_NULL, "Shadow length");
 REGISTER_CVAR_AUTO(float, e_svoTI_AnalyticalOccludersSoftness, 0.5f, VF_NULL, "Shadow softness");
 REGISTER_CVAR_AUTO(int, e_svoRootless, !gEnv->IsEditor(), VF_NULL, "Limits the area covered by SVO. Limits number of tree levels and speedup the tracing.");
@@ -83,11 +104,19 @@ REGISTER_CVAR_AUTO(int, e_svoTI_IntegrationMode, 0, VF_EXPERIMENTAL,
                    "      Both ambient diffuse and ambient specular lighting is computed by voxel cone tracing\n"
                    "      This mode works fine only on good modern PC\n"
                    // Code Modification - SVOGI Triangle Reflections Mode: Describe the new value so the console help matches the code.
-                   "3 = Full GI with triangle traced reflections\n"
-                   "      Diffuse as in mode 2. Smooth surfaces reflect the real triangles of nearby meshes with their\n"
-                   "      own textures and lighting; rough surfaces and rays that find no triangle keep the voxel result."
+                   "3 = legacy Full GI with triangle-traced reflections when e_svoTI_ReflectionMethod is -1.\n"
+                   "For new levels, select diffuse GI with this CVar and select the reflection method independently."
                    // End of Code Modification - SVOGI Triangle Reflections Mode
                    );
+
+// Code Modification - Independent Indirect Lighting: Default to triangle reflections independently of diffuse GI.
+REGISTER_CVAR_AUTO(int, e_svoTI_ReflectionMethod, 2, VF_EXPERIMENTAL,
+                   "Indirect reflection method: -1 = follow legacy integration mode, 0 = Default, 1 = Voxel, 2 = Ray Tracing (default).\n"
+                   "The level environment can override this selection. r_RT_Reflections_Backend selects software or hardware ray tracing.");
+REGISTER_CVAR_AUTO(int, e_svoTI_LegacyReflectionComposition, 0, VF_EXPERIMENTAL,
+                   "Specular composition: 0 = independent reflection composition (default); 1 = preserve the legacy voxel and probe composition for migrated levels.\n"
+                   "ReflectionMethod -1 also uses legacy composition.");
+// End of Code Modification - Independent Indirect Lighting
 REGISTER_CVAR_AUTO(float, e_svoTI_InjectionMultiplier, 0, VF_NULL,
                    "Modulates light injection (controls the intensity of bounce light)");
 REGISTER_CVAR_AUTO(float, e_svoTI_SkyColorMultiplier, 0, VF_NULL,
@@ -147,21 +176,21 @@ REGISTER_CVAR_AUTO(float, e_svoTI_ObjectsMaxViewDistanceScale, 1, VF_NULL,
 REGISTER_CVAR_AUTO(int, e_svoTI_SunRSMInject, 0, VF_EXPERIMENTAL,
                    "Enable additional RSM sun injection\nHelps getting sun bounces in over-occluded areas where primary injection methods are not able to inject enough sun light");
 REGISTER_CVAR_AUTO(float, e_svoTI_SSDepthTrace, 0, VF_EXPERIMENTAL,
-                   "Use SS depth tracing together with voxel tracing");
+                   "SVOGI Depth Trace tests for reflected hits in screen depth and samples valid previous-frame scene color. 0 = off (default).\n"
+                   "Works with a compatible reflection method while SVOGI is active and applied. See e_svoTI_SSDepthTraceDisablesSSReflections for SSR priority.");
 // Code Modification - SVOGI Screen Trace Exclusion: The depth trace above and the screen space reflections both
 // trace the screen for the same job, so running them together pays twice and layers one result over the other.
 REGISTER_CVAR_AUTO(int, e_svoTI_SSDepthTraceDisablesSSReflections, 1, VF_NULL,
-                   "Above 0, r_SSReflections is switched off while e_svoTI_SSDepthTrace is above 0 and voxel GI runs in\n"
-                   "integration mode 2 or above (the depth trace does nothing in modes 0 and 1)\n"
-                   "r_SSReflections gets its previous value back when the depth trace returns to 0\n"
-                   "0 = both screen space traces may run together");
+                   "1 = Give e_svoTI_SSDepthTrace priority over r_SSReflections while an eligible method requests it (default).\n"
+                   "Restores the previous r_SSReflections value, including 0, when the request ends.\n"
+                   "0 = Allow both screen space traces when supported.");
 // End of Code Modification - SVOGI Screen Trace Exclusion
 // Code Modification - SVOGI Dynamic Sky Environment: Reflections in integration modes 2 and 3 read the live sky and
 // volumetric clouds where their rays find nothing, instead of a probe captured once or a constant colour.
 REGISTER_CVAR_AUTO(int, e_svoTI_ReflectSkyClouds, 1, VF_NULL,
-                   "Reflections of integration modes 2 and 3 show the live sky and volumetric clouds where their rays find nothing\n"
-                   "A small cube is filled every frame by a compute shader from the sky tables and the cloud density; no scene capture\n"
-                   "0 = the level environment probe, as before. Modes 0 and 1 never run it");
+                   "Show the live sky and volumetric clouds on misses in Voxel and Ray Tracing reflections.\n"
+                   "A small cubemap is computed from sky tables and cloud density at e_svoTI_ReflectSkyCloudsUpdateInterval.\n"
+                   "0 = use the level environment probe.");
 REGISTER_CVAR_AUTO(int, e_svoTI_ReflectSkyCloudsQuality, 2, VF_NULL,
                    "Quality of the reflected sky: 0 = 64 texel faces and 12 cloud samples, 1 = 128 and 24, 2 = 128 and 24 with cloud self shadowing");
 REGISTER_CVAR_AUTO(float, e_svoTI_ReflectSkyCloudsBrightness, 0.5f, VF_NULL,
@@ -175,12 +204,20 @@ REGISTER_CVAR_AUTO(int, e_svoTI_ReflectSkyCloudsUpdateInterval, 1, VF_NULL,
 // surface; without this the path from that surface to what it reflects stays clear, and far reflections look sharp
 // and bright through fog that hides the same objects on screen.
 REGISTER_CVAR_AUTO(int, e_svoTI_ReflectFog, 1, VF_NULL,
-                   "Reflections of integration modes 2 and 3 are fogged along the reflected path, with the fog of the level\n"
+                   "Apply the level fog along the reflected path in Voxel and Ray Tracing reflections.\n"
                    "Global height fog: the same formula as on screen, over the distance from the surface to the hit\n"
                    "Volumetric fog (r_VolumetricFog): 8 steps along the ray through the fog volume of the previous frame,\n"
                    "the analytic volumetric fog outside it. Rays that miss are fogged to the far plane, as the sky on screen\n"
-                   "0 = reflections without fog, as before. Modes 0 and 1 never run it");
+                   "0 = disable fog along the reflected path.");
 // End of Code Modification - SVOGI Reflection Fog
+// Code Modification - SVOGI Volumetric Cloud Shadows: The screen sun shadow already reads the shadow volume of the
+// volumetric clouds; SVOGI only knew the old 2D cloud shadow texture, so GI and reflections stayed lit under clouds.
+REGISTER_CVAR_AUTO(int, e_svoTI_VolumetricCloudShadows, 1, VF_NULL,
+                   "Legacy volumetric cloud shadow policy for diffuse GI and reflections. Also supplies the inherited value for e_svoTI_VoxelReflectionCloudShadows.");
+REGISTER_CVAR_AUTO(int, e_svoTI_VoxelReflectionCloudShadows, -1, VF_NULL,
+                   "Volumetric cloud shadows for the Voxel reflection method. -1 = inherit e_svoTI_VolumetricCloudShadows; 0 = off; 1 = on.\n"
+                   "Reads the existing cloud shadow volume during the specular cone trace. Diffuse GI keeps its own policy.");
+// End of Code Modification - SVOGI Volumetric Cloud Shadows
 REGISTER_CVAR_AUTO(int, e_svoTI_AnalyticalOccluders, 0, VF_NULL,
                    "Enable basic support for hand-placed occlusion shapes like box, cylinder and capsule\nThis also enables indirect shadows from characters (shadow capsules are defined in .chrparams file)");
 REGISTER_CVAR_AUTO(int, e_svoTI_AnalyticalGI, 0, VF_EXPERIMENTAL,
@@ -247,7 +284,8 @@ REGISTER_CVAR_AUTO(int, e_svoStreamVoxels, 0, VF_EXPERIMENTAL,
 
 REGISTER_CVAR_AUTO(float, e_svoTI_VoxelOpacityMultiplier, 1, VF_NULL, "Allows making voxels more opaque, helps reducing light leaks");
 REGISTER_CVAR_AUTO(float, e_svoTI_SkyLightBottomMultiplier, 0, VF_NULL, "Modulates sky light coming from the bottom");
-REGISTER_CVAR_AUTO(int, e_svoTI_Apply, 0, VF_NULL, "Allows to temporary deactivate GI for debug purposes");
+// Code Modification - RT Reflection Defaults: Enable applying level lighting by default while preserving the runtime debug override.
+REGISTER_CVAR_AUTO(int, e_svoTI_Apply, 1, VF_NULL, "Apply Total Illumination when active for the level: 1 = apply (default), 0 = temporarily disable for debugging");
 REGISTER_CVAR_AUTO(float, e_svoTI_Diffuse_Spr, 0, VF_NULL, "Adjusts the kernel of diffuse tracing; big value will merge all cones into single vector");
 REGISTER_CVAR_AUTO(int, e_svoTI_Diffuse_Cache, 0, VF_NULL, "Pre-bake lighting in SVO and use it instead of cone tracing");
 REGISTER_CVAR_AUTO(int, e_svoTI_SpecularFromDiffuse, 0, VF_EXPERIMENTAL, "Compute simplified specular lighting using intermediate results of diffuse SVO tracing\nIn this mode environment probes are not used. It works fine for materials with low smoothness but works wrong for mirrors");
@@ -291,72 +329,113 @@ REGISTER_CVAR_AUTO(float, e_svoTI_RT_MinGloss, 0, VF_EXPERIMENTAL, "Minimum surf
 REGISTER_CVAR_AUTO(float, e_svoTI_RT_MinRefl, 0, VF_EXPERIMENTAL, "Minimum surface reflectance for mesh tracing");
 // Code Modification - SVOGI Triangle Reflections CVars: Integration mode 3 has its own controls. The e_svoTI_RT_* group
 // above belongs to the per voxel triangle lists and changes the voxel brick layout, so it is not reused.
-// Code Modification - BVH DXR Default: Prefer inline ray queries on supported DX12 devices.
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_Backend, 1, VF_NULL,
-                   "Who finds the reflected triangle in integration mode 3\n"
-                   "0 = Software: bounding volume hierarchy walked by the pixel shader (Direct3D 11 and 12)\n"
+// Code Modification - RT Reflection Defaults: Use the same default traversal on DX11 and DX12 and bound the ray budget.
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_Backend, r_RT_Reflections_Backend, 0, VF_NULL,
+                   "Traversal backend when the effective reflection method is Ray Tracing.\n"
+                   "0 = Software (default): the pixel shader traverses the hierarchy on Direct3D 11 and 12.\n"
                    "1 = Hardware: GPU ray queries (Direct3D 12 with ray tracing tier 1.1); falls back to 0 when unavailable");
-REGISTER_CVAR_AUTO(float, e_svoTI_BVH_MaxDistRay, 32.0f, VF_NULL, "Longest triangle reflection ray in meters; beyond it the voxel reflection answers");
-REGISTER_CVAR_AUTO(float, e_svoTI_BVH_MaxDistCam, 48.0f, VF_NULL, "Pixels further than this from the camera (meters) keep the voxel reflection");
-REGISTER_CVAR_AUTO(float, e_svoTI_BVH_MinSmoothness, 0.5f, VF_NULL, "Least smoothness that gets a triangle reflection; the blend completes 0.1 above it");
+REGISTER_RT_REFLECTION_CVAR(float, e_svoTI_BVH_MaxDistRay, r_RT_Reflections_MaxRayDistance, 16.0f, VF_NULL, "Maximum triangle-ray length in meters (default 16). Rays that do not hit within this distance use the configured miss handling.");
+REGISTER_RT_REFLECTION_CVAR(float, e_svoTI_BVH_MaxDistCam, r_RT_Reflections_MaxCameraDistance, 24.0f, VF_NULL, "Camera distance in meters at which ray-traced reflection coverage fades to the active base (default 24).");
+// End of Code Modification - RT Reflection Defaults
+// Code Modification - Reflection CVar Help: Explain eligibility separately from resolution, coverage, and filtering.
+// Code Modification - RT Reflection Defaults: Retain rougher receivers at the default reduced trace resolution.
+REGISTER_RT_REFLECTION_CVAR(float, e_svoTI_BVH_MinSmoothness, r_RT_Reflections_MinSmoothness, 0.40f, VF_NULL,
+                   "Minimum receiver smoothness for ray-traced reflections (default 0.40). Coverage fades in over the next 0.1.\n"
+                   "e_svoTI_BVH_RoughnessTraceReduction controls pixel coverage among eligible receivers.");
 // Code Modification - SVOGI Triangle Reflections Resolution: A fraction of the screen, as the other resolution controls read.
-REGISTER_CVAR_AUTO(float, e_svoTI_BVH_ResScale, 1.0f, VF_NULL, "Resolution scale of the triangle reflection pass (1 = 100%, 0.5 = 50%; 0.25 to 1)");
-// Code Modification - BVH Reflection Denoiser: Keep the mode 3 reflection stable by default.
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_ReflectionDenoiser, 2, VF_NULL, "Triangle reflection reconstruction: 0 = legacy, 1 = spatial, 2 = spatial and temporal for stable views");
-// Code Modification - BVH Reflection Denoiser: Tune residual filtering independently of spatial and temporal reconstruction.
-REGISTER_CVAR_AUTO(float, e_svoTI_BVH_ReflectionDenoiserStrength, 1.0f, VF_NULL, "Full-resolution triangle reflection cleanup strength: 0 = off, 1 = default, up to 3 = stronger filtering on rough surfaces");
+// Code Modification - RT Reflection Defaults: Trace at half resolution per axis to limit pixel cost.
+REGISTER_RT_REFLECTION_CVAR(float, e_svoTI_BVH_ResScale, r_RT_Reflections_ResolutionScale, 0.5f, VF_NULL,
+                   "Internal reflection resolution per axis, from 0.25 to 1. 1 = native; 0.5 (default) = half width and height (960 x 540 at 1080p).\n"
+                   "Output is composited at full resolution.");
+// Code Modification - BVH Reflection Denoiser: Select the sampling and reconstruction path with one control.
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_ReflectionDenoiser, r_RT_Reflections_Denoiser, 2, VF_NULL,
+                   "0 = raw trace, 1 = fixed glossy sampling with temporal stabilization, 2 = progressive glossy sampling (default).\n"
+                   "Both filtered modes reuse valid history and respond to motion and lighting changes.");
 // Code Modification - BVH Hit Materials: Enable the textured hit path independently of the denoiser.
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_HitMaterialMaps, 1, VF_NULL, "Evaluate normal, specular, smoothness and emittance maps at ray-traced reflection hits");
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_HitMaterialMaps, r_RT_Reflections_HitMaterialMaps, 1, VF_NULL, "Evaluate normal, specular, smoothness and emittance maps at ray-traced reflection hits");
 // Code Modification - BVH Mirror Ray Density: Opt in to fewer traced pixels at native resolution.
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_MirrorCheckerboard, 0, VF_EXPERIMENTAL, "Mirror pixels at full resolution: 0 = full density, 1 = checkerboard, 2 = checkerboard with directional reconstruction; requires reflection denoiser");
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_MirrorCheckerboard, r_RT_Reflections_MirrorCheckerboard, 0, VF_EXPERIMENTAL,
+                   "Reduce traced pixels on smooth receivers at e_svoTI_BVH_ResScale 1 with denoiser mode 1 or 2.\n"
+                   "0 = full density on perfect mirrors (default); 1 = alternate checkerboard parity each frame; 2 = checkerboard with directional reconstruction.");
 // End of Code Modification - BVH Mirror Ray Density
+// Code Modification - BVH Roughness Ray Density: Keep pixel coverage independent of reflection resolution and angular spread.
+REGISTER_RT_REFLECTION_CVAR(float, e_svoTI_BVH_RoughnessTraceReduction, r_RT_Reflections_RoughnessTraceReduction, 1.0f, VF_EXPERIMENTAL,
+                   "How much roughness reduces the number of traced pixels at the chosen e_svoTI_BVH_ResScale.\n"
+                   "0 = disable roughness-based skipping, 1 = original reduction (default), intermediate values keep more pixels.\n"
+                   "The minimum smoothness, trace distance, and optional mirror checkerboard still control eligibility. Rough reflections keep their angular spread.");
 // End of Code Modification - SVOGI Triangle Reflections Resolution
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_Samples, 1, VF_NULL, "Reflection rays per traced pixel, 1 to 4, spread inside the pixel; smooths the edges of reflected objects without any temporal filter");
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_SunShadowRay, 1, VF_NULL, "1 = the sun light on a reflected surface is shadowed by a triangle ray (crisp), 0 = by a voxel cone only");
-REGISTER_CVAR_AUTO(float, e_svoTI_BVH_HitIndirect, 1.0f, VF_NULL, "Scale of the voxel GI gathered at a reflected surface; 0 = direct light and emissive only (cheaper)");
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_Samples, r_RT_Reflections_Samples, 1, VF_NULL,
+                   "Maximum primary rays per traced pixel for the software backend, from 1 to 4 (default 1). Extra rays are weighted by roughness.\n"
+                   "Hardware DXR traces one primary ray per eligible pixel. Use e_svoTI_BVH_ResScale or the density controls to change how many pixels trace.");
+// End of Code Modification - Reflection CVar Help
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_SunShadowRay, r_RT_Reflections_SunShadowRay, 1, VF_NULL, "1 = the sun light on a reflected surface is shadowed by a triangle ray (crisp), 0 = by a voxel cone only");
+REGISTER_RT_REFLECTION_CVAR(float, e_svoTI_BVH_HitIndirect, r_RT_Reflections_HitIndirect, 1.0f, VF_NULL, "Scale of the voxel GI gathered at a reflected surface; 0 = direct light and emissive only (cheaper)");
+// Code Modification - BVH Raster Diffuse: Preserve world-space sampling as an independent comparison mode.
+REGISTER_CVAR_AUTO(int, r_RT_Reflections_ReuseRasterDiffuse, 1, VF_NULL, "Reuse current SVOGI diffuse irradiance at depth- and normal-matched BVH hits in integration mode 1. 0 = world-space gather only; 1 = enabled (default).");
+// Code Modification - BVH Hit Diffuse Probes: Use captured irradiance where raster SVOGI cannot validate the hit.
+REGISTER_CVAR_AUTO(int, r_RT_Reflections_HitDiffuseProbes, 0, VF_NULL, "Use diffuse environment-probe irradiance for reflected hits without validated raster irradiance. 0 = voxel gather (default); 1 = use available probes before the voxel fallback.");
 // Code Modification - BVH Hit Indirect Cost: Preserve the original diffuse gather as the quality reference.
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_HitIndirectCones, 4, VF_NULL, "Indirect diffuse cones at each reflected hit: 4 = reference (default), 3 = lower-cost balanced gather");
+// Code Modification - BVH Diffuse Irradiance: Preserve the existing quality values for saved configurations.
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_HitIndirectCones, r_RT_Reflections_HitIndirectCones, 4, VF_NULL, "Indirect diffuse sampling at reflected hits: 4 = broad world-space gather (default), 3 = legacy three-cone ring.");
 // Code Modification - BVH Secondary Hit Indirect: Keep the primary gather at reference quality when only the secondary ray needs a cheaper option.
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_HitSecondaryIndirectCones, 4, VF_NULL, "Indirect diffuse cones at the secondary reflected hit: 4 = follow HitIndirectCones (default), 3 = cap the secondary gather at three");
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_HitSecondaryIndirectCones, r_RT_Reflections_HitSecondaryIndirectCones, 4, VF_NULL, "Indirect diffuse sampling at secondary reflected hits: 4 = follow HitIndirectCones (default), 3 = use the legacy three-cone ring.");
+// End of Code Modification - BVH Diffuse Irradiance
 // Code Modification - BVH DXR Refit Batching: Compare bounded parallel scratch with the serialized refit path.
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_DXRBatchRefits, 0, VF_EXPERIMENTAL, "DXR only: batch up to four independent BLAS refits (0 = serialized, 1 = batched with up to 4 MiB of scratch)");
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_DXRBatchRefits, r_RT_Reflections_BVH_DXRBatchRefits, 0, VF_EXPERIMENTAL, "DXR only: batch up to four independent BLAS refits (0 = serialized, 1 = batched with up to 4 MiB of scratch)");
 // End of Code Modification - BVH DXR Refit Batching
 // End of Code Modification - BVH Secondary Hit Indirect
 // End of Code Modification - BVH Hit Indirect Cost
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_Vegetation, 1, VF_NULL, "1 = vegetation objects are part of the reflected triangle set (default); 0 = left out, cheaper with dense foliage");
+// Code Modification - RT Reflection Defaults: Keep dense foliage out of the default reflection geometry budget.
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_Vegetation, r_RT_Reflections_Vegetation, 0, VF_NULL, "1 = vegetation objects are part of the reflected triangle set; 0 = left out (default), cheaper with dense foliage");
 // Code Modification - BVH Vegetation: Bound the per-instance refit work in dense outdoor scenes.
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_VegetationDeformTriangles, 12000, VF_NULL, "Maximum vegetation triangles with wind bending in reflections per frame; 0 = static vegetation");
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_VegetationDeformTriangles, r_RT_Reflections_VegetationDeformTriangles, 12000, VF_NULL, "Maximum vegetation triangles with wind bending in reflections per frame; 0 = static vegetation");
 // Code Modification - BVH Auto Merge Cadence: Tune pose scheduling within the shared deformation budget.
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_AutoMergeNearInterval, 2, VF_NULL, "Frames between pose updates for each of the 24 nearest Auto Merge plants in BVH reflections (1-60; 1 = every frame, 2 = default)");
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_AutoMergeFarUpdates, 4, VF_NULL, "Maximum distant Auto Merge plant pose updates requested per frame in BVH reflections (4 = default, 0 = hold cached poses); limited by e_svoTI_BVH_VegetationDeformTriangles");
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_AutoMergeNearInterval, r_RT_Reflections_AutoMergeNearInterval, 2, VF_NULL, "Frames between pose updates for each of the 24 nearest Auto Merge plants in BVH reflections (1-60; 1 = every frame, 2 = default)");
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_AutoMergeFarUpdates, r_RT_Reflections_AutoMergeFarUpdates, 4, VF_NULL, "Maximum distant Auto Merge plant pose updates requested per frame in BVH reflections (4 = default, 0 = hold cached poses); limited by e_svoTI_BVH_VegetationDeformTriangles");
+// Code Modification - BVH Auto Merge Cadence: Allow bounded retries for unchanged or unavailable poses.
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_AutoMergeFarRetry, r_RT_Reflections_AutoMergeFarRetry, 0, VF_EXPERIMENTAL, "Probe up to twice the distant pose quota to replace unchanged samples, while keeping the same refit limit (0 = off, 1 = on)");
 // End of Code Modification - BVH Auto Merge Cadence
 // Code Modification - SVOGI Deformable Reflections: Opt into the per-frame skinning and geometry upload.
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_DynamicGeometry, 1, VF_NULL, "1 = include animated skin attachments in triangle reflections (default); 0 = static geometry only");
+// Code Modification - RT Reflection Defaults: Keep per-frame skinning and geometry upload opt-in.
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_DynamicGeometry, r_RT_Reflections_DynamicGeometry, 0, VF_NULL, "0 = leave animated skin attachments out of triangle reflections (default); 1 = include them");
 // End of Code Modification - SVOGI Deformable Reflections
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_ObjectsLod, 1, VF_NULL, "Mesh LOD the reflected triangle set is built from");
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_MaxInstances, 2048, VF_NULL, "Most mesh instances in the reflected triangle set");
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_MaxTriangles, 1500000, VF_NULL, "Triangles kept on the GPU; above this the set shrinks to the meshes currently in range");
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_BuildsPerFrame, 2, VF_NULL, "Mesh hierarchies started per frame; the rest wait and keep their voxel reflection meanwhile");
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_UploadKBPerFrame, 4096, VF_NULL, "Most mesh data (kilobytes) sent to the GPU per frame when meshes enter the reflected triangle set; the rest follows on later frames");
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_MaterialTexRes, 512, VF_NULL, "Edge in texels of one slice of the reflection material atlases (power of two)");
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_MaterialSlices, 96, VF_NULL, "Diffuse textures each reflection material atlas holds (least recently used ones make room), at most 1023");
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_Debug, 0, VF_NULL,
+// Code Modification - BVH Reflection Geometry: Default to the full-detail mesh when building the reflection scene.
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_ObjectsLod, r_RT_Reflections_ObjectsLod, 0, VF_NULL, "Mesh LOD the reflected triangle set is built from (0 = full detail, default)");
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_MaxInstances, r_RT_Reflections_BVH_MaxInstances, 2048, VF_NULL, "Most mesh instances in the reflected triangle set");
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_MaxTriangles, r_RT_Reflections_BVH_MaxTriangles, 1500000, VF_NULL, "Triangles kept on the GPU; above this the set shrinks to the meshes currently in range");
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_BuildsPerFrame, r_RT_Reflections_BVH_BuildsPerFrame, 2, VF_NULL, "Mesh hierarchies started per frame; the rest wait and keep their voxel reflection meanwhile");
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_UploadKBPerFrame, r_RT_Reflections_BVH_UploadKBPerFrame, 4096, VF_NULL, "Most mesh data (kilobytes) sent to the GPU per frame when meshes enter the reflected triangle set; the rest follows on later frames");
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_MaterialTexRes, r_RT_Reflections_MaterialTexRes, 512, VF_NULL, "Edge in texels of one slice of the reflection material atlases (power of two)");
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_MaterialSlices, r_RT_Reflections_MaterialSlices, 96, VF_NULL, "Diffuse textures each reflection material atlas holds (least recently used ones make room), at most 1023");
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_Debug, r_RT_Reflections_Debug, 0, VF_NULL,
                    "Shows the triangle reflection on every surface instead of the final image\n"
                    "1 = hit mask, 2 = instance colours, 3 = hit distance, 4 = hit normal, 5 = hierarchy nodes visited, 6 = hit albedo, 7 = hit texture coordinates");
 // Code Modification - SVOGI Triangle Reflections Terrain
-REGISTER_CVAR_AUTO(int, e_svoTI_BVH_Terrain, 1, VF_NULL, "1 = terrain tiles around the camera are part of the reflected triangle set");
-REGISTER_CVAR_AUTO(float, e_svoTI_BVH_TerrainStep, 1.0f, VF_NULL, "Spacing in meters of the reflected terrain grid (0.25 to 8); tiles are 32 cells a side");
+REGISTER_RT_REFLECTION_CVAR(int, e_svoTI_BVH_Terrain, r_RT_Reflections_Terrain, 1, VF_NULL, "1 = terrain tiles around the camera are part of the reflected triangle set");
+// Code Modification - RT Reflection Defaults: Use a coarser terrain grid to limit reflection geometry cost.
+REGISTER_RT_REFLECTION_CVAR(float, e_svoTI_BVH_TerrainStep, r_RT_Reflections_TerrainStep, 4.0f, VF_NULL, "Spacing in meters of the reflected terrain grid (0.25 to 8; default 4). Tiles are 32 cells a side.");
 // End of Code Modification - SVOGI Triangle Reflections Terrain
-REGISTER_CVAR_AUTO(float, e_svoTI_BVH_VoxelFallback, 0.0f, VF_NULL,
-                   "What a smooth surface shows where its reflection ray finds no triangle\n"
-                   "0 = the sky along the mirror direction, so no soft voxel shapes surround the sharp reflections\n"
-                   "1 = the voxel reflection, which also shows what is not in the triangle set (terrain, distant objects)\n"
-                   "Values in between blend the two\n"
-                   "The screen space depth trace (e_svoTI_SSDepthTrace) is part of the voxel reflection: it shows on smooth surfaces only above 0");
-REGISTER_CVAR_AUTO(float, e_svoTI_BVH_HitSpecular, 1.0f, VF_NULL,
-                   "Scale of the reflection a reflected surface shows itself (a second triangle ray from the hit)\n"
-                   "Without it mirrors and metals are black shapes inside a reflection; 0 = off (cheaper)");
+// Code Modification - Reflection CVar Help: Describe ray misses separately from the screen trace overlay.
+REGISTER_RT_REFLECTION_CVAR(float, e_svoTI_BVH_VoxelFallback, r_RT_Reflections_VoxelFallback, 0.0f, VF_NULL,
+                   // Code Modification - Ray Tracing Voxel Handoff: Independent reflections use the trace coverage fade.
+                   "Independent Ray Tracing: 0 disables the voxel base (default). A positive value enables it where ray tracing coverage fades out.\n"
+                   // Code Modification - Basic GI Voxel Fallback: Document the extra voxel work in Basic mode.
+                   "Basic Diffuse GI requests voxel radiance for reflections while this is enabled.\n"
+                   "Legacy composition: 0 shows the sky on triangle misses and 1 shows the voxel base.\n"
+                   "e_svoTI_SSDepthTrace can contribute a valid screen hit independently of this blend.");
+// Code Modification - BVH Mirror Bounces: Describe the path limit and the existing first-bounce strength control.
+REGISTER_RT_REFLECTION_CVAR(float, e_svoTI_BVH_HitSpecular, r_RT_Reflections_HitSpecular, 1.0f, VF_NULL,
+                   "Maximum additional mirror bounces within a triangle reflection: 0 = off, 1 to 5 = bounce limit.\n"
+                   "Values between 0 and 1 blend in the first additional bounce.");
+// End of Code Modification - BVH Mirror Bounces
+// Code Modification - RT Hit Environment: Expose the local probe and sky fallback independently of the bounce limit.
+// Code Modification - RT Reflection Defaults: Supply indirect specular for eligible reflected hits by default.
+REGISTER_CVAR_AUTO(int, r_RT_Reflections_HitEnvironmentFallback, 1, VF_NULL,
+                   "Fill untraced specular on eligible glossy, highly reflective hits using local probes and sky. 0 = off, 1 = enabled (default).\n"
+                   "The fallback fills the uncovered portion of the lobe when a ray has partial coverage, is skipped, or reaches the bounce limit."); // Code Modification - BVH Hit Material Parity
+// End of Code Modification - RT Hit Environment
 // End of Code Modification - SVOGI Triangle Reflections CVars
+#undef REGISTER_RT_REFLECTION_CVAR
 REGISTER_CVAR_AUTO(int, e_svoTI_RT_MaxTrisPerVoxel, 100, VF_EXPERIMENTAL, "Maximum number of triangles registered per voxel");
 REGISTER_CVAR_AUTO(int, e_svoTI_RT_MaxTexRes, 512, VF_EXPERIMENTAL, "Maximum texture size for GPU tracing");
 REGISTER_CVAR_AUTO(float, e_svoTI_RT_SafetyBorder, 0.25f, VF_EXPERIMENTAL, "Extend the area of voxel to triangle intersection. This makes sure the ray finds all necessary triangles");

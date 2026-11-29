@@ -903,11 +903,23 @@ struct RPProfilerDetailedStats
 
 struct ISvoRenderer
 {
+	// Code Modification - Independent Indirect Lighting: Publish what the main view actually resolved.
+	enum class EReflectionBackend : uint8 { Inactive, WarmingUp, Software, DXR };
+	enum class EDepthTraceState : uint8 { Off, Unavailable, WaitingForHistory, WarmingUp, Active };
+	struct SReflectionStatus
+	{
+		EReflectionBackend backend = EReflectionBackend::Inactive;
+		EDepthTraceState depthTrace = EDepthTraceState::Off;
+		uint8 method = 0xff;
+		uint8 diffuseMode = 0xff;
+	};
+	// End of Code Modification - Independent Indirect Lighting
 	virtual ~ISvoRenderer() {}
 	virtual bool IsShaderItemUsedForVoxelization(SShaderItem& rShaderItem, IRenderNode* pRN) { return false; }
 	virtual void SetEditingHelper(const Sphere& sp)                                          {}
 	virtual void Release()                                                                   {}
 	virtual void InitCVarValues()                                                            {}
+	virtual SReflectionStatus GetReflectionStatus() const { return {}; } // Code Modification - Independent Indirect Lighting
 };
 
 //! \cond INTERNAL
