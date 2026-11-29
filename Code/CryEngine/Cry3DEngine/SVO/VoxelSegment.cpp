@@ -21,6 +21,7 @@
 	#include "SceneTree.h"
 	#include <CryThreading/IJobManager_JobDelegator.h>
 	#include <CryAnimation/ICryAnimation.h>
+	#include <Cry3DEngine/ITimeOfDay.h> // Code Modification - Independent Indirect Lighting
 
 	#pragma warning(push)
 	#pragma warning(disable: 4244) //conversion' conversion from 'type1' to 'type2', possible loss of data
@@ -1078,7 +1079,8 @@ void CVoxelSegment::CheckAllocateTexturePool()
 			m_svoDataPoolsCounter++;
 		}
 
-		if (Cry3DEngineBase::GetCVars()->e_svoTI_Active && Cry3DEngineBase::GetCVars()->e_svoTI_IntegrationMode)
+		// Code Modification - Independent Indirect Lighting: A specular-only tree still needs injected voxel radiance.
+		if (GetCVars()->e_svoTI_Active)
 		{
 			// direct lighting
 			if (!gSvoEnv->m_texRgb1PoolId)
@@ -1367,15 +1369,23 @@ ColorF CVoxelSegment::GetBilinearAt(float iniX, float iniY, const ColorB* pImg, 
 	float rx = iniX - x;    // fractional part
 	float ry = iniY - y;    // fractional part
 
-	int maskW = imgSizeW - 1;
-	int maskH = imgSizeH - 1;
-
-	//  return GetColorF_255(nMaskW&(x  ),nMaskH&(y  ), pImg, nImgSizeW, nImgSizeH) * fBr;
-
-	ColorF top = GetColorF_255(maskW & (x), maskH & (y), pImg, imgSizeW, imgSizeH) * (1.f - rx)     // left top
-	             + GetColorF_255(maskW & (x + 1), maskH & (y), pImg, imgSizeW, imgSizeH) * rx;      // right top
-	ColorF bot = GetColorF_255(maskW & (x), maskH & (y + 1), pImg, imgSizeW, imgSizeH) * (1.f - rx) // left bottom
-	             + GetColorF_255(maskW & (x + 1), maskH & (y + 1), pImg, imgSizeW, imgSizeH) * rx;  // right bottom
+	// Code Modification - SVO GI Diffuse Textures: A rectangular or NPOT copy needs independent wrapping on each axis.
+	const auto wrap = [](int coordinate, int size)
+	{
+		if (!(size & (size - 1)))
+			return coordinate & (size - 1);
+		const int remainder = coordinate % size;
+		return remainder < 0 ? remainder + size : remainder;
+	};
+	const int x0 = wrap(x, imgSizeW);
+	const int x1 = wrap(x + 1, imgSizeW);
+	const int y0 = wrap(y, imgSizeH);
+	const int y1 = wrap(y + 1, imgSizeH);
+	const ColorF top = GetColorF_255(x0, y0, pImg, imgSizeW, imgSizeH) * (1.f - rx)
+	                   + GetColorF_255(x1, y0, pImg, imgSizeW, imgSizeH) * rx;
+	const ColorF bot = GetColorF_255(x0, y1, pImg, imgSizeW, imgSizeH) * (1.f - rx)
+	                   + GetColorF_255(x1, y1, pImg, imgSizeW, imgSizeH) * rx;
+	// End of Code Modification - SVO GI Diffuse Textures
 
 	return (top * (1.f - ry) + bot * ry) * multiplier;
 }
@@ -1537,6 +1547,83 @@ void CVoxelSegment::CombineLayers()
 	FreeBrickLayers();
 }
 
+// Code Modification - SVO GI Terrain Detail Layers: Resolve layer materials lazily and reuse them across the brick's samples.
+struct CVoxelSegment::STerrainAlbedoCache
+{
+	struct SLayer
+	{
+		const ColorB* pPixels = nullptr;
+		uint16 width = 0;
+		uint16 height = 0;
+		Vec4 uvTransform = Vec4(0, 0, 1, 1);
+		ColorF tint = Col_White;
+		ColorF average = ColorF(0, 0, 0, 0);
+		float scale = 1.0f;
+		float strength = 1.0f;
+		float strengthFade = 1.0f;
+		float highPassRange = 15.0f;
+		bool originalDiffuse = false;
+	};
+
+	const SLayer& GetLayer(SSurfaceType& surface, int surfaceId, int axis)
+	{
+		const int key = surfaceId * 3 + axis;
+		const auto existing = layers.find(key);
+		if (existing != layers.end())
+			return existing->second;
+
+		SLayer& layer = layers[key];
+		IMaterial* pMaterial = surface.GetMaterialOfProjection('X' + axis);
+		if (!pMaterial)
+			pMaterial = surface.pLayerMat;
+		if (!pMaterial)
+			return layer;
+		const SShaderItem& shader = pMaterial->GetShaderItem();
+		if (!shader.m_pShaderResources)
+			return layer;
+		SEfResTexture* pDiffuse = shader.m_pShaderResources->GetTexture(EFTT_DIFFUSE);
+		ITexture* pTexture = pDiffuse ? pDiffuse->m_Sampler.m_pITex : nullptr;
+		if (!pTexture)
+			return layer;
+
+		{
+			AUTO_MODIFYLOCK(m_arrLockedTextures.m_Lock);
+			m_arrLockedTextures[pTexture] = pTexture;
+		}
+		layer.pPixels = pTexture->GetLowResSystemCopy(layer.width, layer.height);
+		if (!layer.pPixels)
+			return layer;
+
+		layer.scale = surface.fScale;
+		layer.uvTransform = Vec4(pDiffuse->GetOffset(0), pDiffuse->GetOffset(1), pDiffuse->GetTiling(0), pDiffuse->GetTiling(1));
+		layer.tint = shader.m_pShaderResources->GetColorValue(EFTT_DIFFUSE);
+		const uint64 useOriginalDiffuseMap = 0x200000; // USE_ORIGINAL_DIFFUSE_MAP in Terrain.ext.
+		layer.originalDiffuse = shader.m_pShader && (shader.m_pShader->GetGenerationMask() & useOriginalDiffuseMap);
+		if (!layer.originalDiffuse)
+		{
+			for (const SShaderParam& parameter : shader.m_pShaderResources->GetParameters())
+			{
+				if (parameter.m_Type != eType_FLOAT && parameter.m_Type != eType_HALF)
+					continue;
+				if (stricmp(parameter.m_Name, "DetailTextureStrength") == 0)
+					layer.strength = parameter.m_Value.m_Float;
+				else if (stricmp(parameter.m_Name, "DetailTextureStrengthFade") == 0)
+					layer.strengthFade = parameter.m_Value.m_Float;
+				else if (stricmp(parameter.m_Name, "DetailTextureHighPassRange") == 0)
+					layer.highPassRange = parameter.m_Value.m_Float;
+			}
+			const int texelCount = layer.width * layer.height;
+			for (int i = 0; i < texelCount; ++i)
+				layer.average += ColorF(layer.pPixels[i]);
+			layer.average *= 1.0f / texelCount;
+		}
+		return layer;
+	}
+
+	std::map<int, SLayer> layers;
+};
+// End of Code Modification - SVO GI Terrain Detail Layers
+
 void CVoxelSegment::BuildVoxels(SBuildVoxelsParams params)
 {
 	int X0 = params.X0;
@@ -1553,6 +1640,11 @@ void CVoxelSegment::BuildVoxels(SBuildVoxelsParams params)
 	const int dimS = dimSS / 2;
 
 	PodArray<int> arrSubOpa[dimS][dimS][dimS];
+
+	// Code Modification - SVO GI Terrain Detail Layers: Allocate a cache only for enhanced terrain voxelization.
+	std::unique_ptr<STerrainAlbedoCache> terrainAlbedo;
+	if (GetCVars()->e_svoTI_TerrainDetailLayerColor && GetSubSetsNum() > 1)
+		terrainAlbedo.reset(new STerrainAlbedoCache);
 
 	for (int X = X0; X < X1; X++)
 	{
@@ -1747,7 +1839,8 @@ void CVoxelSegment::BuildVoxels(SBuildVoxelsParams params)
 
 											if (Overlap::AABB_Triangle(tr.materialID ? SubSubBox : SubSubBoxT, arrV[0], arrV[1], arrV[2])) // 8ms
 											{
-												ColorF colTraced = ProcessMaterial(tr, SubSubBox.GetCenter());
+												// Code Modification - SVO GI Terrain Detail Layers: Share layer data during this brick build.
+												ColorF colTraced = ProcessMaterial(tr, SubSubBox.GetCenter(), terrainAlbedo.get());
 												if (colTraced.a)
 												{
 													opaOutSubSub = max(opaOutSubSub, min(tr.opacity, (uint8)SATURATEB(colTraced.a * 255.f)));
@@ -1905,11 +1998,84 @@ static int32 CompareTriArea(const void* v1, const void* v2)
 	return 0;
 };
 
+// Code Modification - SVO GI Diffuse Texture Readiness: Warm the shared cache before dispatching voxel workers.
+namespace
+{
+enum class ESvoDiffuseReadiness { NotRequested, Reading, Ready, Failed };
+
+struct SSvoDiffuseRequest
+{
+	_smart_ptr<ITexture> texture;
+	std::atomic<ESvoDiffuseReadiness> readiness{ ESvoDiffuseReadiness::NotRequested };
+	float waitStarted = 0.0f;
+};
+
+std::map<ITexture*, SSvoDiffuseRequest> svoDiffuseRequests;
+std::unique_ptr<JobManager::SJobState> svoDiffuseJobState;
+std::atomic<int> svoDiffuseJobsRunning{ 0 };
+
+bool ShouldPostponeSvoDiffuse(const IMaterial& material, float now)
+{
+	const auto& shaderItem = material.GetShaderItem();
+	const SEfResTexture* pDiffuse = shaderItem.m_pShaderResources ? shaderItem.m_pShaderResources->GetTexture(EFTT_DIFFUSE) : nullptr;
+	ITexture* pTexture = pDiffuse ? pDiffuse->m_Sampler.m_pITex : nullptr;
+	if (!pTexture || pTexture->GetTextureType() != eTT_2D || (pTexture->GetFlags() & FT_USAGE_RENDERTARGET))
+		return false;
+
+	const ETEX_Format format = pTexture->GetTextureDstFormat();
+	if (format != eTF_Unknown && !(format >= eTF_BC1 && format <= eTF_BC7) &&
+	    format != eTF_R8G8B8A8 && format != eTF_B8G8R8A8 && format != eTF_B8G8R8X8)
+		return false;
+
+	// The main thread owns the map. Workers only publish the result into their stable entry.
+	SSvoDiffuseRequest& request = svoDiffuseRequests[pTexture];
+	if (!request.texture)
+	{
+		request.texture = pTexture;
+		request.waitStarted = now;
+	}
+	const auto readiness = request.readiness.load();
+	const bool stillWaiting = now - request.waitStarted < 2.0f;
+	if (readiness == ESvoDiffuseReadiness::Ready || (readiness == ESvoDiffuseReadiness::Failed && stillWaiting))
+		return false;
+	if (readiness == ESvoDiffuseReadiness::Reading || format == eTF_Unknown || svoDiffuseJobsRunning >= 8)
+		return stillWaiting;
+
+	if (readiness == ESvoDiffuseReadiness::Failed)
+		request.waitStarted = now;
+	if (!svoDiffuseJobState)
+		svoDiffuseJobState.reset(new JobManager::SJobState);
+	request.readiness = ESvoDiffuseReadiness::Reading;
+	++svoDiffuseJobsRunning;
+	gEnv->pJobManager->AddLambdaJob("SvoDiffusePrecache", [&request]()
+	{
+		uint16 width = 0, height = 0;
+		const bool ready = request.texture->GetLowResSystemCopy(width, height) != nullptr;
+		request.readiness = ready ? ESvoDiffuseReadiness::Ready : ESvoDiffuseReadiness::Failed;
+		--svoDiffuseJobsRunning;
+	}, JobManager::eLowPriority, svoDiffuseJobState.get());
+	return stillWaiting || readiness == ESvoDiffuseReadiness::Failed;
+}
+}
+
+void CVoxelSegment::ResetDiffusePrecache()
+{
+	if (svoDiffuseJobState)
+		svoDiffuseJobState->Wait();
+	svoDiffuseJobState.reset();
+	svoDiffuseRequests.clear();
+}
+// End of Code Modification - SVO GI Diffuse Texture Readiness
+
 bool CVoxelSegment::CheckCollectObjectsForVoxelization(const AABB& cloudBoxWS, PodArray<SObjInfo>* parrObjects, bool& bThisIsAreaParent, bool& bThisIsLowLodNode, bool bAllowStartStreaming)
 {
 	FUNCTION_PROFILER_3DENGINE;
 
 	bool bSuccess = true;
+	// Code Modification - SVO GI Diffuse Texture Readiness: Use the existing mesh readiness gate for live voxelization.
+	const bool prefetchDiffuse = bAllowStartStreaming && !m_bExportMode && gEnv->pJobManager &&
+	                             GetCVars()->e_svoTI_KeepLowResDiffuse && GetCVars()->e_svoTI_VoxelizationPostpone;
+	const float diffuseRequestTime = prefetchDiffuse ? GetTimer()->GetAsyncCurTime() : 0.0f;
 
 	bThisIsAreaParent = (cloudBoxWS.GetSize().z == GetCVars()->e_svoMaxAreaSize);
 	bThisIsLowLodNode = (cloudBoxWS.GetSize().z > GetCVars()->e_svoMaxAreaSize);
@@ -2040,6 +2206,20 @@ bool CVoxelSegment::CheckCollectObjectsForVoxelization(const AABB& cloudBoxWS, P
 
 						if (info.pStatObj->m_nFlags & STATIC_OBJECT_HIDDEN)
 							continue;
+
+						// Code Modification - SVO GI Diffuse Texture Readiness: Request the diffuse slots used by this object's material.
+						if (prefetchDiffuse)
+						{
+							if (ShouldPostponeSvoDiffuse(*pMaterial, diffuseRequestTime))
+								bSuccess = false;
+							for (int sub = 0; sub < pMaterial->GetSubMtlCount(); ++sub)
+							{
+								if (IMaterial* pSubMaterial = pMaterial->GetSubMtl(sub))
+									if (ShouldPostponeSvoDiffuse(*pSubMaterial, diffuseRequestTime))
+										bSuccess = false;
+							}
+						}
+						// End of Code Modification - SVO GI Diffuse Texture Readiness
 
 						info.bIndoor = pNode->GetEntityVisArea() != 0 || (pNode->GetRndFlags() & ERF_REGISTER_BY_BBOX);
 
@@ -2659,7 +2839,8 @@ void CVoxelSegment::SetVoxCamera(const CCamera& newCam)
 	}
 }
 
-ColorF CVoxelSegment::ProcessMaterial(const SRayHitTriangleIndexed& tr, const Vec3& vHitPos)
+// Code Modification - SVO GI Terrain Detail Layers: Accept the cache for the active brick build.
+ColorF CVoxelSegment::ProcessMaterial(const SRayHitTriangleIndexed& tr, const Vec3& vHitPos, STerrainAlbedoCache* pTerrainAlbedo)
 {
 	ColorF colVert = Col_White;
 	Vec2 vHitTC(0, 0);
@@ -2711,6 +2892,7 @@ ColorF CVoxelSegment::ProcessMaterial(const SRayHitTriangleIndexed& tr, const Ve
 	}
 
 	ColorF colTex = Col_Gray;
+	bool hasTerrainMacroColor = false;
 
 	ColorB* pTexRgb = 0;
 	int texWidth = 0, texHeight = 0;
@@ -2727,22 +2909,20 @@ ColorF CVoxelSegment::ProcessMaterial(const SRayHitTriangleIndexed& tr, const Ve
 		// terrain
 		texWidth = texHeight = (int)sqrt((float)pTerrLowResTex->Count());
 		pTexRgb = (ColorB*)pTerrLowResTex->GetElements();
+		hasTerrainMacroColor = pTexRgb && texWidth > 0;
 	}
 
 	if (pTexRgb)
 	{
 		if (rMI.pMat)
 		{
-			Vec4 vTextureAtlasInfo(0, 0, 1, 1);
-			//      vTextureAtlasInfo.x = pResTexture->GetOffset(0);
-			//      vTextureAtlasInfo.y = pResTexture->GetOffset(1);
-			//      vTextureAtlasInfo.z = pResTexture->GetTiling(0);
-			//      vTextureAtlasInfo.w = pResTexture->GetTiling(1);
-
+			// Code Modification - SVO GI Diffuse Texture Transform: Sample the material's static diffuse UVs.
+			const Vec4& vTextureAtlasInfo = rMI.textureTransform;
 			colTex = GetBilinearAt(
 				vHitTC.x * vTextureAtlasInfo.z + vTextureAtlasInfo.x,
 				vHitTC.y * vTextureAtlasInfo.w + vTextureAtlasInfo.y,
 				pTexRgb, texWidth, texHeight, 1.f / 255.f);
+			// End of Code Modification - SVO GI Diffuse Texture Transform
 
 			// ignore alpha if material do not use it
 			if (pShItem && pShItem->m_pShaderResources && (pShItem->m_pShaderResources->GetAlphaRef() == 0.f) && (pShItem->m_pShaderResources->GetStrengthValue(EFTT_OPACITY) == 1.f))
@@ -2757,19 +2937,105 @@ ColorF CVoxelSegment::ProcessMaterial(const SRayHitTriangleIndexed& tr, const Ve
 				vHitPos.x / worldSize,
 				pTexRgb, texWidth, texHeight, 1.f / 255.f);
 
-			colTex *= GetTerrain()->GetTerrainTextureMultiplier();
-
-			colTex.r = max(colTex.r, .02f);
-			colTex.g = max(colTex.g, .02f);
-			colTex.b = max(colTex.b, .02f);
+			// Code Modification - SVO GI Terrain Color Match: The cached terrain copy already includes the brightness multiplier.
+			if (!pTerrainAlbedo)
+			{
+				colTex *= GetTerrain()->GetTerrainTextureMultiplier();
+				colTex.r = max(colTex.r, .02f);
+				colTex.g = max(colTex.g, .02f);
+				colTex.b = max(colTex.b, .02f);
+			}
 			colTex.a = 1;
 		}
 	}
+
+	// Code Modification - SVO GI Terrain Detail Layer Color Match: Blend painted layers around the macro albedo.
+	if (pTerrainAlbedo && tr.hitObjectType == HIT_OBJ_TYPE_TERRAIN)
+	{
+		CTerrain* pTerrain = GetTerrain();
+		const SSurfaceTypeItem surfaceItem = pTerrain->GetSurfaceTypeItem(vHitPos.x, vHitPos.y);
+		ColorF blended(0, 0, 0, 0);
+		float totalWeight = 0.0f;
+		for (int i = 0; i < SSurfaceTypeLocal::kMaxSurfaceTypesNum; ++i)
+		{
+			const int surfaceId = surfaceItem.ty[i];
+			const float weight = min(int(surfaceItem.we[i]), int(SSurfaceTypeLocal::kMaxVal)) * (1.0f / SSurfaceTypeLocal::kMaxVal);
+			if (weight <= 0.0f || surfaceId >= pTerrain->GetSurfaceTypeCount() || surfaceId >= SRangeInfo::e_undefined)
+				continue;
+
+			SSurfaceType& surface = pTerrain->GetSurfaceTypes()[surfaceId];
+			int axis = surface.ucDefProjAxis >= 'X' && surface.ucDefProjAxis <= 'Z' ? surface.ucDefProjAxis - 'X' : 2;
+			if (surface.IsMaterial3D())
+			{
+				const Vec3& normal = tr.vFaceNorm;
+				axis = fabsf(normal.x) >= fabsf(normal.y) ? 0 : 1;
+				if (fabsf(normal.z) >= fabsf(normal[axis]))
+					axis = 2;
+			}
+
+			const auto& layer = pTerrainAlbedo->GetLayer(surface, surfaceId, axis);
+			ColorF color = colTex;
+			if (layer.pPixels)
+			{
+				const float u = (axis == 0 ? vHitPos.y : vHitPos.x) * layer.scale;
+				const float v = -(axis == 2 ? vHitPos.y : vHitPos.z) * layer.scale;
+				const ColorF detail = GetBilinearAt(u * layer.uvTransform.z + layer.uvTransform.x,
+				                                   v * layer.uvTransform.w + layer.uvTransform.y,
+				                                   layer.pPixels, layer.width, layer.height, 1.0f / 255.0f);
+				if (layer.originalDiffuse || !hasTerrainMacroColor)
+				{
+					color = detail * layer.tint;
+				}
+				else
+				{
+					ColorF reference = layer.average;
+					if (layer.highPassRange < log2f(float(max(layer.width, layer.height))))
+					{
+						const float radius = exp2f(max(0.0f, layer.highPassRange)) * 0.5f;
+						const float detailU = u * layer.uvTransform.z + layer.uvTransform.x;
+						const float detailV = v * layer.uvTransform.w + layer.uvTransform.y;
+						const float du = radius / layer.width;
+						const float dv = radius / layer.height;
+						const auto sample = [&](float x, float y)
+						{
+							return GetBilinearAt(x, y, layer.pPixels, layer.width, layer.height, 1.0f / 255.0f);
+						};
+						reference = (sample(detailU - du, detailV) + sample(detailU + du, detailV) +
+						             sample(detailU, detailV - dv) + sample(detailU, detailV + dv)) * 0.25f;
+					}
+					for (int channel = 0; channel < 3; ++channel)
+					{
+						const float macro = sqrtf(clamp_tpl(colTex[channel], 0.0f, 1.0f));
+						const float strength = LERP(layer.strength * layer.strengthFade, layer.strength, macro);
+						const float combined = clamp_tpl(macro + (detail[channel] - reference[channel]) * strength, 0.0f, 1.0f);
+						color[channel] = combined * combined * layer.tint[channel];
+					}
+				}
+			}
+			blended += color * weight;
+			totalWeight += weight;
+		}
+		if (totalWeight > 0.0f)
+		{
+			colTex = totalWeight < 1.0f ? blended + colTex * (1.0f - totalWeight) : blended * (1.0f / totalWeight);
+		}
+		colTex.r = max(colTex.r, 1.0f / 255.0f);
+		colTex.g = max(colTex.g, 1.0f / 255.0f);
+		colTex.b = max(colTex.b, 1.0f / 255.0f);
+		colTex.a = 1.0f;
+	}
+	// End of Code Modification - SVO GI Terrain Detail Layer Color Match
 
 	ColorF colMat = (pShItem && pShItem->m_pShaderResources) ? pShItem->m_pShaderResources->GetColorValue(EFTT_DIFFUSE) : Col_White;
 
 	ColorF colRes = colTex * colMat * colVert;
 
+	// Code Modification - SVOGI Diffuse Energy: Keep material opacity independent of its diffuse reflectance.
+	const float diffuseEnergy = 1.0f - rMI.diffuseEnergyLoss;
+	colRes.r *= diffuseEnergy;
+	colRes.g *= diffuseEnergy;
+	colRes.b *= diffuseEnergy;
+	// End of Code Modification - SVOGI Diffuse Energy
 	return colRes;
 }
 
@@ -3026,7 +3292,9 @@ int CVoxelSegment::StoreIndicesIntoPool(const PodArray<int>& nodeTInd, int& coun
 
 void CVoxelSegment::DebugDrawVoxels()
 {
-	if (Cry3DEngineBase::GetCVars()->e_svoDebug == 6 || Cry3DEngineBase::GetCVars()->e_svoDebug == 3)
+	const int debugMode = GetCVars()->e_svoDebug;
+	// Code Modification - SVO GI Albedo Debug: Inspect the material color before GI radiance changes it.
+	if (debugMode == 6 || debugMode == 3 || debugMode == 8)
 	{
 		if (m_voxData.pData[SVoxBrick::OPA3D] && CVoxelSegment::m_voxCam.IsAABBVisible_F(m_pNode->m_nodeBox) && gSvoEnv->m_debugDrawVoxelsCounter < 100000)
 		{
@@ -3037,7 +3305,7 @@ void CVoxelSegment::DebugDrawVoxels()
 			voxNodeData[0] = voxNodeData[0] + Vec4(Vec3((float)m_vCropBoxMin.x / SVO_VOX_BRICK_MAX_SIZE, (float)m_vCropBoxMin.y / SVO_VOX_BRICK_MAX_SIZE, (float)m_vCropBoxMin.z / SVO_VOX_BRICK_MAX_SIZE) * GetBoxSize(), 0);
 			voxNodeData[1] = voxNodeData[0] + Vec4(Vec3((float)m_vCropTexSize.x / SVO_VOX_BRICK_MAX_SIZE, (float)m_vCropTexSize.y / SVO_VOX_BRICK_MAX_SIZE, (float)m_vCropTexSize.z / SVO_VOX_BRICK_MAX_SIZE) * GetBoxSize(), 0);
 
-			if (Cry3DEngineBase::GetCVars()->e_svoDebug == 3)
+			if (debugMode == 3)
 			{
 				Vec3 vMin = *(Vec3*)&(voxNodeData[0]);
 				Vec3 vMax = *(Vec3*)&(voxNodeData[1]);
@@ -3074,12 +3342,27 @@ void CVoxelSegment::DebugDrawVoxels()
 
 							voxBox.Expand(-voxBox.GetSize() * 0.025f);
 
-							Cry3DEngineBase::DrawBBox(voxBox,
-							                          ColorF(
-							                            (GetBoxSize() == GetCVars()->e_svoMinNodeSize * 1),
-							                            (GetBoxSize() == GetCVars()->e_svoMinNodeSize * 2),
-							                            (GetBoxSize() == GetCVars()->e_svoMinNodeSize * 4),
-							                            1));
+							// Code Modification - SVO GI Albedo Debug: Show the RGB bytes stored in the color brick.
+							if (debugMode == 8)
+							{
+								const ColorB* pAlbedo = m_voxData.pData[SVoxBrick::COLOR];
+								if (!pAlbedo)
+									continue;
+								ColorF displayColor = pAlbedo[id];
+								displayColor.rgb2srgb();
+								displayColor.a = 1.0f;
+								Cry3DEngineBase::DrawBBox(voxBox, displayColor);
+							}
+							else
+							{
+								Cry3DEngineBase::DrawBBox(voxBox,
+								                          ColorF(
+								                            (GetBoxSize() == GetCVars()->e_svoMinNodeSize * 1),
+								                            (GetBoxSize() == GetCVars()->e_svoMinNodeSize * 2),
+								                            (GetBoxSize() == GetCVars()->e_svoMinNodeSize * 4),
+								                            1));
+							}
+							// End of Code Modification - SVO GI Albedo Debug
 
 							gSvoEnv->m_debugDrawVoxelsCounter++;
 						}
@@ -3154,6 +3437,53 @@ int SSuperMesh::AddVertex(const SRayHitVertex& rVert, PodArray<SMINDEX> arrVertH
 	return vertsInArea.Count() - 1;
 }
 
+// Code Modification - SVO GI Diffuse Textures: Keep the sampled copy alive and capture the same UVs as the material.
+void SSuperMesh::PrepareDiffuseMaterial(SSvoMatInfo& matInfo)
+{
+	matInfo.textureTransform = Vec4(0, 0, 1, 1);
+	if (!matInfo.pMat)
+		return;
+
+	const SShaderItem& shaderItem = matInfo.pMat->GetShaderItem();
+	if (!shaderItem.m_pShaderResources)
+		return;
+
+	// Code Modification - SVOGI Diffuse Energy: Match Illum's linear luminance weights for constant reflectance.
+	// A spatially varying specular map needs a voxel texture sample before the energy budget can be evaluated.
+	if (Cry3DEngineBase::GetCVars()->e_svoTI_MaterialDiffuseEnergy && shaderItem.m_pShader
+	    && stricmp(shaderItem.m_pShader->GetName(), "Illum") == 0)
+	{
+		const SEfResTexture* pSpecular = shaderItem.m_pShaderResources->GetTexture(EFTT_SPECULAR);
+		if (!pSpecular || pSpecular->m_Name.empty())
+		{
+			const ColorF& specular = shaderItem.m_pShaderResources->GetColorValue(EFTT_SPECULAR);
+			matInfo.diffuseEnergyLoss = clamp_tpl(specular.r * 0.2126f + specular.g * 0.7152f + specular.b * 0.0722f, 0.0f, 1.0f);
+		}
+	}
+	// End of Code Modification - SVOGI Diffuse Energy
+
+	SEfResTexture* pDiffuse = shaderItem.m_pShaderResources->GetTexture(EFTT_DIFFUSE);
+	if (!pDiffuse)
+		return;
+
+	if (Cry3DEngineBase::GetCVars()->e_svoTI_KeepLowResDiffuse)
+	{
+		matInfo.textureTransform = Vec4(pDiffuse->GetOffset(0), pDiffuse->GetOffset(1),
+		                                pDiffuse->GetTiling(0), pDiffuse->GetTiling(1));
+	}
+
+	ITexture* pTexture = pDiffuse->m_Sampler.m_pITex;
+	if (!pTexture)
+		return;
+
+	{
+		AUTO_MODIFYLOCK(CVoxelSegment::m_arrLockedTextures.m_Lock);
+		CVoxelSegment::m_arrLockedTextures[pTexture] = pTexture;
+	}
+	matInfo.pTexRgb = (ColorB*)pTexture->GetLowResSystemCopy(matInfo.textureWidth, matInfo.textureHeight);
+}
+// End of Code Modification - SVO GI Diffuse Textures
+
 void SSuperMesh::AddSuperTriangle(SRayHitTriangle& htIn, PodArray<SMINDEX> arrVertHash[hashDim][hashDim][hashDim], ObjectLayerIdType nObjLayerId)
 {
 	if (!m_pTrisInArea)
@@ -3177,28 +3507,8 @@ void SSuperMesh::AddSuperTriangle(SRayHitTriangle& htIn, PodArray<SMINDEX> arrVe
 	{
 		matId = m_pMatsInArea->Count();
 
-		// stat obj, get access to texture RGB data
-		if (htIn.pMat)
-		{
-			SShaderItem* pShItem = &htIn.pMat->GetShaderItem();
-			int* pLowResSystemCopyAtlasId = 0;
-			if (pShItem->m_pShaderResources)
-			{
-				SEfResTexture* pResTexture = pShItem->m_pShaderResources->GetTexture(EFTT_DIFFUSE);
-				if (pResTexture)
-				{
-					ITexture* pITex = pResTexture->m_Sampler.m_pITex;
-					if (pITex)
-					{
-						{
-							AUTO_MODIFYLOCK(CVoxelSegment::m_arrLockedTextures.m_Lock);
-							CVoxelSegment::m_arrLockedTextures[pITex] = pITex;
-						}
-						matInfo.pTexRgb = (ColorB*)pITex->GetLowResSystemCopy(matInfo.textureWidth, matInfo.textureHeight, &pLowResSystemCopyAtlasId);
-					}
-				}
-			}
-		}
+		// Code Modification - SVO GI Diffuse Textures: Prepare the same diffuse state for both geometry paths.
+		PrepareDiffuseMaterial(matInfo);
 
 		m_pMatsInArea->Add(matInfo);
 	}
@@ -3284,28 +3594,8 @@ void SSuperMesh::AddSuperMesh(SSuperMesh& smIn, float vertexOffset)
 		{
 			matId = m_pMatsInArea->Count();
 
-			// stat obj, get access to texture RGB data
-			if (matInfo.pMat)
-			{
-				SShaderItem* pShItem = &matInfo.pMat->GetShaderItem();
-				int* pLowResSystemCopyAtlasId = 0;
-				if (pShItem->m_pShaderResources)
-				{
-					SEfResTexture* pResTexture = pShItem->m_pShaderResources->GetTexture(EFTT_DIFFUSE);
-					if (pResTexture)
-					{
-						ITexture* pITex = pResTexture->m_Sampler.m_pITex;
-						if (pITex)
-						{
-							{
-								AUTO_MODIFYLOCK(CVoxelSegment::m_arrLockedTextures.m_Lock);
-								CVoxelSegment::m_arrLockedTextures[pITex] = pITex;
-							}
-							matInfo.pTexRgb = (ColorB*)pITex->GetLowResSystemCopy(matInfo.textureWidth, matInfo.textureHeight, &pLowResSystemCopyAtlasId);
-						}
-					}
-				}
-			}
+			// Code Modification - SVO GI Diffuse Textures: Refresh the diffuse state when merging geometry.
+			PrepareDiffuseMaterial(matInfo);
 
 			m_pMatsInArea->Add(matInfo);
 		}
@@ -3541,16 +3831,37 @@ void CVoxelSegment::CheckAllocateSubSets(SVoxBrick& voxData, int elemsNum, bool 
 {
 	for (int s = 0; s < SVoxBrick::MAX_NUM; s++)
 	{
-		if (s < GetSubSetsNum() || (s == SVoxBrick::RTRIS && Cry3DEngineBase::GetCVars()->e_svoTI_RT_Active))
+		if (s < GetSubSetsNum() || (s == SVoxBrick::RTRIS && GetSubSetsNum() == 1 && Cry3DEngineBase::GetCVars()->e_svoTI_RT_Active))
 		{
 			CheckAllocateBrick(voxData.pData[s], elemsNum, bClean);
 		}
 	}
 }
 
+// Code Modification - Independent Indirect Lighting: Only Voxel opts mode 0 into color and lighting bricks.
+bool CVoxelSegment::IsSpecularOnlyRadianceRequested()
+{
+	const auto* pCVars = GetCVars();
+	// Code Modification - Basic GI Voxel Fallback: Basic diffuse only needs radiance when reflections consume it.
+	const auto method = ITimeOfDay::ResolveReflectionMethod(pCVars->e_svoTI_ReflectionMethod, pCVars->e_svoTI_IntegrationMode);
+	const bool needsVoxelReflections = method == ITimeOfDay::EReflectionMethod::Voxel
+		|| (method == ITimeOfDay::EReflectionMethod::RayTracing && pCVars->e_svoTI_BVH_VoxelFallback > 0.0f);
+	return pCVars->e_svoTI_IntegrationMode == 0
+		&& needsVoxelReflections
+		&& pCVars->e_svoTI_Apply && pCVars->e_svoTI_SpecularAmplifier > 0.0f;
+	// End of Code Modification - Basic GI Voxel Fallback
+}
+
+int CVoxelSegment::GetRequestedSubSetsNum(bool specularOnlyRadiance)
+{
+	return GetCVars()->e_svoTI_IntegrationMode || specularOnlyRadiance
+		? (GetCVars()->e_svoTI_RT_Active ? SVoxBrick::MAX_NUM : SVoxBrick::RTRIS) : 1;
+}
+
 int CVoxelSegment::GetSubSetsNum()
 {
-	return GetCVars()->e_svoTI_IntegrationMode ? (Cry3DEngineBase::GetCVars()->e_svoTI_RT_Active ? SVoxBrick::MAX_NUM : SVoxBrick::RTRIS) : 1;
+	return gSvoEnv ? gSvoEnv->m_voxelSubSetsNum : GetRequestedSubSetsNum(IsSpecularOnlyRadianceRequested());
 }
+// End of Code Modification - Independent Indirect Lighting
 
 #endif

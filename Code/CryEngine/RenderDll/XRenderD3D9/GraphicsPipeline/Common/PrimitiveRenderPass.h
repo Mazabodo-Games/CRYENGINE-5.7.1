@@ -141,6 +141,9 @@ public:
 	static void                   RemovePrimitiveGeometryCacheUser();
 
 	EDirtyFlags                   Compile(const CPrimitiveRenderPass& targetPass);
+#if (CRY_RENDERER_DIRECT3D >= 120)
+	bool HasPendingShaders() const { return m_hasPendingShaders; } // Code Modification - Ray Tracing Warmup
+#endif
 
 private:
 
@@ -183,6 +186,9 @@ private:
 	uint32                    m_currentPsoUpdateCount;
 
 	uint64                    m_renderPassHash;
+#if (CRY_RENDERER_DIRECT3D >= 120)
+	bool                      m_hasPendingShaders = false; // Code Modification - Ray Tracing Warmup
+#endif
 
 	static SPrimitiveGeometry s_primitiveGeometryCache[ePrim_Count];
 	static int                s_nPrimitiveGeometryCacheUsers;

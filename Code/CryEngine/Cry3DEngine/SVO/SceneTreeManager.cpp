@@ -18,6 +18,7 @@
 	#include "VoxelSegment.h"
 	#include "SceneTree.h"
 	#include "SceneTreeManager.h"
+	#include <Cry3DEngine/ITimeOfDay.h> // Code Modification - Independent Indirect Lighting
 
 extern CSvoEnv* gSvoEnv;
 
@@ -153,40 +154,73 @@ void CSvoManager::UpdateSubSystems(const CCamera& _newCam, CCamera& newCam)
 // Code Modification - SVOGI Screen Trace Exclusion: While the screen space depth trace of the voxel cones is above 0,
 // the screen space reflections are switched off, and they get their previous value back when the trace returns to 0.
 // The console variable itself is changed, so the console and the editor show what is really in effect.
+static int s_valueBeforeScreenTrace = 0;
+static bool s_screenTraceSuppressesSsr = false;
+
+// Code Modification - Independent Indirect Lighting: Read the requested value before migrating a suppressed level.
+int CSvoManager::GetRequestedScreenSpaceReflections()
+{
+	if (s_screenTraceSuppressesSsr)
+		return s_valueBeforeScreenTrace;
+	const ICVar* pSsr = gEnv->pConsole ? gEnv->pConsole->GetCVar("r_SSReflections") : nullptr;
+	return pSsr ? pSsr->GetIVal() : 0;
+}
+
+void CSvoManager::SetRequestedScreenSpaceReflections(int value)
+{
+	if (s_screenTraceSuppressesSsr)
+		s_valueBeforeScreenTrace = value;
+	else if (ICVar* pSsr = gEnv->pConsole ? gEnv->pConsole->GetCVar("r_SSReflections") : nullptr)
+		pSsr->Set(value);
+}
+// End of Code Modification - Independent Indirect Lighting
+
 static void UpdateScreenTraceExclusion()
 {
 	static ICVar* s_pSSReflections = gEnv->pConsole ? gEnv->pConsole->GetCVar("r_SSReflections") : nullptr;
-	static int s_valueBeforeTrace = 0;
-	static bool s_bSwitchedOff = false;
 
 	if (!s_pSSReflections)
 		return;
 
-	// The depth trace only does work while voxel GI is applied to the level. With GI off its value means nothing, so the
-	// reflections are left alone (and handed back, if they were switched off before).
 	const CVars* pCVars = Cry3DEngineBase::GetCVars();
-	const bool bDepthTraceRunning = pCVars->e_svoTI_SSDepthTraceDisablesSSReflections > 0
-	                                && pCVars->e_svoTI_Active > 0 && pCVars->e_svoTI_Apply > 0
-	                                // The depth trace is part of the voxel specular, which only runs from mode 2 on.
-	                                && pCVars->e_svoTI_IntegrationMode >= 2
-	                                && pCVars->e_svoTI_SSDepthTrace > 0.0f;
+	// Code Modification - Independent Indirect Lighting: Keep SSR during history warmup on independently configured levels.
+	bool bDepthTraceRunning = false;
+	if (pCVars->e_svoTI_SSDepthTraceDisablesSSReflections > 0 && pCVars->e_svoTI_SSDepthTrace > 0.0f
+		&& pCVars->e_svoTI_Active > 0 && pCVars->e_svoTI_Apply > 0)
+	{
+		if (pCVars->e_svoTI_ReflectionMethod < 0 || pCVars->e_svoTI_LegacyReflectionComposition)
+		{
+			bDepthTraceRunning = pCVars->e_svoTI_IntegrationMode >= 2;
+		}
+		else if (pCVars->e_svoRender && gEnv->pRenderer)
+		{
+			if (const auto* pRenderer = gEnv->pRenderer->GetISvoRenderer())
+			{
+				const auto status = pRenderer->GetReflectionStatus();
+				bDepthTraceRunning = status.method == pCVars->e_svoTI_ReflectionMethod
+					&& status.diffuseMode == pCVars->e_svoTI_IntegrationMode
+					&& status.depthTrace == ISvoRenderer::EDepthTraceState::Active;
+			}
+		}
+	}
+	// End of Code Modification - Independent Indirect Lighting
 
 	if (bDepthTraceRunning)
 	{
-		if (!s_bSwitchedOff)
+		if (!s_screenTraceSuppressesSsr)
 		{
 			// Remember what the reflections were set to at the moment the trace came on; that is what gets restored.
-			s_valueBeforeTrace = s_pSSReflections->GetIVal();
-			s_bSwitchedOff = true;
+			s_valueBeforeScreenTrace = s_pSSReflections->GetIVal();
+			s_screenTraceSuppressesSsr = true;
 		}
 		// Checked every frame: setting the reflections back on by hand does not stick while the trace runs.
 		if (s_pSSReflections->GetIVal() != 0)
 			s_pSSReflections->Set(0);
 	}
-	else if (s_bSwitchedOff)
+	else if (s_screenTraceSuppressesSsr)
 	{
-		s_pSSReflections->Set(s_valueBeforeTrace);
-		s_bSwitchedOff = false;
+		s_pSSReflections->Set(s_valueBeforeScreenTrace);
+		s_screenTraceSuppressesSsr = false;
 	}
 }
 // End of Code Modification - SVOGI Screen Trace Exclusion
@@ -237,20 +271,54 @@ void CSvoManager::Render(bool bSyncUpdate, const SRenderingPassInfo* pPassInfo)
 		}
 	}
 
-	if (GetCVars()->e_svoLoadTree)
+	// Code Modification - Independent Indirect Lighting: Recreate the tree only when the brick layout or its source changes.
+	const bool specularOnlyRadiance = CVoxelSegment::IsSpecularOnlyRadianceRequested();
+	const bool layoutChanged = gSvoEnv && GetCVars()->e_svoTI_Active && !CVoxelSegment::m_bExportMode
+		&& (gSvoEnv->m_specularOnlyRadiance != specularOnlyRadiance
+			|| gSvoEnv->m_voxelSubSetsNum != CVoxelSegment::GetRequestedSubSetsNum(specularOnlyRadiance));
+	if (GetCVars()->e_svoLoadTree || layoutChanged)
 	{
 		CRY_PROFILE_SECTION(PROFILE_LOADING_ONLY, "SVO Load Tree");
+		const int apply = GetCVars()->e_svoTI_Apply;
+		const int active = GetCVars()->e_svoTI_Active;
+		if (layoutChanged && gEnv->pRenderer)
+			gEnv->pRenderer->FlushRTCommands(true, true, true);
+		// Code Modification - Independent Indirect Lighting: A specular-only layout change must not discard Basic diffuse opacity.
+		CSvoEnv::SBasicDiffuseFallback diffuseFallback;
+		if (layoutChanged && !GetCVars()->e_svoLoadTree && !bSyncUpdate && gEnv->pRenderer
+		    && GetCVars()->e_svoTI_IntegrationMode == 0
+		    && gSvoEnv->m_specularOnlyRadiance != specularOnlyRadiance
+		    && (gSvoEnv->m_specularOnlyRadiance || gSvoEnv->m_voxelSubSetsNum == 1))
+		{
+			if (gSvoEnv->m_streamingStartTime < 0 && gSvoEnv->m_svoFreezeTime < 0)
+			{
+				diffuseFallback.pTree = gEnv->pRenderer->EF_GetTextureByID(gSvoEnv->m_texNodePoolId);
+				diffuseFallback.pOpacity = gEnv->pRenderer->EF_GetTextureByID(gSvoEnv->m_texOpasPoolId);
+				diffuseFallback.originAndSize = gSvoEnv->m_vSvoOriginAndSize;
+			}
+			else
+			{
+				diffuseFallback = std::move(gSvoEnv->m_basicDiffuseFallback);
+			}
+		}
+		// End of Code Modification - Independent Indirect Lighting
 		SAFE_DELETE(gSvoEnv);
 
+		GetCVars()->e_svoTI_Active = active;
+		GetCVars()->e_svoTI_Apply = apply;
 		GetCVars()->e_svoEnabled = 1;
 
 		float mapSize = (float)Cry3DEngineBase::Get3DEngine()->GetTerrainSize();
 		AABB areaBox(Vec3(0, 0, 0), Vec3(mapSize, mapSize, mapSize));
 		gSvoEnv = new CSvoEnv(areaBox);
 		gSvoEnv->ReconstructTree(0 /*m_pGamePlayArea && (m_pGamePlayArea->GetPoints().Count()>0)*/);
+		gSvoEnv->m_basicDiffuseFallback = std::move(diffuseFallback); // Code Modification - Independent Indirect Lighting
+		if (layoutChanged && !bSyncUpdate)
+			gSvoEnv->m_bFirst_SvoFreezeTime = false;
 
 		GetCVars()->e_svoLoadTree = 0;
 	}
+	// End of Code Modification - Independent Indirect Lighting
 
 	if (GetCVars()->e_svoEnabled && GetCVars()->e_svoRender)
 	{
@@ -310,7 +378,13 @@ void CSvoManager::OnDisplayInfo(float& textPosX, float& textPosY, float& textSte
 
 bool CSvoManager::GetSvoStaticTextures(I3DEngine::SSvoStaticTexInfo& svoInfo, PodArray<I3DEngine::SLightTI>* pLightsTI_S, PodArray<I3DEngine::SLightTI>* pLightsTI_D)
 {
-	return gSvoEnv ? gSvoEnv->GetSvoStaticTextures(svoInfo, pLightsTI_S, pLightsTI_D) : false;
+	if (gSvoEnv)
+		return gSvoEnv->GetSvoStaticTextures(svoInfo, pLightsTI_S, pLightsTI_D);
+	// Code Modification - Independent Indirect Lighting: A level unload ends the temporary opacity handoff.
+	svoInfo.pBasicDiffuseTree = nullptr;
+	svoInfo.pBasicDiffuseOpacity = nullptr;
+	// End of Code Modification - Independent Indirect Lighting
+	return false;
 }
 
 void CSvoManager::GetSvoBricksForUpdate(PodArray<I3DEngine::SSvoNodeInfo>& arrNodeInfo, float nodeSize, PodArray<SVF_P3F_C4B_T2F>* pVertsOut)

@@ -2348,6 +2348,10 @@ struct I3DEngine : public IProcess
 		// SVO data pools
 		_smart_ptr<ITexture> pTexTree;
 		_smart_ptr<ITexture> pTexOpac;
+		// Code Modification - Independent Indirect Lighting: The last compatible Basic opacity atlas may outlive a layout switch.
+		_smart_ptr<ITexture> pBasicDiffuseTree;
+		_smart_ptr<ITexture> pBasicDiffuseOpacity;
+		// End of Code Modification - Independent Indirect Lighting
 		_smart_ptr<ITexture> pTexTris;
 		_smart_ptr<ITexture> pTexRgb0;
 		_smart_ptr<ITexture> pTexRgb1;
@@ -2387,6 +2391,9 @@ struct I3DEngine : public IProcess
 		Vec3                vSkyColorTop;
 		Vec3                vSkyColorBottom;
 		Vec4                vSvoOriginAndSize;
+		// Code Modification - SVOGI Distant Terrain: Publish root atlas coordinates with the reflection inputs.
+		Vec4                terrainReflectionColor;
+		Vec4                terrainReflectionHeight;
 	};
 
 	struct SLightTI

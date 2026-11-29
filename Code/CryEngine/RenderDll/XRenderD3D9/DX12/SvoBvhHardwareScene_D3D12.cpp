@@ -4,6 +4,7 @@
 #include "StdAfx.h"
 #include "SvoBvhHardwareScene_D3D12.h"
 #include <cstring>
+#include <CryThreading/IJobManager.h> // Code Modification - DXR Warmup
 
 namespace
 {
@@ -104,6 +105,13 @@ bool CSvoBvhHardwareScene::Init(ID3D12Device* pDevice)
 
 void CSvoBvhHardwareScene::Release()
 {
+	// Code Modification - DXR Warmup: Finish the CPU-only query before releasing the D3D12 device.
+	if (m_pPrebuildJob)
+	{
+		m_pPrebuildJob->Wait();
+		m_pPrebuildJob.reset();
+	}
+	// End of Code Modification - DXR Warmup
 	for (SRetired& retired : m_retired)
 		SafeRelease(retired.pResource);
 	m_retired.clear();
@@ -132,11 +140,44 @@ void CSvoBvhHardwareScene::Release()
 	m_submissionFence = m_completedFence = m_instanceDescsFence = 0;
 }
 
+// Code Modification - DXR Warmup: The driver can size a BLAS from a copied descriptor without touching GPU memory.
+void CSvoBvhHardwareScene::WarmUpPrebuild(const SSvoBvhHardwareMesh& mesh, ID3D12Resource* pTriangles)
+{
+	const auto geometry = MakeTriangleGeometry(pTriangles->GetGPUVirtualAddress(), mesh);
+	const _smart_ptr<ID3D12Resource> triangles(pTriangles);
+	m_pPrebuildJob.reset(new JobManager::SJobState);
+	gEnv->pJobManager->AddLambdaJob("SVOGI DXR Prebuild Warmup", [this, geometry, deformable = mesh.bDeformable, triangles]
+	{
+		// Keep the descriptor's source allocation alive if the active reflection method changes.
+		(void)triangles;
+		const auto inputs = MakeBottomLevelInputs(geometry, deformable);
+		D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO info = {};
+		m_pDevice->GetRaytracingAccelerationStructurePrebuildInfo(&inputs, &info);
+	}, JobManager::eLowPriority, m_pPrebuildJob.get());
+}
+
+bool CSvoBvhHardwareScene::IsPrebuildPending()
+{
+	if (!m_pPrebuildJob)
+		return false;
+	if (m_pPrebuildJob->IsRunning())
+		return true;
+	m_pPrebuildJob.reset();
+	return false;
+}
+// End of Code Modification - DXR Warmup
+
 // Code Modification - BVH DXR Stability: CPU frame counts cannot prove GPU completion.
 void CSvoBvhHardwareScene::BeginFrame(uint64_t submissionFence, uint64_t completedFence)
 {
 	m_submissionFence = submissionFence;
 	m_completedFence = completedFence;
+	CollectRetired(completedFence); // Code Modification - Independent Indirect Lighting
+}
+
+// Code Modification - Independent Indirect Lighting: An inactive backend has no BeginFrame to collect its memory.
+void CSvoBvhHardwareScene::CollectRetired(uint64_t completedFence)
+{
 	for (size_t i = 0; i < m_retired.size(); )
 	{
 		if (m_retired[i].fence <= completedFence)
@@ -151,6 +192,7 @@ void CSvoBvhHardwareScene::BeginFrame(uint64_t submissionFence, uint64_t complet
 		}
 	}
 }
+// End of Code Modification - Independent Indirect Lighting
 // End of Code Modification - BVH DXR Stability
 
 ID3D12Resource* CSvoBvhHardwareScene::CreateBuffer(uint64_t size, D3D12_HEAP_TYPE heapType, D3D12_RESOURCE_FLAGS flags, D3D12_RESOURCE_STATES state)
@@ -196,6 +238,45 @@ void CSvoBvhHardwareScene::ResetGeometry()
 	m_bottomLevelMeshes.clear();
 	m_numInstances = 0;
 }
+
+// Code Modification - Independent Indirect Lighting: The last graphics submission can still reference the scene.
+void CSvoBvhHardwareScene::RetireScene()
+{
+	// Code Modification - DXR Memory Diagnostics: Record buffer sizes before they move behind the graphics fence.
+	static const bool logBackend = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Pre, "bvhreflectionbackendlog") != nullptr;
+	if (logBackend)
+	{
+		const auto bufferBytes = [](ID3D12Resource* pBuffer) -> uint64_t
+		{
+			return pBuffer ? pBuffer->GetDesc().Width : 0;
+		};
+		uint64_t bottomLevelBytes = 0;
+		for (ID3D12Resource* pBuffer : m_bottomLevelBuffers)
+			bottomLevelBytes += bufferBytes(pBuffer);
+
+		CryLogAlways("SVO DXR scene retiring: graphicsFence=%llu blasCount=%zu blasBytes=%llu tlasBytes=%llu instanceBytes=%llu scratchBytes=%llu refitScratchBytes=%llu",
+			static_cast<unsigned long long>(m_submissionFence), m_bottomLevelBuffers.size(),
+			static_cast<unsigned long long>(bottomLevelBytes), static_cast<unsigned long long>(bufferBytes(m_pTopLevel)),
+			static_cast<unsigned long long>(bufferBytes(m_pInstanceDescs)), static_cast<unsigned long long>(bufferBytes(m_pScratch)),
+			static_cast<unsigned long long>(bufferBytes(m_pRefitBatchScratch)));
+	}
+	// End of Code Modification - DXR Memory Diagnostics
+
+	ResetGeometry();
+	if (m_pInstanceDescs && m_pInstanceDescsMapped)
+		m_pInstanceDescs->Unmap(0, nullptr);
+	m_pInstanceDescsMapped = nullptr;
+
+	Retire(m_pInstanceDescs);
+	Retire(m_pScratch);
+	Retire(m_pRefitBatchScratch);
+	Retire(m_pTopLevel);
+	m_scratchSize = 0;
+	m_topLevelSize = 0;
+	m_instanceCapacity = 0;
+	m_instanceDescsFence = 0;
+}
+// End of Code Modification - Independent Indirect Lighting
 
 bool CSvoBvhHardwareScene::AppendGeometry(ID3D12GraphicsCommandList* pCommandList, D3D12_GPU_VIRTUAL_ADDRESS triangleBufferAddress,
                                           const SSvoBvhHardwareMesh* pMeshes, uint32_t numMeshes)

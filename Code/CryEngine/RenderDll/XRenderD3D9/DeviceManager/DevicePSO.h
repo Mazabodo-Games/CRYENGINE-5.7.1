@@ -148,6 +148,17 @@ public:
 
 	std::array<void*, eHWSC_Num>          m_pHwShaderInstances;
 
+#if (CRY_RENDERER_DIRECT3D >= 120)
+	// Code Modification - Ray Tracing Warmup: Propagate asynchronous shader activation through the cached PSO.
+	bool HasPendingShaders() const { return m_hasPendingShaders; }
+
+protected:
+	bool m_hasPendingShaders = false;
+
+public:
+	// End of Code Modification - Ray Tracing Warmup
+#endif
+
 #if defined(ENABLE_PROFILING_CODE)
 	ERenderPrimitiveType m_PrimitiveTypeForProfiling;
 #endif

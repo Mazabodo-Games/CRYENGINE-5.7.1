@@ -294,6 +294,18 @@ void SvoBvhIntersectLeaf(SSvoBvhInstance instance, uint nInstanceIndex, uint nLe
 		[branch]
 		if (bAccepted && (instance.flags & SVO_BVH_INSTANCE_ALPHATEST) != 0)
 		{
+#ifdef SVO_BVH_REQUIRE_ALPHA_RESIDENCY
+            // Code Modification - Probe GI: Missing alpha data makes only this potentially occluded segment unknown.
+            const uint subset = asuint(svoBvhTriangles[nSlot * 3u].w);
+            const SSvoBvhMaterial surface = svoBvhMaterials[instance.materialOffset + subset];
+            if (surface.diffuseAndAlphaRef.a > 1.0f ||
+                (surface.diffuseAndAlphaRef.a > 0.0f && surface.emissiveAndSlice.a < 0.0f))
+            {
+                hit.bIncomplete = true;
+                continue;
+            }
+            // End of Code Modification - Probe GI
+#endif
 			bAccepted = SvoBvhAlphaTestPasses(instance, nSlot, vBarycentrics);
 		}
 #endif

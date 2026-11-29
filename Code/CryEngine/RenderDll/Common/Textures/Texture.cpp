@@ -42,6 +42,12 @@ CTextureStreamPoolMgr* CTexture::s_pPoolMgr;
 std::set<string> CTexture::s_vTexReloadRequests;
 CryCriticalSection CTexture::s_xTexReloadLock;
 #ifdef TEXTURE_GET_SYSTEM_COPY_SUPPORT
+// Code Modification - SVO GI Diffuse Textures: Distinguish byte-aligned diffuse formats from block-compressed formats.
+static bool IsLowResDiffuse32Bit(ETEX_Format format)
+{
+	return format == eTF_R8G8B8A8 || format == eTF_B8G8R8A8 || format == eTF_B8G8R8X8;
+}
+// End of Code Modification - SVO GI Diffuse Textures
 CTexture::LowResSystemCopyType CTexture::s_LowResSystemCopy[TEX_SYS_COPY_MAX_SLOTS];
 CryReadModifyLock CTexture::s_LowResSystemCopyLock;
 #endif
@@ -3594,92 +3600,202 @@ const int CTexture::GetTextureID() const
 
 const ColorB* CTexture::GetLowResSystemCopy(uint16& width, uint16& height, int** ppUserData, int maxTexSize)
 {
-	AUTO_READLOCK(s_LowResSystemCopyLock);
+	// Code Modification - SVO GI Diffuse Textures: Publish only complete copies and deduplicate simultaneous misses.
+	width = height = 0;
+	if (ppUserData)
+		*ppUserData = nullptr;
 
-	// find slot based on requested texture size, snap texture size to power of 2
-	int slot = CLAMP((int)log2(maxTexSize) - 4, 0, TEX_SYS_COPY_MAX_SLOTS - 1);
-	maxTexSize = (int)exp2(slot + 4);
+	const int slot = CLAMP((int)log2(max(16, maxTexSize)) - 4, 0, TEX_SYS_COPY_MAX_SLOTS - 1);
+	maxTexSize = 1 << (slot + 4);
 
-	LowResSystemCopyType::iterator it = s_LowResSystemCopy[slot].find(this);
-
-	// load if not ready yet
-	if (it == CTexture::s_LowResSystemCopy[slot].end())
+	const bool compressed = m_eDstFormat >= eTF_BC1 && m_eDstFormat <= eTF_BC7;
+	if (m_eTT != eTT_2D)
+		return nullptr;
+	if (compressed)
 	{
-		if (m_eTT != eTT_2D || (m_nMips <= 1 && (m_nWidth > maxTexSize || m_nHeight > maxTexSize)) || m_eDstFormat < eTF_BC1 || m_eDstFormat > eTF_BC7)
+		if (m_nMips <= 1 && (m_nWidth > maxTexSize || m_nHeight > maxTexSize))
 			return nullptr;
-
-		// to switch to modify we need to unlock first
-		s_LowResSystemCopyLock.UnlockRead();
-		{ // to reduce contention, we want to hold the modify lock as shortly as possible
-			AUTO_MODIFYLOCK(s_LowResSystemCopyLock);
-			s_LowResSystemCopy[slot][this]; // make a map entry for this
-		}
-		
-		// 'restore' AUTO_READLOCK
-		s_LowResSystemCopyLock.LockRead();
-		it = s_LowResSystemCopy[slot].find(this);
-		SLowResSystemCopy& rCopy = it->second;
-		PrepareLowResSystemCopy(maxTexSize, rCopy.m_lowResSystemCopy, rCopy.m_nLowResCopyWidth, rCopy.m_nLowResCopyHeight);
 	}
-
-	if (it != CTexture::s_LowResSystemCopy[slot].end())
+	else
 	{
-		width = (*it).second.m_nLowResCopyWidth;
-		height = (*it).second.m_nLowResCopyHeight;
-		if (ppUserData)
-			*ppUserData = &(*it).second.m_nLowResSystemCopyAtlasId;
-		return (*it).second.m_lowResSystemCopy.GetElements();
+		if (!IsLowResDiffuse32Bit(m_eDstFormat))
+			return nullptr;
+		const ICVar* pEnable = gEnv->pConsole ? gEnv->pConsole->GetCVar("e_svoTI_KeepLowResDiffuse") : nullptr;
+		if (!pEnable || !pEnable->GetIVal())
+			return nullptr;
 	}
 
-	assert(!"CTexture::GetLowResSystemCopy failed");
+	auto& copies = s_LowResSystemCopy[slot];
+	const auto readCopy = [&](SLowResSystemCopy& copy)
+	{
+		width = copy.m_nLowResCopyWidth;
+		height = copy.m_nLowResCopyHeight;
+		if (ppUserData)
+			*ppUserData = &copy.m_nLowResSystemCopyAtlasId;
+		return copy.m_lowResSystemCopy.GetElements();
+	};
 
-	return NULL;
+	{
+		AUTO_READLOCK(s_LowResSystemCopyLock);
+		const auto it = copies.find(this);
+		if (it != copies.end())
+			return readCopy(it->second);
+	}
+
+	static CryCriticalSection loadLocks[64];
+	CryAutoLock<CryCriticalSection> loadLock(loadLocks[(reinterpret_cast<uintptr_t>(this) >> 4) % CRY_ARRAY_COUNT(loadLocks)]);
+	{
+		AUTO_READLOCK(s_LowResSystemCopyLock);
+		const auto it = copies.find(this);
+		if (it != copies.end())
+			return readCopy(it->second);
+	}
+
+	SLowResSystemCopy copy;
+	if (!PrepareLowResSystemCopy(maxTexSize, copy.m_lowResSystemCopy, copy.m_nLowResCopyWidth, copy.m_nLowResCopyHeight))
+		return nullptr;
+
+	AUTO_MODIFYLOCK(s_LowResSystemCopyLock);
+	return readCopy(copies.emplace(this, copy).first->second);
+	// End of Code Modification - SVO GI Diffuse Textures
 }
 
 bool CTexture::PrepareLowResSystemCopy(const uint16 maxTexSize, PodArray<ColorB>& textureData, uint16& width, uint16& height)
 {
-	_smart_ptr<IImageFile> imageData = gEnv->pRenderer->EF_LoadImage(GetName(), 0);
+	// Code Modification - SVO GI Diffuse Textures: Check the DDS payload before decoding and average uncompressed albedo in linear space.
+	const ICVar* pEnable = gEnv->pConsole ? gEnv->pConsole->GetCVar("e_svoTI_KeepLowResDiffuse") : nullptr;
+	const bool enhanced = pEnable && pEnable->GetIVal();
+	// Code Modification - SVO GI Diffuse Texture Retention: Read the persistent tail directly for the voxel-sized cache.
+	const bool persistentOnly = enhanced && maxTexSize == 16 && m_eDstFormat >= eTF_BC1 && m_eDstFormat <= eTF_BC7;
+	_smart_ptr<IImageFile> imageData = gEnv->pRenderer->EF_LoadImage(GetName(), persistentOnly ? FIM_STREAM_PREPARE : 0);
+	if (!imageData || imageData->mfGet_error() != eIFE_OK || imageData->mfGet_depth() != 1 ||
+	    imageData->mfGet_NumSides() != 1 || imageData->mfGetTileMode() != eTM_None)
+		return false;
 
-	if (imageData)
+	int sourceWidth = imageData->mfGet_width();
+	int sourceHeight = imageData->mfGet_height();
+	const byte* pSource = imageData->mfGet_image(0);
+	const int payloadSize = imageData->mfGet_ImageSize();
+	const ETEX_Format format = imageData->mfGetFormat();
+	const bool raw = enhanced && IsLowResDiffuse32Bit(format);
+	int mipCount = imageData->mfGet_numMips();
+	if (!pSource || payloadSize <= 0 || mipCount <= 0 || sourceWidth <= 0 || sourceHeight <= 0 ||
+	    sourceWidth > 65535 || sourceHeight > 65535 || (!raw && (format < eTF_BC1 || format > eTF_BC7)))
+		return false;
+
+	// Code Modification - SVO GI Diffuse Texture Retention: Persistent-only DDS payloads begin at a lower mip than the header dimensions.
+	if (imageData->mfGet_Flags() & FIM_STREAM_PREPARE)
 	{
-		width = imageData->mfGet_width();
-		height = imageData->mfGet_height();
-		byte* pSrcData = imageData->mfGet_image(0);
-		ETEX_Format texFormat = imageData->mfGetFormat();
+		const int persistentMipCount = imageData->mfGet_numPersistantMips();
+		const int firstMip = mipCount - persistentMipCount;
+		if (persistentMipCount <= 0 || firstMip < 0 || firstMip >= 16)
+			return false;
+		sourceWidth = max(1, sourceWidth >> firstMip);
+		sourceHeight = max(1, sourceHeight >> firstMip);
+		mipCount = persistentMipCount;
+	}
+	// End of Code Modification - SVO GI Diffuse Texture Retention
 
-		int mipLevel = 0;
-
-		while (width > maxTexSize || height > maxTexSize)
-		{
-			int sizeDxtMip = gRenDev->GetTextureFormatDataSize(width, height, 1, 1, texFormat, eTM_None);
-			pSrcData += sizeDxtMip;
-
-			width /= 2;
-			height /= 2;
-			mipLevel++;
-		}
-
-		assert(texFormat >= eTF_BC1 && texFormat <= eTF_BC7);
-
-		int nSizeDxtMip0 = gRenDev->GetTextureFormatDataSize(width, height, 1, 1, texFormat, eTM_None);
-		int nSizeMip0 = gRenDev->GetTextureFormatDataSize(width, height, 1, 1, eTF_R8G8B8A8, eTM_None);
-
-		textureData.PreAllocate(nSizeMip0 / sizeof(ColorB), nSizeMip0 / sizeof(ColorB));
-
-		gRenDev->DXTDecompress(pSrcData, nSizeDxtMip0, (byte*)textureData.GetElements(), width, height, 1, texFormat, false, 4);
-
-		if (m_bIsSRGB)
-		{
-			for (int i = 0; i < textureData.Count(); i++)
-			{
-				ColorF colF = textureData[i];
-				colF.srgb2rgb();
-				textureData[i] = colF;
-			}
-		}
+	size_t remaining = payloadSize;
+	for (int mip = 1; mip < mipCount && (sourceWidth > maxTexSize || sourceHeight > maxTexSize); ++mip)
+	{
+		const size_t mipSize = gRenDev->GetTextureFormatDataSize(sourceWidth, sourceHeight, 1, 1, format, eTM_None);
+		if (mipSize > remaining)
+			return false;
+		pSource += mipSize;
+		remaining -= mipSize;
+		sourceWidth = max(1, sourceWidth / 2);
+		sourceHeight = max(1, sourceHeight / 2);
 	}
 
-	return !textureData.IsEmpty();
+	const size_t mipSize = gRenDev->GetTextureFormatDataSize(sourceWidth, sourceHeight, 1, 1, format, eTM_None);
+	if (!mipSize || mipSize > remaining)
+		return false;
+
+	width = min<int>(sourceWidth, maxTexSize);
+	height = min<int>(sourceHeight, maxTexSize);
+	const int pixelCount = width * height;
+	if (!raw && (width != sourceWidth || height != sourceHeight))
+		return false;
+
+	textureData.PreAllocate(pixelCount, pixelCount);
+	if (!raw)
+	{
+		// Code Modification - SVO GI Diffuse Textures: The BC decoder writes entire blocks, including rectangular mip edges.
+		const int paddedWidth = (width + 3) & ~3;
+		const int paddedHeight = (height + 3) & ~3;
+		PodArray<ColorB> paddedPixels;
+		ColorB* pDestination = textureData.GetElements();
+		if (paddedWidth != width || paddedHeight != height)
+		{
+			paddedPixels.resize(paddedWidth * paddedHeight);
+			pDestination = paddedPixels.GetElements();
+		}
+		if (!gRenDev->DXTDecompress(pSource, mipSize, reinterpret_cast<byte*>(pDestination), paddedWidth, paddedHeight, 1, format, false, 4))
+			return false;
+		if (!paddedPixels.IsEmpty())
+		{
+			for (int y = 0; y < height; ++y)
+				memcpy(textureData.GetElements() + y * width, pDestination + y * paddedWidth, width * sizeof(ColorB));
+		}
+		// End of Code Modification - SVO GI Diffuse Textures
+		if (m_bIsSRGB)
+		{
+			for (int i = 0; i < pixelCount; ++i)
+			{
+				ColorF color = textureData[i];
+				color.srgb2rgb();
+				textureData[i] = color;
+			}
+		}
+		return true;
+	}
+
+	const size_t rowSize = size_t(sourceWidth) * 4;
+	if (mipSize != rowSize * sourceHeight)
+		return false;
+
+	const bool rgba = format == eTF_R8G8B8A8;
+	const bool opaque = format == eTF_B8G8R8X8;
+	const bool srgb = m_bIsSRGB || (imageData->mfGet_Flags() & FIM_SRGB_READ);
+	// Code Modification - SVO GI Diffuse Textures: Reuse the transfer function across RGBA texels.
+	static const auto linearFromSrgb = []()
+	{
+		std::array<float, 256> values;
+		for (int i = 0; i < values.size(); ++i)
+		{
+			ColorF color(i / 255.0f, 0.0f, 0.0f, 1.0f);
+			color.srgb2rgb();
+			values[i] = color.r;
+		}
+		return values;
+	}();
+	for (int y = 0; y < height; ++y)
+	{
+		const int y0 = y * sourceHeight / height;
+		const int y1 = (y + 1) * sourceHeight / height;
+		for (int x = 0; x < width; ++x)
+		{
+			const int x0 = x * sourceWidth / width;
+			const int x1 = (x + 1) * sourceWidth / width;
+			ColorF sum(0, 0, 0, 0);
+			for (int sy = y0; sy < y1; ++sy)
+			{
+				for (int sx = x0; sx < x1; ++sx)
+				{
+					const byte* pPixel = pSource + size_t(sy) * rowSize + sx * 4;
+					const ColorB pixel(pPixel[rgba ? 0 : 2], pPixel[1], pPixel[rgba ? 2 : 0], opaque ? 255 : pPixel[3]);
+					if (srgb)
+						sum += ColorF(linearFromSrgb[pixel.r], linearFromSrgb[pixel.g], linearFromSrgb[pixel.b], pixel.a / 255.0f);
+					else
+						sum += ColorF(pixel);
+				}
+			}
+			textureData[y * width + x] = sum * (1.0f / (float(x1 - x0) * float(y1 - y0)));
+		}
+	}
+	return true;
+	// End of Code Modification - SVO GI Diffuse Textures
 }
 
 #endif // TEXTURE_GET_SYSTEM_COPY_SUPPORT

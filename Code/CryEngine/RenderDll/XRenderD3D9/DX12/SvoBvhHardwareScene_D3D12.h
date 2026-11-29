@@ -8,7 +8,10 @@
 
 #include <d3d12.h>
 #include <cstdint>
+#include <memory> // Code Modification - DXR Warmup
 #include <vector>
+
+namespace JobManager { struct SJobState; } // Code Modification - DXR Warmup
 
 // A mesh inside the packed triangle buffer (three float4 corners per triangle, 48 bytes).
 struct SSvoBvhHardwareMesh
@@ -37,12 +40,26 @@ public:
 	void Release();
 	bool IsSupported() const { return m_pDevice != nullptr; }
 
+	// Code Modification - DXR Warmup: Start the first driver size query after Ray Tracing is requested.
+	void WarmUpPrebuild(const SSvoBvhHardwareMesh& mesh, ID3D12Resource* pTriangles);
+	bool IsPrebuildPending();
+	// End of Code Modification - DXR Warmup
+
 	// Once per frame: frees structures replaced a few frames ago, after the GPU can no longer be reading them.
 	// Code Modification - BVH DXR Stability: Retire memory against the graphics queue timeline.
 	void BeginFrame(uint64_t submissionFence, uint64_t completedFence);
 
 	// Forgets every bottom level structure. Call when the packed geometry got a new layout.
 	void ResetGeometry();
+	// Code Modification - Independent Indirect Lighting: Retire hardware scene memory without forgetting device support.
+	void RetireScene();
+	void CollectRetired(uint64_t completedFence);
+	bool HasRetiredResources() const { return !m_retired.empty(); }
+	bool HasSceneAllocations() const
+	{
+		return !m_bottomLevelBuffers.empty() || m_pTopLevel || m_pScratch || m_pRefitBatchScratch || m_pInstanceDescs;
+	}
+	// End of Code Modification - Independent Indirect Lighting
 
 	// Builds the bottom level structures of the meshes that have none yet. pMeshes is the whole list in packing order;
 	// the first GetNumMeshes() entries are already built and are not touched, so a mesh entering the set costs only
@@ -77,6 +94,7 @@ private:
 	void            Retire(ID3D12Resource*& pResource);
 
 	ID3D12Device5*                         m_pDevice;
+	std::unique_ptr<JobManager::SJobState>  m_pPrebuildJob; // Code Modification - DXR Warmup
 	std::vector<ID3D12Resource*>           m_bottomLevelBuffers;   // one per AppendGeometry call, its structures back to back
 	ID3D12Resource*                        m_pTopLevel;
 	ID3D12Resource*                        m_pScratch;

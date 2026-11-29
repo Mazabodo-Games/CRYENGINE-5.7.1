@@ -10,6 +10,7 @@
 #include "Common/TypedConstantBuffer.h"
 // Code Modification - SVOGI Dynamic Sky Environment: The reflected sky reads the inputs of the sky stage.
 #include "Sky.h"
+#include <Cry3DEngine/ITimeOfDay.h> // Code Modification - Independent Indirect Lighting
 // End of Code Modification - SVOGI Dynamic Sky Environment
 
 //////////////////////////////////////////////////////////////////////////
@@ -741,13 +742,25 @@ void CVolumetricCloudsStage::ExecuteSvoSkyEnvironment(CSkyStage* pSkyStage, CTex
 	static ICVar* s_pUpdateInterval = gEnv->pConsole->GetCVar("e_svoTI_ReflectSkyCloudsUpdateInterval");
 	// End of Code Modification - SVOGI Sky Environment Cadence
 	static ICVar* s_pMode = gEnv->pConsole->GetCVar("e_svoTI_IntegrationMode");
+	static ICVar* s_pReflections = gEnv->pConsole->GetCVar("e_svoTI_ReflectionMethod"); // Code Modification - Independent Indirect Lighting
 	static ICVar* s_pActive = gEnv->pConsole->GetCVar("e_svoTI_Active");
 	static ICVar* s_pApply = gEnv->pConsole->GetCVar("e_svoTI_Apply");
 
-	const bool bEnabled = s_pEnable && s_pEnable->GetIVal() != 0
-	                      && s_pMode && s_pMode->GetIVal() >= 2
+	// Code Modification - Independent Indirect Lighting: Generate the live sky only for methods that sample it.
+	const int integrationMode = s_pMode ? s_pMode->GetIVal() : 0;
+	const int reflectionOverride = s_pReflections ? s_pReflections->GetIVal() : -1;
+	const auto method = ITimeOfDay::ResolveReflectionMethod(reflectionOverride, integrationMode);
+	const bool skyConsumer = method == ITimeOfDay::EReflectionMethod::RayTracing
+		|| method == ITimeOfDay::EReflectionMethod::Voxel;
+	// Code Modification - RT Hit Environment: The second-hit fallback also needs a sky when reflected clouds are off.
+	static const ICVar* pHitEnvironment = gEnv->pConsole->GetCVar("r_RT_Reflections_HitEnvironmentFallback");
+	const bool reflectClouds = s_pEnable && s_pEnable->GetIVal() != 0;
+	const bool useHitSky = method == ITimeOfDay::EReflectionMethod::RayTracing && pHitEnvironment && pHitEnvironment->GetIVal() != 0;
+	const bool bEnabled = ((reflectClouds && skyConsumer) || useHitSky)
 	                      && s_pActive && s_pActive->GetIVal() != 0
 	                      && s_pApply && s_pApply->GetIVal() != 0;
+	// End of Code Modification - RT Hit Environment
+	// End of Code Modification - Independent Indirect Lighting
 	// Code Modification - SVOGI Dynamic Sky Environment Release: Passes keep the cube in their resource sets until they
 	// are rebuilt, which happens on their next execution. Freeing it right away left them pointing at a released
 	// texture; a few frames later every one of them has been rebound to the probe.
@@ -807,7 +820,8 @@ void CVolumetricCloudsStage::ExecuteSvoSkyEnvironment(CSkyStage* pSkyStage, CTex
 		m_pPassSvoSkyEnvironment.reset(new CComputeRenderPass());
 
 	// The cloud constants this frame; the visible cloud pass fills the same buffer again later with the same values.
-	const bool bCloudsEnabled = gcpRendD3D->m_bVolumetricCloudsEnabled && AreTexturesValid();
+	// Code Modification - RT Hit Environment: A sky-only request respects the reflected clouds toggle.
+	const bool bCloudsEnabled = reflectClouds && gcpRendD3D->m_bVolumetricCloudsEnabled && AreTexturesValid();
 	// Code Modification - SVOGI Sky Environment Cadence: Refresh all six faces together and reuse the previous cube in between.
 	const int interval = clamp_tpl(s_pUpdateInterval ? s_pUpdateInterval->GetIVal() : 1, 1, 8);
 	const int frame = RenderView()->GetFrameId();

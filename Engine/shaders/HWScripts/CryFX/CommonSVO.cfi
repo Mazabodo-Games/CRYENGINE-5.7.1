@@ -1217,7 +1217,14 @@ float SvoPrepareHitConeStart(float3 origin, float3 normal, float lodRatio, out S
 	const int depth = (int)SvoParamsCommon.w;
 	const SNodeInfo biasNode = SvoDescendConeTree(rootNode, origin, depth, 0.0f, 0.0f, lodRatio);
 	const float offset = (biasNode.vMax.x - biasNode.vMin.x) / VOX_BRICK_TEXRES;
-	firstNode = SvoDescendConeTree(rootNode, origin + normal * offset, depth, 0.0f, 0.0f, lodRatio);
+	// Code Modification - BVH Hit Indirect Cost: Reuse the descent when the bias leaves the origin inside the same node.
+	const float3 biasedOrigin = origin + normal * offset;
+	[branch]
+	if (all(biasedOrigin > biasNode.vMin.xyz) && all(biasedOrigin < biasNode.vMax.xyz))
+		firstNode = biasNode;
+	else
+		firstNode = SvoDescendConeTree(rootNode, biasedOrigin, depth, 0.0f, 0.0f, lodRatio);
+	// End of Code Modification - BVH Hit Indirect Cost
 	return offset;
 }
 // End of Code Modification - BVH Hit Indirect Cost

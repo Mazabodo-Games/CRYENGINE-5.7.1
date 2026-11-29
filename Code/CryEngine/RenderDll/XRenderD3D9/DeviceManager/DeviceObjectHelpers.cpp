@@ -14,7 +14,7 @@ extern CD3D9Renderer gcpRendD3D;
 #endif
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-EShaderStage SDeviceObjectHelpers::GetShaderInstanceInfo(THwShaderInfo& result, ::CShader* pShader, const CCryNameTSCRC& technique, uint64 rtFlags, uint32 mdFlags, EVertexModifier mdvFlags, const UPipelineState pipelineState[eHWSC_Num], bool bAllowTesselation)
+EShaderStage SDeviceObjectHelpers::GetShaderInstanceInfo(THwShaderInfo& result, ::CShader* pShader, const CCryNameTSCRC& technique, uint64 rtFlags, uint32 mdFlags, EVertexModifier mdvFlags, const UPipelineState pipelineState[eHWSC_Num], bool bAllowTesselation, bool* pShaderPending) // Code Modification - Ray Tracing Warmup
 {
 	if (SShaderTechnique* pShaderTechnique = pShader->mfFindTechnique(technique))
 	{
@@ -96,6 +96,10 @@ EShaderStage SDeviceObjectHelpers::GetShaderInstanceInfo(THwShaderInfo& result, 
 
 				if (!isShaderValid)
 				{
+					// Code Modification - Ray Tracing Warmup: Inspect the exact shader instance requested by the PSO.
+					if (pShaderPending)
+						*pShaderPending = pInstance && pInstance->IsAsyncCompiling();
+					// End of Code Modification - Ray Tracing Warmup
 #if (CRY_RENDERER_DIRECT3D >= 120)
 					// Code Modification - BVH DXR Shader Diagnostics: Separate pending compilation from a rejected shader.
 					static const bool logBvhBackend = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Pre, "bvhreflectionbackendlog") != nullptr;

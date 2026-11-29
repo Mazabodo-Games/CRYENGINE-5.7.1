@@ -344,6 +344,9 @@ struct ITimeOfDay
 		// Code Modification - SVOGI Reflection Fog: Level setting that puts the fog of the level into the reflections.
 		bool  reflectFog;
 		// End of Code Modification - SVOGI Reflection Fog
+		// Code Modification - SVOGI Volumetric Cloud Shadows: Level setting that lets the volumetric clouds shadow GI and reflections.
+		bool  volumetricCloudShadows;
+		// End of Code Modification - SVOGI Volumetric Cloud Shadows
 	};
 
 	//! Access to variables that control time of the day appearance.
@@ -517,7 +520,90 @@ struct ITimeOfDay
 
 	static const char*   GetDefaultPresetFilepath()                          { return "%ENGINE%/EngineAssets/Shading/default.env"; }
 
+	// Code Modification - Independent Indirect Lighting: Keep level choices separate from shared environment presets.
+	enum class EReflectionMethod
+	{
+		Default = 0,
+		Voxel = 1,
+		RayTracing = 2
+	};
+
+	enum class EDiffuseGIMode
+	{
+		Basic = 0,
+		Advanced = 1,
+		ProbeGI = 2
+	};
+
+	static EReflectionMethod ResolveReflectionMethod(int overrideValue, int legacyMode)
+	{
+		if (overrideValue >= static_cast<int>(EReflectionMethod::Default)
+			&& overrideValue <= static_cast<int>(EReflectionMethod::RayTracing))
+			return static_cast<EReflectionMethod>(overrideValue);
+		return legacyMode == 3 ? EReflectionMethod::RayTracing
+			: legacyMode >= 2 ? EReflectionMethod::Voxel : EReflectionMethod::Default;
+	}
+
+	struct SLevelIndirectLighting
+	{
+		int diffuseMode = 0;
+		EReflectionMethod reflections = EReflectionMethod::Default;
+		int ssr = 1;
+		float ssDepthTrace = 0.0f;
+		bool preserveLegacyReflectionComposition = false;
+		bool preserveLegacyFullDiffuse = false;
+		int voxelReflectionCloudShadows = -1; // Code Modification - Independent Indirect Lighting: Inherit the preset until the level authors a choice.
+
+		bool operator==(const SLevelIndirectLighting& other) const
+		{
+			return diffuseMode == other.diffuseMode && reflections == other.reflections && ssr == other.ssr
+				&& ssDepthTrace == other.ssDepthTrace
+				&& preserveLegacyReflectionComposition == other.preserveLegacyReflectionComposition
+				&& preserveLegacyFullDiffuse == other.preserveLegacyFullDiffuse
+				&& voxelReflectionCloudShadows == other.voxelReflectionCloudShadows;
+		}
+	};
+
+	//! Passed only by the level editor's property tree. Preset archives keep the legacy fields.
+	struct SLevelIndirectLightingEdit
+	{
+		SLevelIndirectLighting settings;
+		bool available = false;
+		bool inheritedVoxelCloudShadows = true; // Code Modification - Independent Indirect Lighting
+		string reflectionBackendStatus;
+		string screenTraceStatus;
+
+		// Session values are kept separate from the settings saved with the level.
+		bool preferHardwareReflections = true;
+		float reflectionRayDistance = 32.0f;
+		float reflectionCameraDistance = 48.0f;
+		float reflectionMinSmoothness = 0.5f;
+		float reflectionResolutionScale = 1.0f;
+		int reflectionSamples = 1;
+		int reflectionDenoiser = 2;
+		float reflectionDenoiserStrength = 1.0f;
+		bool reflectionUpscale = false;
+		// Code Modification - Ray Tracing Quality Controls: Keep reconstruction tuning independent of the level preset.
+		float roughnessTraceReduction = 1.0f;
+		float roughReflectionBlur = 0.0f;
+		float contactBlur = 0.0f;
+		float mirrorContactBlur = 0.0f;
+		float mirrorContactBlurHeight = 3.0f;
+		// End of Code Modification - Ray Tracing Quality Controls
+	};
+
+	// End of Code Modification - Independent Indirect Lighting
+
 protected:
 	virtual bool RegisterListenerImpl(IListener* const pListener, const char* const szDbgName, const bool staticName) = 0;
 	virtual void UnRegisterListenerImpl(IListener* const pListener) = 0;
+
+public:
+	// Code Modification - Independent Indirect Lighting: Append the level API after the existing listener methods.
+	//! A null result leaves an unversioned level on its preset-driven path.
+	virtual const SLevelIndirectLighting* GetLevelIndirectLighting() const = 0;
+	//! A null argument restores inherited settings, for example when undoing the first edit.
+	virtual bool SetLevelIndirectLighting(const SLevelIndirectLighting* pSettings) = 0;
+	virtual SLevelIndirectLighting GetInheritedLevelIndirectLighting() const = 0;
+	// End of Code Modification - Independent Indirect Lighting
 };

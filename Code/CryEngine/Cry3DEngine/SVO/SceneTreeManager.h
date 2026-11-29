@@ -10,6 +10,8 @@ public:
 	static void  Update(const SRenderingPassInfo& passInfo, CCamera& newCam);
 	static void  UpdateSubSystems(const CCamera& _newCam, CCamera& newCam);
 	static void  OnFrameStart(const SRenderingPassInfo& passInfo);
+	static int   GetRequestedScreenSpaceReflections(); // Code Modification - Independent Indirect Lighting: Preserve the SSR value hidden by live suppression.
+	static void  SetRequestedScreenSpaceReflections(int value); // Code Modification - Independent Indirect Lighting
 	static void  OnFrameComplete();
 	// Code Modification - BVH Offscreen Cloth: Export does not submit animation jobs.
 	static void  Render(bool bSyncUpdate, const SRenderingPassInfo* pPassInfo = nullptr);

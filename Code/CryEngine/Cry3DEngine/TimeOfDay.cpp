@@ -5,6 +5,7 @@
 
 #include "EnvironmentPreset.h"
 #include "terrain_water.h"
+#include "SVO/SceneTreeManager.h" // Code Modification - Independent Indirect Lighting: Read the legacy SSR preference before suppression.
 
 #include <CryCore/StlUtils.h>
 #include <CryGame/IGameFramework.h>
@@ -903,6 +904,9 @@ void CTimeOfDay::Reset()
 	m_pCurrentPreset = nullptr;
 	m_currentPresetName.clear();
 	m_defaultPresetName.clear();
+	// Code Modification - Independent Indirect Lighting: Mission changes must not inherit the preceding level's settings.
+	m_unsupportedIndirectLighting = nullptr;
+	SetLevelIndirectLighting(nullptr);
 
 	if (!gEnv->IsEditor())
 	{
@@ -1412,12 +1416,120 @@ void CTimeOfDay::GetAdvancedInfo(SAdvancedInfo& advInfo) const
 	advInfo = m_advancedInfo;
 }
 
+// Code Modification - Independent Indirect Lighting: Version the mission payload independently of .env presets.
+static constexpr int kLevelIndirectLightingVersion = 2;
+
+const ITimeOfDay::SLevelIndirectLighting* CTimeOfDay::GetLevelIndirectLighting() const
+{
+	return m_hasLevelIndirectLighting ? &m_levelIndirectLighting : nullptr;
+}
+
+ITimeOfDay::SLevelIndirectLighting CTimeOfDay::GetInheritedLevelIndirectLighting() const
+{
+	const auto& preset = GetPreset().GetConstants().GetTotalIlluminationAdvParams();
+	SLevelIndirectLighting settings;
+	const int legacyMode = clamp_tpl(preset.integrationMode, 0, 3);
+	settings.diffuseMode = min(legacyMode, 1);
+	settings.preserveLegacyFullDiffuse = legacyMode >= 2;
+	if (legacyMode == 3)
+		settings.reflections = EReflectionMethod::RayTracing;
+	else if (legacyMode == 2)
+		settings.reflections = EReflectionMethod::Voxel;
+	settings.ssDepthTrace = clamp_tpl(preset.SSDepthTrace, 0.0f, 1.4f);
+	settings.preserveLegacyReflectionComposition = true;
+#if defined(FEATURE_SVO_GI)
+	settings.ssr = CSvoManager::GetRequestedScreenSpaceReflections();
+#else
+	if (const ICVar* pSsr = gEnv->pConsole->GetCVar("r_SSReflections"))
+		settings.ssr = pSsr->GetIVal();
+#endif
+	return settings;
+}
+
+bool CTimeOfDay::SetLevelIndirectLighting(const SLevelIndirectLighting* pSettings)
+{
+	if (m_unsupportedIndirectLighting)
+		return false;
+
+	if (!pSettings)
+	{
+#if defined(FEATURE_SVO_GI)
+		if (m_hasLevelIndirectLighting)
+			CSvoManager::SetRequestedScreenSpaceReflections(m_inheritedSsr);
+#endif
+		m_hasLevelIndirectLighting = false;
+		return true;
+	}
+
+	const int method = static_cast<int>(pSettings->reflections);
+	if (pSettings->diffuseMode < 0 || pSettings->diffuseMode > 2
+		|| (pSettings->preserveLegacyFullDiffuse && pSettings->diffuseMode != 1)
+		|| pSettings->voxelReflectionCloudShadows < -1 || pSettings->voxelReflectionCloudShadows > 1
+		|| method < static_cast<int>(EReflectionMethod::Default)
+		|| method > static_cast<int>(EReflectionMethod::RayTracing)
+		|| !(pSettings->ssDepthTrace >= 0.0f && pSettings->ssDepthTrace <= 1.4f))
+	{
+		return false;
+	}
+	// Code Modification - Independent Indirect Lighting: Update only authored preference changes so session overrides survive unrelated edits.
+#if defined(FEATURE_SVO_GI)
+	if (!m_hasLevelIndirectLighting)
+		m_inheritedSsr = CSvoManager::GetRequestedScreenSpaceReflections();
+	if (!m_hasLevelIndirectLighting || m_levelIndirectLighting.ssr != pSettings->ssr)
+		CSvoManager::SetRequestedScreenSpaceReflections(pSettings->ssr);
+#endif
+	// End of Code Modification - Independent Indirect Lighting
+	m_levelIndirectLighting = *pSettings;
+	m_hasLevelIndirectLighting = true;
+	return true;
+}
+// End of Code Modification - Independent Indirect Lighting
+
 //////////////////////////////////////////////////////////////////////////
 void CTimeOfDay::Serialize(XmlNodeRef& node, bool bLoading)
 {
 	if (bLoading)
 	{
 		Reset();
+
+		// Code Modification - Independent Indirect Lighting: Read before preset callbacks publish the level's lighting state.
+		const XmlNodeRef indirectLighting = node->findChild("IndirectLighting");
+		if (indirectLighting)
+		{
+			int version = 0;
+			int method = 0;
+			SLevelIndirectLighting settings;
+			bool supported = indirectLighting->getAttr("Version", version) && (version == 1 || version == kLevelIndirectLightingVersion)
+				&& indirectLighting->getAttr("DiffuseMode", settings.diffuseMode)
+				&& indirectLighting->getAttr("Reflections", method);
+			if (supported)
+			{
+				settings.reflections = static_cast<EReflectionMethod>(method);
+				indirectLighting->getAttr("SSR", settings.ssr);
+				indirectLighting->getAttr("SSDepthTrace", settings.ssDepthTrace);
+				// Code Modification - Independent Indirect Lighting: Older level attributes cannot override the console-only SSR policy.
+				indirectLighting->getAttr("PreserveLegacyReflectionComposition", settings.preserveLegacyReflectionComposition);
+				indirectLighting->getAttr("VoxelReflectionCloudShadows", settings.voxelReflectionCloudShadows);
+				// Code Modification - Independent Indirect Lighting: Version 1 used 2 for legacy full GI and 3 for the reserved Probe GI.
+				if (version == 1)
+				{
+					settings.preserveLegacyFullDiffuse = settings.diffuseMode == 2;
+					if (settings.diffuseMode >= 2 && settings.diffuseMode <= 3)
+						--settings.diffuseMode;
+				}
+				else
+					indirectLighting->getAttr("PreserveLegacyFullDiffuse", settings.preserveLegacyFullDiffuse);
+				// End of Code Modification - Independent Indirect Lighting
+				supported = SetLevelIndirectLighting(&settings);
+			}
+			if (!supported)
+			{
+				m_unsupportedIndirectLighting = indirectLighting->clone();
+				CryWarning(VALIDATOR_MODULE_3DENGINE, VALIDATOR_WARNING,
+					"Unsupported IndirectLighting settings. The environment preset will be used for this level.");
+			}
+		}
+		// End of Code Modification - Independent Indirect Lighting
 
 		node->getAttr("Time", m_fTime);
 
@@ -1462,7 +1574,7 @@ void CTimeOfDay::Serialize(XmlNodeRef& node, bool bLoading)
 				}
 			}
 		}
-		else if (node->getChildCount()) // if the root node is not empty, this is probably the old XML format.
+		else if (node->getChildCount() > (indirectLighting ? 1 : 0)) // Code Modification - Independent Indirect Lighting: The new payload alone is not a legacy preset.
 		{
 			if (gEnv->pGameFramework)
 			{
@@ -1499,6 +1611,27 @@ void CTimeOfDay::Serialize(XmlNodeRef& node, bool bLoading)
 	}
 	else // saving
 	{
+		// Code Modification - Independent Indirect Lighting: Save authored settings without writing to the shared preset.
+		if (XmlNodeRef previous = node->findChild("IndirectLighting"))
+			node->removeChild(previous);
+		if (m_unsupportedIndirectLighting)
+		{
+			node->addChild(m_unsupportedIndirectLighting->clone());
+		}
+		else if (m_hasLevelIndirectLighting)
+		{
+			XmlNodeRef indirectLighting = node->newChild("IndirectLighting");
+			const auto& settings = m_levelIndirectLighting;
+			indirectLighting->setAttr("Version", kLevelIndirectLightingVersion);
+			indirectLighting->setAttr("DiffuseMode", settings.diffuseMode);
+			indirectLighting->setAttr("Reflections", static_cast<int>(settings.reflections));
+			indirectLighting->setAttr("SSR", settings.ssr);
+			indirectLighting->setAttr("SSDepthTrace", settings.ssDepthTrace);
+			indirectLighting->setAttr("PreserveLegacyReflectionComposition", settings.preserveLegacyReflectionComposition);
+			indirectLighting->setAttr("PreserveLegacyFullDiffuse", settings.preserveLegacyFullDiffuse);
+			indirectLighting->setAttr("VoxelReflectionCloudShadows", settings.voxelReflectionCloudShadows);
+		}
+		// End of Code Modification - Independent Indirect Lighting
 		node->setAttr("Time", m_fTime);
 		node->setAttr("TimeStart", m_advancedInfo.fStartTime);
 		node->setAttr("TimeEnd", m_advancedInfo.fEndTime);

@@ -68,8 +68,12 @@ CComputeRenderPass::EDirtyFlags CComputeRenderPass::Compile()
 
 		if (dirtyMask & (eDirty_Resources))
 		{
-			if (!m_pResourceSet->Update(m_resourceDesc))
+			// Code Modification - Compute Pass Reuse: Reset releases the resource set until this pass is used again.
+			if (!m_pResourceSet)
+				m_pResourceSet = GetDeviceObjectFactory().CreateResourceSet(CDeviceResourceSet::EFlags_ForceSetAllState);
+			if (!m_pResourceSet || !m_pResourceSet->Update(m_resourceDesc))
 				return (EDirtyFlags)(m_dirtyMask |= revertMask);
+			// End of Code Modification - Compute Pass Reuse
 		}
 
 		if (dirtyMask & (eDirty_Technique | eDirty_ResourceLayout))
@@ -205,6 +209,31 @@ void CComputeRenderPass::Dispatch(CDeviceCommandListRef RESTRICT_REFERENCE comma
 
 		for (auto& cb : inlineConstantBuffers)
 			pComputeInterface->SetInlineConstantBuffer(bindSlot++, cb.pBuffer, cb.shaderSlot);
+
+#if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D >= 120)
+		// Code Modification - DX12 Dispatch Diagnostics: Attach the actual shader technique to DRED.
+		using SetPixMarker = void(WINAPI*)(ID3D12GraphicsCommandList*, UINT64, PCSTR);
+		static const SetPixMarker setPixMarker = []() -> SetPixMarker
+		{
+			wchar_t dllPath[4096];
+			const DWORD length = GetEnvironmentVariableW(L"CRY_DRED_PIX_DLL", dllPath, CRY_ARRAY_COUNT(dllPath));
+			if (!length || length >= CRY_ARRAY_COUNT(dllPath))
+				return nullptr;
+			const HMODULE module = LoadLibraryExW(dllPath, nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+			const auto marker = module ? reinterpret_cast<SetPixMarker>(GetProcAddress(module, "PIXSetMarkerOnCommandList")) : nullptr;
+			CryLogAlways("DX12 compute PIX markers: %s", marker ? "active" : "unavailable");
+			return marker;
+		}();
+		if (setPixMarker)
+		{
+			const auto* technique = m_pShader ? m_pShader->mfFindTechnique(m_techniqueName) : nullptr;
+			char label[256];
+			cry_sprintf(label, "%s/%s [%u,%u,%u]", m_pShader ? m_pShader->GetName() : GetLabel(),
+				technique ? technique->m_NameStr.c_str() : GetLabel(), m_dispatchSizeX, m_dispatchSizeY, m_dispatchSizeZ);
+			setPixMarker(commandList.GetDX12CommandList()->GetD3D12CommandList(), 0xff5577ff, label);
+		}
+		// End of Code Modification - DX12 Dispatch Diagnostics
+#endif
 
 		pComputeInterface->Dispatch(m_dispatchSizeX, m_dispatchSizeY, m_dispatchSizeZ);
 	}
