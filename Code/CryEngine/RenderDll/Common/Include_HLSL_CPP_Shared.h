@@ -130,6 +130,10 @@ hlsl_cbuffer_register(PerViewGlobalConstantBuffer, register (b6), 6) //eConstant
 
 	hlsl_matrix44(CV_ProjMatr);
 	hlsl_matrix44(CV_ProjMatrUnjittered);
+	// Code Modification - Local Light Material Self Shadows: Absolute world positions and radii of the selected Light Entities; radius zero disables a slot.
+	hlsl_float4(CV_SelfShadowLocalLightPos0);
+	hlsl_float4(CV_SelfShadowLocalLightPos1);
+	// End of Code Modification - Local Light Material Self Shadows
 };
 
 hlsl_cbuffer_register(VrProjectionConstantBuffer, register (b7), 7) // eConstantBufferShaderSlot_VrProjection

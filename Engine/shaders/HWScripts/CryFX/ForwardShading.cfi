@@ -306,7 +306,9 @@ void Fwd_ApplyFog(in float4 localFogColor, in float4 WPos, inout float3 color)
 #endif
 }
 
-void Fwd_StandardOpaqueShading(in MaterialAttribsCommon commonAttribs, inout ForwardShadingAttribs fwdAttribs, inout half3 diffuseAcc, inout half3 specularAcc, bool bSunShadows = true)
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+void Fwd_StandardOpaqueShading(in MaterialAttribsCommon commonAttribs, inout ForwardShadingAttribs fwdAttribs, inout half3 diffuseAcc, inout half3 specularAcc, bool bSunShadows = true, half3 materialSelfShadow = 0)
+// End of Code Modification - Overlay POM
 {
 	fwdAttribs.normal = commonAttribs.NormalWorld;
 	fwdAttribs.normalSpecProbe = fwdAttribs.normal;
@@ -342,7 +344,9 @@ void Fwd_StandardOpaqueShading(in MaterialAttribsCommon commonAttribs, inout For
 		ForwardLightParams lightParams;
 		lightParams.type = LIGHT_TYPE_SUN;
 		lightParams.lightVec = CV_SunLightDir.xyz;
-		lightParams.illuminance = CV_SunColor.xyz * (1 - shadowMask) * planarReflectionDirectOcclusion;
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+		lightParams.illuminance = CV_SunColor.xyz * (1 - shadowMask) * planarReflectionDirectOcclusion * (1 - materialSelfShadow.x);
+// End of Code Modification - Overlay POM
 		// Code Modification - Planar Reflection Sun Specular: Secondary reflected views must honor the environment Sun Specular Multiplier independently from diffuse illuminance.
 		half3 sunDiffuseAcc = 0.0h;
 		half3 sunSpecularAcc = 0.0h;
@@ -414,7 +418,9 @@ void Fwd_StandardOpaqueShading(in MaterialAttribsCommon commonAttribs, inout For
 		if (bApplyPlanarLights)
 		{
 			TiledForwardShading(fwdAttribs, localDiffuse, localSpecular,
-				ssFwdBilinearWrap, ssFwdComparison, true, false, true, false, false, 1.0f, 1.5f, bUsePlanarLinearLightList, planarLinearLightCount);
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+				ssFwdBilinearWrap, ssFwdComparison, true, false, true, false, false, 1.0f, 1.5f, bUsePlanarLinearLightList, planarLinearLightCount, materialSelfShadow.yz);
+// End of Code Modification - Overlay POM
 		}
 
 #endif
@@ -452,7 +458,9 @@ void Fwd_StandardOpaqueShading(in MaterialAttribsCommon commonAttribs, inout For
 			bPlanarReflectionView ? cbPlanarReflection.Params.w : 1.0f,
 			bPlanarReflectionView ? cbPlanarReflection.Params4.x : 1.5f,
 			bUsePlanarLinearLightList,
-			planarLinearLightCount);
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+			planarLinearLightCount, materialSelfShadow.yz);
+// End of Code Modification - Overlay POM
 #endif
 	}
 	// End of Code Modification - Planar Reflection Tiled Lighting

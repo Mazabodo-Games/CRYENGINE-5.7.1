@@ -72,7 +72,9 @@ void CSceneGBufferStage::Init()
 	m_overlayPass.SetLabel("OVERLAYS");
 	m_overlayPass.SetFlags(CSceneRenderPass::ePassFlags_ReverseDepth);
 	m_overlayPass.SetPassResources(m_pResourceLayout, m_pPerPassResourceSet);
-	m_overlayPass.SetRenderTargets(pDummyDepthTexture, pDummyColorTexture, pDummyColorTexture, pDummyColorTexture);
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+	m_overlayPass.SetRenderTargets(pDummyDepthTexture, pDummyColorTexture, pDummyColorTexture, pDummyColorTexture, m_graphicsPipelineResources.m_pTexSceneSelfShadow);
+// End of Code Modification - Overlay POM
 
 	// Micro GBuffer Pass
 	m_microGBufferPass.SetLabel("MICRO");
@@ -144,6 +146,11 @@ bool CSceneGBufferStage::CreatePipelineState(const SGraphicsPipelineStateDescrip
 			if (objectFlags & FOB_DECAL_TEXGEN_2D)
 				psoDesc.m_ShaderFlags_RT |= g_HWSR_MaskBit[HWSR_DECAL_TEXGEN_2D];
 
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+			// Overlay target 3 carries material occlusion, including for moving decal geometry.
+			if (m_graphicsPipelineResources.m_pTexSceneSelfShadow)
+				psoDesc.m_ShaderFlags_RT &= ~(g_HWSR_MaskBit[HWSR_MOTION_BLUR] | g_HWSR_MaskBit[HWSR_VERTEX_VELOCITY]);
+// End of Code Modification - Overlay POM
 			pSceneRenderPass = &m_overlayPass;
 		}
 		// Disable alpha testing/depth writes if object renders using a z-prepass and requested technique is not z prepass
@@ -362,7 +369,10 @@ void CSceneGBufferStage::Update()
 			// Color 1
 			m_graphicsPipelineResources.m_pTexSceneDiffuse,
 			// Color 2
-			m_graphicsPipelineResources.m_pTexSceneSpecular
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+			m_graphicsPipelineResources.m_pTexSceneSpecular,
+			m_graphicsPipelineResources.m_pTexSceneSelfShadow
+// End of Code Modification - Overlay POM
 		);
 
 		// Micro GBuffer Pass
@@ -539,6 +549,9 @@ void CSceneGBufferStage::ExecuteGBufferVisualization()
 	m_passBufferVisualization.SetTexture(1, m_graphicsPipelineResources.m_pTexSceneNormalsMap);
 	m_passBufferVisualization.SetTexture(2, m_graphicsPipelineResources.m_pTexSceneDiffuse);
 	m_passBufferVisualization.SetTexture(3, m_graphicsPipelineResources.m_pTexSceneSpecular);
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+	m_passBufferVisualization.SetTexture(4, m_graphicsPipelineResources.m_pTexSceneSelfShadow ? m_graphicsPipelineResources.m_pTexSceneSelfShadow : CRendererResources::s_ptexBlack);
+// End of Code Modification - Overlay POM
 	m_passBufferVisualization.SetSampler(0, EDefaultSamplerStates::PointClamp);
 
 	m_passBufferVisualization.BeginConstantUpdate();
@@ -577,6 +590,10 @@ void CSceneGBufferStage::ExecuteMicroGBuffer()
 
 void CSceneGBufferStage::Execute()
 {
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+	if (m_graphicsPipelineResources.m_pTexSceneSelfShadow)
+		CClearSurfacePass::Execute(m_graphicsPipelineResources.m_pTexSceneSelfShadow, Clr_Transparent);
+// End of Code Modification - Overlay POM
 	FUNCTION_PROFILER_RENDERER();
 	PROFILE_LABEL_SCOPE("GBUFFER");
 
@@ -757,6 +774,10 @@ bool CSceneGBufferStage::ExecutePlanarReflectionGBuffer()
 	CClearSurfacePass::Execute(m_graphicsPipelineResources.m_pTexSceneNormalsMap, Clr_Transparent);
 	CClearSurfacePass::Execute(m_graphicsPipelineResources.m_pTexSceneDiffuse, Clr_Empty);
 	CClearSurfacePass::Execute(m_graphicsPipelineResources.m_pTexSceneSpecular, Clr_Empty);
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+	if (m_graphicsPipelineResources.m_pTexSceneSelfShadow)
+		CClearSurfacePass::Execute(m_graphicsPipelineResources.m_pTexSceneSelfShadow, Clr_Transparent);
+// End of Code Modification - Overlay POM
 
 	auto& commandList = GetDeviceObjectFactory().GetCoreCommandList();
 	m_opaquePass.PrepareRenderPassForUse(commandList);

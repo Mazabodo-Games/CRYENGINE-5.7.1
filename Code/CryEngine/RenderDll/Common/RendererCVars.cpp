@@ -550,7 +550,13 @@ AllocateConstIntCVar(CRendererCVars, CV_r_texbindmode);
 int CRendererCVars::CV_r_nodrawnear;
 float CRendererCVars::CV_r_DrawNearZRange;
 float CRendererCVars::CV_r_DrawNearFarPlane;
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+int CRendererCVars::CV_r_POMSelfShadows;
+// End of Code Modification - Overlay POM
 float CRendererCVars::CV_r_drawnearfov;
+// Code Modification - Local Light Material Self Shadows: Static storage for the bounded local-light POM/OBM path.
+int CRendererCVars::CV_r_SelfShadowsLocalLights;
+// End of Code Modification - Local Light Material Self Shadows
 int CRendererCVars::CV_r_DrawNearShadows;
 // Code Modification - DrawNear Shadow Bias: Storage for nearest-shadow bias and filtering CVars.
 float CRendererCVars::CV_r_DrawNearShadowsConstBias;
@@ -2753,7 +2759,23 @@ void CRendererCVars::InitCVars()
 	                    "\t11 - Force white diffuse map and flat normal map\n"
 	                    "\t12 - Visualise textures that have more or less mips in memory than needed\n"
 	                    "Default is 0 (disabled).");
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+	REGISTER_CVAR3("r_POMSelfShadows", CV_r_POMSelfShadows, 0, VF_REQUIRE_APP_RESTART, "Enable dedicated POM shadows for terrain detail, roads and decals. Requires renderer restart.");
+// End of Code Modification - Overlay POM
 
+	// Code Modification - Local Light Material Self Shadows: Use the existing self-shadow RT RGB layout so one CVar also defines the bounded light count.
+	// Maintenance map for r_SelfShadowsLocalLights:
+	// - StandardGraphicsPipeline.cpp / Include_HLSL_CPP_Shared.h: Select and publish the two strongest visible local lights.
+	// - CommonZPass.cfi / Terrain.cfx / DeferredShading.cfx: Ray-march object, terrain, and decal height maps toward each selected light.
+	// - SceneGBuffer.cpp / TiledShading.cfi / ForwardShading.cfi: Store R=Sun, G/B=local lights and apply only the matching channel to each light.
+	REGISTER_CVAR3("r_SelfShadowsLocalLights", CV_r_SelfShadowsLocalLights, 0, VF_NULL,
+	               "Enable direction-correct POM/OBM material self-shadows from local Light Entities.\n"
+	               "0 preserves the existing sun-only path.\n"
+	               "1 selects one local light; 2 selects two local lights. Values are clamped to 0-2.\n"
+	               "Point and projector lights are eligible; area lights keep their existing lighting without this material self-shadow.\n"
+	               "Usage: r_SelfShadowsLocalLights [0/1/2]\n"
+	               "Default is 0.");
+	// End of Code Modification - Local Light Material Self Shadows
 	REGISTER_CVAR3("r_DrawNearShadows", CV_r_DrawNearShadows, 0, VF_NULL,
 	               "Enable shadows for near objects.\n"
 	               "Usage: r_DrawNearShadows [0/1]\n");

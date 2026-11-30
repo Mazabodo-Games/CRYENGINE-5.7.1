@@ -156,6 +156,10 @@ cbuffer CBPerViewGlobal : register(b6)
 	
 	float4x4  CV_ProjMatr;
 	float4x4  CV_ProjMatrUnjittered;
+	// Code Modification - Local Light Material Self Shadows: Keep the HLSL per-view layout synchronized with its C++ counterpart.
+	float4    CV_SelfShadowLocalLightPos0;
+	float4    CV_SelfShadowLocalLightPos1;
+	// End of Code Modification - Local Light Material Self Shadows
 };
 
 cbuffer CBPerPassShadowGen : register(b5)

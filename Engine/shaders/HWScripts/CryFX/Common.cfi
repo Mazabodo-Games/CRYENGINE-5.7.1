@@ -406,6 +406,9 @@ struct MaterialAttribsCommon
 	half   Smoothness;
 	half   ScatteringIndex;
 	half   SelfShadowingSun;
+	// Code Modification - Local Light Material Self Shadows: Direction-correct occlusion for the two selected Light Entities.
+	half2  SelfShadowingLocal;
+	// End of Code Modification - Local Light Material Self Shadows
 	int    LightingModel;
 };
 
@@ -415,6 +418,37 @@ MaterialAttribsCommon MaterialAttribsDefault()
 	return attribs;
 }
 
+// Code Modification - Local Light Material Self Shadows: Material passes receive camera-relative
+// positions, while selected Light Entities are stored in absolute world space. Keeping conversion
+// and matching here guarantees deferred and forward lighting address the same G/B RT channels.
+float3 GetMaterialSelfShadowLightDirection(float3 relativeWorldPos, float4 selectedLightPosRadius)
+{
+	return normalize((selectedLightPosRadius.xyz - GetWorldViewPos()) - relativeWorldPos);
+}
+
+half GetMaterialSelfShadowForLocalLight(float4 shadedLightPosRadius, half2 localSelfShadow)
+{
+	const float positionToleranceSq = 0.000001f;
+	const float radiusTolerance0 = max(CV_SelfShadowLocalLightPos0.w * 0.001f, 0.001f);
+	const float radiusTolerance1 = max(CV_SelfShadowLocalLightPos1.w * 0.001f, 0.001f);
+	const float3 delta0 = shadedLightPosRadius.xyz - CV_SelfShadowLocalLightPos0.xyz;
+	const float3 delta1 = shadedLightPosRadius.xyz - CV_SelfShadowLocalLightPos1.xyz;
+
+	if (CV_SelfShadowLocalLightPos0.w > 0.0f && dot(delta0, delta0) <= positionToleranceSq &&
+	    abs(shadedLightPosRadius.w - CV_SelfShadowLocalLightPos0.w) <= radiusTolerance0)
+	{
+		return localSelfShadow.x;
+	}
+
+	if (CV_SelfShadowLocalLightPos1.w > 0.0f && dot(delta1, delta1) <= positionToleranceSq &&
+	    abs(shadedLightPosRadius.w - CV_SelfShadowLocalLightPos1.w) <= radiusTolerance1)
+	{
+		return localSelfShadow.y;
+	}
+
+	return 0.0h;
+}
+// End of Code Modification - Local Light Material Self Shadows
 half DecodeSunSelfShadowing( half4 bufferA, half4 bufferB, half4 bufferC )
 {
 	half lightingModel = floor(bufferA.w * TWO_BITS_EXTRACTION_FACTOR);
@@ -649,6 +683,15 @@ float ComputeTextureLOD(in float2 uv, in float2 texDim)
 	float lod = log2(max(mag.x, mag.y));
 	return lod;
 }
+
+// Code Modification - DLSS Detail Recovery: Material code that picks its LOD explicitly (POM and relief ray marches,
+// height-derived normals) bypasses the sampler mip bias. Adding the per-view bias keeps those lookups at the same
+// sharpness as the other material textures while DLSS reconstructs at display resolution (0 outside DLSS).
+float ComputeMaterialTextureLOD(in float2 uv, in float2 texDim)
+{
+	return ComputeTextureLOD(uv, texDim) + CV_DLSSParams.x;
+}
+// End of Code Modification - DLSS Detail Recovery
 
 float ComputeTextureLOD(in float2 uv, in float2 texDim, out float2 ddx_uv, out float2 ddy_uv)
 {
