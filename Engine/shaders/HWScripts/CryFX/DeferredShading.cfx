@@ -141,6 +141,9 @@ struct poDecalsMRT
 	half4 Normal    : SV_Target0;	
 	half4 Diffuse   : SV_Target1;
 	half4 Specular  : SV_Target2;
+	// Code Modification - Decal POM Self Shadows: Dedicated self-shadow output.
+	half4 SelfShadowRT : SV_Target3;
+	// End of Code Modification - Decal POM Self Shadows
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -204,6 +207,13 @@ cbuffer CBDeferredDecal : register(b0)
 		float4   mipLevels;
 		float4   generalParams;
 		float4   opacityParams;
+		// Code Modification - Decal POM Self Shadows: POM parameters.
+		// x = PomDisplacement, y = HeightBias, z = SelfShadowStrength, w = PomNormalStrength
+		float4   pomParams;
+		// Code Modification - POM Step Control: x stores the maximum view-dependent step count.
+		float4   pomQualityParams;
+		// End of Code Modification - POM Step Control
+		// End of Code Modification - Decal POM Self Shadows
 	} cbDecal;
 };
 
@@ -227,9 +237,112 @@ Texture2D   Decal_Diffuse      : register(t2);
 Texture2D   Decal_Normal       : register(t3);
 Texture2D   Decal_Smoothness   : register(t4);
 Texture2D   Decal_Opacity      : register(t5);
+// Code Modification - Decal POM Self Shadows: Height map for POM.
+Texture2D   Decal_Height       : register(t6);
+// End of Code Modification - Decal POM Self Shadows
 
 SamplerState  Decal_SamplerTrilinearWrap : register(s0);
 SamplerState  Decal_SamplerDiffuse       : register(s1);
+// Code Modification - Deferred Decal Relief POM: Use the same height-field intersection principles
+// as the terrain POM while retaining the decal projector's texture and coordinate system.
+float3 ParallaxOcclusionMapDecal(float2 baseTC, float lod, float3 viewDirNrm, int numSteps, float displacement, float bias)
+{
+	const float viewZ = max(abs(viewDirNrm.z), 0.08);
+	const float grazingFade = saturate((viewZ - 0.08) / 0.20);
+	const float layerStep = rcp((float)numSteps);
+	const float2 uvStep = viewDirNrm.xy * (displacement * grazingFade) / (viewZ * numSteps);
+
+	float2 rayStartTC = baseTC - (1.0 - bias) * numSteps * uvStep;
+	float2 currentTC = rayStartTC;
+	float previousHeight = Decal_Height.SampleLevel(Decal_SamplerTrilinearWrap, currentTC, lod).r;
+	float currentLayerHeight = 1.0 - layerStep;
+	currentTC += uvStep;
+	float currentHeight = Decal_Height.SampleLevel(Decal_SamplerTrilinearWrap, currentTC, lod).r;
+
+	[loop]
+	for (int i = 0; i < 128; ++i)
+	{
+		if (i >= numSteps || currentHeight >= currentLayerHeight)
+			break;
+
+		previousHeight = currentHeight;
+		currentLayerHeight -= layerStep;
+		currentTC += uvStep;
+		currentHeight = Decal_Height.SampleLevel(Decal_SamplerTrilinearWrap, currentTC, lod).r;
+	}
+
+	float upperLayerHeight = currentLayerHeight + layerStep;
+	float lowerError = currentLayerHeight - currentHeight;
+	float upperError = upperLayerHeight - previousHeight;
+	float2 lowerTC = currentTC;
+	float2 upperTC = currentTC - uvStep;
+
+	// Refine the coarse hit so steep cavity walls remain stable while the camera moves.
+	[unroll]
+	for (int refinement = 0; refinement < 4; ++refinement)
+	{
+		const float errorDenominator = lowerError - upperError;
+		const float interpolation = abs(errorDenominator) > 1e-5
+			? saturate(lowerError / errorDenominator)
+			: 0.5;
+		const float2 candidateTC = lerp(lowerTC, upperTC, interpolation);
+		const float candidateLayerHeight = lerp(currentLayerHeight, upperLayerHeight, interpolation);
+		const float candidateHeight = Decal_Height.SampleLevel(Decal_SamplerTrilinearWrap, candidateTC, lod).r;
+		const float candidateError = candidateLayerHeight - candidateHeight;
+
+		if (candidateError < 0.0)
+		{
+			lowerTC = candidateTC;
+			currentLayerHeight = candidateLayerHeight;
+			lowerError = candidateError;
+		}
+		else
+		{
+			upperTC = candidateTC;
+			upperLayerHeight = candidateLayerHeight;
+			upperError = candidateError;
+		}
+	}
+
+	const float finalDenominator = lowerError - upperError;
+	const float finalInterpolation = abs(finalDenominator) > 1e-5
+		? saturate(lowerError / finalDenominator)
+		: 0.5;
+	return float3(lerp(lowerTC, upperTC, finalInterpolation), lerp(currentLayerHeight, upperLayerHeight, finalInterpolation));
+}
+
+float2 ConvertDecalTextureOffsetToProjection(float2 textureOffset)
+{
+	const float2 transformRow0 = cbDecal.textureRect[0].xy;
+	const float2 transformRow1 = cbDecal.textureRect[1].xy;
+	const float determinant = transformRow0.x * transformRow1.y - transformRow0.y * transformRow1.x;
+
+	if (abs(determinant) <= 1e-6)
+		return 0;
+
+	const float inverseDeterminant = rcp(determinant);
+	return float2(
+		(textureOffset.x * transformRow1.y - textureOffset.y * transformRow0.y) * inverseDeterminant,
+		(transformRow0.x * textureOffset.y - transformRow1.x * textureOffset.x) * inverseDeterminant);
+}
+// End of Code Modification - Deferred Decal Relief POM
+
+// Code Modification - Local Light Material Self Shadows: Deferred decals keep their
+// displaced UV and evaluate the same height ray for the Sun and selected Light Entities.
+half ComputeDecalHeightSelfShadow(float2 uv, float2 lightDelta, float lod, float selfShadowStrength)
+{
+	const float h0 = Decal_Height.SampleLevel(Decal_SamplerTrilinearWrap, uv, lod).r;
+	float hMax = h0;
+	hMax = max(hMax, Decal_Height.SampleLevel(Decal_SamplerTrilinearWrap, uv + 0.125 * lightDelta, lod).r);
+	hMax = max(hMax, Decal_Height.SampleLevel(Decal_SamplerTrilinearWrap, uv + 0.250 * lightDelta, lod).r);
+	hMax = max(hMax, Decal_Height.SampleLevel(Decal_SamplerTrilinearWrap, uv + 0.375 * lightDelta, lod).r);
+	hMax = max(hMax, Decal_Height.SampleLevel(Decal_SamplerTrilinearWrap, uv + 0.500 * lightDelta, lod).r);
+	hMax = max(hMax, Decal_Height.SampleLevel(Decal_SamplerTrilinearWrap, uv + 0.625 * lightDelta, lod).r);
+	hMax = max(hMax, Decal_Height.SampleLevel(Decal_SamplerTrilinearWrap, uv + 0.750 * lightDelta, lod).r);
+	hMax = max(hMax, Decal_Height.SampleLevel(Decal_SamplerTrilinearWrap, uv + 1.000 * lightDelta, lod).r);
+	return saturate((hMax - h0) * selfShadowStrength);
+}
+// End of Code Modification - Local Light Material Self Shadows
 
 #if !ORBIS
 [earlydepthstencil]
@@ -265,8 +378,98 @@ poDecalsMRT DefDecalPassPS(fragInWPOS IN)
 
 	vProjTC.zw = vProjTC.xy;
 	vProjTC.x = dot(float3(vProjTC.xy, 1), cbDecal.textureRect[0].xyz);
+	// Code Modification - Overlay POM: Rotated relief decals need the original projection for both axes.
+#if %_RT_SAMPLE2
+	vProjTC.y = dot(float3(vProjTC.zw, 1), cbDecal.textureRect[1].xyz);
+#else
 	vProjTC.y = dot(float3(vProjTC.xy, 1), cbDecal.textureRect[1].xyz);
+#endif
+	// End of Code Modification - Overlay POM
 
+	// Code Modification - Deferred Decal Relief POM: Resolve a refined height-field hit and
+	// propagate it to every decal texture channel instead of separating opacity from the relief.
+	half fDecalSelfShadow = 0;
+	half2 fDecalLocalSelfShadow = 0;
+	float decalPomLod = 0;
+	float2 decalPomTexelSize = 0;
+	float decalPomReliefScale = 0;
+#if %_RT_SAMPLE2
+	{
+		float pomDisplacement = cbDecal.pomParams.x;
+		float heightBias = cbDecal.pomParams.y;
+		float selfShadowStrength = cbDecal.pomParams.z;
+
+		// Code Modification - Deferred Decal Zero Displacement Fast Path: Zero preserves
+		// projector UVs and makes relief normals and every height self-shadow identically zero.
+		[branch]
+		if (pomDisplacement != 0.0)
+		{
+			// View direction in decal tangent space (XY = decal plane, Z = decal normal)
+			const float3 decalNormal = cbDecal.matDecalTS[2].xyz;
+			const float3 decalTangent = cbDecal.matDecalTS[0].xyz;
+			const float3 decalBitangent = cbDecal.matDecalTS[1].xyz;
+			const float3 viewDir = normalize(vPosition);
+			float2 heightTexRes;
+			Decal_Height.GetDimensions(heightTexRes.x, heightTexRes.y);
+			const float3 pomAspectCorrection = float3(rcp(heightTexRes) * min(heightTexRes.x, heightTexRes.y), 1);
+			float3 viewTS = float3(
+				dot(viewDir, decalTangent),
+				dot(viewDir, decalBitangent),
+				dot(viewDir, decalNormal));
+			viewTS = normalize(viewTS * pomAspectCorrection);
+
+			const float maxPomLod = log2(max(heightTexRes.x, heightTexRes.y));
+			decalPomLod = clamp(ComputeTextureLOD(vProjTC.xy, heightTexRes), 0, maxPomLod);
+			decalPomTexelSize = rcp(heightTexRes) * exp2(decalPomLod);
+			const float pomViewZ = max(abs(viewTS.z), 0.08);
+			decalPomReliefScale = pomDisplacement * saturate((pomViewZ - 0.08) / 0.20);
+			const float2 textureUVBeforePom = vProjTC.xy;
+			const int pomStepCount = GetPomStepCount(viewTS.z, cbDecal.pomQualityParams.x);
+			const float3 pomHit = ParallaxOcclusionMapDecal(
+				textureUVBeforePom, decalPomLod, viewTS, pomStepCount, pomDisplacement, heightBias);
+			const float2 textureOffset = pomHit.xy - textureUVBeforePom;
+			vProjTC.xy = pomHit.xy;
+
+			// Opacity is authored in projector UV space, so invert the diffuse texture transform
+			// before applying the POM offset. This keeps atlas, tiling, and rotation modifiers aligned.
+			vProjTC.zw += ConvertDecalTextureOffsetToProjection(textureOffset);
+
+			// Fade relief that leaves the projector footprint instead of wrapping texture data across
+			// the opposite decal edge.
+			const float edgeDistance = min(min(vProjTC.z, vProjTC.w), min(1.0 - vProjTC.z, 1.0 - vProjTC.w));
+			fAtten *= saturate(edgeDistance * 64.0);
+
+			// Self-shadow: trace from the displaced point toward the Sun and selected local lights.
+			[branch]
+			if (selfShadowStrength > 0)
+			{
+				const float3 sunLightTS = float3(
+					dot(g_PS_SunLightDir.xyz, decalTangent),
+					dot(g_PS_SunLightDir.xyz, decalBitangent),
+					dot(g_PS_SunLightDir.xyz, decalNormal));
+				fDecalSelfShadow = ComputeDecalHeightSelfShadow(vProjTC.xy, sunLightTS.xy * pomDisplacement,
+					decalPomLod, selfShadowStrength);
+
+				if (CV_SelfShadowLocalLightPos0.w > 0.0f)
+				{
+					const float3 localLightDir = GetMaterialSelfShadowLightDirection(vPosition, CV_SelfShadowLocalLightPos0);
+					const float3 localLightTS = float3(dot(localLightDir, decalTangent), dot(localLightDir, decalBitangent), dot(localLightDir, decalNormal));
+					fDecalLocalSelfShadow.x = ComputeDecalHeightSelfShadow(vProjTC.xy, localLightTS.xy * pomDisplacement,
+						decalPomLod, selfShadowStrength);
+				}
+				if (CV_SelfShadowLocalLightPos1.w > 0.0f)
+				{
+					const float3 localLightDir = GetMaterialSelfShadowLightDirection(vPosition, CV_SelfShadowLocalLightPos1);
+					const float3 localLightTS = float3(dot(localLightDir, decalTangent), dot(localLightDir, decalBitangent), dot(localLightDir, decalNormal));
+					fDecalLocalSelfShadow.y = ComputeDecalHeightSelfShadow(vProjTC.xy, localLightTS.xy * pomDisplacement,
+						decalPomLod, selfShadowStrength);
+				}
+			}
+		}
+		// End of Code Modification - Deferred Decal Zero Displacement Fast Path
+	}
+#endif
+	// End of Code Modification - Deferred Decal Relief POM
 	// Manual mip level computation
 	half NdotV = saturate(dot(cbDecal.matDecalTS[2].xyz, -normalize(vPosition)));
 	half4 mipLevels = log2((cbDecal.mipLevels * length(vPosition)) / NdotV);
@@ -285,11 +488,38 @@ poDecalsMRT DefDecalPassPS(fragInWPOS IN)
 	clip(cDiffuse.a - cbDecal.generalParams.w); // alpha grow feature
 #endif
 
-	half3 vNormal = half3(0, 0, 1);
+
+	// Code Modification - Deferred Decal Relief Normal: Convert the displaced height field into
+	// a tangent-space slope so direct lights describe the cavity instead of shading a flat plane.
+	half3 vNormalTS = half3(0, 0, 1);
 #if %_RT_SAMPLE1
-	vNormal = GetNormalMapLod(Decal_Normal, Decal_SamplerTrilinearWrap, float4(vProjTC.xy, 0, mipLevels.y));
-	vNormal = mul(float4(vNormal,0), cbDecal.matDecalTS).xyz;
+	vNormalTS = GetNormalMapLod(Decal_Normal, Decal_SamplerTrilinearWrap, float4(vProjTC.xy, 0, mipLevels.y));
 #endif
+#if %_RT_SAMPLE2
+	// Code Modification - POM Normal Fast Path: This uniform material branch avoids all four
+	// height-gradient samples when height-derived normals are disabled.
+	[branch]
+	if (cbDecal.pomParams.x != 0.0 && cbDecal.pomParams.w > 0.0)
+	{
+		const float heightLeft = Decal_Height.SampleLevel(
+			Decal_SamplerTrilinearWrap, vProjTC.xy - float2(decalPomTexelSize.x, 0), decalPomLod).r;
+		const float heightRight = Decal_Height.SampleLevel(
+			Decal_SamplerTrilinearWrap, vProjTC.xy + float2(decalPomTexelSize.x, 0), decalPomLod).r;
+		const float heightDown = Decal_Height.SampleLevel(
+			Decal_SamplerTrilinearWrap, vProjTC.xy - float2(0, decalPomTexelSize.y), decalPomLod).r;
+		const float heightUp = Decal_Height.SampleLevel(
+			Decal_SamplerTrilinearWrap, vProjTC.xy + float2(0, decalPomTexelSize.y), decalPomLod).r;
+		const float2 heightGradient = float2(
+			(heightRight - heightLeft) / max(2.0 * decalPomTexelSize.x, 1e-5),
+			(heightUp - heightDown) / max(2.0 * decalPomTexelSize.y, 1e-5));
+		const float2 authoredNormalSlope = vNormalTS.xy / max(vNormalTS.z, 0.1h);
+		const float2 reliefSlope = -heightGradient * decalPomReliefScale * cbDecal.pomParams.w;
+		vNormalTS = normalize(half3(authoredNormalSlope + reliefSlope, 1.0));
+	}
+	// End of Code Modification - POM Normal Fast Path
+#endif
+	half3 vNormal = normalize(mul(float4(vNormalTS, 0), cbDecal.matDecalTS).xyz);
+	// End of Code Modification - Deferred Decal Relief Normal
 
 	MaterialAttribsCommon attribs = MaterialAttribsDefault();
 
@@ -303,13 +533,24 @@ poDecalsMRT DefDecalPassPS(fragInWPOS IN)
 	half fAlphaDiffuse = fAlpha * cbDecal.opacityParams.x;
 	half fAlphaNormal = fAlpha * cbDecal.opacityParams.y;
 	half fAlphaSpecular = fAlpha * cbDecal.opacityParams.z;
+	// Code Modification - POM Normal Fast Path: Without an authored normal map, zero strength
+	// preserves the receiving surface normal instead of blending the projector's flat normal.
 #if !%_RT_SAMPLE1
+	#if %_RT_SAMPLE2
+	if (cbDecal.pomParams.w <= 0.0)
+		fAlphaNormal = 0;
+	#else
 	fAlphaNormal = 0;
+	#endif
 #endif
+	// End of Code Modification - POM Normal Fast Path
 
 	EncodeGBuffer(attribs, OUT.Normal, OUT.Diffuse, OUT.Specular);
 	SetGBufferBlending(OUT.Normal, OUT.Diffuse, OUT.Specular, fAlphaNormal, fAlphaDiffuse, fAlphaSpecular);
 
+	// Code Modification - Decal POM Self Shadows: Output self-shadow to dedicated RT.
+	OUT.SelfShadowRT = half4(fDecalSelfShadow, fDecalLocalSelfShadow, fAlpha);
+	// End of Code Modification - Decal POM Self Shadows
 	return OUT;
 }
 
@@ -1085,6 +1326,9 @@ Texture2D<float4> GBufDBG_LDepth             : register(t0);
 Texture2D<float4> GBufDBG_Norms              : register(t1); 
 Texture2D<float4> GBufDBG_Diff               : register(t2); 
 Texture2D<float4> GBufDBG_Spec               : register(t3); 
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+Texture2D<float4> GBufDBG_SelfShadow : register(t4);
+// End of Code Modification - Overlay POM
 SamplerState GBufDBG_Sampler                 : register(s0); //pointClamp
 
 float3 ToSRGB( float3 col )
@@ -1118,7 +1362,9 @@ pixout DebugGBufferPS( vtxOut IN )
 	else if (DebugViewMode.x == 6)  // Translucency
 		OUT.Color.xyz = ToSRGB( attribs.Transmittance );
 	else if (DebugViewMode.x == 7)  // Sun self-shadowing
-		OUT.Color.xyz = 1 - attribs.SelfShadowingSun;
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+		OUT.Color.xyz = 1 - max(attribs.SelfShadowingSun, GetTexture2D(GBufDBG_SelfShadow, GBufDBG_Sampler, IN.baseTC.xy).r);
+// End of Code Modification - Overlay POM
 	else if (DebugViewMode.x == 8)  // SSS
 	{
 		if (attribs.ScatteringIndex > 0)

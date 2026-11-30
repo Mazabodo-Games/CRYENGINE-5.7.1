@@ -122,6 +122,11 @@ struct pixout_gbuffer
 	half4 GBufferB : SV_Target1;
 	half4 GBufferC : SV_Target2;
 	
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+#if %_RT_ALPHABLEND && !%_RT_MOTION_BLUR
+	half4 SelfShadowRT : SV_Target3;
+#endif
+// End of Code Modification - Overlay POM
 #if %_RT_MOTION_BLUR
 	half2 VelocityRT  : SV_Target3;
 #endif

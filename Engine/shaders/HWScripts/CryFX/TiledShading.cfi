@@ -175,7 +175,9 @@ int GetNextForwardLightIndex(const bool bUseLinearLightList, const uint lightCou
 void TiledForwardShading(in ForwardShadingAttribs attribs, inout float3 diffuseAcc, inout float3 specularAcc, SamplerState ssTrilinearClamp, SamplerComparisonState ssComparison,
                          const bool shadowHighQualityFiltering, const bool applyProbes, const bool applyNonProbes, const bool bSkipSpecularProbes = false, const bool bOpaque = false,
                          const float ssdoAmountAmbient = 1.0f, const float ssdoAmountReflection = 1.5f,
-                         const bool bUseLinearLightList = false, const uint linearLightCount = TILED_SHADING_MAX_NUM_LIGHTS)
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+                         const bool bUseLinearLightList = false, const uint linearLightCount = TILED_SHADING_MAX_NUM_LIGHTS, half2 localSelfShadow = 0)
+// End of Code Modification - Overlay POM
 {
 	uint2 numTiles = ceil( CV_ScreenSize.xy / float2(TILED_SHADING_TILE_SIZE_X, TILED_SHADING_TILE_SIZE_Y) );
 	
@@ -308,6 +310,9 @@ void TiledForwardShading(in ForwardShadingAttribs attribs, inout float3 diffuseA
 			
 			float attenuation = GetPhysicalLightAttenuation( length( lightVec ), rcp(posRad.w), Fwd_TiledLightsShadeInfo[lightShadeInfoIdx].attenuationParams.x );
 			lightParams.illuminance *= attenuation;
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+			lightParams.illuminance *= 1 - GetMaterialSelfShadowForLocalLight(posRad, localSelfShadow);
+// End of Code Modification - Overlay POM
 			
 			const float clipVolumeWeight = 1;
 
@@ -451,6 +456,9 @@ Texture2D<float4> AOColorBleedRT : register(t9);
 Texture2D<float4> GiDiffuseRT : register(t10);
 Texture2D<float4> GiSpecularRT : register(t11);
 Texture2D<float3> CausticsRT : register(t12);
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+Texture2D<float4> OverlaySelfShadow : register(t13);
+// End of Code Modification - Overlay POM
 
 Buffer<uint>                           TileLightMask : register(t16);
 StructuredBuffer<STiledLightCullInfo>  TiledLightsCullInfo : register(t16);
@@ -748,6 +756,11 @@ void TiledDeferredShadingCS( uint3 GroupID : SV_GroupID,
 	
 #if %_RT_SAMPLE0
 	MaterialAttribsCommon attribs = DecodeGBuffer( NormalRT[pixelCoord], DiffuseRT[pixelCoord], SpecularRT[pixelCoord] );
+	// Code Modification - Overlay POM: All lights at this pixel share one material mask lookup.
+	half3 materialShadow = 0;
+	[branch] if (CV_TerrainInfo.z > 0.5f)
+		materialShadow = OverlaySelfShadow[pixelCoord].rgb;
+	// End of Code Modification - Overlay POM
 	float3 surfNormal = attribs.NormalWorld;
 	bool surfIsTranslucent = attribs.LightingModel == LIGHTINGMODEL_TRANSMITTANCE;
 	float3 surfTransmittanceColor = attribs.Transmittance;
@@ -1049,6 +1062,15 @@ void TiledDeferredShadingCS( uint3 GroupID : SV_GroupID,
 						shadowTerm = 1 - ShadowMaskRT[sampleCoords];
 					}
 				
+					// Code Modification - Overlay POM: Match each occlusion ray to its incident light.
+					[branch] if (CV_TerrainInfo.z > 0.5f)
+					{
+						if (lightType == LIGHT_TYPE_SUN)
+							shadowTerm *= 1 - materialShadow.x;
+						else if (CV_SelfShadowLocalLightPos0.w > 0)
+							shadowTerm *= 1 - GetMaterialSelfShadowForLocalLight(TiledLightsShadeInfo[lightIndex].posRad, materialShadow.yz);
+					}
+					// End of Code Modification - Overlay POM
 					[branch] if (shadowTerm > 0)
 					{
 						float lightOccl = 1.0 - saturate( dot( lightVec, occlusionData.xyz ) * SSDOParams.x );

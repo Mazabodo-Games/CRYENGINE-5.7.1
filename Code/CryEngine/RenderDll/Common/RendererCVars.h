@@ -163,7 +163,13 @@ public:
 	static int CV_r_MeshPoolForceFreeAfterUpdate;
 	static int CV_r_multigpu;
 
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+	static int CV_r_POMSelfShadows;
+// End of Code Modification - Overlay POM
 	static int CV_r_nodrawnear;
+	// Code Modification - Local Light Material Self Shadows: Controls direction-correct POM/OBM self-shadowing from local Light Entities.
+	static int CV_r_SelfShadowsLocalLights;
+	// End of Code Modification - Local Light Material Self Shadows
 	static int CV_r_DrawNearShadows;
 	static int CV_r_UseZPass;
 	static int CV_r_VegetationSpritesTexRes;

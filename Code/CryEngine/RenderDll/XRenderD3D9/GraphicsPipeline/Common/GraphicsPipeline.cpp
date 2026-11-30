@@ -29,6 +29,10 @@ void CGraphicsPipelineResources::Init()
 	m_pTexSceneNormalsMap = CTexture::GetOrCreateTextureObject(m_graphicsPipeline.MakeUniqueTexIdentifierName("$SceneNormalsMap").c_str(), 0, 0, 1, eTT_2D, nRTFlags, eTF_R8G8B8A8, TO_SCENE_NORMALMAP);
 	m_pTexSceneDiffuse = CTexture::GetOrCreateTextureObject(m_graphicsPipeline.MakeUniqueTexIdentifierName("$SceneDiffuse").c_str(), 0, 0, 1, eTT_2D, nRTFlags, eTF_R8G8B8A8);
 	m_pTexSceneSpecular = CTexture::GetOrCreateTextureObject(m_graphicsPipeline.MakeUniqueTexIdentifierName("$SceneSpecular").c_str(), 0, 0, 1, eTT_2D, nRTFlags, eTF_R8G8B8A8);
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+	if (CRendererCVars::CV_r_POMSelfShadows > 0)
+		m_pTexSceneSelfShadow = CTexture::GetOrCreateTextureObject(m_graphicsPipeline.MakeUniqueTexIdentifierName("$SceneSelfShadow").c_str(), 0, 0, 1, eTT_2D, nRTFlags, eTF_R8G8B8A8);
+// End of Code Modification - Overlay POM
 
 	m_pTexLinearDepth = CTexture::GetOrCreateTextureObject(m_graphicsPipeline.MakeUniqueTexIdentifierName("$ZTarget").c_str(), 0, 0, 1, eTT_2D, FT_DONT_RELEASE | FT_DONT_STREAM | FT_USAGE_RENDERTARGET, eTF_Unknown);
 	m_pTexHDRTarget = CTexture::GetOrCreateTextureObject(m_graphicsPipeline.MakeUniqueTexIdentifierName("$HDRTarget").c_str(), 0, 0, 1, eTT_2D, nRTFlags, eTF_Unknown);
@@ -141,6 +145,10 @@ void CGraphicsPipelineResources::CreateDeferredMaps(int resourceWidth, int resou
 	SD3DPostEffectsUtils::GetOrCreateRenderTarget(m_graphicsPipeline.MakeUniqueTexIdentifierName("$SceneNormalsMap").c_str(), m_pTexSceneNormalsMap, width, height, Clr_Unknown, true, false, eTF_R8G8B8A8, TO_SCENE_NORMALMAP, FT_USAGE_ALLOWREADSRGB);
 	SD3DPostEffectsUtils::GetOrCreateRenderTarget(m_graphicsPipeline.MakeUniqueTexIdentifierName("$SceneDiffuse").c_str(), m_pTexSceneDiffuse, width, height, Clr_Empty, true, false, eTF_R8G8B8A8, -1, FT_USAGE_ALLOWREADSRGB);
 	SD3DPostEffectsUtils::GetOrCreateRenderTarget(m_graphicsPipeline.MakeUniqueTexIdentifierName("$SceneSpecular").c_str(), m_pTexSceneSpecular, width, height, Clr_Empty, true, false, eTF_R8G8B8A8, -1, FT_USAGE_ALLOWREADSRGB);
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+	if (m_pTexSceneSelfShadow)
+		SD3DPostEffectsUtils::GetOrCreateRenderTarget(m_graphicsPipeline.MakeUniqueTexIdentifierName("$SceneSelfShadow").c_str(), m_pTexSceneSelfShadow, width, height, Clr_Transparent, true, false, eTF_R8G8B8A8, -1, 0);
+// End of Code Modification - Overlay POM
 	SD3DPostEffectsUtils::GetOrCreateRenderTarget(m_graphicsPipeline.MakeUniqueTexIdentifierName("$VelocityObjects").c_str(), m_pTexVelocityObjects[0], width, height, Clr_Transparent, true, false, eTF_R16G16F, -1, FT_USAGE_UNORDERED_ACCESS);
 	if (gRenDev->IsStereoEnabled())
 	{
@@ -462,6 +470,9 @@ void CGraphicsPipelineResources::Shutdown()
 	SAFE_RELEASE_FORCE(m_pTexSceneDiffuse);
 	SAFE_RELEASE_FORCE(m_pTexSceneNormalsMap);
 	SAFE_RELEASE_FORCE(m_pTexSceneSpecular);
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+	SAFE_RELEASE_FORCE(m_pTexSceneSelfShadow);
+// End of Code Modification - Overlay POM
 	SAFE_RELEASE_FORCE(m_pTexVelocityObjects[0]);
 	SAFE_RELEASE_FORCE(m_pTexVelocityObjects[1]);
 	SAFE_RELEASE_FORCE(m_pTexShadowMask);
@@ -898,6 +909,73 @@ void CGraphicsPipeline::ExecutePostAA()
 }
 
 //////////////////////////////////////////////////////////////////////////
+// Code Modification - Local Light Material Self Shadows: Select a small, deterministic set before
+// material rendering. The GBuffer still owns the height texture and tangent basis at that point,
+// whereas tiled lighting runs too late to ray-march arbitrary material height maps. Lights whose
+// spheres cross the camera frustum remain eligible even when their origins are behind the camera.
+static void SelectMaterialSelfShadowLocalLights(CRenderView& renderView, const CCamera& camera, Vec4 (&selectedLights)[2])
+{
+	struct SCandidate
+	{
+		float  score = -1.0f;
+		uint32 entityId = uint32(-1);
+		Vec4   posRadius = Vec4(ZERO);
+	};
+
+	selectedLights[0] = Vec4(ZERO);
+	selectedLights[1] = Vec4(ZERO);
+
+	const int maxSelectedLights = clamp_tpl(CRendererCVars::CV_r_SelfShadowsLocalLights, 0, 2);
+	if (maxSelectedLights == 0)
+		return;
+
+	SCandidate best[2];
+	const Vec3 cameraPosition = camera.GetPosition();
+	const auto& deferredLights = renderView.GetLightsArray(eDLT_DeferredLight);
+	for (const SRenderLight& renderLight : deferredLights)
+	{
+		// Area emitters need the rectangle/disk nearest-point direction used by their BRDF.
+		// Keep them out until that emitter geometry is also available in the material pass.
+		if ((renderLight.m_Flags & (DLF_FAKE | DLF_VOLUMETRIC_FOG_ONLY | DLF_AMBIENT | DLF_SUN | DLF_AREA)) != 0 ||
+		    renderLight.m_fRadius <= 0.0f)
+		{
+			continue;
+		}
+
+		const Vec3 lightPosition = renderLight.GetPosition();
+		if (!camera.IsSphereVisible_F(Sphere(lightPosition, renderLight.m_fRadius)))
+			continue;
+
+		const float lightStrength = max(renderLight.m_Color.Max(), 0.0f);
+		if (lightStrength <= 0.0f)
+			continue;
+
+		const float radiusSq = sqr(renderLight.m_fRadius);
+		const float distanceSq = max((lightPosition - cameraPosition).GetLengthSquared(), max(radiusSq * 0.01f, 0.001f));
+		SCandidate candidate;
+		candidate.score = lightStrength * radiusSq / distanceSq;
+		candidate.entityId = renderLight.m_nEntityId;
+		candidate.posRadius = Vec4(lightPosition, renderLight.m_fRadius);
+
+		for (int slot = 0; slot < maxSelectedLights; ++slot)
+		{
+			const bool betterScore = candidate.score > best[slot].score;
+			const bool stableTieBreak = candidate.score == best[slot].score && candidate.entityId < best[slot].entityId;
+			if (!betterScore && !stableTieBreak)
+				continue;
+
+			for (int moveSlot = maxSelectedLights - 1; moveSlot > slot; --moveSlot)
+				best[moveSlot] = best[moveSlot - 1];
+
+			best[slot] = candidate;
+			break;
+		}
+	}
+
+	for (int slot = 0; slot < maxSelectedLights; ++slot)
+		selectedLights[slot] = best[slot].posRadius;
+}
+// End of Code Modification - Local Light Material Self Shadows
 void CGraphicsPipeline::GeneratePerViewConstantBuffer(const SRenderViewInfo* pViewInfo, int viewInfoCount, CConstantBufferPtr pPerViewBuffer, const SRenderViewport* pCustomViewport)
 {
 	CRY_ASSERT(m_pCurrentRenderView);
@@ -958,7 +1036,16 @@ void CGraphicsPipeline::GeneratePerViewConstantBuffer(const SRenderViewInfo* pVi
 		const bool waterPlanar = (viewInfo.flags & (SRenderViewInfo::eFlags_OceanPlanarReflection |
 			SRenderViewInfo::eFlags_WaterVolumePlanarReflection)) != 0;
 		const bool skipTerrainSelfShadows = waterPlanar && CRendererCVars::CV_r_planarreflection_terrain_self_shadows <= 0;
-		cb.CV_TerrainInfo = Vec4(gEnv->p3DEngine->GetTerrainTextureMultiplier(), 0, 0, skipTerrainSelfShadows ? 1.0f : 0.0f);
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+		Vec4 selectedLights[2] = { Vec4(ZERO), Vec4(ZERO) };
+		if (m_pipelineResources.m_pTexSceneSelfShadow)
+			SelectMaterialSelfShadowLocalLights(*m_pCurrentRenderView, *viewInfo.pCamera, selectedLights);
+		cb.CV_SelfShadowLocalLightPos0 = selectedLights[0];
+		cb.CV_SelfShadowLocalLightPos1 = selectedLights[1];
+// End of Code Modification - Overlay POM
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+		cb.CV_TerrainInfo = Vec4(gEnv->p3DEngine->GetTerrainTextureMultiplier(), 0, m_pipelineResources.m_pTexSceneSelfShadow ? 1.0f : 0.0f, skipTerrainSelfShadows ? 1.0f : 0.0f);
+// End of Code Modification - Overlay POM
 		// End of Code Modification - Planar Reflection Terrain Self Shadows
 
 		cb.CV_AnimGenParams = Vec4(animTime * 2.0f, animTime * 0.25f, animTime * 1.0f, animTime * 0.125f);

@@ -81,6 +81,33 @@ half PomDisplacement
 	float UIMax = 0.05;
   float UIStep = 0.001;
 > = 0.025;
+// Code Modification - Terrain POM Relief Normal: Allow terrain layers to derive their
+// lighting normal from the displaced height field with the same control used by Illum.
+half PomNormalStrength
+<
+	register = REG_PM_PARAM_3.w;
+	string UIHelp = "Controls the influence of the height-derived POM normal";
+	string UIName = "POM Normal Strength";
+	string UIWidget = "slider";
+	float UIMin = 0.0;
+	float UIMax = 2.0;
+	float UIStep = 0.01;
+> = 0.0;
+// End of Code Modification - Terrain POM Relief Normal
+
+// Code Modification - Terrain POM Step Control: Use a material-uniform ray-march
+// count so large terrain patches do not expose per-pixel integer step boundaries.
+half PomSteps
+<
+	register = REG_PM_PARAM_8.x;
+	string UIHelp = "Uniform POM ray-march steps used across the terrain layer";
+	string UIName = "POM Steps";
+	string UIWidget = "slider";
+	float UIMin = 4.0;
+	float UIMax = 128.0;
+	float UIStep = 1.0;
+> = 24.0;
+// End of Code Modification - Terrain POM Step Control
 #endif
 
 #if %OFFSET_BUMP_MAPPING || %PARALLAX_OCCLUSION_MAPPING
@@ -344,78 +371,139 @@ vert2fragTerrain TerrainVS(app2vertGeneral IN_common)
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+// Code Modification - Local Light Material Self Shadows: Terrain uses the same POM/OBM
+// height-ray policy for the Sun and both selected Light Entities.
+half ComputeTerrainHeightSelfShadow(float2 uv, float2 lightDelta, int mdQuality, half selfShadowStrength)
+{
+	const float h0 = GetHeightTex(heightTex, float4(uv, 0, 0));
+	float h = h0;
+
+	if (mdQuality == MICRO_DETAIL_QUALITY_SPM || mdQuality == MICRO_DETAIL_QUALITY_POM)
+	{
+		h = max(0, GetHeightTex(heightTex, uv + 1.000 * lightDelta));
+		h = max(h, GetHeightTex(heightTex, uv + 0.875 * lightDelta));
+		h = max(h, GetHeightTex(heightTex, uv + 0.750 * lightDelta));
+		h = max(h, GetHeightTex(heightTex, uv + 0.625 * lightDelta));
+		h = max(h, GetHeightTex(heightTex, uv + 0.500 * lightDelta));
+		h = max(h, GetHeightTex(heightTex, uv + 0.375 * lightDelta));
+		h = max(h, GetHeightTex(heightTex, uv + 0.250 * lightDelta));
+		h = max(h, GetHeightTex(heightTex, uv + 0.125 * lightDelta));
+	}
+	else
+	{
+		h = max(h, GetHeightTex(heightTex, uv + 1.000 * lightDelta));
+		h = max(h, GetHeightTex(heightTex, uv + 0.666 * lightDelta));
+		h = max(h, GetHeightTex(heightTex, uv + 0.333 * lightDelta));
+	}
+
+	return saturate((h - h0) * selfShadowStrength);
+}
+// End of Code Modification - Local Light Material Self Shadows
 void GatherMaterialAttribs(in half3x3 mTangentToWS, in float2 baseTC, in float2 basesectorTC,
                            in float3 worldPos, in float weight, in bool bAllowPomModel, inout MaterialAttribsCommon attribs)
 {
 	attribs = MaterialAttribsDefault();
 	
+	// Code Modification - Terrain POM Relief Normal State: Preserve the weighted displacement
+	// selected by the terrain layer so the later height gradient uses the identical relief scale.
+#if %PARALLAX_OCCLUSION_MAPPING
+	half terrainPomDisplacement = 0;
+#endif
+	// End of Code Modification - Terrain POM Relief Normal State
+
 	// POM
 	{
 		int mdQuality;
 		half mdDisplacement;
+		// Code Modification - Terrain Material Self-Shadow Inputs: Resolve the authored bias
+		// and strength with the active micro-detail mode before any terrain relief work.
 		half mdHeightBias;
 		half mdSelfShadowStrength;
 		GetMicroDetailParams(mdQuality, mdDisplacement, mdHeightBias, mdSelfShadowStrength);
-		
+		// End of Code Modification - Terrain Material Self-Shadow Inputs
+		// Code Modification - Terrain Zero Displacement Fast Path: Preserve the selected
+		// material mode while bypassing its ray setup and height traversal at zero.
+		const bool bHasMicroDisplacement = mdDisplacement != 0.0h;
+
 	#if %PARALLAX_OCCLUSION_MAPPING
-		float2 normalTexRes;
-		normalsTex.GetDimensions(normalTexRes.x, normalTexRes.y);
-		const float3 pomAdjustRayForNonSquareTexres = float3(rcp(normalTexRes.xy) * min(normalTexRes.x, normalTexRes.y), 1);
+		float2 normalTexRes = 1;
+		float3 pomAdjustRayForNonSquareTexres = 1;
+		[branch]
+		if (bHasMicroDisplacement)
+		{
+			normalsTex.GetDimensions(normalTexRes.x, normalTexRes.y);
+			pomAdjustRayForNonSquareTexres = float3(rcp(normalTexRes.xy) * min(normalTexRes.x, normalTexRes.y), 1);
+		}
 	#else
 		const float3 pomAdjustRayForNonSquareTexres = 1;
 	#endif
 
 	#if %PARALLAX_OCCLUSION_MAPPING || %OFFSET_BUMP_MAPPING
-		half3 vViewTS = normalize(mul((float3x3)mTangentToWS, worldPos) * pomAdjustRayForNonSquareTexres);
+		half3 vViewTS = half3(0, 0, 1);
+		[branch]
+		if (bHasMicroDisplacement)
+			vViewTS = normalize(mul((float3x3)mTangentToWS, worldPos) * pomAdjustRayForNonSquareTexres);
 		mdDisplacement *= weight;
 	#endif
 
-		if (mdQuality == MICRO_DETAIL_QUALITY_OBM)
+	#if %PARALLAX_OCCLUSION_MAPPING
+		terrainPomDisplacement = mdDisplacement;
+	#endif
+
+		if (bHasMicroDisplacement && mdQuality == MICRO_DETAIL_QUALITY_OBM)
 		{
 	#if %OFFSET_BUMP_MAPPING
 			baseTC.xy = OffsetMap(baseTC.xy, -vViewTS, 2, mdDisplacement, mdHeightBias, 0, 0);
 	#endif
 		}
-		else if(mdQuality == MICRO_DETAIL_QUALITY_POM)
+		else if(bHasMicroDisplacement && mdQuality == MICRO_DETAIL_QUALITY_POM)
 		{
 	#if %PARALLAX_OCCLUSION_MAPPING
 			const float lod = ComputeTextureLOD(baseTC.xy, normalTexRes.xy);
-			const float3 offsetBest = ParallaxOcclusionMap(baseTC.xy, lod, vViewTS, 15, mdDisplacement, mdHeightBias, 0, 0);
+			// Code Modification - Terrain POM Step Control: Keep the selected integer
+			// count identical for every pixel in this terrain material.
+			const int pomStepCount = CV_TerrainInfo.z > 0.5f ? GetTerrainPomStepCount(PomSteps) : 15;
+			const float3 offsetBest = ParallaxOcclusionMap(baseTC.xy, lod, vViewTS, pomStepCount, mdDisplacement, mdHeightBias, 0, 0);
+			// End of Code Modification - Terrain POM Step Control
 			baseTC.xy = offsetBest.xy;
 	#endif
 		}
 		
-		// Code Modification - Planar Reflection Terrain Self Shadows: Respect the reflected view's height-ray cost policy.
-		[branch]
-		if (CV_TerrainInfo.w < 0.5f && (mdQuality == MICRO_DETAIL_QUALITY_POM || mdQuality == MICRO_DETAIL_QUALITY_OBM))
+		// Self shadowing
+		// Code Modification - Planar Reflection Terrain Self Shadows: The per-view Terrain
+		// constant is declared before this shared material function and is valid in every FXC
+		// permutation. Its w component is set for WaterVolume, Ocean, and Mirror when their
+		// height-ray optimization is disabled; primary and ordinary secondary views keep zero.
+		const bool bAllowTerrainHeightSelfShadows = CV_TerrainInfo.w < 0.5f;
 		// End of Code Modification - Planar Reflection Terrain Self Shadows
+		// Code Modification - Terrain POM Self-Shadow Fast Path: A disabled planar policy or
+		// zero material strength bypasses the Sun and local-light height rays without changing
+		// enabled rendering.
+		[branch]
+		if (bAllowTerrainHeightSelfShadows && bHasMicroDisplacement && mdDisplacement != 0 && mdSelfShadowStrength > 0 &&
+			(mdQuality == MICRO_DETAIL_QUALITY_POM || mdQuality == MICRO_DETAIL_QUALITY_OBM))
 		{
-			const float3 light = normalize(mul((float3x3)mTangentToWS, CV_SunLightDir.xyz) * pomAdjustRayForNonSquareTexres);
-			const float2 lightDelta = float2(light.x, light.y) * mdDisplacement;
+			const float3 sunLightTS = normalize(mul((float3x3)mTangentToWS, CV_SunLightDir.xyz) * pomAdjustRayForNonSquareTexres);
+			attribs.SelfShadowingSun = ComputeTerrainHeightSelfShadow(baseTC.xy, sunLightTS.xy * mdDisplacement,
+				mdQuality, mdSelfShadowStrength);
 
-			const float h0 = GetHeightTex(heightTex, float4(baseTC.xy, 0, 0));
-			float h = h0;
-
-			if (mdQuality == MICRO_DETAIL_QUALITY_SPM || mdQuality == MICRO_DETAIL_QUALITY_POM)
+			if (CV_SelfShadowLocalLightPos0.w > 0.0f)
 			{
-				h = max(0, GetHeightTex(heightTex, baseTC.xy + 1.000 * lightDelta));
-				h = max(h, GetHeightTex(heightTex, baseTC.xy + 0.875 * lightDelta));
-				h = max(h, GetHeightTex(heightTex, baseTC.xy + 0.750 * lightDelta));
-				h = max(h, GetHeightTex(heightTex, baseTC.xy + 0.625 * lightDelta));
-				h = max(h, GetHeightTex(heightTex, baseTC.xy + 0.500 * lightDelta));
-				h = max(h, GetHeightTex(heightTex, baseTC.xy + 0.375 * lightDelta));
-				h = max(h, GetHeightTex(heightTex, baseTC.xy + 0.250 * lightDelta));
-				h = max(h, GetHeightTex(heightTex, baseTC.xy + 0.125 * lightDelta));
+				const float3 localLightDir = GetMaterialSelfShadowLightDirection(worldPos, CV_SelfShadowLocalLightPos0);
+				const float3 localLightTS = normalize(mul((float3x3)mTangentToWS, localLightDir) * pomAdjustRayForNonSquareTexres);
+				attribs.SelfShadowingLocal.x = ComputeTerrainHeightSelfShadow(baseTC.xy, localLightTS.xy * mdDisplacement,
+					mdQuality, mdSelfShadowStrength);
 			}
-			else
+			if (CV_SelfShadowLocalLightPos1.w > 0.0f)
 			{
-				h = max(h, GetHeightTex(heightTex, baseTC.xy + 1.000 * lightDelta));
-				h = max(h, GetHeightTex(heightTex, baseTC.xy + 0.666 * lightDelta));
-				h = max(h, GetHeightTex(heightTex, baseTC.xy + 0.333 * lightDelta));
+				const float3 localLightDir = GetMaterialSelfShadowLightDirection(worldPos, CV_SelfShadowLocalLightPos1);
+				const float3 localLightTS = normalize(mul((float3x3)mTangentToWS, localLightDir) * pomAdjustRayForNonSquareTexres);
+				attribs.SelfShadowingLocal.y = ComputeTerrainHeightSelfShadow(baseTC.xy, localLightTS.xy * mdDisplacement,
+					mdQuality, mdSelfShadowStrength);
 			}
-
-			attribs.SelfShadowingSun = saturate((h - h0) * mdSelfShadowStrength);
 		}
+		// End of Code Modification - Terrain POM Self-Shadow Fast Path
+		// End of Code Modification - Terrain Zero Displacement Fast Path
 	}
 	
 	attribs.Albedo = GetDiffuseTex(diffuseTex, baseTC.xy).rgb;
@@ -466,8 +554,46 @@ void GatherMaterialAttribs(in half3x3 mTangentToWS, in float2 baseTC, in float2 
 	attribs.NormalWorld = normalize(mTangentToWS[2] + 1e-6);
 #if %NORMAL_MAP
 	normalTS = lerp(float3(0, 0, 1), normalTS, NormalMapBumpiness);
+#endif
+	// Code Modification - Terrain POM Relief Normal: Four central-difference samples at the
+	// displaced UV reconstruct the height-field slope. Zero strength keeps a uniform fast path.
+#if %PARALLAX_OCCLUSION_MAPPING
+	[branch]
+	if (CV_TerrainInfo.z > 0.5f && terrainPomDisplacement != 0.0 && PomNormalStrength > 0.0)
+	{
+		float2 pomHeightTexRes;
+		heightTex.GetDimensions(pomHeightTexRes.x, pomHeightTexRes.y);
+		const float maxPomHeightLod = log2(max(pomHeightTexRes.x, pomHeightTexRes.y));
+		const float pomHeightLod = clamp(ComputeTextureLOD(baseTC.xy, pomHeightTexRes), 0, maxPomHeightLod);
+		const float2 pomHeightTexelSize = rcp(pomHeightTexRes) * exp2(pomHeightLod);
+
+		const float heightLeft = GetHeightTexLod(heightTex, float4(
+			baseTC.xy - float2(pomHeightTexelSize.x, 0), 0, pomHeightLod));
+		const float heightRight = GetHeightTexLod(heightTex, float4(
+			baseTC.xy + float2(pomHeightTexelSize.x, 0), 0, pomHeightLod));
+		const float heightDown = GetHeightTexLod(heightTex, float4(
+			baseTC.xy - float2(0, pomHeightTexelSize.y), 0, pomHeightLod));
+		const float heightUp = GetHeightTexLod(heightTex, float4(
+			baseTC.xy + float2(0, pomHeightTexelSize.y), 0, pomHeightLod));
+		const float2 heightGradient = float2(
+			(heightRight - heightLeft) / max(2.0 * pomHeightTexelSize.x, 1e-5),
+			(heightUp - heightDown) / max(2.0 * pomHeightTexelSize.y, 1e-5));
+		const float2 authoredNormalSlope = normalTS.xy / max(normalTS.z, 0.1h);
+		const float2 reliefSlope = -heightGradient * terrainPomDisplacement * PomNormalStrength;
+		normalTS = normalize(half3(authoredNormalSlope + reliefSlope, 1.0));
+		attribs.NormalWorld = normalize(mul(normalTS, mTangentToWS));
+	}
+	#if %NORMAL_MAP
+	else
+	{
+		// Preserve the original authored-normal path without any relief-normal work.
+		attribs.NormalWorld = normalize(mul(normalTS, mTangentToWS));
+	}
+	#endif
+#elif %NORMAL_MAP
 	attribs.NormalWorld = normalize(mul(normalTS, mTangentToWS));
 #endif
+	// End of Code Modification - Terrain POM Relief Normal
 
 	attribs.LightingModel = LIGHTINGMODEL_POM_SS;
 
@@ -584,7 +710,9 @@ pixout TerrainLayerPS(vert2fragTerrain IN)
 #else
 	const bool bSunShadows = false; // recursive forward pass
 #endif
-	Fwd_StandardOpaqueShading(commonAttribs, fwdAttribs, diffuseAcc, specularAcc, bSunShadows);
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+	Fwd_StandardOpaqueShading(commonAttribs, fwdAttribs, diffuseAcc, specularAcc, bSunShadows, CV_TerrainInfo.z * half3(commonAttribs.SelfShadowingSun, commonAttribs.SelfShadowingLocal));
+// End of Code Modification - Overlay POM
 
 	OUT.Color.rgb = diffuseAcc + specularAcc;
 
@@ -688,6 +816,16 @@ pixout_gbuffer TerrainGBufferPS(vert2fragTerrain IN)
 #if %_RT_SAMPLE0
 	EncodeMicroGBuffer(commonAttribs, OUT.GBufferA, IN.WPos.xy);
 #else	
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+#if %_RT_ALPHABLEND && !%_RT_MOTION_BLUR
+	OUT.SelfShadowRT = half4(commonAttribs.SelfShadowingSun, commonAttribs.SelfShadowingLocal, 0);
+	if (CV_TerrainInfo.z > 0.5f)
+	{
+		commonAttribs.LightingModel = LIGHTINGMODEL_STANDARD;
+		commonAttribs.SelfShadowingSun = 0;
+	}
+#endif
+// End of Code Modification - Overlay POM
 	EncodeGBuffer(commonAttribs, OUT.GBufferA, OUT.GBufferB, OUT.GBufferC);
 #endif
 	
@@ -697,6 +835,11 @@ pixout_gbuffer TerrainGBufferPS(vert2fragTerrain IN)
 	OUT.GBufferA.w = alpha;
 #else	
 	SetGBufferBlending(OUT.GBufferA, OUT.GBufferB, OUT.GBufferC, alpha, alpha, alpha);
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+#if !%_RT_MOTION_BLUR
+	OUT.SelfShadowRT.w = alpha;
+#endif
+// End of Code Modification - Overlay POM
 #endif
 #endif
 
