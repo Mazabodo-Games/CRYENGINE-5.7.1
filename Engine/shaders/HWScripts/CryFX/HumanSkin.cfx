@@ -26,6 +26,8 @@ float Script : STANDARDSGLOBAL
 
 struct CustomForwardShadingAttribs
 {
+	// Code Modification - HumanSkin Forward SSS: Preserve the material transmittance for the direct light callback.
+	half3 transmittanceColor;
 };
 
 #include "ShadeLib.cfi"
@@ -136,6 +138,8 @@ vert2FragGeneral SkinVS(app2vertGeneral IN)
 	
 	streamPos vertPassPos = (streamPos)0;
   vs_shared_output( IN, OUT, vertPassPos, false );               
+  // Code Modification - HumanSkin Tangent Frame: Pass the smooth normal across mirrored UV seams.
+  OUT.vBinormal.xyz = normalize(mul((const float3x3)vertPassPos.InstMatrix, vertPassPos.ObjToTangentSpace[2]));
   
   return OUT;
 }
@@ -313,15 +317,25 @@ void Callback_ShadingDirect(in ForwardShadingAttribs attribs, in ForwardLightPar
     }
     else
     {
-        diffuseAcc.x = DiffuseBRDF(attribs.normal, viewVec, light.lightVec, attribs.smoothness, NdotL);
+        // Code Modification - HumanSkin Forward SSS: The area-light LTC path already integrates its emitter shape.
+        diffuseAcc = ThinTranslucencyBRDF(attribs.normal, light.lightVec, attribs.custom.transmittanceColor);
         specularAcc  = SpecularBRDF(attribs.normal, viewVec, light.lightVec, attribs.smoothness, attribs.reflectance) * NdotL;
     }
 	
-	diffuseAcc = diffuseAcc.x * light.illuminance;
+	diffuseAcc *= light.illuminance;
 	specularAcc = specularAcc * light.illuminance;
 }
 
 #include "ForwardShading.cfi"
+
+// Code Modification - HumanSkin Tangent Frame: Reconstruct an orthogonal frame from the interpolated normal.
+half3x3 BuildHumanSkinTangentFrame(float4 tangent, float3 smoothNormal)
+{
+	const float3 n = normalize(smoothNormal);
+	const float3 t = normalize(tangent.xyz - n * dot(n, tangent.xyz));
+	return half3x3(t, cross(n, t) * tangent.w, n);
+}
+// End of Code Modification - HumanSkin Tangent Frame
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -330,12 +344,13 @@ pixout SkinPS(vert2FragGeneral IN)
 {
 	// Gather surface material attributes
 	MaterialAttribsCommon commonAttribs;
-	half3x3 mTangentToWS = half3x3(IN.vTangent.xyz, IN.vBinormal.xyz, cross(IN.vTangent.xyz, IN.vBinormal.xyz) * IN.vTangent.w);
+	half3x3 mTangentToWS = BuildHumanSkinTangentFrame(IN.vTangent, IN.vBinormal.xyz);
 	GatherMaterialAttribs(mTangentToWS, IN.baseTC.xy, commonAttribs);
 	
 	ForwardShadingAttribs fwdAttribs;
 	fwdAttribs.screenUV = IN.screenProj.xy / IN.screenProj.w;
 	fwdAttribs.worldPos = IN.vView.xyz;
+	fwdAttribs.custom.transmittanceColor = commonAttribs.Transmittance;
 	
 	float3 diffuseAcc = 0, specularAcc = 0;
 	Fwd_StandardOpaqueShading(commonAttribs, fwdAttribs, diffuseAcc, specularAcc);
@@ -424,10 +439,10 @@ vert2fragZ_C SkinZPassVS(app2vertGBuffer IN)
 
   // Note: Normalization required for normal diffuse map in world space in case scale used - Do not remove
   float3 worldTangentS = normalize( mul((const float3x3)vertPassPos.InstMatrix, vertPassPos.ObjToTangentSpace[0]) );
-  float3 worldTangentT = normalize( mul((const float3x3)vertPassPos.InstMatrix, vertPassPos.ObjToTangentSpace[1]) );
 
   OUT.vTangent = float4(worldTangentS, vertPassPos.Tangent.w); 
-  OUT.vBinormal.xyz = worldTangentT;
+  // Code Modification - HumanSkin Tangent Frame: Share the same smooth normal in the G-buffer pass.
+  OUT.vBinormal.xyz = normalize(mul((const float3x3)vertPassPos.InstMatrix, vertPassPos.ObjToTangentSpace[2]));
 
 	////////////////////////////////////////////////////////////////////////////////////////////////
   // Output uv coordinates
@@ -466,7 +481,7 @@ pixout_gbuffer SkinZPassPS(vert2fragZ_C IN)
   // Gather material attributes
 	
 	MaterialAttribsCommon attribs = MaterialAttribsDefault();
-	half3x3 mTangentToWS = half3x3(IN.vTangent.xyz, IN.vBinormal.xyz, cross(IN.vTangent.xyz, IN.vBinormal.xyz) * IN.vTangent.w);
+	half3x3 mTangentToWS = BuildHumanSkinTangentFrame(IN.vTangent, IN.vBinormal.xyz);
 	GatherMaterialAttribs(mTangentToWS, IN.baseTC.xy, attribs);
 	
 	// Disable SSS at a certain distance
