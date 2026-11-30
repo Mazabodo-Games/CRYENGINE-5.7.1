@@ -9,6 +9,8 @@
 
 #include "GraphicsPipeline/Fog.h"
 #include "GraphicsPipeline/VolumetricFog.h"
+// Code Modification - Hair Cloud Shadows: Use the cloud volume produced by this forward view's pipeline.
+#include "GraphicsPipeline/VolumetricClouds.h"
 #include "GraphicsPipeline/TiledLightVolumes.h"
 #include "GraphicsPipeline/ClipVolumes.h"
 #include "GraphicsPipeline/TiledShading.h"
@@ -730,6 +732,17 @@ bool CSceneForwardStage::UpdatePerPassResources(bool bOnInit, bool bShadowMask, 
 
 	auto resourceSetsToBuild = GetResourceSetsToBuild();
 
+	// Code Modification - Hair Cloud Shadows: Bind a 3D resource even when cloud shadows are unavailable.
+	CTexture* pHairCloudShadow = nullptr;
+	if (!bOnInit && pRenderView && gcpRendD3D->m_bShadowsEnabled && gcpRendD3D->m_bVolumetricCloudsEnabled)
+	{
+		auto* pClouds = m_graphicsPipeline.GetStage<CVolumetricCloudsStage>();
+		const auto flags = EShaderRenderingFlags(m_graphicsPipeline.GetPipelineDescription().shaderFlags);
+		if (pClouds && pClouds->IsStageActive(flags) && pClouds->m_pTexVolCloudShadow && CTexture::IsTextureExist(pClouds->m_pTexVolCloudShadow))
+			pHairCloudShadow = pClouds->m_pTexVolCloudShadow.get();
+	}
+	// End of Code Modification - Hair Cloud Shadows
+
 #if defined(FEATURE_SVO_GI)
 	// Code Modification - Water Volume Planar SVOGI: Screen-space GI belongs to the main
 	// camera. Keep the reflected view on probes until it has its own GI targets.
@@ -765,6 +778,8 @@ bool CSceneForwardStage::UpdatePerPassResources(bool bOnInit, bool bShadowMask, 
 			CShadowUtils::GetShadowCascadesSamplingInfo(cb->cbShadowSampling, pRenderView);
 
 		FillCloudShadingParams(cb->cbClouds, true);
+		// Code Modification - Hair Cloud Shadows: The spare component indicates a valid volume without changing the cbuffer layout.
+		cb->cbClouds.CloudShadingColorSun.w = pHairCloudShadow ? 1.0f : 0.0f;
 
 		// Code Modification - Planar Reflection Forward Policy: Feed independent ocean/water-volume feature switches to every reflected forward material.
 		cb->cbPlanarReflection.Params = Vec4(0.0f);
@@ -980,6 +995,8 @@ bool CSceneForwardStage::UpdatePerPassResources(bool bOnInit, bool bShadowMask, 
 				resources.SetTexture(29, cascades.pShadowMap[3], EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
 				resources.SetTexture(30, CRendererResources::s_ptexWhite, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
 				resources.SetTexture(31, CRendererResources::s_ptexShadowJitterMap, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
+				// Code Modification - Hair Cloud Shadows: Keep the slot stable across forward pipeline state creation and drawing.
+				resources.SetTexture(57, pHairCloudShadow ? pHairCloudShadow : CRendererResources::s_ptexWhite3D, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
 			}
 
 			{
