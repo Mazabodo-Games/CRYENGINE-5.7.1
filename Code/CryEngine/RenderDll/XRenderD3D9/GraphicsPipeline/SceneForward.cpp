@@ -945,11 +945,11 @@ bool CSceneForwardStage::UpdatePerPassResources(bool bOnInit, bool bShadowMask, 
 			}
 
 #if defined(FEATURE_SVO_GI)
-			// Code Modification - Water Volume Planar SVOGI: Bind the GI textures only for their owning view.
-			const bool bBindGI = bUseForwardSVOGI && (bWaterVolumePlanarView || pGiSpecular);
-			resources.SetTexture(46, bBindGI && pGiDiffuse ? pGiDiffuse : CRendererResources::s_ptexBlack, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
-			resources.SetTexture(47, bBindGI && pGiSpecular ? pGiSpecular : CRendererResources::s_ptexBlack, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
-			// End of Code Modification - Water Volume Planar SVOGI
+			// Code Modification - Eye Lighting: Bind diffuse and specular SVOGI separately
+			// so the eye shader can sample diffuse GI when no specular target is available.
+			resources.SetTexture(46, bUseForwardSVOGI && pGiDiffuse ? pGiDiffuse : CRendererResources::s_ptexBlack, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
+			resources.SetTexture(47, bUseForwardSVOGI && pGiSpecular ? pGiSpecular : CRendererResources::s_ptexBlack, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
+			// End of Code Modification - Eye Lighting
 #endif
 
 			resources.SetTexture(23, pShadowMapStage->m_pTexRT_ShadowPool, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
