@@ -116,6 +116,12 @@ CDeviceObjectFactory::CDeviceObjectFactory()
 	m_pCoreCommandList.reset(new CDeviceCommandList());
 
 	m_objectValidator = CDeviceObjectValidator::CreateForMobile();
+#if CRY_PLATFORM_WINDOWS
+	// Code Modification - DX11 Structured Resources: A desktop resource set can hold the BVH and the lighting field together.
+	// Buffer and texture SRVs share the same binding table, which retains its existing combined limit.
+	m_objectValidator.Limits.PerResourceSet.NumBuffers = 16;
+	// End of Code Modification - DX11 Structured Resources
+#endif
 
 	m_pDX11Device = nullptr;
 	m_pDX11Scheduler = nullptr;

@@ -204,6 +204,10 @@ public:
 	static int CV_r_durango_async_dips;
 	static int CV_r_durango_async_dips_sync;
 	static int CV_r_D3D12SubmissionThread;
+#if (CRY_RENDERER_DIRECT3D >= 120)
+	// Code Modification - DX12 Shadow Draw Recording: Allow shadow draws to use the core command list.
+	static int CV_r_D3D12ShadowDrawJobs;
+#endif
 	static int CV_r_D3D12WaitableSwapChain;
 	static int CV_r_D3D12BatchResourceBarriers;
 	static int CV_r_D3D12EarlyResourceBarriers;

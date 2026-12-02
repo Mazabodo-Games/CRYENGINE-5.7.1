@@ -174,7 +174,15 @@ CDeviceBuffer* CDeviceBuffer::Create(const SBufferLayout& pLayout, const void* p
 		const HRESULT hr = GetDeviceObjectFactory().CreateBuffer(elementCount, elementSize, eFlags & ~bindFlagMask, eFlags & bindFlagMask, &pBuffer, pData);
 		if (FAILED(hr))
 		{
+#if (CRY_RENDERER_DIRECT3D >= 120)
+			// Code Modification - DX12 Buffer Allocation Failure: Log the device reason before unwinding the upload.
+			const HRESULT reason = gcpRendD3D.GetDevice()->GetDeviceRemovedReason();
+			CryLogAlways("DX12 buffer allocation failed (bytes %llu, flags 0x%x, HRESULT 0x%08x, device 0x%08x)",
+				static_cast<unsigned long long>(nSize), unsigned(eFlags), unsigned(hr), unsigned(reason));
+			// End of Code Modification - DX12 Buffer Allocation Failure
+#else
 			assert(0);
+#endif
 			return nullptr;
 		}
 	}

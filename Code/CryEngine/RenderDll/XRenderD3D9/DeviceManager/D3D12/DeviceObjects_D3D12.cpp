@@ -57,6 +57,15 @@ CDeviceObjectFactory::CDeviceObjectFactory()
 	m_pCoreCommandList->m_sharedState.pCommandList = nullptr;
 
 	m_objectValidator = CDeviceObjectValidator::Create();
+#if CRY_PLATFORM_WINDOWS
+	// Code Modification - DX12 Structured Resources: A desktop resource set can hold the BVH and the lighting field together.
+	// The default of 8 buffers per resource set is a console-era guideline, not a D3D12 limit: every buffer is one SRV
+	// descriptor in the set's descriptor table, still bounded by the per-draw SRV and buffer limits checked above. The
+	// reflection shade pass with the Probe field lookup binds 14 buffers (light info, 6 BVH buffers, hit material maps and
+	// 6 field buffers), so with the default its resource layout was rejected and the pass never ran. Same value as DX11.
+	m_objectValidator.Limits.PerResourceSet.NumBuffers = 16;
+	// End of Code Modification - DX12 Structured Resources
+#endif
 
 	m_pDX12Device    = nullptr;
 	m_pDX12Scheduler = nullptr;
@@ -74,6 +83,17 @@ void CDeviceObjectFactory::AssignDevice(D3DDevice* pDevice)
 
 	m_pCoreCommandList->m_sharedState.pCommandList = m_pDX12Scheduler->GetCommandList(CMDQUEUE_GRAPHICS);
 }
+
+// Code Modification - Shutdown Order: The static factory outlives the device. If the core command list keeps its
+// reference until the render DLL is unloaded, ~CDeviceObjectFactory destroys that NCryDX12::CCommandList there, and its
+// CDescriptorBlocks release global descriptor heaps that were destroyed with the device (use after free at exit).
+// Drop the reference while the device still exists.
+void CDeviceObjectFactory::DetachCommandLists()
+{
+	if (m_pCoreCommandList)
+		m_pCoreCommandList->m_sharedState.pCommandList = nullptr;
+}
+// End of Code Modification - Shutdown Order
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 CDeviceGraphicsPSOPtr CDeviceObjectFactory::CreateGraphicsPSOImpl(const CDeviceGraphicsPSODesc& psoDesc) const

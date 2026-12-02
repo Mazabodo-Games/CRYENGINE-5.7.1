@@ -507,11 +507,70 @@ UINT STDMETHODCALLTYPE CCryDX12Device::GetCreationFlags()
 	return 0;
 }
 
+// Code Modification - DX12 Device Removal Diagnostics: Preserve the native HRESULT through the D3D11 facade.
 HRESULT STDMETHODCALLTYPE CCryDX12Device::GetDeviceRemovedReason()
 {
 	DX12_FUNC_LOG
-	return -1;
+	ID3D12Device* const pDevice = GetD3D12Device();
+	const HRESULT reason = pDevice->GetDeviceRemovedReason();
+#if CRY_PLATFORM_WINDOWS && defined(__ID3D12DeviceRemovedExtendedData1_INTERFACE_DEFINED__)
+	if (FAILED(reason) && !m_reportedDeviceRemoval.exchange(true, std::memory_order_relaxed))
+	{
+		CryLogAlways("DX12 device removed: HRESULT 0x%08x", unsigned(reason));
+		ID3D12DeviceRemovedExtendedData1* pDred = nullptr;
+		if (SUCCEEDED(pDevice->QueryInterface(IID_PPV_ARGS(&pDred))))
+		{
+			D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT1 breadcrumbs = {};
+			if (SUCCEEDED(pDred->GetAutoBreadcrumbsOutput1(&breadcrumbs)))
+			{
+				unsigned reported = 0;
+				for (auto* node = breadcrumbs.pHeadAutoBreadcrumbNode; node && reported < 16; node = node->pNext)
+				{
+					if (!node->pLastBreadcrumbValue || !node->pCommandHistory || !node->BreadcrumbCount)
+						continue;
+					const UINT completed = *node->pLastBreadcrumbValue;
+					if (completed >= node->BreadcrumbCount)
+						continue;
+					const wchar_t* context = L"";
+					for (UINT i = 0; node->pBreadcrumbContexts && i < node->BreadcrumbContextsCount; ++i)
+					{
+						const auto& marker = node->pBreadcrumbContexts[i];
+						if (marker.BreadcrumbIndex <= completed && marker.pContextString)
+							context = marker.pContextString;
+					}
+					CryLogAlways("DX12 DRED queue=%p list=%p completed=%u/%u nextOp=%u context=%ls",
+						node->pCommandQueue, node->pCommandList, completed, node->BreadcrumbCount,
+						unsigned(node->pCommandHistory[completed % 65536u]), context);
+					// Code Modification - DX12 Device Removal Diagnostics: The op codes around the stuck one.
+					{
+						string history;
+						for (UINT op = completed > 48 ? completed - 48 : 0; op < min(completed + 4, node->BreadcrumbCount); ++op)
+							history += string().Format(op == completed ? "[%u] " : "%u ", unsigned(node->pCommandHistory[op]));
+						CryLogAlways("DX12 DRED   ops: %s", history.c_str());
+					}
+					// End of Code Modification - DX12 Device Removal Diagnostics
+					// Code Modification - DX12 Device Removal Diagnostics: The pass names just before the stuck op, oldest first.
+					UINT firstContext = 0;
+					for (UINT i = 0; node->pBreadcrumbContexts && i < node->BreadcrumbContextsCount; ++i)
+						if (node->pBreadcrumbContexts[i].BreadcrumbIndex <= completed)
+							firstContext = i + 1;
+					for (UINT i = firstContext > 8 ? firstContext - 8 : 0; i < firstContext; ++i)
+						CryLogAlways("DX12 DRED   op %u: %ls", node->pBreadcrumbContexts[i].BreadcrumbIndex,
+							node->pBreadcrumbContexts[i].pContextString ? node->pBreadcrumbContexts[i].pContextString : L"");
+					// End of Code Modification - DX12 Device Removal Diagnostics
+					++reported;
+				}
+			}
+			D3D12_DRED_PAGE_FAULT_OUTPUT1 fault = {};
+			if (SUCCEEDED(pDred->GetPageFaultAllocationOutput1(&fault)) && fault.PageFaultVA)
+				CryLogAlways("DX12 DRED GPU page fault at 0x%llx", static_cast<unsigned long long>(fault.PageFaultVA));
+			pDred->Release();
+		}
+	}
+#endif
+	return reason;
 }
+// End of Code Modification - DX12 Device Removal Diagnostics
 
 void STDMETHODCALLTYPE CCryDX12Device::GetImmediateContext(
   _Out_ ID3D11DeviceContext** ppImmediateContext)

@@ -237,6 +237,12 @@ void CSwapChainBackedRenderDisplayContext::ReleaseBackBuffers()
 	// resources immediately we have to wait for the GPU to finish using it.
 	GetDeviceObjectFactory().GetCoreCommandList().GetGraphicsInterface()->ClearState(true);
 
+#if (CRY_RENDERER_DIRECT3D >= 120)
+	// Code Modification - DX12 Backbuffer Lifetime: The display wrappers track work separately from the native swap chain.
+	GetDeviceObjectFactory().FlushToGPU(true);
+	// End of Code Modification - DX12 Backbuffer Lifetime
+#endif
+
 	m_pBackBufferPresented = nullptr;
 
 	if (m_pBackBufferProxy)
@@ -318,7 +324,17 @@ void CSwapChainBackedRenderDisplayContext::AllocateBackBuffers()
 #else
 			D3DTexture* pBackBuffer = nullptr;
 			HRESULT hr = m_swapChain.GetSwapChain()->GetBuffer(i, IID_GFX_ARGS(&pBackBuffer));
+			// Code Modification - DX12 Backbuffer Lifetime: Never create views for a failed backbuffer acquisition.
+#if (CRY_RENDERER_DIRECT3D >= 120)
+			if (FAILED(hr) || !pBackBuffer)
+			{
+				CryFatalError("DX12 GetBuffer(%d) failed: HRESULT 0x%08x", i, unsigned(hr));
+				return;
+			}
+#else
 			CRY_VERIFY(SUCCEEDED(hr) && pBackBuffer != nullptr);
+#endif
+			// End of Code Modification - DX12 Backbuffer Lifetime
 #endif
 
 			const auto &layout = m_backBuffersArray[i]->GetLayout();
@@ -472,6 +488,14 @@ void CSwapChainBackedRenderDisplayContext::ChangeOutputIfNecessary(bool isFullsc
 
 void CSwapChainBackedRenderDisplayContext::ChangeDisplayResolution(uint32_t displayWidth, uint32_t displayHeight, const SRenderViewport& vp)
 {
+	// Code Modification - DX12 Swap Chain Resize: Reject a zero or wrapped size (minimized window, failed monitor query)
+	// before the display targets are re-created at that size; the context keeps its current resolution.
+	if (displayWidth == 0 || displayHeight == 0 || displayWidth > 16384 || displayHeight > 16384)
+	{
+		CryLogAlways("Display resolution change to %ux%u ignored (invalid size); keeping %ux%u", displayWidth, displayHeight, m_DisplayWidth, m_DisplayHeight);
+		return;
+	}
+	// End of Code Modification - DX12 Swap Chain Resize
 	SetDisplayResolutionAndRecreateTargets(displayWidth, displayHeight, vp);
 
 	if (m_swapChain.GetSwapChain())

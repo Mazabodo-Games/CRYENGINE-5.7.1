@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include <CryThreading/IThreadManager.h>
 #include <concqueue/concqueue.hpp>
 #include "DX12Base.hpp"
@@ -25,13 +27,9 @@ public:
 	void Init(CCommandListPool* pCommandListPool);
 	void Clear();
 	void Flush(UINT64 lowerBoundFenceValue = ~0ULL);
-	void FlushNextPresent();
-	void SignalStop() { m_bStopRequested = true; }
 
-	// Equates to the number of pending Present() calls
-	int  GetQueuedFramesCount() const { return m_QueuedFramesCounter; }
-
-	void Present(IDXGISwapChain3ToCall* pSwapChain, HRESULT* pPresentResult, UINT SyncInterval, UINT Flags, const DXGI_SWAP_CHAIN_DESC& Desc, UINT bufferIndex);
+	// Code Modification - DX12 Swap Chain Present: Report completion to the chain that submitted this task.
+	void Present(IDXGISwapChain3ToCall* pSwapChain, std::atomic<HRESULT>& presentResult, UINT SyncInterval, UINT Flags, const DXGI_SWAP_CHAIN_DESC& Desc, std::atomic<bool>& presentPending);
 	void ResetCommandList(CCommandList* pCommandList);
 	void ExecuteCommandLists(UINT NumCommandLists, ID3D12CommandList* const* ppCommandLists);
 	void Signal(ID3D12Fence* pFence, const UINT64 Value);
@@ -112,10 +110,13 @@ private:
 	struct SPresentBackbuffer
 	{
 		IDXGISwapChain3ToCall*      pSwapChain;
-		HRESULT*                    pPresentResult;
+		// Code Modification - DX12 Swap Chain Present: The caller also reads the last result during asynchronous submission.
+		std::atomic<HRESULT>*       pPresentResult;
 		UINT                        SyncInterval;
 		UINT                        Flags;
 		const DXGI_SWAP_CHAIN_DESC* Desc;
+		// Code Modification - DX12 Swap Chain Present: The chain waits for this task before destroying its state.
+		std::atomic<bool>*          pPresentPending;
 
 		void                        Process(const STaskArgs& args);
 	};
@@ -152,6 +153,8 @@ private:
 	{
 		if (!IsSynchronous())
 		{
+			// Code Modification - DX12 Submission Drain: Count the task before publishing it to the worker.
+			m_pendingTasks.fetch_add(1, std::memory_order_relaxed);
 			m_TaskQueue.enqueue(task);
 			m_TaskEvent.Release();
 		}
@@ -166,8 +169,10 @@ private:
 	void ThreadEntry() override;
 
 	volatile int                            m_QueuedFramesCounter;
-	volatile bool                           m_bStopRequested;
-	volatile bool                           m_bSleeping;
+	// Code Modification - DX12 Submission Drain: Idle means that every submitted CPU task has finished.
+	std::atomic<bool>                       m_stopRequested{ false };
+	std::atomic<unsigned int>               m_pendingTasks{ 0 };
+	// End of Code Modification - DX12 Submission Drain
 
 	CCommandListPool*                       m_pCmdListPool;
 	ConcQueue<UnboundMPSC, SSubmissionTask> m_TaskQueue;

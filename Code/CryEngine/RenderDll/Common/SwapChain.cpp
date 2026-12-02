@@ -313,7 +313,22 @@ void CSwapChain::ResizeSwapChain(uint32_t buffers, uint32_t width, uint32_t heig
 	// Flip model swapchains (DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL and DXGI_SWAP_EFFECT_FLIP_DISCARD) are required to do so.
 	{
 		HRESULT hr = m_pSwapChain->ResizeBuffers(scDesc.BufferCount, scDesc.BufferDesc.Width, scDesc.BufferDesc.Height, DXGI_FORMAT_UNKNOWN, scDesc.Flags);
+		// Code Modification - DX12 Backbuffer Lifetime: The old buffers were released before resizing.
+#if (CRY_RENDERER_DIRECT3D >= 120)
+		if (FAILED(hr))
+		{
+			const HRESULT deviceReason = gcpRendD3D->GetDevice()->GetDeviceRemovedReason();
+			// Code Modification - DX12 Resize Diagnostics: Preserve the status in the renderer log before the editor exits.
+			CryLogAlways("DX12 swap chain resize to %ux%u failed: HRESULT 0x%08x, device 0x%08x",
+				scDesc.BufferDesc.Width, scDesc.BufferDesc.Height, unsigned(hr), unsigned(deviceReason));
+			CryFatalError("DX12 swap chain resize to %ux%u failed: HRESULT 0x%08x, device 0x%08x",
+				scDesc.BufferDesc.Width, scDesc.BufferDesc.Height, unsigned(hr), unsigned(deviceReason));
+			return;
+		}
+#else
 		CRY_VERIFY(SUCCEEDED(hr));
+#endif
+		// End of Code Modification - DX12 Backbuffer Lifetime
 
 #if (CRY_RENDERER_DIRECT3D >= 120)
 		if (scDesc.Flags & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT)

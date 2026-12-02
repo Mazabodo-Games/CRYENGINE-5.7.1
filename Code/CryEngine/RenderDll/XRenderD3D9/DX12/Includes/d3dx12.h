@@ -2082,18 +2082,27 @@ inline UINT64 UpdateSubresources(
 	// TODO: For buffers we can skew the buffer-size to be aligned, for multi-dimensional textures this is not possible
 	// RequiredSize = (RequiredSize + (16ULL - 1ULL)) & ~(16ULL - 1ULL);
 
-	BYTE* pData;
+	BYTE* pData = nullptr;
 	const D3D12_RANGE NoRead = { 0U, 0U };
 	const D3D12_RANGE FullWrite = { 0U, SIZE_T(RequiredSize) };
 
-	pIntermediate->Map(0, &NoRead, reinterpret_cast<void**>(&pData));
+	// Code Modification - DX12 Texture Upload: Device removal can invalidate the intermediate mapping.
+	if (FAILED(pIntermediate->Map(0, &NoRead, reinterpret_cast<void**>(&pData))))
+		return 0;
+
+	if (!pData)
+	{
+		pIntermediate->Unmap(0, &NoRead);
+		return 0;
+	}
+	// End of Code Modification - DX12 Texture Upload
 
 	if (DestinationDesc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER)
 	{
 		// 64bit overflow on 32bit platform check
 		assert(pRowSizesInBytes[0] <= (SIZE_T)-1);
 		// Alignment check
-		assert(!(RequiredSize & (16ULL - 1ULL)));
+		assert(pDstBox || !(RequiredSize & (16ULL - 1ULL))); // Code Modification - DX12 Buffer Upload: Partial writes can contain a single word.
 
 		memcpy(pData + pLayouts[0].Offset, pSrcData[0].pData, SIZE_T(pRowSizesInBytes[0]));
 	}
@@ -2113,9 +2122,9 @@ inline UINT64 UpdateSubresources(
 
 	if (DestinationDesc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER)
 	{
-		CD3DX12_BOX SrcBox(UINT(pLayouts[0].Offset), UINT(pLayouts[0].Offset + pLayouts[0].Footprint.Width));
-
-		pCmdList->CopyBufferRegion(pDestinationResource, 0, pIntermediate, pLayouts[0].Offset, pLayouts[0].Footprint.Width);
+		// Code Modification - DX12 Buffer Upload: The upload footprint is relative to the start of the supplied CPU data.
+		pCmdList->CopyBufferRegion(pDestinationResource, pDstBox ? pDstBox->left : 0, pIntermediate, pLayouts[0].Offset, pLayouts[0].Footprint.Width);
+		// End of Code Modification - DX12 Buffer Upload
 	}
 	else if (pDstBox)
 	{
@@ -2148,6 +2157,25 @@ inline UINT64 UpdateSubresources(
 }
 
 //------------------------------------------------------------------------------------------------
+// Code Modification - DX12 Partial Texture Upload: Size and populate the staging buffer from the same footprint.
+inline UINT D3D12DescribeUploadRegion(D3D12_RESOURCE_DESC& desc, UINT subresource, const D3D12_BOX* box)
+{
+	if (!box)
+		return subresource;
+
+	assert(desc.MipLevels != 0 && desc.DepthOrArraySize != 0);
+	assert(box->right > box->left && box->bottom > box->top && box->back > box->front);
+	const UINT arraySize = desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D ? 1 : desc.DepthOrArraySize;
+	const UINT plane = subresource / (desc.MipLevels * arraySize);
+
+	desc.Width = box->right - box->left;
+	desc.Height = box->bottom - box->top;
+	desc.DepthOrArraySize = desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D ? UINT16(box->back - box->front) : 1;
+	desc.MipLevels = 1;
+	return plane;
+}
+// End of Code Modification - DX12 Partial Texture Upload
+
 // Heap-allocating UpdateSubresources implementation
 inline UINT64 UpdateSubresources(
   _In_ ID3D12Device* pDevice,
@@ -2177,18 +2205,8 @@ inline UINT64 UpdateSubresources(
 	UINT* pNumRows = reinterpret_cast<UINT*>(pRowSizesInBytes + NumSubresources);
 
 	D3D12_RESOURCE_DESC Desc = pDestinationResource->GetDesc();
-	UINT FirstSubresourceBox = FirstSubresource;
-	if (pDstBox)
-	{
-		// If the size is specified manually we can't specify the sub-resource to calculate footprint
-		Desc.Width = pDstBox->right - pDstBox->left;
-		Desc.Height = pDstBox->bottom - pDstBox->top;
-		Desc.DepthOrArraySize = pDstBox->back - pDstBox->front;
-
-		assert((Desc.Width != 0) && (Desc.Height != 0) && (Desc.DepthOrArraySize != 0) && "Box-dimensions are 0 on at least one axis!");
-
-		FirstSubresourceBox = 0;
-	}
+	// Code Modification - DX12 Partial Texture Upload: Keep the original index for the destination copy.
+	const UINT FirstSubresourceBox = D3D12DescribeUploadRegion(Desc, FirstSubresource, pDstBox);
 	pDevice->GetCopyableFootprints(&Desc, FirstSubresourceBox, NumSubresources, IntermediateOffset, pLayouts, pNumRows, pRowSizesInBytes, &RequiredSize);
 
 	UINT64 Result = UpdateSubresources(pCmdList, pDestinationResource, pIntermediate, FirstSubresource, NumSubresources, RequiredSize, pLayouts, pNumRows, pRowSizesInBytes, pSrcData, pDstBox);
@@ -2217,18 +2235,8 @@ inline UINT64 UpdateSubresources(
 	UINT NumRows[MaxSubresources];
 
 	D3D12_RESOURCE_DESC Desc = pDestinationResource->GetDesc();
-	UINT FirstSubresourceBox = FirstSubresource;
-	if (pDstBox)
-	{
-		// If the size is specified manually we can't specify the sub-resource to calculate footprint
-		Desc.Width = pDstBox->right - pDstBox->left;
-		Desc.Height = pDstBox->bottom - pDstBox->top;
-		Desc.DepthOrArraySize = pDstBox->back - pDstBox->front;
-
-		assert((Desc.Width != 0) && (Desc.Height != 0) && (Desc.DepthOrArraySize != 0) && "Box-dimensions are 0 on at least one axis!");
-
-		FirstSubresourceBox = 0;
-	}
+	// Code Modification - DX12 Partial Texture Upload: Keep the original index for the destination copy.
+	const UINT FirstSubresourceBox = D3D12DescribeUploadRegion(Desc, FirstSubresource, pDstBox);
 	pDevice->GetCopyableFootprints(&Desc, FirstSubresourceBox, NumSubresources, IntermediateOffset, Layouts, NumRows, RowSizesInBytes, &RequiredSize);
 
 	return UpdateSubresources(pCmdList, pDestinationResource, pIntermediate, FirstSubresource, NumSubresources, RequiredSize, Layouts, NumRows, RowSizesInBytes, pSrcData, pDstBox);

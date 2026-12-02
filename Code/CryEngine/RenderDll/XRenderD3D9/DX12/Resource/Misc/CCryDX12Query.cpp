@@ -28,7 +28,18 @@ CCryDX12Query* CCryDX12Query::Create(ID3D12Device* pDevice, const D3D11_QUERY_DE
 		}
 		break;
 
+	// Code Modification - DX12 Timestamp Queries: the disjoint query carries the fence of its End, like an event query.
 	case D3D11_QUERY_TIMESTAMP_DISJOINT:
+		{
+			auto pResult = DX12_NEW_RAW(CCryDX12EventQuery(pDesc));
+			if (!pResult->Init(pDevice))
+				SAFE_RELEASE(pResult);
+
+			return pResult;
+		}
+		break;
+	// End of Code Modification - DX12 Timestamp Queries
+
 	default:
 		return DX12_NEW_RAW(CCryDX12Query(pDesc));
 	}

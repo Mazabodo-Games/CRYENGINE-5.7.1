@@ -2964,16 +2964,17 @@ bool CSystem::Initialize(SSystemInitParams& startupParams)
 		InitStreamEngine();
 		InlineInitializationProcessing("CSystem::Init StreamEngine");
 
-		{
-			if (m_pCmdLine->FindArg(eCLAT_Pre, STR_DX11_RENDERER))
-				m_env.pConsole->LoadConfigVar("r_Driver", STR_DX11_RENDERER);
-			else if (m_pCmdLine->FindArg(eCLAT_Pre, STR_DX12_RENDERER))
-				m_env.pConsole->LoadConfigVar("r_Driver", STR_DX12_RENDERER);
-			else if (m_pCmdLine->FindArg(eCLAT_Pre, STR_VK_RENDERER))
-				m_env.pConsole->LoadConfigVar("r_Driver", STR_VK_RENDERER);
-			else if (m_pCmdLine->FindArg(eCLAT_Pre, STR_GNM_RENDERER))
-				m_env.pConsole->LoadConfigVar("r_Driver", STR_GNM_RENDERER);
-		}
+		// Code Modification - Renderer Startup: Explicit launch arguments take precedence over system.cfg.
+		// LoadConfigVar would reject this change outside the initial configuration phase.
+		if (m_pCmdLine->FindArg(eCLAT_Pre, STR_DX11_RENDERER))
+			m_rDriver->Set(STR_DX11_RENDERER);
+		else if (m_pCmdLine->FindArg(eCLAT_Pre, STR_DX12_RENDERER))
+			m_rDriver->Set(STR_DX12_RENDERER);
+		else if (m_pCmdLine->FindArg(eCLAT_Pre, STR_VK_RENDERER))
+			m_rDriver->Set(STR_VK_RENDERER);
+		else if (m_pCmdLine->FindArg(eCLAT_Pre, STR_GNM_RENDERER))
+			m_rDriver->Set(STR_GNM_RENDERER);
+		// End of Code Modification - Renderer Startup
 
 		CryLogAlways("BuildTime: " __DATE__ " " __TIME__);
 

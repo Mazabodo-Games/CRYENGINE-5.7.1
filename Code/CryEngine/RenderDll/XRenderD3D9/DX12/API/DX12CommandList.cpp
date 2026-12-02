@@ -1099,14 +1099,16 @@ void CCommandList::UpdateSubresourceRegion(CResource& rResource, UINT subResourc
 
 	// Determine temporary upload buffer size (mostly only pow2-alignment of textures)
 	UINT64 uploadBufferSize;
-	D3D12_RESOURCE_DESC uploadDesc = desc;
+	// Code Modification - DX12 Partial Texture Upload: Match the footprint used to fill the buffer.
+	D3D12_RESOURCE_DESC uploadDesc = box ? res12->GetDesc() : desc;
+	const UINT footprintSubresource = D3D12DescribeUploadRegion(uploadDesc, subResource, box);
+	GetDevice()->GetD3D12Device()->GetCopyableFootprints(&uploadDesc, footprintSubresource, 1, 0, nullptr, nullptr, nullptr, &uploadBufferSize);
+	// End of Code Modification - DX12 Partial Texture Upload
 
-	uploadDesc.Width = box ? box->right - box->left : uploadDesc.Width;
-	uploadDesc.Height = box ? box->bottom - box->top : uploadDesc.Height;
-
-	GetDevice()->GetD3D12Device()->GetCopyableFootprints(&uploadDesc, subResource, 1, 0, nullptr, nullptr, nullptr, &uploadBufferSize);
-
-	DX12_ASSERT((desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER) || (box == nullptr), "Box used for buffer update, that's not supported!");
+	// Code Modification - DX12 Buffer Upload: Permit valid byte ranges on the direct-queue upload path too.
+	DX12_ASSERT(desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER || !box ||
+	            (box->left < box->right && box->right <= desc.Width && !box->top && box->bottom == 1 && !box->front && box->back == 1), "Invalid buffer upload range");
+	// End of Code Modification - DX12 Buffer Upload
 	DX12_ASSERT((desc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER) || (slicePitch != 0), "Slice-pitch is missing for UpdateSubresourceRegion(), this is a required parameter!");
 	ID3D12Resource* uploadBuffer;
 
@@ -1181,7 +1183,9 @@ void CCommandList::UpdateSubresources(CResource& rResource, D3D12_RESOURCE_STATE
 	::UpdateSubresources(GetDevice()->GetD3D12Device(), m_pCmdList, res12, uploadBuffer, 0, 0, subResources, subResourceData, nullptr);
 	m_nCommands += CLCOUNT_COPY;
 
-	BeginResourceStateTransition(rResource, eAnnouncedState);
+	// Code Modification - DX12 Deferred Upload: First use can occur after the upload list is submitted.
+	SetResourceState(rResource, eAnnouncedState);
+	// End of Code Modification - DX12 Deferred Upload
 
 	SetResourceFenceValue(rResource, CMDTYPE_WRITE);
 

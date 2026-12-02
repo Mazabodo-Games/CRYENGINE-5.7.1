@@ -5,6 +5,11 @@
 #include "DX12CommandList.hpp"
 #include "DX12CommandScheduler.hpp"
 #include "DX12Resource.hpp"
+// Code Modification - DX12 Device Removal Diagnostics: Read the opt-in before device creation.
+#include <CrySystem/ICmdLine.h>
+// Code Modification - DLSS Reflex and Frame Generation
+#include <GraphicsPipeline/DLSS/StreamlineDLSS.h>
+// End of Code Modification - DLSS Reflex and Frame Generation
 
 #define DX12_GLOBALHEAP_RESOURCES (1 << D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV)
 #define DX12_GLOBALHEAP_SAMPLERS  (1 << D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER)
@@ -15,12 +20,60 @@
 	#include "Redirections/D3D12Device.inl"
 #endif
 
+// Code Modification - DX12 Device Removal Diagnostics: With -dx12dred the profile labels also go into the command lists
+// as plain events, so a hang report can name the pass; without it nothing extra is recorded.
+bool g_bDX12BreadcrumbLabels = false;
+// End of Code Modification - DX12 Device Removal Diagnostics
+
+// Code Modification - DX12 GPU Validation: The debug layer's errors go to the log, so a run without a debugger
+// attached still reports them. Only registered when the debug layer is on.
+#if CRY_PLATFORM_WINDOWS && defined(__ID3D12InfoQueue1_INTERFACE_DEFINED__)
+static void __stdcall LogDebugLayerMessage(D3D12_MESSAGE_CATEGORY category, D3D12_MESSAGE_SEVERITY severity, D3D12_MESSAGE_ID id, LPCSTR description, void*)
+{
+	if (severity > D3D12_MESSAGE_SEVERITY_WARNING)
+		return;
+	// Repeats of one message would flood the log every frame.
+	static std::atomic<int> s_logged(0);
+	static std::set<int> s_seenIds;
+	static CryCriticalSectionNonRecursive s_lock;
+	{
+		CryAutoLock<CryCriticalSectionNonRecursive> lock(s_lock);
+		if (!s_seenIds.insert(int(id)).second || s_logged.fetch_add(1) >= 200)
+			return;
+	}
+	CryLogAlways("DX12 debug layer %s %d: %s", severity == D3D12_MESSAGE_SEVERITY_WARNING ? "warning" : "error", int(id), description ? description : "");
+}
+#endif
+// End of Code Modification - DX12 GPU Validation
+
 namespace NCryDX12 {
 
 //---------------------------------------------------------------------------------------------------------------------
 CDevice* CDevice::Create(CCryDX12GIAdapter* pAdapter, D3D_FEATURE_LEVEL* pFeatureLevel)
 {
 	ID3D12Device* pDevice12 = NULL;
+
+	// Code Modification - DX12 Device Removal Diagnostics: Breadcrumbs add GPU work, so capture only on request.
+#if CRY_PLATFORM_WINDOWS && defined(__ID3D12DeviceRemovedExtendedDataSettings1_INTERFACE_DEFINED__)
+	if (gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Pre, "dx12dred"))
+	{
+		ID3D12DeviceRemovedExtendedDataSettings1* pSettings = nullptr;
+		if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&pSettings))))
+		{
+			pSettings->SetAutoBreadcrumbsEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+			pSettings->SetPageFaultEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+			pSettings->SetBreadcrumbContextEnablement(D3D12_DRED_ENABLEMENT_FORCED_ON);
+			pSettings->Release();
+			// Code Modification - DX12 Device Removal Diagnostics: Name the passes in the breadcrumbs.
+			g_bDX12BreadcrumbLabels = true;
+			// End of Code Modification - DX12 Device Removal Diagnostics
+			CryLogAlways("DX12 DRED enabled for this session");
+		}
+		else
+			CryLogAlways("DX12 DRED settings are unavailable");
+	}
+#endif
+	// End of Code Modification - DX12 Device Removal Diagnostics
 
 #if USE_DXC
 	// Enable shader model 6.x
@@ -38,7 +91,13 @@ CDevice* CDevice::Create(CCryDX12GIAdapter* pAdapter, D3D_FEATURE_LEVEL* pFeatur
 	CRenderer::ShaderTargetFlag = (CRenderer::ShaderTargetFlag & ~SF_D3D12) | SF_D3D11;
 #endif
 
-	if (CRenderer::CV_r_EnableDebugLayer)
+	// Code Modification - DX12 GPU Validation: The device needs this option before the console becomes available.
+	int debugLayer = CRenderer::CV_r_EnableDebugLayer;
+#if CRY_PLATFORM_WINDOWS
+	if (gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Pre, "dx12gbv"))
+		debugLayer = 2;
+#endif
+	if (debugLayer)
 	{
 		ID3D12Debug* debugInterface = nullptr;
 		if (SUCCEEDED(D3D12GetDebugInterface(IID_GFX_ARGS(&debugInterface))))
@@ -46,7 +105,7 @@ CDevice* CDevice::Create(CCryDX12GIAdapter* pAdapter, D3D_FEATURE_LEVEL* pFeatur
 			debugInterface->EnableDebugLayer();
 
 #ifndef CRY_PLATFORM_CONSOLE
-			if (CRenderer::CV_r_EnableDebugLayer == 2)
+			if (debugLayer == 2)
 			{
 				// Enable DX12 GBV as well
 				ID3D12Debug1* spDebugController1;
@@ -54,11 +113,14 @@ CDevice* CDevice::Create(CCryDX12GIAdapter* pAdapter, D3D_FEATURE_LEVEL* pFeatur
 				{
 					spDebugController1->SetEnableGPUBasedValidation(true);
 					spDebugController1->Release();
+					CryLogAlways("DX12 GPU-based validation enabled for this session");
 				}
 			}
 #endif
+			debugInterface->Release();
 		}
 	}
+	// End of Code Modification - DX12 GPU Validation
 
 	IGfxUnknown* pDXGIAdapter = pAdapter ? pAdapter->GetDXGIAdapter() : nullptr;
 
@@ -90,6 +152,22 @@ CDevice* CDevice::Create(CCryDX12GIAdapter* pAdapter, D3D_FEATURE_LEVEL* pFeatur
 		DX12_ERROR("Failed to create D3D12 Device!");
 		return NULL;
 	}
+
+	// Code Modification - DX12 GPU Validation: Route the debug layer's messages to the log.
+#if CRY_PLATFORM_WINDOWS && defined(__ID3D12InfoQueue1_INTERFACE_DEFINED__)
+	if (debugLayer)
+	{
+		ID3D12InfoQueue1* pInfoQueue = nullptr;
+		if (SUCCEEDED(pDevice12->QueryInterface(IID_PPV_ARGS(&pInfoQueue))))
+		{
+			DWORD cookie = 0;
+			if (SUCCEEDED(pInfoQueue->RegisterMessageCallback(LogDebugLayerMessage, D3D12_MESSAGE_CALLBACK_FLAG_NONE, nullptr, &cookie)))
+				CryLogAlways("DX12 debug layer messages go to the log");
+			pInfoQueue->Release();
+		}
+	}
+#endif
+	// End of Code Modification - DX12 GPU Validation
 
 	UINT nodeMask = 0;
 	UINT nodeCount = 1;
@@ -125,6 +203,10 @@ CDevice* CDevice::Create(CCryDX12GIAdapter* pAdapter, D3D_FEATURE_LEVEL* pFeatur
 		*pFeatureLevel = level;
 	}
 
+	// Code Modification - DLSS Reflex and Frame Generation: Hand the device to Streamline before the command queues are
+	// created in the CDevice constructor (needed only when DLSS-G is loaded; no-op otherwise).
+	CStreamlineDLSS::Get().OnNativeD3D12DeviceCreated(pDevice12);
+	// End of Code Modification - DLSS Reflex and Frame Generation
 	CDevice* result = new CDevice(pDevice12, level, nodeCount, nodeMask);
 
 	pDevice12->Release();
@@ -326,7 +408,6 @@ CDevice::CDevice(ID3D12Device* d3d12Device, D3D_FEATURE_LEVEL featureLevel, UINT
 		}
 	}
 
-	m_TimestampMemory = nullptr;
 	m_OcclusionMemory = nullptr;
 
 	// Caches ------------------------------------------------------------------------------------
@@ -399,6 +480,12 @@ CDevice::CDevice(ID3D12Device* d3d12Device, D3D_FEATURE_LEVEL featureLevel, UINT
 			};
 
 			m_GlobalDescriptorHeaps[eType].Init(desc);
+			// Code Modification - DX12 Shutdown Double Free: The global heaps are members of the device (stored by value), but every
+			// command list holds a ref-counted CDescriptorBlock on them. Without an owner reference, the last command list released
+			// in ~CCommandListPool drops the count to 0 and CRefCounted::Release() calls delete on a vector element: the
+			// 0xC0000374 heap corruption on every DX12 exit. Same idea as m_ResourceDescriptorScratchSpace above.
+			m_GlobalDescriptorHeaps[eType].AddRef();
+			// End of Code Modification - DX12 Shutdown Double Free
 		}
 	}
 
@@ -412,8 +499,6 @@ CDevice::~CDevice()
 
 	D3D12_RANGE sNoWrite = { 0, 0 };
 
-	if (m_TimestampMemory)
-		m_TimestampDownloadBuffer->Unmap(0, &sNoWrite);
 	if (m_OcclusionMemory)
 		m_OcclusionDownloadBuffer->Unmap(0, &sNoWrite);
 
@@ -569,31 +654,27 @@ void CDevice::InsertTimestamp(NCryDX12::CCommandList* pCmdList, UINT index)
 
 void CDevice::IssueTimestampResolve(NCryDX12::CCommandList* pCmdList, UINT firstIndex, UINT numIndices)
 {
-	if (m_TimestampMemory)
-	{
-		// Resources on D3D12_HEAP_TYPE_READBACK heaps do not support persistent map.
-		const D3D12_RANGE sNoWrite = { 0, 0 };
-		m_TimestampDownloadBuffer->Unmap(0, &sNoWrite);
-		m_TimestampMemory = nullptr;
-	}
-
+	// Code Modification - DX12 Timestamp Readback: The CPU consumer owns its mapping.
 	pCmdList->ResolveQueryData(m_TimestampHeap, D3D12_QUERY_TYPE_TIMESTAMP, firstIndex, numIndices, m_TimestampDownloadBuffer, firstIndex * sizeof(UINT64));
 }
 
-void CDevice::QueryTimestamps(UINT firstIndex, UINT numIndices, void* mem)
+// Code Modification - DX12 Timestamp Readback: Keep the mapping alive through the copy of a fenced group.
+bool CDevice::QueryTimestamps(UINT firstIndex, UINT numIndices, void* mem)
 {
-	if (!m_TimestampMemory)
-	{
-		// Resources on D3D12_HEAP_TYPE_READBACK heaps do not support persistent map.
-		const D3D12_RANGE sPartRead = { firstIndex * sizeof(UINT64), (firstIndex + numIndices) * sizeof(UINT64) };
-		m_TimestampDownloadBuffer->Map(0, &sPartRead, &m_TimestampMemory);
-	}
+	const size_t offset = size_t(firstIndex) * sizeof(UINT64);
+	const size_t bytes = size_t(numIndices) * sizeof(UINT64);
+	const D3D12_RANGE readRange = { offset, offset + bytes };
+	void* pReadback = nullptr;
+	if (!m_TimestampDownloadBuffer || FAILED(m_TimestampDownloadBuffer->Map(0, &readRange, &pReadback)))
+		return false;
 
-	if (mem)
-	{
-		memcpy(mem, (char*)m_TimestampMemory + firstIndex * sizeof(UINT64), numIndices * sizeof(UINT64));
-	}
+	if (pReadback)
+		memcpy(mem, static_cast<const uint8*>(pReadback) + offset, bytes);
+	const D3D12_RANGE noWrite = { 0, 0 };
+	m_TimestampDownloadBuffer->Unmap(0, &noWrite);
+	return pReadback != nullptr;
 }
+// End of Code Modification - DX12 Timestamp Readback
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 

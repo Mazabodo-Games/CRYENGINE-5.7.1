@@ -73,6 +73,10 @@ int CRendererCVars::CV_r_BreakOnError;
 int CRendererCVars::CV_r_durango_async_dips;
 int CRendererCVars::CV_r_durango_async_dips_sync;
 int CRendererCVars::CV_r_D3D12SubmissionThread;
+#if (CRY_RENDERER_DIRECT3D >= 120)
+	// Code Modification - DX12 Shadow Draw Recording: This control only applies to the DX12 renderer.
+int CRendererCVars::CV_r_D3D12ShadowDrawJobs;
+#endif
 int CRendererCVars::CV_r_D3D12WaitableSwapChain;
 int CRendererCVars::CV_r_D3D12BatchResourceBarriers;
 int CRendererCVars::CV_r_D3D12EarlyResourceBarriers;
@@ -2980,6 +2984,11 @@ void CRendererCVars::InitCVars()
 	               "+4=Compute (default off),\n"
 	               "+8=Copy (default on)\n"
 	               "Usage: r_D3D12SubmissionThread [0-15]");
+#if (CRY_RENDERER_DIRECT3D >= 120)
+	// Code Modification - DX12 Shadow Draw Recording: Preserve parallel recording by default.
+	REGISTER_CVAR3("r_D3D12ShadowDrawJobs", CV_r_D3D12ShadowDrawJobs, 1, VF_NULL,
+	               "Control DX12 shadow draw recording. 1: use the global draw job settings. 0: record shadow draws on the core list.");
+#endif
 	REGISTER_CVAR3("r_D3D12WaitableSwapChain", CV_r_D3D12WaitableSwapChain, 0, VF_REQUIRE_APP_RESTART | VF_CHEAT,
 	               "Enables highest performance in windowed mode (does not allow switching to fullscreen).");
 	REGISTER_CVAR3("r_D3D12BatchResourceBarriers", CV_r_D3D12BatchResourceBarriers, 2, VF_NULL,

@@ -223,7 +223,10 @@ CCryDX12Texture2D* CCryDX12Texture2D::Create(CCryDX12Device* pDevice, const FLOA
 
 	if ((hresult != S_OK) || !resource)
 	{
-		DX12_ERROR("Could not create texture 2D resource!");
+		// Code Modification - DX12 Texture Diagnostics: Capture the native failure before the caller reports allocation failure.
+		DX12_ERROR("Could not create texture 2D resource (%ux%u, slices %u, mips %u, format %u, HRESULT 0x%08x, device 0x%08x)",
+			pDesc->Width, pDesc->Height, pDesc->ArraySize, pDesc->MipLevels, unsigned(pDesc->Format),
+			unsigned(hresult), unsigned(pDevice->GetDeviceRemovedReason()));
 		return NULL;
 	}
 
