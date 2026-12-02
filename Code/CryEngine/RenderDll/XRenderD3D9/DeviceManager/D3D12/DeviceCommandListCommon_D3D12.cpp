@@ -63,7 +63,11 @@ void CDeviceTimestampGroup::EndMeasurement()
 	auto* pDX12Scheduler = GetDeviceObjectFactory().GetDX12Scheduler();
 	auto* pDX12CmdList = GetDeviceObjectFactory().GetCoreCommandList().GetDX12CommandList();
 
-	pDX12Device->IssueTimestampResolve(pDX12CmdList, m_groupIndex * kMaxTimestamps, m_numTimestamps);
+	// Code Modification - DX12 Timestamp Allocation: Resolve only issued indices within this group's heap range.
+	const uint32 count = std::min<uint32>(m_numTimestamps.load(std::memory_order_relaxed), kMaxTimestamps);
+	if (count)
+		pDX12Device->IssueTimestampResolve(pDX12CmdList, m_groupIndex * kMaxTimestamps, count);
+	// End of Code Modification - DX12 Timestamp Allocation
 	m_fence = (DeviceFenceHandle)pDX12Scheduler->InsertFence();
 
 	m_measurable = true;
@@ -75,15 +79,13 @@ uint32 CDeviceTimestampGroup::IssueTimestamp(CDeviceCommandList* pCommandList)
 	auto* pDX12Device = GetDeviceObjectFactory().GetDX12Device();
 	auto* pDX12CmdList = (pCommandList ? *pCommandList : GetDeviceObjectFactory().GetCoreCommandList()).GetDX12CommandList();
 
-	DX12_ASSERT(m_numTimestamps < kMaxTimestamps);
-
-	const uint32 timestampIndex = m_groupIndex * kMaxTimestamps + m_numTimestamps;
+	// Code Modification - DX12 Timestamp Allocation: Concurrent command lists must never reserve the same index or leave an unissued gap.
+	const uint32 offset = m_numTimestamps.fetch_add(1, std::memory_order_relaxed);
+	if (offset >= kMaxTimestamps)
+		return ~0u;
+	const uint32 timestampIndex = m_groupIndex * kMaxTimestamps + offset;
+	// End of Code Modification - DX12 Timestamp Allocation
 	pDX12Device->InsertTimestamp(pDX12CmdList, timestampIndex);
-
-	if((m_numTimestamps + 1) < kMaxTimestamps)
-	{
-		++m_numTimestamps;
-	}
 
 	return timestampIndex;
 }
@@ -102,9 +104,11 @@ bool CDeviceTimestampGroup::ResolveTimestamps()
 		return false;
 
 	m_frequency = pDX12Device->GetTimestampFrequency();
-	pDX12Device->QueryTimestamps(m_groupIndex * kMaxTimestamps, m_numTimestamps, &m_timeValues[0]);
-
-	return m_measured = true;
+	// Code Modification - DX12 Timestamp Readback: Retry the completed group if its readback could not be mapped.
+	// Code Modification - DX12 Timestamp Allocation: The readback must match the bounded range resolved above.
+	const uint32 count = std::min<uint32>(m_numTimestamps.load(std::memory_order_relaxed), kMaxTimestamps);
+	return m_measured = pDX12Device->QueryTimestamps(m_groupIndex * kMaxTimestamps, count, &m_timeValues[0]);
+	// End of Code Modification - DX12 Timestamp Allocation
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -32,7 +32,9 @@ CCryDX12UnorderedAccessView* CCryDX12UnorderedAccessView::Create(CCryDX12Device*
 		desc12.Buffer.NumElements = pDesc11->Buffer.NumElements;
 		desc12.Buffer.Flags = (pDesc11->Buffer.Flags & D3D11_BUFFER_UAV_FLAG_RAW ? D3D12_BUFFER_UAV_FLAG_RAW : D3D12_BUFFER_UAV_FLAG_NONE);
 		desc12.Buffer.CounterOffsetInBytes = 0;      // NOTE: not yet implemented/supported
-		desc12.Buffer.StructureByteStride = DX12_EXTRACT_BUFFER(pResource11)->GetStructureByteStride();
+		// Code Modification - DX12 Buffer Views: A typed clear view can alias a buffer that also has a structured shader view.
+		desc12.Buffer.StructureByteStride = desc12.Format == DXGI_FORMAT_UNKNOWN ? DX12_EXTRACT_BUFFER(pResource11)->GetStructureByteStride() : 0;
+		// End of Code Modification - DX12 Buffer Views
 		break;
 	case D3D12_UAV_DIMENSION_TEXTURE1DARRAY:
 		desc12.Texture1DArray.MipSlice = pDesc11->Texture1DArray.MipSlice;

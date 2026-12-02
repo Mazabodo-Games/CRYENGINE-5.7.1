@@ -35,7 +35,9 @@
 // state the resource is going to be used when the resource is entering the regular
 // graphics pipeline. So we just add more state-flags to be conservative (flags are inclusive).
 // NOTE: This makes the emulator less correct, revert it if you want to use it in the future.
-#define CS_STATE	D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
+// Code Modification - DX12 Compute Resource State: A compute queue cannot transition to a pixel-shader state.
+#define CS_STATE ((CMDLIST_COMPUTE == CMDLIST_TYPE_DIRECT) ? (D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE) : D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)
+// End of Code Modification - DX12 Compute Resource State
 #define PS_STATE	D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
 #define CP_STATE	D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
 
@@ -1826,7 +1828,9 @@ void STDMETHODCALLTYPE CCryDX12DeviceContext::CSSetShaderResources(
 			}
 			else
 			{
-				resource.BeginTransitionBarrier(m_Scheduler.GetCommandList(CMDQUEUE_COMPUTE), srv->GetDX12View(), CS_STATE);
+				// Code Modification - DX12 Compute Submission: Dispatch may submit before this optional binding is ever read.
+				m_Scheduler.GetCommandList(CMDQUEUE_COMPUTE)->SetResourceState(resource, srv->GetDX12View(), CS_STATE);
+				// End of Code Modification - DX12 Compute Submission
 			}
 		}
 	}
@@ -1858,7 +1862,9 @@ void STDMETHODCALLTYPE CCryDX12DeviceContext::CSSetUnorderedAccessViews(
 			}
 			else
 			{
-				resource.BeginTransitionBarrier(m_Scheduler.GetCommandList(CMDQUEUE_COMPUTE), uav->GetDX12View(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+				// Code Modification - DX12 Compute Submission: Keep the full write transition in the recording that owns it.
+				m_Scheduler.GetCommandList(CMDQUEUE_COMPUTE)->SetResourceState(resource, uav->GetDX12View(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+				// End of Code Modification - DX12 Compute Submission
 			}
 		}
 	}
@@ -2353,8 +2359,14 @@ void STDMETHODCALLTYPE CCryDX12DeviceContext::CopySubresourcesRegion1(
 
 	if (!bGfx && ((bCpy && (CMDLIST_COPY != CMDLIST_TYPE_DIRECT)) || (!bCpy && (CMDLIST_COMPUTE != CMDLIST_TYPE_DIRECT))))
 	{
-		activeQueue = srcResource.SelectQueueForTransitionBarrier(CMDQUEUE_GRAPHICS,   copyQueue, D3D12_RESOURCE_STATE_COPY_SOURCE);
-		activeQueue = dstResource.SelectQueueForTransitionBarrier(CMDQUEUE_GRAPHICS, activeQueue, D3D12_RESOURCE_STATE_COPY_DEST);
+		// Code Modification - DX12 Copy Queue Layout: Hand off from graphics in COMMON and let the copy queue promote and decay.
+		const bool useCommonCopyState = bCpy && (CMDLIST_COPY == CMDLIST_TYPE_COPY);
+		if (!useCommonCopyState)
+		{
+			activeQueue = srcResource.SelectQueueForTransitionBarrier(CMDQUEUE_GRAPHICS,   copyQueue, D3D12_RESOURCE_STATE_COPY_SOURCE);
+			activeQueue = dstResource.SelectQueueForTransitionBarrier(CMDQUEUE_GRAPHICS, activeQueue, D3D12_RESOURCE_STATE_COPY_DEST);
+		}
+		// End of Code Modification - DX12 Copy Queue Layout
 
 		if (srcResource.NeedsTransitionBarrier(m_Scheduler.GetCommandList(activeQueue), D3D12_RESOURCE_STATE_COMMON))
 		{
@@ -2378,19 +2390,21 @@ void STDMETHODCALLTYPE CCryDX12DeviceContext::CopySubresourcesRegion1(
 		                        srcResource.GetFenceValue(CMDQUEUE_COMPUTE, CMDTYPE_WRITE),
 		                        dstResource.GetFenceValue(CMDQUEUE_COMPUTE, CMDTYPE_ANY)));
 
-		if (srcResource.NeedsTransitionBarrier(m_Scheduler.GetCommandList(copyQueue), D3D12_RESOURCE_STATE_COPY_SOURCE))
+		// Code Modification - DX12 Copy Queue Layout: Native copy lists use implicit states from COMMON.
+		if (!useCommonCopyState && srcResource.NeedsTransitionBarrier(m_Scheduler.GetCommandList(copyQueue), D3D12_RESOURCE_STATE_COPY_SOURCE))
 		{
 			m_Scheduler.GetCommandList(copyQueue)->MaxResourceFenceValue(srcResource, CMDTYPE_ANY);
 			m_Scheduler.GetCommandList(copyQueue)->SetResourceState(srcResource, D3D12_RESOURCE_STATE_COPY_SOURCE);
 			m_Scheduler.GetCommandList(copyQueue)->SetResourceFenceValue(srcResource, CMDTYPE_WRITE);
 		}
 
-		if (dstResource.NeedsTransitionBarrier(m_Scheduler.GetCommandList(copyQueue), D3D12_RESOURCE_STATE_COPY_DEST))
+		if (!useCommonCopyState && dstResource.NeedsTransitionBarrier(m_Scheduler.GetCommandList(copyQueue), D3D12_RESOURCE_STATE_COPY_DEST))
 		{
 			m_Scheduler.GetCommandList(copyQueue)->MaxResourceFenceValue(dstResource, CMDTYPE_ANY);
 			m_Scheduler.GetCommandList(copyQueue)->SetResourceState(dstResource, D3D12_RESOURCE_STATE_COPY_DEST);
 			m_Scheduler.GetCommandList(copyQueue)->SetResourceFenceValue(dstResource, CMDTYPE_WRITE);
 		}
+		// End of Code Modification - DX12 Copy Queue Layout
 
 		m_Scheduler.GetCommandList(copyQueue)->PendingResourceBarriers();
 
@@ -2709,7 +2723,11 @@ void STDMETHODCALLTYPE CCryDX12DeviceContext::UpdateSubresource1(
 
 	if (!bGfx && (CMDLIST_COPY != CMDLIST_TYPE_DIRECT))
 	{
-		activeQueue = resource.SelectQueueForTransitionBarrier(CMDQUEUE_GRAPHICS, copyQueue, D3D12_RESOURCE_STATE_COPY_DEST);
+		// Code Modification - DX12 Copy Queue Layout: An upload on a native copy queue begins in COMMON.
+		const bool useCommonCopyState = (copyQueue == CMDQUEUE_COPY) && (CMDLIST_COPY == CMDLIST_TYPE_COPY);
+		if (!useCommonCopyState)
+			activeQueue = resource.SelectQueueForTransitionBarrier(CMDQUEUE_GRAPHICS, copyQueue, D3D12_RESOURCE_STATE_COPY_DEST);
+		// End of Code Modification - DX12 Copy Queue Layout
 
 		if (resource.NeedsTransitionBarrier(m_Scheduler.GetCommandList(activeQueue), D3D12_RESOURCE_STATE_COMMON))
 		{
@@ -2726,32 +2744,30 @@ void STDMETHODCALLTYPE CCryDX12DeviceContext::UpdateSubresource1(
 		                      resource.GetFenceValue(CMDQUEUE_COMPUTE, CMDTYPE_ANY)
 		                      );
 
-		if (resource.NeedsTransitionBarrier(m_Scheduler.GetCommandList(copyQueue), D3D12_RESOURCE_STATE_COPY_DEST))
+		// Code Modification - DX12 Copy Queue Layout: Only the compute fallback needs an explicit copy state.
+		if (!useCommonCopyState && resource.NeedsTransitionBarrier(m_Scheduler.GetCommandList(copyQueue), D3D12_RESOURCE_STATE_COPY_DEST))
 		{
 			m_Scheduler.GetCommandList(copyQueue)->MaxResourceFenceValue(resource, CMDTYPE_ANY);
 			m_Scheduler.GetCommandList(copyQueue)->SetResourceState(resource, D3D12_RESOURCE_STATE_COPY_DEST);
 			m_Scheduler.GetCommandList(copyQueue)->SetResourceFenceValue(resource, CMDTYPE_WRITE);
 		}
+		// End of Code Modification - DX12 Copy Queue Layout
 
 		ID3D12Resource* res12 = resource.GetD3D12Resource();
 		const D3D12_RESOURCE_DESC& desc = resource.GetDesc();
 
 		// Determine temporary upload buffer size (mostly only pow2-alignment of textures)
 		UINT64 uploadBufferSize;
-		D3D12_RESOURCE_DESC uploadDesc = desc;
-		UINT DstSubresourceBox = DstSubresource;
+		// Code Modification - DX12 Partial Texture Upload: Match the footprint used to fill the buffer.
+		D3D12_RESOURCE_DESC uploadDesc = pDstBox ? res12->GetDesc() : desc;
+		const UINT footprintSubresource = D3D12DescribeUploadRegion(uploadDesc, DstSubresource, reinterpret_cast<const D3D12_BOX*>(pDstBox));
+		GetD3D12Device()->GetCopyableFootprints(&uploadDesc, footprintSubresource, 1, 0, nullptr, nullptr, nullptr, &uploadBufferSize);
+		// End of Code Modification - DX12 Partial Texture Upload
 
-		if (pDstBox)
-		{
-			// If the size is specified manually we can't specify the sub-resource to calculate footprint
-			uploadDesc.Width  = pDstBox->right - pDstBox->left;
-			uploadDesc.Height = pDstBox->bottom - pDstBox->top;
-			DstSubresourceBox = 0;
-		}
-
-		GetD3D12Device()->GetCopyableFootprints(&uploadDesc, DstSubresourceBox, 1, 0, nullptr, nullptr, nullptr, &uploadBufferSize);
-
-		DX12_ASSERT((desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER) || (!pDstBox), "Box used for buffer update, that's not supported!");
+		// Code Modification - DX12 Buffer Upload: A byte range addresses one row of the destination buffer.
+		DX12_ASSERT(desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER || !pDstBox ||
+		            (pDstBox->left < pDstBox->right && pDstBox->right <= desc.Width && !pDstBox->top && pDstBox->bottom == 1 && !pDstBox->front && pDstBox->back == 1), "Invalid buffer upload range");
+		// End of Code Modification - DX12 Buffer Upload
 		DX12_ASSERT((desc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER) || (SrcDepthPitch != 0), "Slice-pitch is missing for UpdateSubresourceRegion(), this is a required parameter!");
 		ID3D12Resource* uploadBuffer;
 

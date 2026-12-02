@@ -563,5 +563,8 @@ void CSceneDepthStage::ReadbackLatestData()
 
 	pReadback->AccessCurrStagingResource(0, false, readbackData);
 
-	m_lastResult = reservedIndex;
+	// Code Modification - Depth Readback: Publish the slot only after its transfer callback filled it.
+	if (readback.bReceived)
+		m_lastResult = reservedIndex;
+	// End of Code Modification - Depth Readback
 }

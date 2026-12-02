@@ -68,10 +68,13 @@ void CAsyncCommandQueue::SPresentBackbuffer::Process(const STaskArgs& args)
 
 	if (result == S_OK)
 	{
-		*pPresentResult = pSwapChain->Present(SyncInterval, Flags);
+		// Code Modification - DX12 Swap Chain Present: Report the last result without racing the render thread.
+		pPresentResult->store(pSwapChain->Present(SyncInterval, Flags), std::memory_order_relaxed);
 	}
 
 	CryInterlockedDecrement(args.QueueFramesCounter);
+	// Code Modification - DX12 Swap Chain Present: Publish completion after the task stops accessing the chain.
+	pPresentPending->store(false, std::memory_order_release);
 }
 
 bool CAsyncCommandQueue::IsSynchronous()
@@ -82,7 +85,6 @@ bool CAsyncCommandQueue::IsSynchronous()
 CAsyncCommandQueue::CAsyncCommandQueue()
 	: m_pCmdListPool(nullptr)
 	, m_QueuedFramesCounter(0)
-	, m_bStopRequested(false)
 	, m_TaskEvent(INT_MAX, 0)
 {
 }
@@ -96,16 +98,20 @@ void CAsyncCommandQueue::Init(CCommandListPool* pCommandListPool)
 {
 	m_pCmdListPool = pCommandListPool;
 	m_QueuedFramesCounter = 0;
-	m_bStopRequested = false;
-	m_bSleeping = true;
+	// Code Modification - DX12 Submission Drain: Every new worker starts with an empty queue.
+	m_stopRequested.store(false, std::memory_order_relaxed);
+	m_pendingTasks.store(0, std::memory_order_relaxed);
+	// End of Code Modification - DX12 Submission Drain
 
 	GetISystem()->GetIThreadManager()->SpawnThread(this, "DX12 AsyncCommandQueue");
 }
 
 void CAsyncCommandQueue::Clear()
 {
-	SignalStop();
+	// Code Modification - DX12 Submission Drain: A stopped worker cannot retire any remaining queued tasks.
 	Flush();
+	m_stopRequested.store(true, std::memory_order_release);
+	// End of Code Modification - DX12 Submission Drain
 	m_TaskEvent.Release();
 
 	GetISystem()->GetIThreadManager()->JoinThread(this, eJM_Join);
@@ -190,19 +196,23 @@ void CAsyncCommandQueue::SyncAdapters(ID3D12Fence* pFence, const UINT64 FenceVal
 }
 #endif
 
-void CAsyncCommandQueue::Present(IDXGISwapChain3ToCall* pSwapChain, HRESULT* pPresentResult, UINT SyncInterval, UINT Flags, const DXGI_SWAP_CHAIN_DESC& Desc, UINT bufferIndex)
+void CAsyncCommandQueue::Present(IDXGISwapChain3ToCall* pSwapChain, std::atomic<HRESULT>& presentResult, UINT SyncInterval, UINT Flags, const DXGI_SWAP_CHAIN_DESC& Desc, std::atomic<bool>& presentPending)
 {
 	CryInterlockedIncrement(&m_QueuedFramesCounter);
+
+	// Code Modification - DX12 Swap Chain Present: Set the chain's flag before either submission path can process the task.
+	presentPending.store(true, std::memory_order_relaxed);
 
 	SSubmissionTask task;
 	ZeroStruct(task);
 
 	task.type = eTT_PresentBackbuffer;
 	task.Data.PresentBackbuffer.pSwapChain = pSwapChain;
-	task.Data.PresentBackbuffer.pPresentResult = pPresentResult;
+	task.Data.PresentBackbuffer.pPresentResult = &presentResult;
 	task.Data.PresentBackbuffer.Flags = Flags;
 	task.Data.PresentBackbuffer.Desc = &Desc;
 	task.Data.PresentBackbuffer.SyncInterval = SyncInterval;
+	task.Data.PresentBackbuffer.pPresentPending = &presentPending;
 
 	AddTask<SPresentBackbuffer>(task);
 
@@ -225,19 +235,8 @@ void CAsyncCommandQueue::Flush(UINT64 lowerBoundFenceValue)
 	}
 	else
 	{
-		while (!m_bSleeping)
-		{
-			CryMT::CryYieldThread();
-		}
-	}
-}
-
-void CAsyncCommandQueue::FlushNextPresent()
-{
-	const int numQueuedFrames = m_QueuedFramesCounter;
-	if (numQueuedFrames > 0)
-	{
-		while (numQueuedFrames == m_QueuedFramesCounter)
+		// Code Modification - DX12 Submission Drain: Wait for the worker to finish issuing queued commands.
+		while (m_pendingTasks.load(std::memory_order_acquire) != 0)
 		{
 			CryMT::CryYieldThread();
 		}
@@ -249,7 +248,8 @@ void CAsyncCommandQueue::ThreadEntry()
 	const STaskArgs taskArgs = { m_pCmdListPool, &m_QueuedFramesCounter };
 	SSubmissionTask task;
 
-	while (!m_bStopRequested)
+	// Code Modification - DX12 Submission Drain: Observe shutdown after the producer has drained the queue.
+	while (!m_stopRequested.load(std::memory_order_acquire))
 	{
 		m_TaskEvent.Acquire();
 
@@ -281,6 +281,8 @@ void CAsyncCommandQueue::ThreadEntry()
 				task.Process<SPresentBackbuffer>(taskArgs);
 				break;
 			}
+			// Code Modification - DX12 Submission Drain: A dequeued task can still be issuing native calls.
+			m_pendingTasks.fetch_sub(1, std::memory_order_release);
 		}
 	}
 }

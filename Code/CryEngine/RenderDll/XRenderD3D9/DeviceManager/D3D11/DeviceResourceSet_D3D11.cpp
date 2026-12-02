@@ -5,6 +5,7 @@
 #include "../../../Common/ReverseDepth.h"
 
 #include "DeviceResourceSet_D3D11.h"
+#include <CrySystem/ICmdLine.h> // Code Modification - Renderer Resource Diagnostics
 
 const void* const CDeviceResourceSet_DX11::InvalidPointer = (const void* const)0xBADA55;
 
@@ -34,6 +35,20 @@ bool CDeviceResourceSet_DX11::UpdateImpl(const CDeviceResourceSetDesc& desc, CDe
 
 		if (!resource.IsValid())
 		{
+			// Code Modification - Renderer Resource Diagnostics: Distinguish an invalid binding from shader compilation failure.
+			static const bool logInvalidResources = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Pre, "bvhreflectionbackendlog") != nullptr;
+			if (logInvalidResources)
+			{
+				static uint64 reportedSlots = 0;
+				const uint64 slotBit = BIT64(bindPoint.slotNumber);
+				if (!(reportedSlots & slotBit))
+				{
+					reportedSlots |= slotBit;
+					CryLogAlways("D3D11 invalid binding: slot=%u type=%u stages=%u flags=%u", uint32(bindPoint.slotNumber),
+						uint32(bindPoint.slotType), uint32(bindPoint.stages), uint32(bindPoint.flags));
+				}
+			}
+			// End of Code Modification - Renderer Resource Diagnostics
 			CRY_ASSERT(false, "Invalid resource in resource set desc. Update failed");
 			return false;
 		}

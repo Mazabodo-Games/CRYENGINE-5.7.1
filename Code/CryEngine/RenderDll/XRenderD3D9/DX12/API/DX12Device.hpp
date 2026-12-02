@@ -70,7 +70,8 @@ public:
 
 	void                        InsertTimestamp(NCryDX12::CCommandList* pCmdList, UINT index);
 	void                        IssueTimestampResolve(NCryDX12::CCommandList* pCmdList, UINT firstIndex, UINT numIndices);
-	void                        QueryTimestamps(UINT firstIndex, UINT numIndices, void* mem);
+	// Code Modification - DX12 Timestamp Readback: A failed map leaves the group pending.
+	bool                        QueryTimestamps(UINT firstIndex, UINT numIndices, void* mem);
 		                        
 	void                        InsertOcclusionStart(NCryDX12::CCommandList* pCmdList, UINT index, bool counter);
 	void                        InsertOcclusionStop(NCryDX12::CCommandList* pCmdList, UINT index, bool counter);
@@ -148,7 +149,6 @@ private:
 	CQueryHeap      m_OcclusionHeap;
 	ID3D12Resource* m_TimestampDownloadBuffer;
 	ID3D12Resource* m_OcclusionDownloadBuffer;
-	void*           m_TimestampMemory;
 	void*           m_OcclusionMemory;
 
 	// Caches ------------------------------------------------------------------------------------

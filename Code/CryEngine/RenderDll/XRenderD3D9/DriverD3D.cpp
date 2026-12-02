@@ -782,15 +782,21 @@ void CD3D9Renderer::BeginFrame(const SDisplayContextKey& displayContextKey, cons
 
 	CaptureFrameBufferPrepare();
 
-	CGraphicsPipeline* pGraphicsPipeline = FindGraphicsPipeline(graphicsPipelineKey).get();
-	if (pGraphicsPipeline)
+	// Code Modification - Render Target Debug: Apply requests on the thread that consumes the stage state.
+	if (m_debugRenderTargetInfo.wasTriggered)
 	{
-		if (m_debugRenderTargetInfo.wasTriggered && (pGraphicsPipeline->GetPipelineDescription().shaderFlags & SHDF_ALLOW_RENDER_DEBUG) != 0)
+		auto pGraphicsPipeline = FindGraphicsPipeline(graphicsPipelineKey);
+		if (pGraphicsPipeline && (pGraphicsPipeline->GetPipelineDescription().shaderFlags & SHDF_ALLOW_RENDER_DEBUG) != 0)
 		{
-			auto* pStage = pGraphicsPipeline->GetStage<CDebugRenderTargetsStage>();
-			pStage->OnShowRenderTargetsCmd(m_debugRenderTargetInfo);
+			auto debugInfo = std::move(m_debugRenderTargetInfo);
+			m_debugRenderTargetInfo.wasTriggered = false;
+			m_pRT->ExecuteRenderThreadCommand([pGraphicsPipeline, debugInfo = std::move(debugInfo)]() mutable
+			{
+				pGraphicsPipeline->GetStage<CDebugRenderTargetsStage>()->OnShowRenderTargetsCmd(debugInfo);
+			}, ERenderCommandFlags::None);
 		}
 	}
+	// End of Code Modification - Render Target Debug
 
 	// Switching of MT mode in run-time
 	//CV_r_multithreaded = 0;
@@ -3446,7 +3452,14 @@ void CD3D9Renderer::RT_EndFrame()
 				}
 				else if (DXGI_ERROR_DEVICE_REMOVED == hReturn)
 				{
+					// Code Modification - DX12 Device Removal Diagnostics: The editor has a separate Present path.
+#if (CRY_RENDERER_DIRECT3D >= 120)
+					const HRESULT reason = m_pDevice->GetDeviceRemovedReason();
+					CryFatalError("DXGI_ERROR_DEVICE_REMOVED (reason 0x%08x)", unsigned(reason));
+#else
 					CryFatalError("DXGI_ERROR_DEVICE_REMOVED");
+#endif
+					// End of Code Modification - DX12 Device Removal Diagnostics
 				}
 				else if (SUCCEEDED(hReturn))
 				{
@@ -3872,10 +3885,20 @@ bool CD3D9Renderer::RT_ReadTexture(void* pDst, int destinationWidth, int destina
 	if (destinationWidth != pSrc->GetWidth() || destinationHeight != pSrc->GetHeight() || pSrc->GetDstFormat() != dstTexFormat)
 	{
 		pTmpCopyTex = CTexture::GetOrCreate2DTexture("$TempCopyTex", destinationWidth, destinationHeight, 1, FT_USAGE_RENDERTARGET, nullptr, dstTexFormat);
+		// Code Modification - Capture Readback: The conversion target must exist before submitting the copy.
+		if (!CTexture::IsTextureExist(pTmpCopyTex))
+		{
+			SAFE_RELEASE(pTmpCopyTex);
+			return false;
+		}
+		// End of Code Modification - Capture Readback
 		CStretchRectPass(m_pActiveGraphicsPipeline.get()).Execute(pSrc, pTmpCopyTex);
 		pSrc = pTmpCopyTex;
 	}
 
+	// Code Modification - Capture Readback: The staging callback may be skipped after a failed allocation or map.
+	bool bRead = false;
+	// End of Code Modification - Capture Readback
 	// Copy the frame from our local surface to the requested buffer location
 	pSrc->GetDevTexture()->DownloadToStagingResource(0, [&](void* pData, uint32 rowPitch, uint32 slicePitch)
 	{
@@ -3900,13 +3923,17 @@ bool CD3D9Renderer::RT_ReadTexture(void* pDst, int destinationWidth, int destina
 			}
 		}
 
+		// Code Modification - Capture Readback: The caller may write the image once the destination has been filled.
+		bRead = true;
+		// End of Code Modification - Capture Readback
 		return true;
 	});
 
 	SAFE_RELEASE(pTmpCopyTex);
-#endif
-
+	return bRead;
+#else
 	return true;
+#endif
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////

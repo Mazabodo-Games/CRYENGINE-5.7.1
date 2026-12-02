@@ -31,7 +31,7 @@ public:
 	}
 
 protected:
-	uint32                              m_numTimestamps;
+	std::atomic<uint32>                 m_numTimestamps; // Code Modification - DX12 Timestamp Allocation: Graphics workers share this frame's group.
 	uint32                              m_groupIndex;
 
 	DeviceFenceHandle                   m_fence;

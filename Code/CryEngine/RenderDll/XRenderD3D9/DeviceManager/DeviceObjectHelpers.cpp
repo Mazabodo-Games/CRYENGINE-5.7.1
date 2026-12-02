@@ -468,9 +468,11 @@ bool SDeviceObjectHelpers::CShaderConstantManager::SetNamedConstant(const CCryNa
 
 bool SDeviceObjectHelpers::CShaderConstantManager::SetNamedConstantArray(const CCryNameR& paramName, const Vec4 params[], uint32 numParams, EHWShaderClass shaderClass)
 {
-	CRY_ASSERT(m_pShaderReflection, "Flag eFlags_ReflectConstantBuffersFromShader might be required for pass");
+	// Code Modification - Shader Constant Update: A failed primitive compile may leave reflection unavailable for this frame.
+	if (!m_pShaderReflection || !m_pShaderReflection->bValid || !m_isConstantUpdateEnabled)
+		return false;
+	// End of Code Modification - Shader Constant Update
 
-	if (m_pShaderReflection->bValid && m_isConstantUpdateEnabled)
 	{
 		static_assert(MaxReflectedBuffers == 2, "Fixme: the following statement works for MaxReflectedBuffers==2");
 
