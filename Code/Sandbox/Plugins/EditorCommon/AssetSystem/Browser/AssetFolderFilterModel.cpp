@@ -8,6 +8,7 @@
 
 #include <QStandardItemModel>
 #include <QSortFilterProxyModel>
+#include <QSet>
 
 class CAssetFolderFilterModel::FilteredAssetsModel : public QSortFilterProxyModel
 {
@@ -124,30 +125,30 @@ public:
 		if (m_parent->m_showFolders)
 		{
 			QVector<QPersistentModelIndex> mapping;
-
-			if(m_parent->m_acceptedFolders.count() > 0)
+			// Code Modification - Asset Browser Search: Include descendants in recursive search, once even if selected roots overlap.
+			const auto* model = CAssetFoldersModel::GetInstance();
+			QSet<QModelIndex> visited;
+			const auto appendChildren = [&](const auto& append, const QModelIndex& parent) -> void
 			{
-				for (auto& folder : m_parent->m_acceptedFolders)
+				for (int row = 0; row < model->rowCount(parent); ++row)
 				{
-					auto index = CAssetFoldersModel::GetInstance()->FindIndexForFolder(folder);
-					if (index.isValid())
-					{
-						auto subFolderCount = CAssetFoldersModel::GetInstance()->rowCount(index);
-						for (int i = 0; i < subFolderCount; i++)
-							mapping.push_back(index.child(i, 0));
-					}
+					const QModelIndex child = model->index(row, 0, parent);
+					if (visited.contains(child))
+						continue;
+					visited.insert(child);
+					mapping.push_back(child);
+					if (m_parent->m_isRecursive)
+						append(append, child);
 				}
-			}
-			else //list folders at root level
+			};
+			const QStringList roots = m_parent->m_acceptedFolders.isEmpty() ? QStringList{ QString() } : m_parent->m_acceptedFolders;
+			for (const auto& folder : roots)
 			{
-				auto index = CAssetFoldersModel::GetInstance()->FindIndexForFolder("");
-				if (index.isValid())
-				{
-					auto subFolderCount = CAssetFoldersModel::GetInstance()->rowCount(index);
-					for (int i = 0; i < subFolderCount; i++)
-						mapping.push_back(index.child(i, 0));
-				}
+				const QModelIndex root = model->FindIndexForFolder(folder);
+				if (root.isValid())
+					appendChildren(appendChildren, root);
 			}
+			// End of Code Modification - Asset Browser Search
 
 			const int rowCount = mapping.count();
 			if(rowCount > 0)
@@ -207,6 +208,12 @@ public:
 
 			switch (index.column())
 			{
+			// Code Modification - Asset Browser Search: Include the relative path in the common search column.
+			case EAssetColumns::eAssetColumns_FilterString:
+				return role == Qt::DisplayRole
+					? m_folders[index.row()].data(Qt::DisplayRole).toString() + " " +
+					  m_folders[index.row()].data(static_cast<int>(CAssetFoldersModel::Roles::FolderPathRole)).toString()
+					: QVariant();
 			case EAssetColumns::eAssetColumns_Name:
 			case EAssetColumns::eAssetColumns_Folder:
 			case EAssetColumns::eAssetColumns_Thumbnail:
@@ -347,6 +354,9 @@ void CAssetFolderFilterModel::SetRecursive(bool recursive)
 	if(recursive != m_isRecursive)
 	{
 		m_isRecursive = recursive;
+		// Code Modification - Asset Browser Search: Rebuild folder results when their traversal depth changes.
+		if (m_showFolders)
+			m_foldersModel->UpdateFolders();
 		m_assetsModel->invalidate();
 	}
 }

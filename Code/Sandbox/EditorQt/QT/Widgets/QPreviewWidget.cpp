@@ -792,6 +792,25 @@ void QPreviewWidget::SetCamera(const CCamera& camera)
 	m_camera.SetFrustum(frustumWidth, frustumHeight, DEG2RAD(m_fov), m_camera.GetNearPlane(), m_camera.GetFarPlane());
 }
 
+// Code Modification - Preview NoPreview Sub-Materials: A multi-material has no shader of its own, so the NoPreview flag
+// of its terrain sub-materials was never seen. Drawing them on the ordinary preview mesh builds a terrain pipeline whose
+// vertex shader reads a NORMAL element the mesh does not have, which DX12 rejects again every frame.
+static bool IsMaterialPreviewable(IMaterial* pMaterial)
+{
+	if (!pMaterial)
+		return true;
+	if (pMaterial->GetFlags() & MTL_FLAG_NOPREVIEW)
+		return false;
+	for (int i = 0, count = pMaterial->GetSubMtlCount(); i < count; ++i)
+	{
+		IMaterial* pSubMaterial = pMaterial->GetSubMtl(i);
+		if (pSubMaterial && (pSubMaterial->GetFlags() & MTL_FLAG_NOPREVIEW))
+			return false;
+	}
+	return true;
+}
+// End of Code Modification - Preview NoPreview Sub-Materials
+
 bool QPreviewWidget::Render()
 {
 	const auto clientWidth = width() * devicePixelRatioF();
@@ -910,7 +929,9 @@ bool QPreviewWidget::Render()
 
 			if (pCurrentMaterial)
 			{
-				if ((pCurrentMaterial->GetFlags() & MTL_FLAG_NOPREVIEW))
+				// Code Modification - Preview NoPreview Sub-Materials: Check the sub-materials too.
+				if (!IsMaterialPreviewable(pCurrentMaterial))
+				// End of Code Modification - Preview NoPreview Sub-Materials
 				{
 					bNoPreview = true;
 				}
@@ -1198,7 +1219,9 @@ void QPreviewWidget::SetMaterial(CMaterial* pMaterial)
 {
 	if (pMaterial)
 	{
-		if ((pMaterial->GetFlags() & MTL_FLAG_NOPREVIEW))
+		// Code Modification - Preview NoPreview Sub-Materials: Check the sub-materials too.
+		if ((pMaterial->GetFlags() & MTL_FLAG_NOPREVIEW) || !IsMaterialPreviewable(pMaterial->GetMatInfo()))
+		// End of Code Modification - Preview NoPreview Sub-Materials
 		{
 			m_pCurrentMaterial = nullptr;
 			update();

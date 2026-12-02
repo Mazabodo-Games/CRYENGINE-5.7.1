@@ -4,6 +4,7 @@
 
 #include "ProjectManagement/UI/SelectProjectDialog.h"
 #include <CrySerialization/Forward.h>
+#include <QVariant>
 
 struct SSystemInitParams;
 
@@ -22,6 +23,13 @@ string FindProjectInFolder(const string& folder);
 
 // Ask user to select a project
 string AskUserToSpecifyProject(QWidget* pParent, bool runOnSandboxInit, CSelectProjectDialog::Tab tabToShow);
+
+// Code Modification - Sandbox Session Restore: Startup settings are readable before the engine console exists.
+QVariant GetSandboxStartupSetting(const QString& key, const QVariant& defaultValue = {});
+void SetSandboxStartupSetting(const QString& key, const QVariant& value);
+int GetSandboxStartupCVar(const char* name);
+QString GetSandboxProjectSettingsKey(const char* projectFile);
+// End of Code Modification - Sandbox Session Restore
 
 // Unified way of adding project path to command line
 void AppendProjectPathToCommandLine(const string& projectPath, SSystemInitParams& systemParams);
@@ -55,6 +63,10 @@ SCryEngineVersion GetCurrentCryEngineVersion();
 
 // User-independent storage folder for settings
 string GetCryEngineProgramDataFolder();
+
+// Code Modification - Engine Project List: Folder of the project list owned by this engine copy only.
+string GetEngineProjectListFolder();
+// End of Code Modification - Engine Project List
 
 // Default root folder for new project
 QString GetDefaultProjectsRootFolder();

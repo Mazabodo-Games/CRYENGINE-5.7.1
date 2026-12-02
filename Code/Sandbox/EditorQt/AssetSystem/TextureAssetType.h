@@ -8,6 +8,9 @@ class CTextureType : public CAssetType
 public:
 	DECLARE_ASSET_TYPE_DESC(CTextureType);
 
+	// Code Modification - Texture Source Recovery: Register folder recovery for the lifetime of the texture asset type.
+	CTextureType();
+	~CTextureType() override;
 	virtual const char*                       GetTypeName() const override       { return "Texture"; }
 	virtual const char*                       GetUiTypeName() const override     { return QT_TR_NOOP("Texture"); }
 	virtual const char*                       GetFileExtension() const override  { return "dds"; }

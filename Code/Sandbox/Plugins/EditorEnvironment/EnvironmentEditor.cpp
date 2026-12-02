@@ -12,12 +12,18 @@
 #include <EditorFramework/PersonalizationManager.h>
 #include <EditorFramework/Events.h>
 #include <FileUtils.h>
+#include <Menu/AbstractMenu.h>
+#include <PathUtils.h>
 
 // Code Modification - UI Menu Bar: Required for CEnvironmentPresetsWidget.
 #include <AssetSystem/Browser/AssetBrowserWidget.h>
 // End of Code Modification - UI Menu Bar
 
 #include <Cry3DEngine/I3DEngine.h>
+#include <CrySystem/ISystem.h>
+#include <QDir>
+#include <QFileInfo>
+#include <QMenu>
 #include <QTimer>
 
 namespace Private_EnvironmentEditor
@@ -80,15 +86,69 @@ class CEnvironmentPresetsWidget final : public CAssetBrowserWidget
 public:
 	CEnvironmentPresetsWidget(CAssetEditor* pOwner)
 		: CAssetBrowserWidget(pOwner)
+		, m_pOwner(pOwner)
 	{
 		// Saved layout navigation will replace this asset-relative default if available.
 		if (!pOwner->GetAssetBeingEdited())
 		{
 			SelectAsset("Libs/Environmentpresets");
 		}
+
+		// Code Modification - Level Environment Preset Highlight: The level preset is selected from code, so the thumbnail
+		// list never gets keyboard focus and only the stock selected fill (rgb(35,35,35), almost the panel colour) is drawn;
+		// the focus frame of a clicked tile never appears. A frame in the editor's highlight colour keeps the preset used by
+		// the map recognisable. Scoped to this browser so the other asset browsers keep their look.
+		setStyleSheet("QThumbnailsView > QListView::item:selected { background-color: rgb(35,35,35); border: 1px solid rgb(97,172,236); }");
+		// End of Code Modification - Level Environment Preset Highlight
 	}
 
 	virtual const char* GetEditorName() const override { return "Environment Presets Browser"; }
+
+	// Code Modification - Level Environment Preset: Select the edited asset after the saved browser state and model are applied.
+	void SetLayout(const QVariantMap& state) override
+	{
+		CAssetBrowserWidget::SetLayout(state);
+		QueuePresetSelection();
+	}
+
+	void QueuePresetSelection()
+	{
+		if (m_selectionQueued)
+			return;
+		m_selectionQueued = true;
+		QTimer::singleShot(0, this, [this]()
+		{
+			m_selectionQueued = false;
+			auto* asset = m_pOwner->GetAssetBeingEdited();
+			if (!asset)
+				return;
+			SelectAsset(*asset);
+			// Code Modification - Level Environment Preset Highlight: Presets folders with many tiles would otherwise leave the selection off screen.
+			ScrollToSelected();
+			// End of Code Modification - Level Environment Preset Highlight
+			const auto selection = GetSelectedAssets();
+			if (selection.size() == 1 && selection.front() == asset)
+				CryLog("Environment Presets selected: %s", asset->GetFile(0).c_str());
+		});
+	}
+	// End of Code Modification - Level Environment Preset
+
+	// Code Modification - Environment Presets Menu: Present browser commands in the owner's menu bar.
+	void Initialize() override
+	{
+		CDockableEditor::Initialize();
+	}
+
+	QMenu* GetPaneMenu() const override
+	{
+		return IsSandboxClassicUiEnabled() ? nullptr : CDockableEditor::GetPaneMenu();
+	}
+
+	QMenu* GetPresetsMenu() const
+	{
+		return CDockableEditor::GetPaneMenu();
+	}
+	// End of Code Modification - Environment Presets Menu
 
 protected:
 	virtual void showEvent(QShowEvent* pEvent) override
@@ -97,7 +157,14 @@ protected:
 		// Override the tab title that the dockable factory wrapper sets to "Asset Browser".
 		// QToolWindowArea listens to windowTitleChanged and updates the tab text automatically.
 		setWindowTitle(tr("Presets"));
+		// Code Modification - Level Environment Preset: A tab shown after level startup must locate the already-open asset.
+		QueuePresetSelection();
 	}
+
+private:
+	// Code Modification - Level Environment Preset: Resolve the current asset when the queued selection runs.
+	CAssetEditor* const m_pOwner;
+	bool m_selectionQueued = false;
 };
 // End of Code Modification - UI Menu Bar
 
@@ -117,12 +184,10 @@ CEnvironmentEditor::CEnvironmentEditor()
 // Code Modification - UI Menu Bar: Unregister the level load listener on destruction.
 CEnvironmentEditor::~CEnvironmentEditor()
 {
-	// Code Modification - UI Menu Bar: Only classic mode registers the level-load listener.
-	if (IsSandboxClassicUiEnabled())
-	{
-		GetIEditor()->UnregisterNotifyListener(this);
-	}
-	// End of Code Modification - UI Menu Bar
+	// Code Modification - Level Environment Preset: Disconnect both inputs used to synchronize the editor with the level.
+	CAssetManager::GetInstance()->signalScanningCompleted.DisconnectObject(this);
+	GetIEditor()->UnregisterNotifyListener(this);
+	// End of Code Modification - Level Environment Preset
 }
 // End of Code Modification - UI Menu Bar
 
@@ -155,27 +220,45 @@ void CEnvironmentEditor::OnInitialize()
 	RegisterDockableWidget("Variables", [=]() { return new CVariablesWidget(m_controller); }, true, false);
 	RegisterDockableWidget("Curve Editor", [=]() { return new CCurveEditorWidget(m_controller); }, true, false);
 
-	// Code Modification - UI Menu Bar: Restore the Presets panel and follow the loaded level's active environment preset.
+	// Code Modification - Level Environment Preset: Load the assigned preset regardless of the pane menu style.
+	GetIEditor()->RegisterNotifyListener(this);
+	CAssetManager::GetInstance()->signalScanningCompleted.Connect(this, &CEnvironmentEditor::QueueCurrentLevelPreset);
+	QueueCurrentLevelPreset();
+	// End of Code Modification - Level Environment Preset
+
+	// Code Modification - UI Menu Bar: Restore the Presets panel in classic mode.
 	if (IsSandboxClassicUiEnabled())
 	{
+		// Code Modification - Environment Presets Menu: Keep the editor and its embedded browser on one menu row.
+		auto* pPresetsMenu = new QMenu(tr("Presets"), this);
+		pPresetsMenu->menuAction()->setEnabled(false);
+		GetRootMenu()->AddAction(pPresetsMenu->menuAction());
+		// End of Code Modification - Environment Presets Menu
+
 		// Keep the layout key stable for existing dock layouts.
-		RegisterDockableWidget("Asset Browser", [this]()
+		RegisterDockableWidget("Asset Browser", [this, pPresetsMenu]()
 		{
 			auto* pWidget = new Private_EnvironmentEditor::CEnvironmentPresetsWidget(this);
+			// Code Modification - Level Environment Preset: Guard the docked browser lifetime when following an opened asset.
+			m_pPresetsBrowser = pWidget;
 			pWidget->Initialize();
+			// Code Modification - Environment Presets Menu: Reuse the browser's dynamic menus and selection-dependent commands.
+			pPresetsMenu->menuAction()->setEnabled(true);
+			connect(pPresetsMenu, &QMenu::aboutToShow, pWidget, [pPresetsMenu, pWidget]()
+			{
+				pPresetsMenu->clear();
+				pPresetsMenu->addActions(pWidget->GetPresetsMenu()->actions());
+			});
+			connect(pWidget, &QObject::destroyed, pPresetsMenu, [pPresetsMenu]()
+			{
+				pPresetsMenu->clear();
+				pPresetsMenu->menuAction()->setEnabled(false);
+			});
+			// End of Code Modification - Environment Presets Menu
 			return pWidget;
 		}, true, false);
 
 		UsePaneTitleForAssets();
-		GetIEditor()->RegisterNotifyListener(this);
-		// Open a default after callers have had a chance to open an explicitly requested asset.
-		QTimer::singleShot(0, this, [this]()
-		{
-			if (!GetAssetBeingEdited())
-			{
-				TryOpenCurrentLevelPreset();
-			}
-		});
 	}
 	// End of Code Modification - UI Menu Bar
 }
@@ -207,6 +290,9 @@ bool CEnvironmentEditor::OnOpenAsset(CAsset* pAsset)
 	m_pPreset = &GetTimeOfDay()->GetCurrentPreset();
 	m_presetFileName = filename;
 	m_controller.OnOpenAsset();
+	// Code Modification - Level Environment Preset: Keep the visible thumbnail in sync when opening a map or a preset.
+	if (m_pPresetsBrowser)
+		m_pPresetsBrowser->QueuePresetSelection();
 
 	return true;
 }
@@ -235,6 +321,10 @@ void CEnvironmentEditor::OnDiscardAssetChanges(CEditableAsset& editAsset)
 	CRY_ASSERT(GetAssetBeingEdited());
 	CRY_ASSERT(GetAssetBeingEdited()->GetEditingSession());
 
+	// Code Modification - Property Reset: Several panel values live in the level and in console variables rather than in the preset
+	// file, so reloading the file alone left them changed. Revert them before the preset is reloaded and the panels rebuilt.
+	m_controller.signalChangesDiscarded();
+	// End of Code Modification - Property Reset
 	GetAssetBeingEdited()->GetEditingSession()->DiscardChanges(editAsset);
 
 	CAsset* const pAsset = GetAssetBeingEdited();
@@ -255,24 +345,89 @@ void CEnvironmentEditor::OnFocus()
 // does not have to locate it manually in the Presets browser.
 void CEnvironmentEditor::OnEditorNotifyEvent(EEditorNotifyEvent event)
 {
-	if (event == eNotify_OnEndSceneOpen || event == eNotify_OnEndLoad)
+	if (event == eNotify_OnEndLoad)
+		QueueCurrentLevelPreset();
+}
+
+// Code Modification - Level Environment Preset: Run after scene initialization and avoid repeated preview during scanning.
+void CEnvironmentEditor::QueueCurrentLevelPreset()
+{
+	if (m_levelPresetQueued)
+		return;
+	m_levelPresetQueued = true;
+	QTimer::singleShot(0, this, [this]()
 	{
+		m_levelPresetQueued = false;
 		TryOpenCurrentLevelPreset();
-	}
+	});
 }
 
 void CEnvironmentEditor::TryOpenCurrentLevelPreset()
 {
-	ITimeOfDay* const pTimeOfDay = GetTimeOfDay();
-	const char* const szPresetName = pTimeOfDay ? pTimeOfDay->GetCurrentPresetName() : nullptr;
-	if (!szPresetName || !szPresetName[0])
-	{
+	auto* manager = CAssetManager::GetInstance();
+	if (manager->IsScanning() || !GetIEditor()->GetLevelName()[0])
 		return;
-	}
 
-	CAsset* const pAsset = CAssetManager::GetInstance()->FindAssetForFile(szPresetName);
-	if (pAsset && pAsset != GetAssetBeingEdited() && CanOpenAsset(pAsset))
+	ITimeOfDay* const timeOfDay = GetTimeOfDay();
+	const auto assetRoot = QDir(QString::fromUtf8(PathUtil::GetGameProjectAssetsPath().c_str()));
+	const auto resolve = [this, manager, &assetRoot](const char* reference) -> CAsset*
 	{
-		OpenAsset(pAsset);
+		if (!reference || !*reference)
+			return nullptr;
+		auto path = QDir::cleanPath(QDir::fromNativeSeparators(QString::fromUtf8(reference)));
+		if (QDir::isAbsolutePath(path))
+			path = assetRoot.relativeFilePath(path);
+		if (auto* asset = manager->FindAssetForFile(path.toUtf8().constData()))
+		{
+			if (CanOpenAsset(asset))
+				return asset;
+		}
+		if (path.startsWith('%'))
+			return nullptr;
+
+		// A moved project preset is safe to infer only when its filename is unique among project environment assets.
+		const auto filename = QFileInfo(path).fileName();
+		const auto matches = manager->GetAssetsFromDirectory("", [this, &filename](CAsset* asset)
+		{
+			return CanOpenAsset(asset) && !asset->IsImmutable() && asset->GetFilesCount() > 0
+				&& QFileInfo(QString::fromUtf8(asset->GetFile(0))).fileName().compare(filename, Qt::CaseInsensitive) == 0;
+		});
+		return matches.size() == 1 ? matches.front().get() : nullptr;
+	};
+
+	auto* asset = resolve(timeOfDay->GetDefaultPresetName());
+	if (!asset || asset->IsImmutable())
+	{
+		// A built-in runtime default can mask a project preset recorded by the level.
+		const string dataPath = PathUtil::Make(GetIEditor()->GetLevelPath(), "LevelData/TimeOfDay.xml");
+		const auto timeOfDayXml = GetISystem()->LoadXmlFromFile(dataPath.c_str());
+		const auto presets = timeOfDayXml ? timeOfDayXml->findChild("Presets") : XmlNodeRef();
+		for (int i = 0; presets && i < presets->getChildCount(); ++i)
+		{
+			const auto node = presets->getChild(i);
+			if (node->isTag("Preset") && node->haveAttr("Default"))
+			{
+				const char* name = node->getAttr("Name");
+				if (name && *name)
+				{
+					const string reference = PathUtil::ReplaceExtension(name, "env");
+					if (auto* authored = resolve(reference.c_str()))
+						asset = authored;
+				}
+				break;
+			}
+		}
+		if (!asset)
+			asset = resolve(timeOfDay->GetCurrentPresetName());
+	}
+	if (asset && asset == GetAssetBeingEdited())
+	{
+		// A level reload can replace the runtime preset object without changing its asset.
+		OnOpenAsset(asset);
+	}
+	else if (asset && OpenAsset(asset))
+	{
+		CryLog("Environment Editor opened level preset: %s", asset->GetFile(0).c_str());
 	}
 }
+// End of Code Modification - Level Environment Preset

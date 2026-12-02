@@ -40,7 +40,8 @@ public:
 
 	// Arguments:
 	//   pQualityLoss - 0 if info is not needed, pointer to the result otherwise - not need to preinitialize
-	bool                      Load(const char* filename, CImageEx& outImage, bool* pQualityLoss = 0); // true if success
+	// Code Modification - Texture Source Recovery: Allow recovery to request all mip levels.
+	bool                      Load(const char* filename, CImageEx& outImage, bool* pQualityLoss = nullptr, uint32 imageLoadFlags = 0);
 
 	static inline const char* NameForTextureFormat(ETEX_Format ETF) { return CImageExtensionHelper::NameForTextureFormat(ETF); }
 	static inline bool        IsBlockCompressed(ETEX_Format ETF)    { return CImageExtensionHelper::IsBlockCompressed(ETF); }

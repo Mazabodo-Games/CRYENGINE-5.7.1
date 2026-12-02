@@ -452,7 +452,10 @@ bool CGameEngine::Init(bool bTestMode, bool bShaderCacheGen, const char* sInCmdL
 	// Code Modification - UI Menu Bar: Select the pane menu style before restoring docking layouts. Startup console commands are normally deferred.
 	const char* const hideHamburgerMenusCVar = "ed_HideHamburgerMenus";
 	ICVar* const pHideHamburgerMenus = REGISTER_INT(hideHamburgerMenusCVar, 1, VF_REQUIRE_APP_RESTART,
-		"Controls Sandbox pane menus (restart required): 0 = show original hamburger menus, 1 = hide hamburger menus and use classic menu bars in supported panes (default).");
+		"Controls Sandbox pane menus (restart required):\n"
+		"0 = show original hamburger menus\n"
+		"1 = hide hamburger menus and use classic menu bars\n"
+		"    in supported panes (default).");
 	const ICmdLineArg* const pHideHamburgerMenusArg = m_pISystem->GetICmdLine()->FindArg(eCLAT_Post, hideHamburgerMenusCVar);
 	if (pHideHamburgerMenusArg && pHideHamburgerMenusArg->GetValue()[0])
 	{
@@ -461,6 +464,31 @@ bool CGameEngine::Init(bool bTestMode, bool bShaderCacheGen, const char* sInCmdL
 	SetSandboxClassicUiEnabled(pHideHamburgerMenus->GetIVal() != 0);
 	// End of Code Modification - UI Menu Bar
 	REGISTER_INT("ed_useDevManager", 1, VF_INVISIBLE, "Use DevManager with sandbox editor");
+	// Code Modification - Sandbox Session Restore: Persist the preference where the next launch can read it before CrySystem exists.
+	const auto rememberStartupOption = +[](ICVar* variable)
+	{
+		SetSandboxStartupSetting(QString::fromLatin1(variable->GetName()), variable->GetIVal() != 0 ? 1 : 0);
+	};
+	REGISTER_INT_CB("ed_autoLoadProject", GetSandboxStartupCVar("ed_autoLoadProject"), VF_NULL,
+		"Reopen the remembered project when launching Sandbox\n"
+		"without a project (default 1).\n"
+		"Hold Esc to show Project Browser.", rememberStartupOption);
+	REGISTER_INT_CB("ed_autoLoadLevel", GetSandboxStartupCVar("ed_autoLoadLevel"), VF_NULL,
+		"Open the last successfully loaded level of this project\n"
+		"at startup (default 1).", rememberStartupOption);
+	// End of Code Modification - Sandbox Session Restore
+	// Code Modification - Sandbox Startup Options: Persist the next launch's fade and activation policies independently.
+	REGISTER_INT_CB("ed_startupFade", GetSandboxStartupCVar("ed_startupFade"), VF_REQUIRE_APP_RESTART,
+		"Fade in the Sandbox window when startup is ready (default 1).", rememberStartupOption);
+	REGISTER_INT_CB("ed_startupPreventFocusSteal", GetSandboxStartupCVar("ed_startupPreventFocusSteal"), VF_REQUIRE_APP_RESTART,
+		"Keep other applications in the foreground\n"
+		"during Sandbox startup (default 1).", rememberStartupOption);
+	// End of Code Modification - Sandbox Startup Options
+	// Code Modification - Texture Conversion Confirmation: Use the default verified DDS removal policy when the prompt is disabled.
+	REGISTER_INT("ed_ConfirmTextureConversion", 1, VF_NULL,
+		"Confirm Convert to TIFF in the Asset Browser.\n"
+		"1 = ask before starting\n"
+		"0 = skip confirmation and remove DDS files after verified backup.");
 	REGISTER_INT("ed_exportLevelXmlBinary", 0, VF_NULL, "Select xml files format for the level.pak export. 0 - textual, 1 - binary");
 	REGISTER_COMMAND("ed_killmemory", KillMemory, VF_NULL, "");
 	REGISTER_COMMAND("ed_goto", CmdGotoEditor, VF_CHEAT, "Internal command, used by the 'GOTO' console command\n");

@@ -45,6 +45,8 @@ class EDITOR_COMMON_API CAssetBrowser : public CDockableEditor, public IAssetBro
 public:
 	static CCrySignal<void(CAbstractMenu&, const std::shared_ptr<IUIContext>&)> s_signalMenuCreated;
 	static CCrySignal<void(CAbstractMenu&, const std::vector<CAsset*>&, const std::vector<string>& folders, const std::shared_ptr<IUIContext>&)> s_signalContextMenuRequested;
+	// Code Modification - Texture Source Recovery: Let the texture asset type supply folder actions without extending the asset type ABI.
+	static CCrySignal<void(CAbstractMenu&, const std::vector<string>&)> s_signalFolderRecoveryMenu;
 
 	CAssetBrowser(bool bHideEngineFolder = false, QWidget* pParent = nullptr);
 	CAssetBrowser(const std::vector<CAssetType*>& assetTypes, bool bHideEngineFolder = false, QWidget* pParent = nullptr);

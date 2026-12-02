@@ -83,6 +83,8 @@ class CQuickAssetBrowser : public CAssetBrowser
 public:
 	CQuickAssetBrowser()
 	{
+		// Code Modification - Asset Browser Navigation: Keep transient Quick browser state distinct from the main pane.
+		setObjectName("Quick Asset Browser");
 		RegisterAction("asset.toggle_browser", &CQuickAssetBrowser::OnToggleAssetBrowser);
 	}
 

@@ -28,6 +28,7 @@
 #include "ObjectCloneTool.h"
 #include "PluginManager.h"
 #include "ProcessInfo.h"
+#include "ProjectManagement/Utils.h"
 #include "ResourceCompilerHelpers.h"
 #include "SplashScreen.h"
 #include "ViewManager.h"
@@ -46,10 +47,14 @@
 #include <CrySandbox/IEditorGame.h>
 #include <CrySystem/Testing/CryTest.h>
 #include <CrySystem/Testing/CryTestCommands.h>
+#include <CrySystem/IProjectManager.h>
 #include <CryString/CryWinStringUtils.h>
 #include <IGameRulesSystem.h>
 
 #include <QDir>
+#include <QFileInfo>
+#include <QScopeGuard>
+#include <QTimer>
 
 namespace
 {
@@ -747,6 +752,12 @@ bool CCryEditApp::InitInstance()
 	InitLevel(cmdInfo);
 
 	const ICmdLineArg* pCommandArg = GetISystem()->GetICmdLine()->FindArg(eCLAT_Pre, "edCommand");
+	// Code Modification - Sandbox Session Restore: Startup utilities and explicitly requested levels take precedence.
+	m_restoreStartupLevel = !pCommandArg && !m_bLevelLoadTestMode && !m_bRunPythonScript
+		&& !m_bPreviewMode && !m_bExportMode && !m_bConsoleMode && !m_bTestMode && !gEnv->bUnattendedMode
+		&& stricmp(PathUtil::GetExt(cmdInfo.m_strFileName.GetString()), CLevelType::GetFileExtensionStatic()) != 0
+		&& stricmp(PathUtil::GetExt(cmdInfo.m_file), CLevelType::GetFileExtensionStatic()) != 0;
+	// End of Code Modification - Sandbox Session Restore
 	if (nullptr != pCommandArg)
 	{
 		CRY_PROFILE_SECTION(PROFILE_LOADING_ONLY, "CCryEditApp::InitInstance() - Execute Command");
@@ -779,6 +790,69 @@ bool CCryEditApp::InitInstance()
 bool CCryEditApp::PostInit()
 {
 	GetISystem()->GetISystemEventDispatcher()->OnSystemEvent(ESYSTEM_EVENT_SANDBOX_POST_INIT_DONE, 0, 0);
+	// Code Modification - Sandbox Session Restore: Record only a successful interactive startup and wait for the Qt main frame.
+	if (!m_bPreviewMode && !m_bExportMode && !m_bConsoleMode && !m_bRunPythonScript && !m_bTestMode
+	    && !m_bLevelLoadTestMode && !gEnv->bUnattendedMode)
+	{
+		const QFileInfo project(QString::fromUtf8(GetISystem()->GetIProjectManager()->GetProjectFilePath()));
+		if (project.isFile() && project.suffix().compare("cryproject", Qt::CaseInsensitive) == 0)
+		{
+			SetSandboxStartupSetting("LastProject", project.absoluteFilePath());
+			const auto key = "Projects/" + GetSandboxProjectSettingsKey(project.absoluteFilePath().toUtf8().constData()) + "/OpeningLevel";
+			if (m_restoreStartupLevel)
+			{
+				// Code Modification - Sandbox Startup Transition: The first level load must wait for the asset-browser layout to settle.
+				qApp->setProperty("crySandboxRestoringLevel", true);
+				auto* timer = new QTimer(CEditorMainFrame::GetInstance());
+				QObject::connect(timer, &QTimer::timeout, timer, [this, key, timer]()
+				{
+					if (CAssetManager::GetInstance()->IsScanning())
+						return;
+					timer->stop();
+					timer->deleteLater();
+					const auto ready = qScopeGuard([]() { qApp->setProperty("crySandboxRestoringLevel", false); });
+					// End of Code Modification - Sandbox Startup Transition
+
+					const auto* option = gEnv->pConsole->GetCVar("ed_autoLoadLevel");
+					auto* doc = GetIEditorImpl()->GetDocument();
+					if (!option || option->GetIVal() == 0)
+					{
+						CLogFile::WriteLine("Automatic last-level load disabled by ed_autoLoadLevel.");
+						return;
+					}
+					if (GetAsyncKeyState(VK_ESCAPE) & 0x8000)
+					{
+						CLogFile::WriteLine("Automatic last-level load cancelled with Escape.");
+						return;
+					}
+					if (!doc || !doc->GetPathName().empty() || doc->HasUnsavedLevelChanges())
+					{
+						CLogFile::WriteLine("Skipping last-level load because the editor already has a document to preserve.");
+						return;
+					}
+					const auto lastLevel = doc->GetLastLoadedLevelName();
+					if (lastLevel.isEmpty())
+					{
+						CLogFile::WriteLine("No valid last level recorded for this project.");
+						return;
+					}
+					if (GetSandboxStartupSetting(key).toString() == lastLevel)
+					{
+						CLogFile::WriteLine("Skipping last level after an interrupted automatic load.");
+						SetSandboxStartupSetting(key, QString());
+						return;
+					}
+					SetSandboxStartupSetting(key, lastLevel);
+					CryLog("Opening last level: %s", lastLevel.toUtf8().constData());
+					LoadLevel(lastLevel.toUtf8().constData());
+					SetSandboxStartupSetting(key, QString());
+				});
+				// Code Modification - Sandbox Startup Transition: Leave time for queued layout updates before loading the map.
+				timer->start(40);
+			}
+		}
+	}
+	// End of Code Modification - Sandbox Session Restore
 	return true;
 }
 
@@ -1111,8 +1185,9 @@ CCryEditDoc* CCryEditApp::LoadLevel(const char* lpszFileName)//this path is a pa
 		pDoc = new CCryEditDoc;
 
 		const string newPath = PathUtil::AbsolutePathToCryPakPath(lpszFileName);
-		pDoc->OnOpenDocument(newPath);
-		pDoc->SetLastLoadedLevelName(newPath);
+		// Code Modification - Sandbox Session Restore: A failed load must never replace the last successful level.
+		if (pDoc->OnOpenDocument(newPath))
+			pDoc->SetLastLoadedLevelName(newPath);
 	}
 
 	return pDoc;

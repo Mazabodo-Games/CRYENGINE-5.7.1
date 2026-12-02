@@ -19,6 +19,8 @@ public:
 	//   pQualityLoss - 0 if info is not needed, pointer to the result otherwise - not need to preinitialize
 	static bool LoadImage(const string& fileName, CImageEx& image, bool* pQualityLoss = 0);
 	static bool LoadImage(const char* fileName, CImageEx& image, bool* pQualityLoss = 0);
+	// Code Modification - Texture Source Recovery: Bypass preview mip limits for source reconstruction.
+	static bool LoadFullResolutionDds(const char* fileName, CImageEx& image);
 	//! Save image, detect image type by file extension.
 	static bool SaveImage(const string& fileName, CImageEx& image);
 
