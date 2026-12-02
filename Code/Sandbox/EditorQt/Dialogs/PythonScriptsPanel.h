@@ -18,6 +18,9 @@ public:
 	// CDockableEditor implementation
 	virtual const char* GetEditorName() const override { return "Python Scripts"; }
 	virtual QRect       GetPaneRect() override        { return QRect(0, 0, 200, 200); }
+	// Code Modification - UI Menu Bar: Override to enable classic QMenuBar.
+	virtual void        Initialize() override;
+	// End of Code Modification - UI Menu Bar
 	//////////////////////////////////////////////////////////
 
 	//////////////////////////////////////////////////////////////////////////

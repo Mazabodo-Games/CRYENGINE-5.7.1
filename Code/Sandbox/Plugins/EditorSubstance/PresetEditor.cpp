@@ -121,6 +121,10 @@ CSubstancePresetEditor::CSubstancePresetEditor(QWidget* pParent /*= nullptr*/)
 
 void CSubstancePresetEditor::OnInitialize()
 {
+	// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar.
+	EnableMenuBar();
+	// End of Code Modification - UI Menu Bar
+
 	AddToMenu(CEditor::MenuItems::SaveAs);
 
 	m_pSubstanceMenu = GetRootMenu()->CreateMenu("Substance Preset", 0);

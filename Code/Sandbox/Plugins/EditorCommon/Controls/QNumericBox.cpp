@@ -688,7 +688,8 @@ double QNumericBox::getSliderPosition() const
 		return 0.0;
 	}
 
-	return clamp_tpl(double(value() - m_min) / (m_max - m_min), 0.0, 1.0);
+	// Code Modification - Numeric Slider Painting: Repainting can happen outside a Python interpreter call.
+	return clamp_tpl((m_value - m_min) / (m_max - m_min), 0.0, 1.0);
 }
 
 void QNumericBox::setValue(double value)

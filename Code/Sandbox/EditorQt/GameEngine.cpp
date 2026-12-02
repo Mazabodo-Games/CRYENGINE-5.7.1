@@ -43,6 +43,9 @@
 #include <QT/Widgets/QWaitProgress.h>
 #include <Commands/ICommandManager.h>
 #include <RenderViewport.h>
+// Code Modification - UI Menu Bar: Propagate the latched startup mode to editor panes.
+#include <QtViewPane.h>
+// End of Code Modification - UI Menu Bar
 #include <UIEnumsDatabase.h>
 
 #include <Cry3DEngine/I3DEngine.h>
@@ -62,6 +65,7 @@
 #include <CryPhysics/IPhysics.h>
 #include <CrySandbox/IEditorGame.h>
 #include <CryScriptSystem/IScriptSystem.h>
+#include <CrySystem/ICmdLine.h>
 #include <CrySystem/SystemInitParams.h>
 #include <CrySystem/File/ICryPak.h>
 #include <CrySystem/ICryPluginManager.h>
@@ -445,6 +449,17 @@ bool CGameEngine::Init(bool bTestMode, bool bShaderCacheGen, const char* sInCmdL
 	REGISTER_CVAR(ed_killmemory_size, -1, VF_DUMPTODISK, "Sets the testing allocation size. -1 for random");
 	REGISTER_CVAR(ed_indexfiles, 1, VF_DUMPTODISK, "Index game resource files, 0 - inactive, 1 - active");
 	REGISTER_CVAR2_CB("ed_keepEditorActive", &m_keepEditorActive, 0, VF_NULL, "Keep the editor active, even if no focus is set", KeepEditorActiveChanged);
+	// Code Modification - UI Menu Bar: Select the pane menu style before restoring docking layouts. Startup console commands are normally deferred.
+	const char* const hideHamburgerMenusCVar = "ed_HideHamburgerMenus";
+	ICVar* const pHideHamburgerMenus = REGISTER_INT(hideHamburgerMenusCVar, 1, VF_REQUIRE_APP_RESTART,
+		"Controls Sandbox pane menus (restart required): 0 = show original hamburger menus, 1 = hide hamburger menus and use classic menu bars in supported panes (default).");
+	const ICmdLineArg* const pHideHamburgerMenusArg = m_pISystem->GetICmdLine()->FindArg(eCLAT_Post, hideHamburgerMenusCVar);
+	if (pHideHamburgerMenusArg && pHideHamburgerMenusArg->GetValue()[0])
+	{
+		pHideHamburgerMenus->Set(pHideHamburgerMenusArg->GetValue());
+	}
+	SetSandboxClassicUiEnabled(pHideHamburgerMenus->GetIVal() != 0);
+	// End of Code Modification - UI Menu Bar
 	REGISTER_INT("ed_useDevManager", 1, VF_INVISIBLE, "Use DevManager with sandbox editor");
 	REGISTER_INT("ed_exportLevelXmlBinary", 0, VF_NULL, "Select xml files format for the level.pak export. 0 - textual, 1 - binary");
 	REGISTER_COMMAND("ed_killmemory", KillMemory, VF_NULL, "");

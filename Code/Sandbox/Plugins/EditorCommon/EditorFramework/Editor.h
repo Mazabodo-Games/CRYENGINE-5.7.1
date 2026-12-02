@@ -145,6 +145,11 @@ protected:
 	void               SetPersonalizationState(const QVariantMap& state);
 	const QVariantMap& GetPersonalizationState();
 
+	// Code Modification - UI Menu Bar: Replaces the hamburger pane menu with a classic visible QMenuBar widget inserted into the editor layout. Pass bExcludeHelp=true to suppress the Help menu that CEditor adds unconditionally. The vector overload allows excluding arbitrary menus by name (e.g. {"Toolbars", "Help"}).
+	void               EnableMenuBar(bool bExcludeHelp = false);
+	void               EnableMenuBar(const std::vector<const char*>& excludedMenus);
+	// End of Code Modification - UI Menu Bar
+
 	// Must be overridden to add handling of adaptive layouts. Adaptive layouts enables editor owners to make better use of space
 	virtual bool SupportsAdaptiveLayout() const  { return false; }
 	bool         IsAdaptiveLayoutEnabled() const { return SupportsAdaptiveLayout() && m_isAdaptiveLayoutEnabled; }
@@ -218,6 +223,9 @@ protected:
 	CBroadcastManager*  m_broadcastManager;
 	bool                m_bIsOnlybackend;
 	QMenu*              m_pPaneMenu;
+	// Code Modification - UI Menu Bar: Let a dockable editor fall back to its original pane menu until the bar exists.
+	bool HasClassicMenuBar() const;
+	// End of Code Modification - UI Menu Bar
 	CDockableContainer* m_dockingRegistry;
 
 private:

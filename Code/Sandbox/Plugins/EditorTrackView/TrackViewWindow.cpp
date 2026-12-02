@@ -156,6 +156,14 @@ void CTrackViewWindow::RegisterActions()
 	RegisterAction("trackview.add_track_procedural_eyes", &CTrackViewWindow::OnAddTrackProceduralEyes);
 }
 
+// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar.
+void CTrackViewWindow::Initialize()
+{
+	CDockableEditor::Initialize();
+	EnableMenuBar();
+}
+// End of Code Modification - UI Menu Bar
+
 CTrackViewWindow::~CTrackViewWindow()
 {
 	CTrackViewPlugin::GetAnimationContext()->SetSequence(nullptr, false, false);

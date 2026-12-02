@@ -11,6 +11,7 @@
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QSizePolicy>
+#include <QTimer>
 #include <QToolButton>
 #include <QtViewPane.h>
 
@@ -30,6 +31,13 @@ bool SendMissedShortcutEvent(QKeyEvent* keyEvent)
 
 QSandboxTitleBar::QSandboxTitleBar(QWidget* parent, const QVariantMap& config) : QCustomTitleBar(parent), m_config(config)
 {
+	// Code Modification - UI Menu Bar: Lock title bar height. QSS type selectors do not match subclasses, so QCustomTitleBar{max-height:24px} does not apply to QSandboxTitleBar. Set it explicitly.
+	if (IsSandboxClassicUiEnabled())
+	{
+		setMaximumHeight(24);
+	}
+	// End of Code Modification - UI Menu Bar
+
 	if (m_minimizeButton)
 	{
 		m_minimizeButton->setIcon(getIcon(m_config, SANDBOX_WRAPPER_MINIMIZE_ICON, CryIcon()));
@@ -166,6 +174,14 @@ QSplitterHandle* QNotifierSplitter::createHandle()
 QToolsMenuWindowSingleTabAreaFrame::QToolsMenuWindowSingleTabAreaFrame(QToolWindowManager* manager, QWidget* parent)
 	: QToolWindowSingleTabAreaFrame(manager, parent)
 {
+	// Code Modification - UI Menu Bar: Shrink base-class spacer at (0,1) so row 0 collapses when caption and menu button are hidden in floating windows, eliminating the gap between title bar and content.
+	QLayoutItem* pSpacerItem = m_pLayout->itemAtPosition(0, 1);
+	if (IsSandboxClassicUiEnabled() && pSpacerItem && pSpacerItem->spacerItem())
+	{
+		pSpacerItem->spacerItem()->changeSize(0, 0, QSizePolicy::Minimum, QSizePolicy::Minimum);
+	}
+	// End of Code Modification - UI Menu Bar
+
 	m_pUpperBarLayout = new QHBoxLayout();
 	m_pLayout->addLayout(m_pUpperBarLayout, 0, 0);
 	m_pUpperBarLayout->addWidget(m_pCaption, Qt::AlignLeft);
@@ -204,7 +220,8 @@ QToolsMenuToolWindowArea::QToolsMenuToolWindowArea(QToolWindowManager* manager, 
 
 void QToolsMenuToolWindowArea::OnCurrentChanged(int index)
 {
-	if (index < 0 || tabBar()->count() == 1)
+	// Code Modification - UI Menu Bar: Removed tabBar()->count() == 1 guard so SetupMenu() runs even for single-tab areas, ensuring hamburger button visibility is set correctly on initial startup.
+	if (index < 0 || (!IsSandboxClassicUiEnabled() && tabBar()->count() == 1))
 	{
 		return;
 	}
@@ -276,6 +293,13 @@ void QToolsMenuToolWindowArea::adjustDragVisuals()
 	}
 
 	QToolWindowArea::adjustDragVisuals();
+
+	// Code Modification - UI Menu Bar: Force a deferred visibility re-check after all layout operations (including base class tab rearrangement) have completed, ensuring the hamburger button does not remain visible when GetPaneMenu() returns nullptr.
+	if (IsSandboxClassicUiEnabled())
+	{
+		QTimer::singleShot(0, this, [this]() { UpdateMenuButtonVisibility(); });
+	}
+	// End of Code Modification - UI Menu Bar
 }
 
 bool QToolsMenuToolWindowArea::shouldShowSingleTabFrame()
@@ -377,12 +401,13 @@ QWidget* QToolsMenuToolWindowArea::SetupMenu(int currentIndex)
 		menuToAttach = pane->GetPaneMenu();
 		focusTarget = pane->GetWidget();
 	}
+	// Code Modification - UI Menu Bar: Suppress hamburger menu for MFC-hosted legacy editors.
 	else if (ownerWidget && host) //Undocked MFC widget
 	{
 
 		if (host)
 		{
-			menuToAttach = CreateDefaultMenu();
+			menuToAttach = IsSandboxClassicUiEnabled() ? nullptr : CreateDefaultMenu();
 			focusTarget = host;
 		}
 	}
@@ -394,15 +419,22 @@ QWidget* QToolsMenuToolWindowArea::SetupMenu(int currentIndex)
 
 			if (host)
 			{
-				menuToAttach = CreateDefaultMenu();
+				menuToAttach = IsSandboxClassicUiEnabled() ? nullptr : CreateDefaultMenu();
 				focusTarget = host;
 				break;
 			}
 		}
 
 	}
+	// End of Code Modification - UI Menu Bar
 
 	m_menuButton->setMenu(menuToAttach);
+	// Code Modification - UI Menu Bar: Immediately sync button visibility when no menu is available, preventing setCornerWidget() from leaving the button visible before UpdateMenuButtonVisibility() runs.
+	if (IsSandboxClassicUiEnabled())
+	{
+		m_menuButton->setVisible(menuToAttach != nullptr);
+	}
+	// End of Code Modification - UI Menu Bar
 
 	return focusTarget;
 }

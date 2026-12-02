@@ -237,6 +237,9 @@ public:
 	}
 
 	virtual const char* GetPaneTitle() const override { return "Tests"; }
+	// Code Modification - UI Menu Bar: Suppress hamburger menu.
+	virtual QMenu*      GetPaneMenu() const override  { return IsSandboxClassicUiEnabled() ? nullptr : IPane::GetPaneMenu(); }
+	// End of Code Modification - UI Menu Bar
 
 private:
 	friend class CCryTestRunnerWindow;
@@ -276,6 +279,9 @@ public:
 	}
 
 	virtual const char* GetPaneTitle() const override { return "Output"; }
+	// Code Modification - UI Menu Bar: Suppress hamburger menu.
+	virtual QMenu*      GetPaneMenu() const override  { return IsSandboxClassicUiEnabled() ? nullptr : IPane::GetPaneMenu(); }
+	// End of Code Modification - UI Menu Bar
 
 	void                SetText(const QString& content)
 	{
@@ -327,6 +333,14 @@ public:
 			return new CCryTestOutputWidget(g_cryTestRunnerSystem);
 		}, true);
 	}
+
+	// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar.
+	virtual void Initialize() override
+	{
+		CDockableEditor::Initialize();
+		EnableMenuBar();
+	}
+	// End of Code Modification - UI Menu Bar
 
 	virtual const char* GetEditorName() const override { return "Test Runner"; }
 	virtual void        CreateDefaultLayout(CDockableContainer* sender) override

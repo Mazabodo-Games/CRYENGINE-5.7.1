@@ -344,6 +344,9 @@ void CLevelSettingsEditor::Initialize()
 
 	RegisterDockingWidgets();
 	CreateMenu();
+	// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic visible QMenuBar at the top of the editor.
+	EnableMenuBar();
+	// End of Code Modification - UI Menu Bar
 }
 
 void CLevelSettingsEditor::RegisterActions()

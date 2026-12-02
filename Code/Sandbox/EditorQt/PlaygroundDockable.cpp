@@ -16,3 +16,11 @@ CPlaygroundDockable::CPlaygroundDockable()
 	someTestWidget->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 	SetContent(someTestWidget);
 }
+
+// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar.
+void CPlaygroundDockable::Initialize()
+{
+	CDockableEditor::Initialize();
+	EnableMenuBar();
+}
+// End of Code Modification - UI Menu Bar

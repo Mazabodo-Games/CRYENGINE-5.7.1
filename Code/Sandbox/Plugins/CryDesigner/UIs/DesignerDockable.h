@@ -17,6 +17,9 @@ public:
 	~DesignerDockable();
 
 	const char* GetPaneTitle() const { return "Designer Tool"; }
+	// Code Modification - UI Menu Bar: Suppress hamburger menu.
+	virtual QMenu* GetPaneMenu() const override { return IsSandboxClassicUiEnabled() ? nullptr : IPane::GetPaneMenu(); }
+	// End of Code Modification - UI Menu Bar
 
 private:
 	void SetupUI();

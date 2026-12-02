@@ -41,7 +41,14 @@ namespace EditorSubstance
 
 		SetContent(m_pScrollBox);
 	}
-	
+
+	// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar.
+	void CArchivePresetsEditor::OnInitialize()
+	{
+		EnableMenuBar();
+	}
+	// End of Code Modification - UI Menu Bar
+
 	void CArchivePresetsEditor::OnEditOutputs(const string& graphName)
 	{
 		if (m_pOutputsGraphEditor)

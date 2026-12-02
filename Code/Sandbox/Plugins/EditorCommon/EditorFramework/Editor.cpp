@@ -20,9 +20,14 @@
 #include <QDesktopServices>
 #include <QFile>
 #include <QJsonDocument>
+#include <QMenuBar>
+#include <QToolWindowManager/QCustomWindowFrame.h>
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QCloseEvent>
+// Code Modification - UI Menu Bar: Include needed for CMenuBarUpdater used in EnableMenuBar().
+#include "Menu/MenuBarUpdater.h"
+// End of Code Modification - UI Menu Bar
 
 REGISTER_EDITOR_AND_SCRIPT_KEYBOARD_FOCUS_COMMAND(editor, toggle_adaptive_layout, CCommandDescription("Enabled/disables adaptive layout for the focused editor"))
 REGISTER_EDITOR_UI_COMMAND_DESC(editor, toggle_adaptive_layout, "Adaptive Layout", "", "", true)
@@ -30,6 +35,9 @@ REGISTER_EDITOR_UI_COMMAND_DESC(editor, toggle_adaptive_layout, "Adaptive Layout
 namespace Private_EditorFramework
 {
 static const int s_maxRecentFiles = 10;
+// Code Modification - UI Menu Bar: The mode stays fixed while widgets and the restored docking layout are alive.
+bool s_classicSandboxUiEnabled = false;
+// End of Code Modification - UI Menu Bar
 
 class CBroadcastManagerFilter : public QObject
 {
@@ -62,6 +70,19 @@ const char* szDockLayoutPropertyName = "dockLayout";
 const char* szLayoutPropertyName = "layout";
 
 } // namespace Private_EditorFramework
+
+// Code Modification - UI Menu Bar: Apply the startup decision to editor panes and shared custom frames.
+bool IsSandboxClassicUiEnabled()
+{
+	return Private_EditorFramework::s_classicSandboxUiEnabled;
+}
+
+void SetSandboxClassicUiEnabled(bool enabled)
+{
+	Private_EditorFramework::s_classicSandboxUiEnabled = enabled;
+	QCustomWindowFrame::setStretchContentsByDefault(enabled);
+}
+// End of Code Modification - UI Menu Bar
 
 CEditor::CEditor(QWidget* pParent /*= nullptr*/, bool bIsOnlyBackend /* = false */)
 	: CEditorWidget(pParent)
@@ -169,6 +190,13 @@ void CEditor::InitMenuDesc()
 
 void CEditor::ForceRebuildMenu()
 {
+	// Code Modification - UI Menu Bar: Explicit terrain/menu refreshes must also rebuild the visible bar.
+	if (HasClassicMenuBar())
+	{
+		m_pMenuUpdater->GetMenuBarUpdater()->Rebuild();
+		return;
+	}
+	// End of Code Modification - UI Menu Bar
 	m_pMenu->Build(MenuWidgetBuilders::CMenuBuilder(m_pPaneMenu));
 }
 
@@ -534,6 +562,36 @@ CBroadcastManager& CEditor::GetBroadcastManager()
 	return *m_broadcastManager;
 }
 
+// Code Modification - UI Menu Bar: Build the visible bar from the editor's existing actions to preserve command routing.
+void CEditor::EnableMenuBar(bool bExcludeHelp)
+{
+	EnableMenuBar(bExcludeHelp ? std::vector<const char*>{ "Help" } : std::vector<const char*>{});
+}
+
+void CEditor::EnableMenuBar(const std::vector<const char*>& excludedMenus)
+{
+	if (!IsSandboxClassicUiEnabled() || !m_pMenuUpdater || HasClassicMenuBar())
+	{
+		return;
+	}
+
+	QLayout* const pLayout = layout();
+	if (!pLayout)
+	{
+		return;
+	}
+
+	QMenuBar* const pMenuBar = new QMenuBar(this);
+	pLayout->setMenuBar(pMenuBar);
+	m_pMenuUpdater->UseMenuBar(pMenuBar, excludedMenus);
+}
+
+bool CEditor::HasClassicMenuBar() const
+{
+	return m_pMenuUpdater && m_pMenuUpdater->GetMenuBarUpdater();
+}
+// End of Code Modification - UI Menu Bar
+
 CDockableEditor::CDockableEditor(QWidget* pParent)
 	: CEditor(pParent)
 {
@@ -542,7 +600,9 @@ CDockableEditor::CDockableEditor(QWidget* pParent)
 
 QMenu* CDockableEditor::GetPaneMenu() const
 {
-	return m_pPaneMenu;
+	// Code Modification - UI Menu Bar: Keep commands reachable until this editor has installed its classic bar.
+	return HasClassicMenuBar() ? nullptr : m_pPaneMenu;
+	// End of Code Modification - UI Menu Bar
 }
 
 void CDockableEditor::LoadLayoutPersonalization()
