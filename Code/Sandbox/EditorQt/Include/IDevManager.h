@@ -22,7 +22,10 @@ public:
 			ICVar* pCVar = gEnv->pConsole->GetCVar("ed_useDevManager");
 			if (pCVar && pCVar->GetIVal())
 			{
-				if ((INT_PTR)ShellExecute(nullptr, "open", GetLauncherAppPath(), "--silent", nullptr, SW_SHOWDEFAULT) <= 32)
+				// Code Modification - Sandbox Startup Focus: Keep the silent launcher hidden and launch it once per editor session.
+				if (m_silentLauncherStarted)
+					return true;
+				if ((INT_PTR)ShellExecute(nullptr, "open", GetLauncherAppPath(), "--silent", nullptr, SW_HIDE) <= 32)
 				{
 					if (QDialogButtonBox::StandardButton::Yes == CQuestionDialog::SCritical(QObject::tr(""),
 					                                                                        QObject::tr("You need a valid CRYENGINE Launcher installation on your system in order to run CRYENGINE Sandbox.\n"
@@ -35,12 +38,17 @@ public:
 					}
 					return false;
 				}
+				m_silentLauncherStarted = true;
+				// End of Code Modification - Sandbox Startup Focus
 			}
 		}
 		return true;
 	}
 
 private:
+	// Code Modification - Sandbox Startup Focus: Remember the successful launch across both startup license checks.
+	mutable bool m_silentLauncherStarted = false;
+
 	string GetLauncherAppPath() const
 	{
 		DWORD pathLength = _MAX_PATH;

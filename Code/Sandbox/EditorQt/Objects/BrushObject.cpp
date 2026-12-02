@@ -4,10 +4,13 @@
 #include "BrushObject.h"
 #include "IEditorImpl.h"
 
+#include "AssetSystem/AssetManager.h"
+#include "AssetSystem/Browser/AssetBrowser.h"
 #include "Geometry/EdMesh.h"
 #include "Material/Material.h"
 #include "Material/MaterialManager.h"
 #include "Objects/EntityObject.h"
+#include "QT/QToolTabManager.h"
 
 #include <IAIManager.h>
 #include <IObjectManager.h>
@@ -17,6 +20,7 @@
 #include <Preferences/ViewportPreferences.h>
 #include <Serialization/Decorators/EditorActionButton.h>
 #include <PathUtils.h>
+#include <QtUtil.h>
 #include <UsedResources.h>
 #include <Util/Math.h>
 #include <Util/FileUtil.h>
@@ -27,6 +31,9 @@
 #include <CryEntitySystem/IEntitySystem.h>
 #include <CryPhysics/IPhysics.h>
 #include <CrySystem/ICryLink.h>
+#include <CrySystem/File/ICryPak.h>
+
+#include <QFileInfo>
 
 #include <cctype> // std::isdigit
 
@@ -739,6 +746,63 @@ void CBrushObject::CreateInspectorWidgets(CInspectorWidgetCreator& creator)
 		const string geometryFile = pObject->mv_geometryFile;
 
 		pObject->m_pVarObject->SerializeVariable(&pObject->mv_geometryFile, ar);
+
+		// Code Modification - Brush Material Navigation: Use the effective material, including one inherited from the mesh.
+		if (ar.isEdit() && !bMultiEdit)
+		{
+			auto* material = static_cast<CMaterial*>(pObject->GetRenderMaterial());
+			if (material && !material->IsDummy() && ar.openBlock("material_navigation", "Material Navigation"))
+			{
+				const string path = material->GetFilename();
+				string displayedPath = path;
+				ar(displayedPath, "material_file", "!Material File");
+				auto* assetManager = GetIEditor()->GetAssetManager();
+				if (assetManager->FindAssetForFile(path.c_str()))
+				{
+					ar(Serialization::ActionButton([path, assetManager]()
+					{
+						if (auto* asset = assetManager->FindAssetForFile(path.c_str()))
+						{
+							auto* tabs = CTabPaneManager::GetInstance();
+							auto* browser = static_cast<CAssetBrowser*>(tabs->FindPaneByClass("Asset Browser"));
+							if (browser)
+							{
+								browser->SelectAsset(*asset);
+								const auto selected = browser->GetSelectedAssets();
+								if (std::find(selected.begin(), selected.end(), asset) != selected.end())
+								{
+									tabs->BringToFront(browser);
+									return;
+								}
+							}
+							// A browser filtered to another type cannot show the material without discarding its filters.
+							if (auto* pane = static_cast<CAssetBrowser*>(GetIEditor()->CreateDockable("Asset Browser")))
+								pane->SelectAsset(*asset);
+						}
+					}), "browse_material", "Show in Asset Browser");
+				}
+				ar(Serialization::ActionButton([path, assetManager]()
+				{
+					if (auto* asset = assetManager->FindAssetForFile(path.c_str()))
+						asset->Edit();
+					else if (auto* manager = GetIEditorImpl()->GetMaterialManager())
+						manager->GotoMaterial(manager->LoadMaterial(path.c_str(), false));
+				}), "edit_material", "Open in Material Editor");
+
+				CryPathString diskPath;
+				gEnv->pCryPak->AdjustFileName(path.c_str(), diskPath, 0);
+				const QString absolutePath = QFileInfo(QString::fromUtf8(diskPath.c_str())).absoluteFilePath();
+				if (QFileInfo(absolutePath).isFile())
+				{
+					ar(Serialization::ActionButton([absolutePath]()
+					{
+						QtUtil::OpenInExplorer(absolutePath.toUtf8().constData());
+					}), "locate_material", "Show in Explorer");
+				}
+				ar.closeBlock();
+			}
+		}
+		// End of Code Modification - Brush Material Navigation
 
 		// If a new geometry file is assigned it can set new default values. Do not overwrite them with old values from the UI.
 		if (ar.isOutput() || geometryFile == (string)pObject->mv_geometryFile)

@@ -29,6 +29,7 @@
 #include "PathUtils.h"
 #include "PluginManager.h"
 #include "Prefabs/PrefabManager.h"
+#include "ProjectManagement/Utils.h"
 #include <QT/Widgets/QWaitProgress.h>
 #include "ShaderCache.h"
 #include "SurfaceTypeValidator.h"
@@ -47,11 +48,14 @@
 #include <CrySandbox/IEditorGame.h>
 #include <CrySandbox/ScopedVariableSetter.h>
 #include <CrySystem/File/ICryPak.h>
+#include <CrySystem/IProjectManager.h>
 #include <Preferences/GeneralPreferences.h>
 
 #include <CryCore/Platform/CryLibrary.h>
 #include <CryMovie/IMovieSystem.h>
 #include <CrySystem/ConsoleRegistration.h>
+#include <QDir>
+#include <QFileInfo>
 
 //#define PROFILE_LOADING_WITH_VTUNE
 
@@ -1094,30 +1098,57 @@ bool CCryEditDoc::LoadLevel(TDocMultiArchive& arrXmlAr, const string& filename)
 	return true;
 }
 
+// Code Modification - Sandbox Session Restore: Validate a saved level against this project's configured asset root.
+static QString ResolveLastProjectLevel(const QString& level)
+{
+	const auto* project = GetISystem()->GetIProjectManager();
+	const QString root = QFileInfo(QString::fromUtf8(project->GetCurrentAssetDirectoryAbsolute())).canonicalFilePath();
+	if (level.isEmpty() || root.isEmpty())
+		return "";
+
+	const auto path = QDir::fromNativeSeparators(level);
+	const auto findLevel = [&root](const QString& candidate)
+	{
+		const QFileInfo info(candidate);
+		const auto absolute = info.canonicalFilePath();
+		return info.isFile() && info.suffix().compare(CLevelType::GetFileExtensionStatic(), Qt::CaseInsensitive) == 0
+			&& absolute.startsWith(root + '/', Qt::CaseInsensitive) ? absolute : QString();
+	};
+	if (QDir::isAbsolutePath(path))
+		return findLevel(path);
+
+	const auto projectPath = QDir(QString::fromUtf8(project->GetCurrentProjectDirectoryAbsolute())).filePath(path);
+	const auto absolute = findLevel(projectPath);
+	return absolute.isEmpty() ? findLevel(QDir(root).filePath(path)) : absolute;
+}
+
+static QString LastProjectLevelKey()
+{
+	const auto* project = GetISystem()->GetIProjectManager();
+	return "Projects/" + GetSandboxProjectSettingsKey(project->GetProjectFilePath()) + "/LastLevel";
+}
+// End of Code Modification - Sandbox Session Restore
+
 QString CCryEditDoc::GetLastLoadedLevelName()
 {
+	// Code Modification - Sandbox Session Restore: Reuse the older per-user preset when the project has no history yet.
+	const auto saved = GetSandboxStartupSetting(LastProjectLevelKey());
+	if (saved.isValid())
+		return ResolveLastProjectLevel(saved.toString());
+
 	const string settingsPath = string(GetIEditorImpl()->GetUserFolder()) + kLastLoadPathFilename;
-	if (!CFileUtil::FileExists(settingsPath))
-		return "";
-
-	XmlNodeRef lastUsedLevelPathNode = XmlHelpers::LoadXmlFromFile(settingsPath);
-	if (lastUsedLevelPathNode == nullptr)
-		return "";
-
-	QString lastLoadedLevel = lastUsedLevelPathNode->getContent();
-
-	// Validate that the last loaded level was used within this project
-	LevelFileUtils::AbsolutePath basePath = LevelFileUtils::GetAssetBasePathAbsolute();
-	if (!lastLoadedLevel.startsWith(basePath))
-	{
-		return "";
-	}
-
-	return lastLoadedLevel;
+	const auto node = CFileUtil::FileExists(settingsPath) ? XmlHelpers::LoadXmlFromFile(settingsPath) : XmlNodeRef();
+	return node ? ResolveLastProjectLevel(QString::fromUtf8(node->getContent())) : QString();
+	// End of Code Modification - Sandbox Session Restore
 }
 
 void CCryEditDoc::SetLastLoadedLevelName(const char* lastLoadedFileName)
 {
+	// Code Modification - Sandbox Session Restore: A shared user folder must not overwrite another project's last map.
+	const auto level = ResolveLastProjectLevel(QString::fromUtf8(lastLoadedFileName));
+	if (!level.isEmpty())
+		SetSandboxStartupSetting(LastProjectLevelKey(), level);
+	// End of Code Modification - Sandbox Session Restore
 	XmlNodeRef lastUsedLevelPathNode = XmlHelpers::CreateXmlNode("lastusedlevelpath");
 	lastUsedLevelPathNode->setContent(lastLoadedFileName);
 

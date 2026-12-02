@@ -7,6 +7,9 @@
 #include <IEditor.h>
 
 #include <Cry3DEngine/ITimeOfDay.h>
+#include <QPointer>
+
+namespace Private_EnvironmentEditor { class CEnvironmentPresetsWidget; }
 
 // Code Modification - UI Menu Bar: CEnvironmentEditor now listens for level load events so it can
 // auto-open the .env asset that the newly loaded map is using.
@@ -41,7 +44,12 @@ private:
 	virtual void                                  OnEditorNotifyEvent(EEditorNotifyEvent event) override;
 	// End of Code Modification - UI Menu Bar
 
+	// Code Modification - Level Environment Preset: Coalesce load notifications and wait for the asset scan.
+	void                                          QueueCurrentLevelPreset();
 	void                                          TryOpenCurrentLevelPreset();
+	bool                                          m_levelPresetQueued = false;
+	QPointer<Private_EnvironmentEditor::CEnvironmentPresetsWidget> m_pPresetsBrowser;
+	// End of Code Modification - Level Environment Preset
 
 private:
 	ITimeOfDay::IPreset* m_pPreset;

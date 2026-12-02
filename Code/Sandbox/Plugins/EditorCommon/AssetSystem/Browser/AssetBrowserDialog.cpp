@@ -76,6 +76,8 @@ public:
 		: CAssetBrowser(assetTypes, !pOwner->IsReadOnlyMode(), pParent)
 		, m_pOwner(pOwner)
 	{
+		// Code Modification - Texture Source Recovery: Asset pickers select references without recovering source files.
+		setProperty("assetPicker", true);
 		if (!bAllowMultipleAssets)
 		{
 			GetDetailsView()->setSelectionMode(QAbstractItemView::SingleSelection);

@@ -15,8 +15,11 @@
 #include <QLabel>
 #include <QSettings>
 #include <QFileSystemWatcher>
+#include <QEvent>
 #include <QMenuBar>
 #include <QProxyStyle>
+#include <QPropertyAnimation>
+#include <QTimer>
 //////////////////////////////////////////////////////////////////////////
 
 #include "Util/BoostPythonHelpers.h"
@@ -33,6 +36,7 @@
 #include "Controls/QuestionTimeoutDialog.h"
 #include "SessionData.h"
 #include "IEditorImpl.h"
+#include <AssetSystem/AssetManager.h>
 
 #include <CryCore/Platform/CryLibrary.h>
 #include <CryString/CryPath.h>
@@ -177,6 +181,69 @@ public:
 	}
 };
 
+// Code Modification - Sandbox Background Launch: Keep non-modal tool windows behind the user's active application.
+class CBackgroundStartupActivation
+{
+public:
+	explicit CBackgroundStartupActivation(bool bEnabled)
+	{
+		if (bEnabled)
+			m_startupHook = SetWindowsHookExW(WH_CBT, FilterStartupActivation, nullptr, GetCurrentThreadId());
+	}
+
+	~CBackgroundStartupActivation()
+	{
+		FinishStartup();
+	}
+
+	void FinishStartup()
+	{
+		if (m_startupHook)
+		{
+			UnhookWindowsHookEx(m_startupHook);
+			m_startupHook = nullptr;
+		}
+	}
+
+private:
+	static LRESULT CALLBACK FilterStartupActivation(int code, WPARAM wParam, LPARAM lParam)
+	{
+		// MFC and native renderer windows can activate without emitting a QWidget show event.
+		// Code Modification - Sandbox Startup Focus: Reject programmatic activation while the startup hook is installed.
+		if (code == HCBT_ACTIVATE && lParam && !reinterpret_cast<const CBTACTIVATESTRUCT*>(lParam)->fMouse)
+			return 1;
+		// End of Code Modification - Sandbox Startup Focus
+		return CallNextHookEx(nullptr, code, wParam, lParam);
+	}
+
+	HHOOK m_startupHook = nullptr;
+};
+
+class CBackgroundWindowFilter final : public QObject
+{
+	bool eventFilter(QObject* pObject, QEvent* pEvent) override
+	{
+		if (pEvent->type() == QEvent::Show && QApplication::applicationState() != Qt::ApplicationActive)
+		{
+			QWidget* const pWindow = qobject_cast<QWidget*>(pObject);
+			// Code Modification - Sandbox Startup Focus: Level-loading progress dialogs also stay behind the foreground app.
+			if (pWindow && pWindow->isWindow() && (!pWindow->isModal() || qApp->property("crySandboxStartupPending").toBool()))
+			{
+				pWindow->setAttribute(Qt::WA_ShowWithoutActivating);
+				// Code Modification - Sandbox Startup Focus: Lower the window after its native show completes.
+				QTimer::singleShot(0, pWindow, [pWindow]()
+				{
+					if (pWindow->isVisible() && QApplication::applicationState() != Qt::ApplicationActive)
+						pWindow->lower();
+				});
+			}
+		}
+		return false;
+	}
+
+};
+// End of Code Modification - Sandbox Background Launch
+
 int main(int argc, char* argv[])
 {
 #ifdef _DEBUG
@@ -226,7 +293,15 @@ int main(int argc, char* argv[])
 
 	QMfcApp::mfc_argc = argc;
 	QMfcApp::mfc_argv = argv;
+	// Code Modification - Sandbox Startup Focus: Protect interactive and scripted startup from taking foreground focus.
+	CBackgroundStartupActivation backgroundStartupActivation(true);
 	QMfcApp qMfcApp(&mfcApp, QMfcApp::mfc_argc, QMfcApp::mfc_argv);
+	// Code Modification - Sandbox Background Launch: Use the normal live viewport without activating its windows.
+	CBackgroundWindowFilter backgroundWindowFilter;
+	qMfcApp.setProperty("crySandboxFadeOnStartup", true);
+	qMfcApp.setProperty("crySandboxStartupPending", true);
+	qMfcApp.installEventFilter(&backgroundWindowFilter);
+	// End of Code Modification - Sandbox Background Launch
 
 	// Make sure to load stylesheets before creating the mainframe. If not, any Qt widgets created before the mainframe
 	// might be created with erroneous style
@@ -240,6 +315,9 @@ int main(int argc, char* argv[])
 
 	QPixmap pixmap(":/splash.png");
 	SplashScreen splash(pixmap);
+	// Code Modification - Sandbox Startup Focus: The progress splash is informational and never accepts focus.
+	splash.setWindowFlag(Qt::WindowDoesNotAcceptFocus);
+	splash.setAttribute(Qt::WA_ShowWithoutActivating);
 	splash.show();
 	qApp->processEvents();
 
@@ -285,9 +363,40 @@ int main(int argc, char* argv[])
 
 	mainFrame->PostLoad();
 
-	splash.close();
-
 	theApp.PostInit();
+	// Code Modification - Sandbox Startup Transition: Reveal the main window after the asset scan and restored level are ready.
+	QTimer startupReady;
+	QObject::connect(&startupReady, &QTimer::timeout, mainFrame, [&]()
+	{
+		const auto* assets = CAssetManager::GetInstance();
+		if (assets && assets->IsScanning())
+		{
+			// Finalize background tasks even when the editor did not take focus.
+			theApp.ForceNextIdleProcessing();
+			return;
+		}
+		if (qMfcApp.property("crySandboxRestoringLevel").toBool())
+			return;
+
+		startupReady.stop();
+		splash.close();
+		qMfcApp.setProperty("crySandboxStartupPending", false);
+		backgroundStartupActivation.FinishStartup();
+
+		auto* window = mainFrame->window();
+		// Restore normal taskbar interaction after the native window has been shown without activation.
+		const HWND hwnd = reinterpret_cast<HWND>(window->winId());
+		const LONG_PTR style = ::GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+		::SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style & ~WS_EX_NOACTIVATE);
+		auto* fade = new QPropertyAnimation(window, "windowOpacity", window);
+		fade->setDuration(400);
+		fade->setStartValue(0.0);
+		fade->setEndValue(1.0);
+		fade->setEasingCurve(QEasingCurve::OutCubic);
+		fade->start(QAbstractAnimation::DeleteWhenStopped);
+	});
+	startupReady.start(40);
+	// End of Code Modification - Sandbox Startup Transition
 
 	QMfcApp::run(&mfcApp);
 

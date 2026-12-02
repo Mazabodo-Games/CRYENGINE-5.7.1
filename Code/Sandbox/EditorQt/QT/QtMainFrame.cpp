@@ -753,6 +753,16 @@ CEditorMainFrame::CEditorMainFrame(QWidget* parent)
 
 	QWidget* w = QSandboxWindow::wrapWidget(this, m_toolManager);
 	w->setObjectName("mainWindow");
+	// Code Modification - Sandbox Startup Transition: Create the native viewport before showing the editor to the user.
+	if (qApp->property("crySandboxFadeOnStartup").toBool())
+	{
+		w->setAttribute(Qt::WA_ShowWithoutActivating);
+		w->setWindowOpacity(0.0);
+		// Keep native docking and viewport initialization from activating the wrapper.
+		const HWND hwnd = reinterpret_cast<HWND>(w->winId());
+		const LONG_PTR style = ::GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+		::SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE | WS_EX_APPWINDOW);
+	}
 	w->show();
 
 	GetIEditorImpl()->GetLevelEditorSharedState()->signalEditToolChanged.Connect(this, &CEditorMainFrame::OnEditToolChanged);

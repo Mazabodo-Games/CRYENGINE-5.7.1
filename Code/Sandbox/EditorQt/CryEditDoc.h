@@ -32,6 +32,8 @@ public:
 	bool                              Save();
 	static const std::vector<string>& GetLevelFilenames();
 	string                            GetPathName() const { return m_pathName; }
+	// Code Modification - Shader Cache Builder: Level coverage must detect unsaved edits before switching documents.
+	bool                              HasUnsavedLevelChanges() const { return IsModified(); }
 	string                            GetTitle() const;
 	void                              ChangeMission();
 	void                              DeleteContents();
@@ -135,7 +137,8 @@ protected:
 	string                 m_strMasterCDFolder;
 	string                 m_pathName;
 	bool                   m_bLoadFailed;
-	bool                   m_bModified;
+	// Code Modification - Sandbox Session Restore: A new document starts clean before the automatic load reads this flag.
+	bool                   m_bModified = false;
 	bool                   m_bIsClosing;
 	COLORREF               m_waterColor;
 	XmlNodeRef             m_fogTemplate;
