@@ -142,6 +142,10 @@ void CParticleEditor::InitMenu()
 
 void CParticleEditor::OnInitialize()
 {
+	// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar.
+	EnableMenuBar();
+	// End of Code Modification - UI Menu Bar
+
 	RegisterDockableWidget(s_szEffectGraphName, [=]() { return new CEffectAssetWidget(m_pEffectAssetModel.get(), this); }, false, false);
 	RegisterDockableWidget(s_szEffectTreeName, [=]() { return new CEffectPanel(m_pEffectAssetModel.get(), this); }, false, false);
 	RegisterDockableWidget(s_szCurveEditorPanelName, [=]() { return CreateCurveEditorPanel(this); }, false, false);

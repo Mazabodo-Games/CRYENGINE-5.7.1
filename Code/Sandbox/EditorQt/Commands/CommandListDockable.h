@@ -48,6 +48,9 @@ public:
 	virtual IViewPaneClass::EDockingDirection GetDockingDirection() const override { return IViewPaneClass::DOCK_FLOAT; }
 	virtual const char*                       GetPaneTitle() const override        { return "Console Commands"; }
 	virtual QRect                             GetPaneRect() override               { return QRect(0, 0, 800, 500); }
+	// Code Modification - UI Menu Bar: Suppress hamburger menu.
+	virtual QMenu*                            GetPaneMenu() const override         { return IsSandboxClassicUiEnabled() ? nullptr : IPane::GetPaneMenu(); }
+	// End of Code Modification - UI Menu Bar
 	//////////////////////////////////////////////////////////
 
 private:

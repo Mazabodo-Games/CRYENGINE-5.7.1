@@ -8,11 +8,17 @@
 #include "UI/VariablesWidget.h"
 
 #include <AssetSystem/EditableAsset.h>
+#include <AssetSystem/AssetManager.h>
 #include <EditorFramework/PersonalizationManager.h>
 #include <EditorFramework/Events.h>
 #include <FileUtils.h>
 
+// Code Modification - UI Menu Bar: Required for CEnvironmentPresetsWidget.
+#include <AssetSystem/Browser/AssetBrowserWidget.h>
+// End of Code Modification - UI Menu Bar
+
 #include <Cry3DEngine/I3DEngine.h>
+#include <QTimer>
 
 namespace Private_EnvironmentEditor
 {
@@ -67,6 +73,34 @@ private:
 	ITimeOfDay::IPreset* const m_pPreset;
 };
 
+// Code Modification - UI Menu Bar: Customised asset browser for the Environment Editor.
+// Shows "Presets" as the tab name and navigates to the environment presets folder on first open.
+class CEnvironmentPresetsWidget final : public CAssetBrowserWidget
+{
+public:
+	CEnvironmentPresetsWidget(CAssetEditor* pOwner)
+		: CAssetBrowserWidget(pOwner)
+	{
+		// Saved layout navigation will replace this asset-relative default if available.
+		if (!pOwner->GetAssetBeingEdited())
+		{
+			SelectAsset("Libs/Environmentpresets");
+		}
+	}
+
+	virtual const char* GetEditorName() const override { return "Environment Presets Browser"; }
+
+protected:
+	virtual void showEvent(QShowEvent* pEvent) override
+	{
+		CAssetBrowserWidget::showEvent(pEvent);
+		// Override the tab title that the dockable factory wrapper sets to "Asset Browser".
+		// QToolWindowArea listens to windowTitleChanged and updates the tab text automatically.
+		setWindowTitle(tr("Presets"));
+	}
+};
+// End of Code Modification - UI Menu Bar
+
 }
 
 REGISTER_VIEWPANE_FACTORY(CEnvironmentEditor, "Environment Editor", "Tools", false);
@@ -79,6 +113,18 @@ CEnvironmentEditor::CEnvironmentEditor()
 	RegisterActions();
 	AddToMenu({ CEditor::MenuItems::SaveAs, CEditor::MenuItems::EditMenu, CEditor::MenuItems::Undo, CEditor::MenuItems::Redo });
 }
+
+// Code Modification - UI Menu Bar: Unregister the level load listener on destruction.
+CEnvironmentEditor::~CEnvironmentEditor()
+{
+	// Code Modification - UI Menu Bar: Only classic mode registers the level-load listener.
+	if (IsSandboxClassicUiEnabled())
+	{
+		GetIEditor()->UnregisterNotifyListener(this);
+	}
+	// End of Code Modification - UI Menu Bar
+}
+// End of Code Modification - UI Menu Bar
 
 void CEnvironmentEditor::RegisterActions()
 {
@@ -101,9 +147,37 @@ ITimeOfDay::IPreset* CEnvironmentEditor::GetPreset() const
 
 void CEnvironmentEditor::OnInitialize()
 {
+	// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic visible QMenuBar at the top of the editor. Help menu excluded to match the 5.5.2 GameSDK environment editor style.
+	EnableMenuBar(true);
+	// End of Code Modification - UI Menu Bar
+
 	RegisterDockableWidget("Constants", [=]() { return new CConstantsWidget(m_controller); }, true, false);
 	RegisterDockableWidget("Variables", [=]() { return new CVariablesWidget(m_controller); }, true, false);
 	RegisterDockableWidget("Curve Editor", [=]() { return new CCurveEditorWidget(m_controller); }, true, false);
+
+	// Code Modification - UI Menu Bar: Restore the Presets panel and follow the loaded level's active environment preset.
+	if (IsSandboxClassicUiEnabled())
+	{
+		// Keep the layout key stable for existing dock layouts.
+		RegisterDockableWidget("Asset Browser", [this]()
+		{
+			auto* pWidget = new Private_EnvironmentEditor::CEnvironmentPresetsWidget(this);
+			pWidget->Initialize();
+			return pWidget;
+		}, true, false);
+
+		UsePaneTitleForAssets();
+		GetIEditor()->RegisterNotifyListener(this);
+		// Open a default after callers have had a chance to open an explicitly requested asset.
+		QTimer::singleShot(0, this, [this]()
+		{
+			if (!GetAssetBeingEdited())
+			{
+				TryOpenCurrentLevelPreset();
+			}
+		});
+	}
+	// End of Code Modification - UI Menu Bar
 }
 
 void CEnvironmentEditor::OnCreateDefaultLayout(CDockableContainer* pSender, QWidget* pAssetBrowser)
@@ -174,5 +248,31 @@ void CEnvironmentEditor::OnFocus()
 	if (!m_presetFileName.empty())
 	{
 		GetTimeOfDay()->PreviewPreset(m_presetFileName);
+	}
+}
+
+// Code Modification - UI Menu Bar: Auto-open the .env asset used by the current map so the user
+// does not have to locate it manually in the Presets browser.
+void CEnvironmentEditor::OnEditorNotifyEvent(EEditorNotifyEvent event)
+{
+	if (event == eNotify_OnEndSceneOpen || event == eNotify_OnEndLoad)
+	{
+		TryOpenCurrentLevelPreset();
+	}
+}
+
+void CEnvironmentEditor::TryOpenCurrentLevelPreset()
+{
+	ITimeOfDay* const pTimeOfDay = GetTimeOfDay();
+	const char* const szPresetName = pTimeOfDay ? pTimeOfDay->GetCurrentPresetName() : nullptr;
+	if (!szPresetName || !szPresetName[0])
+	{
+		return;
+	}
+
+	CAsset* const pAsset = CAssetManager::GetInstance()->FindAssetForFile(szPresetName);
+	if (pAsset && pAsset != GetAssetBeingEdited() && CanOpenAsset(pAsset))
+	{
+		OpenAsset(pAsset);
 	}
 }

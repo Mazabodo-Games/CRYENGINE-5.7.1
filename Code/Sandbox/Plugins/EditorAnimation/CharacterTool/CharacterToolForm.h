@@ -172,6 +172,9 @@ private:
 
 	QMenu*                                     m_menuLayout;
 	QMenu*                                     m_pPaneMenu;
+	// Code Modification - UI Menu Bar: Share the Character Tool menu actions across the two container types.
+	QMenuBar*                                  m_pClassicMenuBar = nullptr;
+	// End of Code Modification - UI Menu Bar
 	QAction*                                   m_actionLayoutReset;
 	QAction*                                   m_actionLayoutLoadState;
 	QAction*                                   m_actionLayoutSaveState;

@@ -247,6 +247,10 @@ void CTerrainEditor::Initialize()
 	CDockableEditor::Initialize();
 
 	InitTerrainMenu();
+
+	// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar.
+	EnableMenuBar();
+	// End of Code Modification - UI Menu Bar
 }
 
 void CTerrainEditor::SetLayout(const QVariantMap& state)

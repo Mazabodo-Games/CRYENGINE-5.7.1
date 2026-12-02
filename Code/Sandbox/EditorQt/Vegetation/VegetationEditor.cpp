@@ -1279,6 +1279,14 @@ CVegetationEditor::CVegetationEditor(QWidget* parent)
 	setAttribute(Qt::WA_DeleteOnClose);
 }
 
+// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar.
+void CVegetationEditor::Initialize()
+{
+	CDockableEditor::Initialize();
+	EnableMenuBar();
+}
+// End of Code Modification - UI Menu Bar
+
 CVegetationEditor::~CVegetationEditor()
 {
 	GetIEditorImpl()->GetLevelEditorSharedState()->SetEditTool(nullptr);

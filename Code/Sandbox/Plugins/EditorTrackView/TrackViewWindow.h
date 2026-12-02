@@ -23,6 +23,9 @@ public:
 
 	virtual void        SetLayout(const QVariantMap& state) override;
 	virtual QVariantMap GetLayout() const override;
+	// Code Modification - UI Menu Bar: Override to enable classic QMenuBar.
+	virtual void        Initialize() override;
+	// End of Code Modification - UI Menu Bar
 	// ~CEditor
 
 private:

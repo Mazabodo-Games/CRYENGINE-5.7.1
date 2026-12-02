@@ -76,6 +76,13 @@ CSampleAssetEditor::CSampleAssetEditor()
 	SetContent(pMainLayout);
 }
 
+// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar.
+void CSampleAssetEditor::OnInitialize()
+{
+	EnableMenuBar();
+}
+// End of Code Modification - UI Menu Bar
+
 bool CSampleAssetEditor::OnOpenAsset(CAsset* pAsset)
 {
 	using namespace Private_SampleAssetEditor;

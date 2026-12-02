@@ -565,6 +565,14 @@ CAssetBrowser::CAssetBrowser(const std::vector<CAssetType*>& assetTypes, bool bH
 	WaitUntilAssetsAreReady();
 }
 
+// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic visible QMenuBar at the top of the Asset Browser, matching 5.5.2 style.
+void CAssetBrowser::Initialize()
+{
+	CDockableEditor::Initialize();
+	EnableMenuBar();
+}
+// End of Code Modification - UI Menu Bar
+
 void CAssetBrowser::SetModel(CAssetFolderFilterModel* pModel)
 {
 	m_pFolderFilterModel.reset(pModel);
@@ -618,6 +626,13 @@ void CAssetBrowser::WaitUntilAssetsAreReady()
 		auto tempWidget2 = new QWidget();
 		tempWidget2->setLayout(layout());
 		setLayout(tempWidget->layout());
+		// Code Modification - UI Menu Bar: Carry the menu bar out of the temporary scanning layout before discarding it.
+		if (QWidget* const pMenuBar = loadingLayout->menuBar())
+		{
+			loadingLayout->setMenuBar(nullptr);
+			layout()->setMenuBar(pMenuBar);
+		}
+		// End of Code Modification - UI Menu Bar
 		tempWidget->deleteLater();
 		tempWidget2->deleteLater();
 		CAssetManager::GetInstance()->signalScanningCompleted.DisconnectById((uintptr_t)this);

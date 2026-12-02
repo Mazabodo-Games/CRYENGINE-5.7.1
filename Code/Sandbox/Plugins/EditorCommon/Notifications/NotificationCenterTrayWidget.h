@@ -24,6 +24,9 @@ public:
 	// CDockableWidget implementation
 	virtual const char* GetPaneTitle() const override { return "Notification Center"; }
 	virtual QRect       GetPaneRect() override        { return QRect(0, 0, 640, 400); }
+	// Code Modification - UI Menu Bar: Suppress hamburger menu.
+	virtual QMenu*      GetPaneMenu() const override  { return IsSandboxClassicUiEnabled() ? nullptr : IPane::GetPaneMenu(); }
+	// End of Code Modification - UI Menu Bar
 	//////////////////////////////////////////////////////////
 };
 
