@@ -418,6 +418,14 @@ protected:
 	bool            m_bEnabled;
 };
 
+// Code Modification - GameSDK Weapon Sensor Shutdown: Flow graphs can retain enabled nodes until after game teardown.
+class CFlowNode_WeaponSensor;
+namespace
+{
+std::vector<CFlowNode_WeaponSensor*> g_enabledWeaponSensors;
+}
+// End of Code Modification - GameSDK Weapon Sensor Shutdown
+
 class CFlowNode_WeaponSensor
 	: public CFlowBaseNode<eNCT_Instanced>
 	  , public IWeaponEventListener
@@ -718,10 +726,17 @@ private:
 		m_bEnabled = true;
 
 		gEnv->pSystem->GetISystemEventDispatcher()->RegisterListener(this, "CFlowNode_WeaponSensor");
+		// Code Modification - GameSDK Weapon Sensor Shutdown: Track live registrations for teardown before DLL unload.
+		g_enabledWeaponSensors.push_back(this);
+		// End of Code Modification - GameSDK Weapon Sensor Shutdown
 	}
 
 	void Disable()
 	{
+		// Code Modification - GameSDK Weapon Sensor Shutdown: Keep the shutdown list limited to enabled nodes.
+		if (m_bEnabled)
+			stl::find_and_erase(g_enabledWeaponSensors, this);
+		// End of Code Modification - GameSDK Weapon Sensor Shutdown
 		UnRegisterWeapon();
 		UnRegisterItemSystem();
 		m_entityId = 0;
@@ -783,12 +798,23 @@ private:
 	}
 
 private:
+	// Code Modification - GameSDK Weapon Sensor Shutdown: Disconnect live nodes while GameSDK and its item system are loaded.
+	friend void DisableGameSDKWeaponSensors();
+	// End of Code Modification - GameSDK Weapon Sensor Shutdown
 	EntityId        m_entityId;
 	EntityId        m_currentWeaponId;
 	SActivationInfo m_actInfo;
 	bool            m_bEnabled;
 	bool            m_bShot;
 };
+
+// Code Modification - GameSDK Weapon Sensor Shutdown: Some editor exit paths skip the level-unload event.
+void DisableGameSDKWeaponSensors()
+{
+	while (!g_enabledWeaponSensors.empty())
+		g_enabledWeaponSensors.back()->Disable();
+}
+// End of Code Modification - GameSDK Weapon Sensor Shutdown
 
 class CFlowNode_DifficultyLevel : public CFlowBaseNode<eNCT_Singleton>
 {
