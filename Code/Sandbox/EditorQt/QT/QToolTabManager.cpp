@@ -513,6 +513,10 @@ IPane* CTabPaneManager::OpenOrCreatePane(const char* sPaneClassName)
 
 void CTabPaneManager::FocusTabPane(QTabPane* pPane)
 {
+	// Code Modification - Sandbox Background Launch: Scripts and layout restoration may open panes while the user is in another app.
+	if (qApp->property("crySandboxBackgroundLaunch").toBool() && QApplication::applicationState() != Qt::ApplicationActive)
+		return;
+
 	QWidget* pTopMostParent = pPane;
 
 	while (QWidget* pParent = pTopMostParent->parentWidget())
