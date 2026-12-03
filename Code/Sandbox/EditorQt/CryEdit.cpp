@@ -411,6 +411,10 @@ BOOL CCryEditApp::FirstInstance(bool bForceNewInstance)
 	CWnd* pwndFirst = CWnd::FindWindow(_T("CryEditorClass"), NULL);
 	if (pwndFirst && !bForceNewInstance)
 	{
+		// Code Modification - Sandbox Background Launch: A second background launch must not activate the existing editor.
+		if (qApp && qApp->property("crySandboxBackgroundLaunch").toBool())
+			return FALSE;
+
 		// another instance is already running - activate it
 		CWnd* pwndPopup = pwndFirst->GetLastActivePopup();
 		pwndFirst->SetForegroundWindow();
@@ -756,7 +760,8 @@ bool CCryEditApp::InitInstance()
 	m_restoreStartupLevel = !pCommandArg && !m_bLevelLoadTestMode && !m_bRunPythonScript
 		&& !m_bPreviewMode && !m_bExportMode && !m_bConsoleMode && !m_bTestMode && !gEnv->bUnattendedMode
 		&& stricmp(PathUtil::GetExt(cmdInfo.m_strFileName.GetString()), CLevelType::GetFileExtensionStatic()) != 0
-		&& stricmp(PathUtil::GetExt(cmdInfo.m_file), CLevelType::GetFileExtensionStatic()) != 0;
+		&& stricmp(PathUtil::GetExt(cmdInfo.m_file), CLevelType::GetFileExtensionStatic()) != 0
+		&& !qApp->property("crySandboxBackgroundLaunch").toBool();
 	// End of Code Modification - Sandbox Session Restore
 	if (nullptr != pCommandArg)
 	{
@@ -792,7 +797,7 @@ bool CCryEditApp::PostInit()
 	GetISystem()->GetISystemEventDispatcher()->OnSystemEvent(ESYSTEM_EVENT_SANDBOX_POST_INIT_DONE, 0, 0);
 	// Code Modification - Sandbox Session Restore: Record only a successful interactive startup and wait for the Qt main frame.
 	if (!m_bPreviewMode && !m_bExportMode && !m_bConsoleMode && !m_bRunPythonScript && !m_bTestMode
-	    && !m_bLevelLoadTestMode && !gEnv->bUnattendedMode)
+	    && !m_bLevelLoadTestMode && !gEnv->bUnattendedMode && !qApp->property("crySandboxBackgroundLaunch").toBool())
 	{
 		const QFileInfo project(QString::fromUtf8(GetISystem()->GetIProjectManager()->GetProjectFilePath()));
 		if (project.isFile() && project.suffix().compare("cryproject", Qt::CaseInsensitive) == 0)
