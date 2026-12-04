@@ -667,6 +667,22 @@ public:
 	static float CV_r_ssdoAmountDirect;
 	static float CV_r_ssdoAmountAmbient;
 	static float CV_r_ssdoAmountReflection;
+	// Code Modification - GTDO: Expose the method and its tuning to the SSDO stage.
+	static int   CV_r_ssdoMethod;
+	static int   CV_r_ssdoDebug;
+	static int   CV_r_ssdoGTQuality;
+	static int   CV_r_ssdoGTRays;
+	static int   CV_r_ssdoGTPattern;
+	static int   CV_r_ssdoGTOverlap;
+	static int   CV_r_ssdoGTTemporal;
+	static int   CV_r_ssdoGTTemporalFrames;
+	static float CV_r_ssdoGTDetail;
+	static float CV_r_ssdoGTRadius;
+	static float CV_r_ssdoGTMaxScreenRadius;
+	static float CV_r_ssdoGTBackfaceBoost;
+	static float CV_r_ssdoRefThickness;
+	static int   CV_r_ssdoRefFrames;
+	// End of Code Modification - GTDO
 
 	static int   CV_r_CustomResMaxSize;
 	static int   CV_r_CustomResWidth;

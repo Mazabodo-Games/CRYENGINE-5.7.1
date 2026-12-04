@@ -386,6 +386,22 @@ float CRendererCVars::CV_r_ssdoRadiusMax;
 float CRendererCVars::CV_r_ssdoAmountDirect;
 float CRendererCVars::CV_r_ssdoAmountAmbient;
 float CRendererCVars::CV_r_ssdoAmountReflection;
+// Code Modification - GTDO: Keep the upstream controls alongside the native SSDO controls.
+int CRendererCVars::CV_r_ssdoMethod;
+int CRendererCVars::CV_r_ssdoDebug;
+int CRendererCVars::CV_r_ssdoGTQuality;
+int CRendererCVars::CV_r_ssdoGTRays;
+int CRendererCVars::CV_r_ssdoGTPattern;
+int CRendererCVars::CV_r_ssdoGTOverlap;
+int CRendererCVars::CV_r_ssdoGTTemporal;
+int CRendererCVars::CV_r_ssdoGTTemporalFrames;
+float CRendererCVars::CV_r_ssdoGTDetail;
+float CRendererCVars::CV_r_ssdoGTRadius;
+float CRendererCVars::CV_r_ssdoGTMaxScreenRadius;
+float CRendererCVars::CV_r_ssdoGTBackfaceBoost;
+float CRendererCVars::CV_r_ssdoRefThickness;
+int CRendererCVars::CV_r_ssdoRefFrames;
+// End of Code Modification - GTDO
 
 int CRendererCVars::CV_r_dof;
 int CRendererCVars::CV_r_DofMode;
@@ -1679,6 +1695,53 @@ void CRendererCVars::InitCVars()
 	REGISTER_CVAR3("r_ssdoAmountDirect", CV_r_ssdoAmountDirect, 2.0f, VF_NULL, "Strength of occlusion applied to light sources");
 	REGISTER_CVAR3("r_ssdoAmountAmbient", CV_r_ssdoAmountAmbient, 1.0f, VF_NULL, "Strength of occlusion applied to probe irradiance");
 	REGISTER_CVAR3("r_ssdoAmountReflection", CV_r_ssdoAmountReflection, 1.5f, VF_NULL, "Strength of occlusion applied to probe specular");
+	// Code Modification - GTDO: Select the sampling method independently of the existing SSDO switch.
+	REGISTER_CVAR3("r_ssdoMethod", CV_r_ssdoMethod, 0, VF_NULL,
+	               "Selects how the directional occlusion is computed (requires r_ssdo)\n"
+	               "0 - SSDO\n"
+	               "1 - CTAO: circular occluders traced with a ray mask\n"
+	               "2 - GT-SSDO: analytic occluders of SSDO, with the ray mask of CTAO resolving their overlap\n"
+	               "3 - Reference: brute force ray marching accumulated over frames (measurements only, needs AA disabled)");
+	REGISTER_CVAR3("r_ssdoDebug", CV_r_ssdoDebug, 0, VF_NULL,
+	               "Replaces the final image with the directional occlusion buffer\n"
+	               "1 - Visibility as applied to the ambient lighting\n"
+	               "2 - Occlusion direction\n"
+	               "3/4/5 - World position: high, middle and low byte of a 24 bit fixed point value (4096 m range)\n"
+	               "6 - World space normal as stored in the GBuffer\n"
+	               "9 - Constant 0.5 (calibration)");
+	REGISTER_CVAR3("r_ssdoGTQuality", CV_r_ssdoGTQuality, 2, VF_NULL,
+	               "Samples per pixel for r_ssdoMethod 1 and 2\n"
+	               "0 - 8 samples\n"
+	               "1 - 12 samples\n"
+	               "2 - 16 samples\n"
+	               "3 - 24 samples\n"
+	               "4 - 32 samples");
+	REGISTER_CVAR3("r_ssdoGTRays", CV_r_ssdoGTRays, 32, VF_NULL, "Rays in the mask resolving occluder overlap for r_ssdoMethod 2 [16/32/64]");
+	REGISTER_CVAR3("r_ssdoGTPattern", CV_r_ssdoGTPattern, 0, VF_NULL,
+	               "Interleaved sampling pattern for r_ssdoMethod 1 and 2\n"
+	               "0 - Automatic (4x4 with r_ssdoGTTemporal, otherwise 16x16)\n"
+	               "1 - 4x4 pattern with one filter pass\n"
+	               "2 - 16x16 pattern with two filter passes");
+	REGISTER_CVAR3("r_ssdoGTOverlap", CV_r_ssdoGTOverlap, 2, VF_NULL,
+	               "How r_ssdoMethod 2 resolves overlapping occluders\n"
+	               "0 - Not at all (sum of the analytic occluders)\n"
+	               "1 - Per occluder: only the fraction of rays not blocked by closer occluders counts\n"
+	               "2 - Globally: the sum is scaled by blocked rays / sum of rays blocked per occluder");
+	REGISTER_CVAR3("r_ssdoGTTemporal", CV_r_ssdoGTTemporal, 1, VF_NULL,
+	               "Accumulates r_ssdoMethod 1 and 2 over frames, reprojected with the depth buffer (works without temporal AA)\n"
+	               "Usage: r_ssdoGTTemporal [0/1]");
+	REGISTER_CVAR3("r_ssdoGTTemporalFrames", CV_r_ssdoGTTemporalFrames, 16, VF_NULL,
+	               "Length of the temporal accumulation in frames [1..64]. Longer is smoother, but reacts slower to moving objects");
+	REGISTER_CVAR3("r_ssdoGTDetail", CV_r_ssdoGTDetail, 2.0f, VF_NULL,
+	               "Occlusion of the detail in normal maps for r_ssdoMethod 1 and 2: a surface whose shading normal is tilted\n"
+	               "against the geometry sees less of the hemisphere, the geometry itself covers the rest.\n"
+	               "1 is the analytic amount, 2 is about as strong as what the native SSDO shows, 0 turns it off");
+	REGISTER_CVAR3("r_ssdoGTRadius", CV_r_ssdoGTRadius, 1.5f, VF_NULL, "World space radius in meters for r_ssdoMethod 1 to 3");
+	REGISTER_CVAR3("r_ssdoGTMaxScreenRadius", CV_r_ssdoGTMaxScreenRadius, 0.2f, VF_NULL, "Max radius on screen as a fraction of the screen height for r_ssdoMethod 1 to 3");
+	REGISTER_CVAR3("r_ssdoGTBackfaceBoost", CV_r_ssdoGTBackfaceBoost, 0.5f, VF_NULL, "Enlarges back facing occluders to reduce light leaking through thin geometry [0..1]");
+	REGISTER_CVAR3("r_ssdoRefThickness", CV_r_ssdoRefThickness, 1.0f, VF_NULL, "Assumed thickness in meters of the surfaces in the depth buffer for r_ssdoMethod 3");
+	REGISTER_CVAR3("r_ssdoRefFrames", CV_r_ssdoRefFrames, 256, VF_NULL, "Number of frames r_ssdoMethod 3 accumulates (16 rays per frame)");
+	// End of Code Modification - GTDO
 
 	REGISTER_CVAR3("r_DepthOfField", CV_r_dof, DOF_DEFAULT_VAL, VF_NULL,
 	               "Enables depth of field.\n"
