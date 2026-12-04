@@ -27,7 +27,8 @@ void CScreenSpaceObscuranceStage::Update()
 {
 	if (CRendererCVars::CV_r_ssdo)
 	{
-		const bool bLowResOutput = (CRendererCVars::CV_r_ssdoHalfRes == 3);
+		// Code Modification - GTDO: Only the original SSDO supports half-resolution output.
+		const bool bLowResOutput = (GetMethod() == eMethod_SSDO) && (CRendererCVars::CV_r_ssdoHalfRes == 3);
 
 		CClearSurfacePass::Execute(m_graphicsPipelineResources.m_pTexSceneNormalsBent, Clr_Median);
 		CClearSurfacePass::Execute(m_graphicsPipelineResources.m_pTexSceneSpecularTmp[bLowResOutput], Clr_Median);
@@ -38,7 +39,10 @@ void CScreenSpaceObscuranceStage::Execute()
 {
 	PROFILE_LABEL_SCOPE("DIRECTIONAL_OCC");
 
-	const bool bLowResOutput = (CRendererCVars::CV_r_ssdoHalfRes == 3);
+	// Code Modification - GTDO: Choose the output size before dispatching either sampling path.
+	const EMethod method = GetMethod();
+	const bool bLowResOutput = (method == eMethod_SSDO) && (CRendererCVars::CV_r_ssdoHalfRes == 3);
+	// End of Code Modification - GTDO
 	CTexture* CRendererResources__s_ptexSceneSpecular = m_graphicsPipelineResources.m_pTexSceneSpecularTmp[bLowResOutput];
 
 	CShader* pShader = CShaderMan::s_shDeferredShading;
@@ -47,6 +51,13 @@ void CScreenSpaceObscuranceStage::Execute()
 	const bool bHMAOEnabled = (heightMapAO != nullptr) && (CRendererCVars::CV_r_HeightMapAO > 0);
 
 	// Obscurance generation
+	// Code Modification - GTDO: Keep the packed depth, lookup tables and temporal passes out of native SSDO.
+	if (method != eMethod_SSDO)
+	{
+		ExecuteOccluderMethods(method, CRendererResources__s_ptexSceneSpecular);
+	}
+	else
+	// End of Code Modification - GTDO
 	{
 		uint64 rtMask = 0;
 		rtMask |= CRendererCVars::CV_r_ssdoHalfRes ? g_HWSR_MaskBit[HWSR_SAMPLE0] : 0;
@@ -133,7 +144,13 @@ void CScreenSpaceObscuranceStage::Execute()
 	}
 
 	// Filtering pass
-	if (CRenderer::CV_r_ssdo != 99)
+	// Code Modification - GTDO: Occluder-based methods resolve their result before the native filter.
+	if (method != eMethod_SSDO)
+	{
+		// The occluder based methods filter their own output
+	}
+	else if (CRenderer::CV_r_ssdo != 99)
+	// End of Code Modification - GTDO
 	{
 		const int32 sizeX = m_graphicsPipelineResources.m_pTexLinearDepth->GetWidth();
 		const int32 sizeY = m_graphicsPipelineResources.m_pTexLinearDepth->GetHeight();
@@ -183,3 +200,648 @@ void CScreenSpaceObscuranceStage::Execute()
 		m_passAlbedoBlur.Execute(m_graphicsPipelineResources.m_pTexAOColorBleed, m_graphicsPipelineResources.m_pTexDisplayTargetScaled[2], 1.0f, 4.0f);
 	}
 }
+
+//////////////////////////////////////////////////////////////////////////
+// Code Modification - GTDO: Run the upstream occluder methods within the existing SSDO stage.
+// Occluder based methods: CTAO, GT-SSDO and the ray marched reference
+// CTAO is based on the CORTAO reference implementation by Daniel Isheden (MIT License, https://github.com/theagentd/CORTAO)
+//////////////////////////////////////////////////////////////////////////
+
+namespace
+{
+struct SOccluderLUTDesc
+{
+	int         rayCount;      // Has to match the ray count the sampling shader was compiled for
+	int         directionRes;
+	int         radiusRes;
+	ETEX_Format format;        // 16 ray bits per channel
+	const char* szName;
+};
+
+const SOccluderLUTDesc s_occluderLUTs[] =
+{
+	{ 16, 24, 16, eTF_R16,          "$SsdoOccluderLUT16" },
+	{ 32, 24, 16, eTF_R16G16,       "$SsdoOccluderLUT32" },
+	{ 64, 32, 24, eTF_R16G16B16A16, "$SsdoOccluderLUT64" },
+};
+
+// For every occluder direction (sphere mapped, tangent space) and occluder radius, precompute the mask of rays blocked by it.
+// Ray i is stored in bit (i % 16) of channel (i / 16).
+void GenerateOccluderLUT(const SOccluderLUTDesc& desc, std::vector<uint16>& lut)
+{
+	const int rayCount = desc.rayCount;
+	const int channels = rayCount / 16;
+	const float goldenAngle = gf_PI * (3.0f - sqrtf(5.0f));
+	const float maxOccluderRadius = sqrtf(2.0f);
+
+	std::vector<Vec3> rayDirections(rayCount);
+	for (int i = 0; i < rayCount; ++i)
+	{
+		const float angle = i * goldenAngle;
+		const float radius = sqrtf((i + 0.5f) / rayCount);
+		const float x = cosf(angle) * radius;
+		const float y = sinf(angle) * radius;
+		rayDirections[i] = Vec3(x, y, sqrtf(max(1.0f - x * x - y * y, 0.0f)));
+	}
+
+	const int sliceSize = desc.directionRes * desc.directionRes;
+	lut.assign(sliceSize * desc.radiusRes * channels, 0);
+
+	std::vector<int> closestTexel(rayCount);
+	std::vector<float> closestCosAngle(rayCount);
+
+	for (int z = 0; z < desc.radiusRes; ++z)
+	{
+		const float occluderRadius = maxOccluderRadius * (z + 0.5f) / desc.radiusRes;
+		const float occluderCosAngle = 1.0f - occluderRadius * occluderRadius * 0.5f;
+
+		uint16* pSlice = &lut[z * sliceSize * channels];
+
+		std::fill(closestTexel.begin(), closestTexel.end(), -1);
+		std::fill(closestCosAngle.begin(), closestCosAngle.end(), -1.0f);
+
+		for (int y = 0; y < desc.directionRes; ++y)
+		{
+			for (int x = 0; x < desc.directionRes; ++x)
+			{
+				// Decode sphere map
+				const float ex = (x + 0.5f) / desc.directionRes * 2.0f - 1.0f;
+				const float ey = (y + 0.5f) / desc.directionRes * 2.0f - 1.0f;
+				const float ez = max(1.0f - ex * ex - ey * ey, 0.0f);
+				const float scale = 2.0f * sqrtf(ez);
+				const Vec3 occluderDirection(ex * scale, ey * scale, ez * 2.0f - 1.0f);
+
+				if (occluderDirection.z == -1.0f)
+					continue;
+
+				const int texel = y * desc.directionRes + x;
+				uint16* pTexel = pSlice + texel * channels;
+
+				for (int i = 0; i < rayCount; ++i)
+				{
+					const float cosAngle = occluderDirection.Dot(rayDirections[i]);
+					if (cosAngle > closestCosAngle[i])
+					{
+						closestCosAngle[i] = cosAngle;
+						closestTexel[i] = texel;
+					}
+					if (cosAngle > occluderCosAngle)
+						pTexel[i >> 4] |= uint16(1 << (i & 15));
+				}
+			}
+		}
+
+		// Small occluders can fall between all rays, make sure every ray is blocked by the texel closest to it
+		for (int i = 0; i < rayCount; ++i)
+		{
+			if (closestTexel[i] >= 0)
+				pSlice[closestTexel[i] * channels + (i >> 4)] |= uint16(1 << (i & 15));
+		}
+	}
+}
+}
+
+bool CScreenSpaceObscuranceStage::PrepareOccluderResources(int width, int height, int rayCountIndex)
+{
+	_smart_ptr<CTexture>& pOccluderLUT = m_pTexOccluderLUT[rayCountIndex];
+	if (!pOccluderLUT)
+	{
+		const SOccluderLUTDesc& desc = s_occluderLUTs[rayCountIndex];
+
+		std::vector<uint16> lut;
+		GenerateOccluderLUT(desc, lut);
+
+		pOccluderLUT = CTexture::GetOrCreate3DTexture(desc.szName, desc.directionRes, desc.directionRes, desc.radiusRes, 1,
+		                                              FT_DONT_STREAM | FT_NOMIPS, reinterpret_cast<const byte*>(lut.data()), desc.format);
+	}
+
+	if (!m_pTexPackedData)
+	{
+		// TODO: Vulkan lacks individual subresource states, which the mip chain passes rely on (see CMipmapGenPass)
+#if CRY_RENDERER_VULKAN
+		const uint32 flags = FT_DONT_STREAM | FT_NOMIPS;
+#else
+		const uint32 flags = FT_DONT_STREAM | FT_FORCE_MIPS;
+#endif
+		const std::string texName = "$SsdoPackedData" + m_graphicsPipeline.GetUniqueIdentifierName();
+		m_pTexPackedData = CTexture::GetOrCreateRenderTarget(texName.c_str(), width, height, Clr_Empty, eTT_2D, flags, eTF_Unknown);
+	}
+
+	if (m_pTexPackedData->Invalidate(width, height, eTF_R32F) || !CTexture::IsTextureExist(m_pTexPackedData))
+		m_pTexPackedData->CreateRenderTarget(eTF_R32F, Clr_Empty);
+
+	return CTexture::IsTextureExist(m_pTexPackedData) && CTexture::IsTextureExist(pOccluderLUT);
+}
+
+bool CScreenSpaceObscuranceStage::PrepareReferenceResources(int width, int height)
+{
+	for (int i = 0; i < 2; ++i)
+	{
+		if (!m_pTexRefAccum[i])
+		{
+			const std::string texName = (i == 0 ? "$SsdoRefAccum0" : "$SsdoRefAccum1") + m_graphicsPipeline.GetUniqueIdentifierName();
+			m_pTexRefAccum[i] = CTexture::GetOrCreateRenderTarget(texName.c_str(), width, height, Clr_Empty, eTT_2D, FT_DONT_STREAM | FT_NOMIPS, eTF_Unknown);
+		}
+
+		if (m_pTexRefAccum[i]->Invalidate(width, height, eTF_R32G32B32A32F) || !CTexture::IsTextureExist(m_pTexRefAccum[i]))
+		{
+			m_pTexRefAccum[i]->CreateRenderTarget(eTF_R32G32B32A32F, Clr_Empty);
+			m_refFrameCount = 0;
+		}
+	}
+
+	return CTexture::IsTextureExist(m_pTexRefAccum[0]) && CTexture::IsTextureExist(m_pTexRefAccum[1]);
+}
+
+bool CScreenSpaceObscuranceStage::PrepareTemporalResources(int width, int height)
+{
+	const ETEX_Format depthFormat = m_graphicsPipelineResources.m_pTexLinearDepth->GetDstFormat();
+
+	struct STarget
+	{
+		_smart_ptr<CTexture>* ppTex;
+		const char*           szName;
+		ETEX_Format           format;
+	};
+	const STarget targets[] =
+	{
+		{ &m_pTexTemporalCurrent,    "$SsdoTemporalCurrent",  eTF_R8G8B8A8     },
+		{ &m_pTexTemporalHistory[0], "$SsdoTemporalHistory0", eTF_R16G16B16A16 },
+		{ &m_pTexTemporalHistory[1], "$SsdoTemporalHistory1", eTF_R16G16B16A16 },
+		{ &m_pTexTemporalDepth,      "$SsdoTemporalDepth",    depthFormat      },
+	};
+
+	bool bReady = true;
+	for (const STarget& target : targets)
+	{
+		_smart_ptr<CTexture>& pTex = *target.ppTex;
+		if (!pTex)
+		{
+			const std::string texName = target.szName + m_graphicsPipeline.GetUniqueIdentifierName();
+			pTex = CTexture::GetOrCreateRenderTarget(texName.c_str(), width, height, Clr_Empty, eTT_2D, FT_DONT_STREAM | FT_NOMIPS, eTF_Unknown);
+		}
+
+		if (pTex->Invalidate(width, height, target.format) || !CTexture::IsTextureExist(pTex))
+		{
+			pTex->CreateRenderTarget(target.format, Clr_Empty);
+			m_temporalLastFrameID = -100;  // The history is gone
+		}
+
+		bReady &= CTexture::IsTextureExist(pTex);
+	}
+
+	return bReady;
+}
+
+void CScreenSpaceObscuranceStage::ExecuteOccluderMethods(EMethod method, CTexture* pTempTex)
+{
+	PROFILE_LABEL_SCOPE("SSDO_OCCLUDERS");
+
+	CShader* pShader = CShaderMan::s_shDeferredShading;
+	CTexture* pLinearDepthTex = m_graphicsPipelineResources.m_pTexLinearDepth;
+	CTexture* pTargetTex = m_graphicsPipelineResources.m_pTexSceneNormalsBent;
+
+	const int width = pLinearDepthTex->GetWidth();
+	const int height = pLinearDepthTex->GetHeight();
+
+	// Only GT-SSDO supports more than 16 rays
+	int rayCountIndex = 0;
+	if (method == eMethod_GTSSDO)
+		rayCountIndex = CRendererCVars::CV_r_ssdoGTRays >= 64 ? 2 : (CRendererCVars::CV_r_ssdoGTRays >= 32 ? 1 : 0);
+
+	if (!PrepareOccluderResources(width, height, rayCountIndex))
+		return;
+
+	auto* heightMapAO = m_graphicsPipeline.GetStage<CHeightMapAOStage>();
+	const bool bHMAOEnabled = (heightMapAO != nullptr) && (CRendererCVars::CV_r_HeightMapAO > 0);
+
+	SRenderViewInfo viewInfo[CCamera::eEye_eCount];
+	m_graphicsPipeline.GenerateViewInfo(viewInfo);
+
+	// Own temporal accumulation, independent of temporal AA (which the editor doesn't support)
+	const bool bTemporal = (method != eMethod_Reference) && (CRendererCVars::CV_r_ssdoGTTemporal != 0) && PrepareTemporalResources(width, height);
+
+	// The sampling pattern is only animated when a temporal filter is going to resolve it afterwards
+	const bool bTemporalAA = !gcpRendD3D->IsEditorMode() && ((1 << CRendererCVars::CV_r_AntialiasingMode) & eAT_REQUIRES_PREVIOUSFRAME_MASK) != 0;
+	const uint32 patternFrame = bTemporal ? m_temporalFrame : uint32(gRenDev->GetRenderFrameID());
+	const uint32 randomSeed = (bTemporal || bTemporalAA) ? patternFrame * 2654435761u : 0x9E3779B9u;
+
+	// Mips smaller than this don't contribute anything useful
+	const int lastMip = clamp_tpl(int(logf(float(min(width, height)) / 32.0f) / logf(2.0f)), 0, min(int(m_pTexPackedData->GetNumMips()), kMaxPackedMips) - 1);
+
+	const Vec4 screenSize(float(width), float(height), 1.0f / float(width), 1.0f / float(height));
+	const Vec4 prepassParams(viewInfo[0].farClipPlane, float(randomSeed & 0xFFFF), float(randomSeed >> 16), 0.0f);
+
+	static CCryNameR screenSizeName("CTAO_ScreenSize");
+	static CCryNameR prepassParamsName("CTAO_PrepassParams");
+	static CCryNameR mipParamsName("CTAO_MipParams");
+	static CCryNameR unprojectParamsName("CTAO_UnprojectParams");
+	static CCryNameR projectParamsName("CTAO_ProjectParams");
+	static CCryNameR radiusParamsName("CTAO_RadiusParams");
+	static CCryNameR occluderParamsName("CTAO_OccluderParams");
+	static CCryNameR patternParamsName("CTAO_PatternParams");
+	static CCryNameR hmaoParamsName("CTAO_HMAOParams");
+	static CCryNameR gtParamsName("SSDOGT_Params");
+
+	// Pack linear depth and view space normals
+	{
+		if (m_passPack.IsDirty(m_pTexPackedData->GetTextureID(), width, height))
+		{
+			static CCryNameTSCRC techPrepass("CTAO_Prepass");
+
+			auto rtv = SResourceView::RenderTargetView(DeviceFormats::ConvertFromTexFormat(m_pTexPackedData->GetDstFormat()), 0, -1, 0);
+
+			m_passPack.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_PS);
+			m_passPack.SetPrimitiveType(CRenderPrimitive::ePrim_ProceduralTriangle);
+			m_passPack.SetTechnique(pShader, techPrepass, 0);
+			m_passPack.SetRenderTarget(0, m_pTexPackedData, m_pTexPackedData->GetDevTexture()->GetOrCreateResourceViewHandle(rtv));
+			m_passPack.SetState(GS_NODEPTHTEST);
+			m_passPack.SetRequirePerViewConstantBuffer(true);
+			m_passPack.SetTexture(0, m_graphicsPipelineResources.m_pTexSceneNormalsMap);
+			m_passPack.SetTexture(1, pLinearDepthTex);
+		}
+
+		m_passPack.BeginConstantUpdate();
+		m_passPack.SetConstant(prepassParamsName, prepassParams, eHWSC_Pixel);
+		m_passPack.Execute();
+	}
+
+	// Mip chain, improves the cache coherency of far away samples
+	for (int mip = 1; mip <= lastMip; ++mip)
+	{
+		auto& pass = m_passPackMips[mip - 1];
+
+		if (pass.IsDirty(m_pTexPackedData->GetTextureID(), width, height))
+		{
+			static CCryNameTSCRC techPrepassMip("CTAO_PrepassMip");
+
+			auto rtv = SResourceView::RenderTargetView(DeviceFormats::ConvertFromTexFormat(m_pTexPackedData->GetDstFormat()), 0, -1, mip);
+			auto srv = SResourceView::ShaderResourceView(DeviceFormats::ConvertFromTexFormat(m_pTexPackedData->GetDstFormat()), 0, -1, mip - 1, 1);
+
+			pass.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_PS);
+			pass.SetPrimitiveType(CRenderPrimitive::ePrim_ProceduralTriangle);
+			pass.SetTechnique(pShader, techPrepassMip, 0);
+			pass.SetRenderTarget(0, m_pTexPackedData, m_pTexPackedData->GetDevTexture()->GetOrCreateResourceViewHandle(rtv));
+			pass.SetState(GS_NODEPTHTEST);
+			pass.SetTexture(2, m_pTexPackedData, m_pTexPackedData->GetDevTexture()->GetOrCreateResourceViewHandle(srv));
+		}
+
+		const int srcWidth = max(width >> (mip - 1), 1);
+		const int srcHeight = max(height >> (mip - 1), 1);
+
+		pass.BeginConstantUpdate();
+		pass.SetConstant(prepassParamsName, prepassParams, eHWSC_Pixel);
+		pass.SetConstant(mipParamsName, Vec4(float(srcWidth - 1), float(srcHeight - 1), float(mip), 0.0f), eHWSC_Pixel);
+		pass.Execute();
+	}
+
+#if (CRY_RENDERER_DIRECT3D >= 120)
+	if (lastMip > 0)
+	{
+		// Revert state of resource to one coherent resource-state after writing the mips
+		CDeviceCommandListRef commandList = GetDeviceObjectFactory().GetCoreCommandList();
+		CCryDX12Resource<ID3D11ResourceToImplement>* DX11res = reinterpret_cast<CCryDX12Resource<ID3D11ResourceToImplement>*>(m_pTexPackedData->GetDevTexture()->GetBaseTexture());
+		NCryDX12::CResource& DX12res = DX11res->GetDX12Resource();
+		NCryDX12::CCommandList* DX12cmd = commandList.GetDX12CommandList();
+
+		DX12cmd->SetResourceState(DX12res, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
+	}
+#endif
+
+	// View space: x right, y up, -z forward. Texture space: y down.
+	const Matrix44& projMat = viewInfo[0].projMatrix;
+	const float invProjX = 1.0f / projMat.m00;
+	const float invProjY = 1.0f / projMat.m11;
+
+	const Vec4 unprojectParams(2.0f * invProjX, -2.0f * invProjY, (projMat.m20 - 1.0f) * invProjX, (projMat.m21 + 1.0f) * invProjY);
+	const Vec4 projectParams(0.5f * projMat.m00, -0.5f * projMat.m11, 0.5f * projMat.m20 - 0.5f, -0.5f * projMat.m21 - 0.5f);
+
+	const float maxScreenRadius = clamp_tpl(CRendererCVars::CV_r_ssdoGTMaxScreenRadius, 0.01f, 0.5f);
+	const float maxApparentRadius = invProjY * maxScreenRadius * 2.0f;
+	const float mipBias = -4.0f;
+
+	const Vec4 radiusParams(
+		max(CRendererCVars::CV_r_ssdoGTRadius, 0.01f),
+		maxApparentRadius / sqrtf(maxApparentRadius * maxApparentRadius + 1.0f),
+		invProjX / float(width) * sqrtf(2.0f),
+		logf(projMat.m11 * float(height) * 0.5f) / logf(2.0f) + mipBias);
+
+	if (method == eMethod_Reference)
+	{
+		ExecuteReference(screenSize, unprojectParams, projectParams, radiusParams, viewInfo[0].farClipPlane, viewInfo[0].cameraProjMatrix);
+		return;
+	}
+
+	// 16x16 interleaved pattern with two filter passes, or 4x4 with a single pass.
+	// Measured without temporal AA, the 16 strata of the 4x4 pattern leave about 2.5 times the noise of the 16x16 pattern
+	// behind, for the analytic occluders of GT-SSDO as much as for the ray counting of CTAO.
+	// With the temporal accumulation the 4x4 pattern is enough per frame: its 16 strata are extended to the full 256
+	// by stepping through the second level over 16 frames, which needs a much smaller spatial filter.
+	const bool bLargePattern = CRendererCVars::CV_r_ssdoGTPattern == 0 ? !bTemporal : (CRendererCVars::CV_r_ssdoGTPattern >= 2);
+	const int numFilterPasses = bLargePattern ? 2 : 1;
+
+	// Bit reversed order, so that any run of 2, 4 or 8 frames is spread evenly as well
+	static const float s_coarseStrata[16] = { 0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15 };
+	const float coarseStratum = bTemporal ? s_coarseStrata[m_temporalFrame & 15] : 8.0f;
+
+	// The last filter pass has to end up in pTargetTex, or in the input of the temporal pass
+	CTexture* pFilteredTex = bTemporal ? m_pTexTemporalCurrent.get() : pTargetTex;
+	CTexture* pSamplingTex = (numFilterPasses == 2) ? pTargetTex : pTempTex;
+
+	// Occluder sampling
+	{
+		const bool bGT = method == eMethod_GTSSDO;
+		CFullscreenPass& pass = bGT ? m_passGTSampling : m_passCtaoSampling;
+
+		// Samples per pixel: 8, 12, 16, 24, 32
+		const int quality = clamp_tpl(CRendererCVars::CV_r_ssdoGTQuality, 0, 4);
+
+		uint64 rtMask = 0;
+		rtMask |= (quality & 1) ? g_HWSR_MaskBit[HWSR_SAMPLE0] : 0;
+		rtMask |= (quality & 2) ? g_HWSR_MaskBit[HWSR_SAMPLE1] : 0;
+		rtMask |= (quality & 4) ? g_HWSR_MaskBit[HWSR_SAMPLE3] : 0;
+		rtMask |= bHMAOEnabled ? g_HWSR_MaskBit[HWSR_SAMPLE2] : 0;
+		rtMask |= (rayCountIndex & 1) ? g_HWSR_MaskBit[HWSR_SAMPLE4] : 0;
+		rtMask |= (rayCountIndex & 2) ? g_HWSR_MaskBit[HWSR_SAMPLE5] : 0;
+
+		// The height map AO stage only provides its textures once the level has a height map AO frustum, and switches
+		// them with r_HeightMapAO. Until then it hands out a white texture, so the pass has to follow those changes.
+		CTexture* pHMAODepthTex = bHMAOEnabled ? heightMapAO->GetHeightMapAOScreenDepthTex() : nullptr;
+		CTexture* pHMAOTex = bHMAOEnabled ? heightMapAO->GetHeightMapAOTex() : nullptr;
+		const int hmaoDepthTexID = pHMAODepthTex ? pHMAODepthTex->GetTextureID() : -1;
+		const int hmaoTexID = pHMAOTex ? pHMAOTex->GetTextureID() : -1;
+
+		if (pass.IsDirty(rtMask, m_pTexPackedData->GetTextureID(), pSamplingTex->GetTextureID(), width, height, hmaoDepthTexID, hmaoTexID))
+		{
+			static CCryNameTSCRC techCtaoSampling("CTAO_Sampling");
+			static CCryNameTSCRC techGTSampling("SSDOGT_Sampling");
+
+			pass.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_PS);
+			pass.SetPrimitiveType(CRenderPrimitive::ePrim_ProceduralTriangle);
+			pass.SetTechnique(pShader, bGT ? techGTSampling : techCtaoSampling, rtMask);
+			pass.SetRenderTarget(0, pSamplingTex);
+			pass.SetState(GS_NODEPTHTEST);
+			pass.SetRequirePerViewConstantBuffer(true);
+
+			pass.SetTexture(0, m_graphicsPipelineResources.m_pTexSceneNormalsMap);
+			pass.SetTexture(2, m_pTexPackedData);
+			pass.SetTexture(3, m_pTexOccluderLUT[rayCountIndex]);
+			// Always set, also without height map AO: the pass keeps what was bound before, and the textures of the
+			// height map AO stage stop being valid when r_HeightMapAO is switched off, which then keeps the whole pass
+			// from being drawn.
+			pass.SetTexture(1, pLinearDepthTex);
+			pass.SetTexture(11, bHMAOEnabled ? pHMAODepthTex : CRendererResources::s_ptexWhite);
+			pass.SetTexture(12, bHMAOEnabled ? pHMAOTex : CRendererResources::s_ptexWhite);
+			pass.SetSampler(0, EDefaultSamplerStates::PointClamp);
+			pass.SetSampler(1, EDefaultSamplerStates::PointBorder_Black);
+		}
+
+		const float maxSlopeCompensation = 4.0f;
+		const float backfaceThreshold = 0.5f;
+		const Vec4 occluderParams(1.0f / maxSlopeCompensation, backfaceThreshold, clamp_tpl(CRendererCVars::CV_r_ssdoGTBackfaceBoost, 0.0f, 1.0f), float(lastMip));
+
+		pass.BeginConstantUpdate();
+		pass.SetConstant(screenSizeName, screenSize, eHWSC_Pixel);
+		pass.SetConstant(prepassParamsName, prepassParams, eHWSC_Pixel);
+		pass.SetConstant(unprojectParamsName, unprojectParams, eHWSC_Pixel);
+		pass.SetConstant(projectParamsName, projectParams, eHWSC_Pixel);
+		pass.SetConstant(radiusParamsName, radiusParams, eHWSC_Pixel);
+		pass.SetConstant(occluderParamsName, occluderParams, eHWSC_Pixel);
+		pass.SetConstant(patternParamsName, Vec4(bLargePattern ? 1.0f : 0.0f, coarseStratum, 0.0f, 0.0f), eHWSC_Pixel);
+
+		if (bGT)
+			pass.SetConstant(gtParamsName, Vec4(float(clamp_tpl(CRendererCVars::CV_r_ssdoGTOverlap, 0, 2)), 0.0f, 0.0f, 0.0f), eHWSC_Pixel);
+
+		if (bHMAOEnabled)
+		{
+			const float resolutionFactor = (float)pHMAOTex->GetWidth() / (float)pSamplingTex->GetWidth();
+			pass.SetConstant(hmaoParamsName, Vec4(1.0f / (float)pHMAOTex->GetWidth(), 1.0f / (float)pHMAOTex->GetHeight(), resolutionFactor, 0), eHWSC_Pixel);
+		}
+
+		pass.Execute();
+	}
+
+	// Edge aware 4x4 box blur matching the interleaved sampling pattern.
+	// The large pattern needs a pass with a tap spacing of 4 pixels in front of the dense one.
+	static CCryNameR detailParamsName("CTAO_DetailParams");
+	const float detailStrength = max(CRendererCVars::CV_r_ssdoGTDetail, 0.0f);
+
+	for (int i = 0; i < numFilterPasses; ++i)
+	{
+		auto& pass = m_passOccluderFilter[i];
+		const bool bWidePass = (numFilterPasses == 2) && (i == 0);
+		CTexture* pSrcTex = (i == 0) ? pSamplingTex : pTempTex;
+		CTexture* pDstTex = (i == numFilterPasses - 1) ? pFilteredTex : pTempTex;
+
+		if (pass.IsDirty(m_pTexPackedData->GetTextureID(), pSrcTex->GetTextureID(), pDstTex->GetTextureID(), width, height))
+		{
+			static CCryNameTSCRC techFilter("CTAO_Filter");
+
+			pass.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_PS);
+			pass.SetPrimitiveType(CRenderPrimitive::ePrim_ProceduralTriangle);
+			pass.SetTechnique(pShader, techFilter, 0);
+			pass.SetRenderTarget(0, pDstTex);
+			pass.SetState(GS_NODEPTHTEST);
+			pass.SetRequirePerViewConstantBuffer(true);
+			pass.SetTexture(0, pSrcTex);
+			pass.SetTexture(1, pLinearDepthTex);
+			pass.SetTexture(2, m_pTexPackedData);
+			pass.SetTexture(7, m_graphicsPipelineResources.m_pTexSceneNormalsMap);
+		}
+
+		static CCryNameR filterParamsName("CTAO_FilterParams");
+
+		// The occlusion of the normal map detail goes on top of whatever writes the final result,
+		// after all filtering, which would blur it away
+		const bool bFinalPass = !bTemporal && (i == numFilterPasses - 1);
+
+		const float passSelector = bWidePass ? 3.0f : 1.0f;  // > 2 selects the wide pass in CTAO_Filter_PS
+		const float depthSensitivity = 512.0f;
+		const float normalSensitivity = 16.0f / 32.0f;  // Normal differences are in units of the 5 bit packed components
+
+		pass.BeginConstantUpdate();
+		pass.SetConstant(filterParamsName, Vec4(passSelector, depthSensitivity, normalSensitivity, 0.0f), eHWSC_Pixel);
+		pass.SetConstant(detailParamsName, Vec4(bFinalPass ? detailStrength : 0.0f, 0.0f, 0.0f, 0.0f), eHWSC_Pixel);
+		pass.Execute();
+	}
+
+	// Temporal accumulation: blends the result with the history, reprojected through the depth of the current frame.
+	// Occlusion belongs to the surface, so camera motion alone doesn't invalidate the history, only disocclusions do.
+	if (bTemporal)
+	{
+		const int frameID = gRenDev->GetRenderFrameID();
+		const bool bHistoryValid = (frameID - m_temporalLastFrameID) >= 0 && (frameID - m_temporalLastFrameID) <= 1;
+
+		const int dstIndex = 1 - m_temporalIndex;
+		CTexture* pHistoryTex = m_pTexTemporalHistory[m_temporalIndex];
+		CTexture* pNewHistoryTex = m_pTexTemporalHistory[dstIndex];
+		auto& pass = m_passTemporal[dstIndex];
+
+		if (pass.IsDirty(pFilteredTex->GetTextureID(), pHistoryTex->GetTextureID(), pNewHistoryTex->GetTextureID(), pTargetTex->GetTextureID(), width, height))
+		{
+			static CCryNameTSCRC techTemporal("CTAO_Temporal");
+
+			pass.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_PS);
+			pass.SetPrimitiveType(CRenderPrimitive::ePrim_ProceduralTriangle);
+			pass.SetTechnique(pShader, techTemporal, 0);
+			pass.SetRenderTarget(0, pTargetTex);
+			pass.SetRenderTarget(1, pNewHistoryTex);
+			pass.SetState(GS_NODEPTHTEST);
+			pass.SetRequirePerViewConstantBuffer(true);
+			pass.SetTexture(0, pFilteredTex);
+			pass.SetTexture(1, pLinearDepthTex);
+			pass.SetTexture(5, pHistoryTex);
+			pass.SetTexture(6, m_pTexTemporalDepth);
+			pass.SetTexture(7, m_graphicsPipelineResources.m_pTexSceneNormalsMap);
+			pass.SetSampler(2, EDefaultSamplerStates::LinearClamp);
+		}
+
+		static CCryNameR temporalParamsName("CTAO_TemporalParams");
+
+		// Exponential average with the weight of a window of that many frames
+		const float frames = float(clamp_tpl(CRendererCVars::CV_r_ssdoGTTemporalFrames, 1, 64));
+		const float currentWeight = 2.0f / (frames + 1.0f);
+		const float depthTolerance = 0.03f;
+
+		pass.BeginConstantUpdate();
+		pass.SetConstant(temporalParamsName, Vec4(currentWeight, depthTolerance, bHistoryValid ? 1.0f : 0.0f, viewInfo[0].farClipPlane), eHWSC_Pixel);
+		pass.SetConstant(detailParamsName, Vec4(detailStrength, 0.0f, 0.0f, 0.0f), eHWSC_Pixel);
+		pass.Execute();
+
+		// Keep the depth for the disocclusion test of the next frame
+		GetDeviceObjectFactory().GetCoreCommandList().GetCopyInterface()->Copy(pLinearDepthTex->GetDevTexture(), m_pTexTemporalDepth->GetDevTexture());
+
+		m_temporalIndex = dstIndex;
+		m_temporalLastFrameID = frameID;
+		++m_temporalFrame;
+	}
+}
+
+// Brute force reference: cosine distributed rays marched through the depth buffer, averaged over many frames while the view is static.
+// Only meaningful without temporal AA, as the projection jitter restarts the accumulation.
+void CScreenSpaceObscuranceStage::ExecuteReference(const Vec4& screenSize, const Vec4& unprojectParams, const Vec4& projectParams, const Vec4& radiusParams, float farClipPlane, const Matrix44& viewProjMatrix)
+{
+	CShader* pShader = CShaderMan::s_shDeferredShading;
+	CTexture* pTargetTex = m_graphicsPipelineResources.m_pTexSceneNormalsBent;
+
+	const int width = int(screenSize.x);
+	const int height = int(screenSize.y);
+
+	if (!PrepareReferenceResources(width, height))
+		return;
+
+	// Restart the accumulation whenever something affecting the result changed
+	const Vec4 settings(radiusParams.x, radiusParams.y, max(CRendererCVars::CV_r_ssdoRefThickness, 0.001f), 0.0f);
+	if (memcmp(&viewProjMatrix, &m_refViewProjMatrix, sizeof(Matrix44)) != 0 || memcmp(&settings, &m_refSettings, sizeof(Vec4)) != 0)
+	{
+		m_refViewProjMatrix = viewProjMatrix;
+		m_refSettings = settings;
+		m_refFrameCount = 0;
+	}
+
+	static CCryNameR screenSizeName("CTAO_ScreenSize");
+	static CCryNameR prepassParamsName("CTAO_PrepassParams");
+	static CCryNameR unprojectParamsName("CTAO_UnprojectParams");
+	static CCryNameR projectParamsName("CTAO_ProjectParams");
+	static CCryNameR radiusParamsName("CTAO_RadiusParams");
+	static CCryNameR refParamsName("SSDORef_Params");
+
+	const int maxFrames = max(CRendererCVars::CV_r_ssdoRefFrames, 1);
+	if (m_refFrameCount < maxFrames)
+	{
+		const int dstIndex = 1 - m_refAccumIndex;
+		CTexture* pSrcTex = m_pTexRefAccum[m_refAccumIndex];
+		CTexture* pDstTex = m_pTexRefAccum[dstIndex];
+		auto& pass = m_passRefSampling[dstIndex];
+
+		if (pass.IsDirty(m_pTexPackedData->GetTextureID(), pSrcTex->GetTextureID(), pDstTex->GetTextureID(), width, height))
+		{
+			static CCryNameTSCRC techRefSampling("SSDORef_Sampling");
+
+			pass.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_PS);
+			pass.SetPrimitiveType(CRenderPrimitive::ePrim_ProceduralTriangle);
+			pass.SetTechnique(pShader, techRefSampling, 0);
+			pass.SetRenderTarget(0, pDstTex);
+			pass.SetState(GS_NODEPTHTEST);
+			pass.SetRequirePerViewConstantBuffer(true);
+			pass.SetTexture(0, m_graphicsPipelineResources.m_pTexSceneNormalsMap);
+			pass.SetTexture(2, m_pTexPackedData);
+			pass.SetTexture(4, pSrcTex);
+			pass.SetSampler(1, EDefaultSamplerStates::PointBorder_Black);
+		}
+
+		// Every frame traces a different set of rays
+		const uint32 frameSeed = uint32(m_refFrameCount + 1) * 2654435761u;
+		const Vec4 prepassParams(farClipPlane, float(frameSeed & 0xFFFF), float(frameSeed >> 16), 0.0f);
+		const float blendWeight = 1.0f / float(m_refFrameCount + 1);
+
+		pass.BeginConstantUpdate();
+		pass.SetConstant(screenSizeName, screenSize, eHWSC_Pixel);
+		pass.SetConstant(prepassParamsName, prepassParams, eHWSC_Pixel);
+		pass.SetConstant(unprojectParamsName, unprojectParams, eHWSC_Pixel);
+		pass.SetConstant(projectParamsName, projectParams, eHWSC_Pixel);
+		pass.SetConstant(radiusParamsName, radiusParams, eHWSC_Pixel);
+		pass.SetConstant(refParamsName, Vec4(settings.z, blendWeight, 0.0f, 0.0f), eHWSC_Pixel);
+		pass.Execute();
+
+		m_refAccumIndex = dstIndex;
+		++m_refFrameCount;
+	}
+
+	// Convert the running average to the encoding expected by tiled shading
+	{
+		auto& pass = m_passRefResolve[m_refAccumIndex];
+		CTexture* pSrcTex = m_pTexRefAccum[m_refAccumIndex];
+
+		if (pass.IsDirty(pSrcTex->GetTextureID(), pTargetTex->GetTextureID(), width, height))
+		{
+			static CCryNameTSCRC techRefResolve("SSDORef_Resolve");
+
+			pass.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_PS);
+			pass.SetPrimitiveType(CRenderPrimitive::ePrim_ProceduralTriangle);
+			pass.SetTechnique(pShader, techRefResolve, 0);
+			pass.SetRenderTarget(0, pTargetTex);
+			pass.SetState(GS_NODEPTHTEST);
+			pass.SetTexture(4, pSrcTex);
+		}
+
+		pass.BeginConstantUpdate();
+		pass.Execute();
+	}
+}
+
+void CScreenSpaceObscuranceStage::ExecuteDebugView(CTexture* pOutputTex)
+{
+	CTexture* pSrcTex = m_graphicsPipelineResources.m_pTexSceneNormalsBent;
+	if (!CTexture::IsTextureExist(pSrcTex) || !CTexture::IsTextureExist(pOutputTex))
+		return;
+
+	if (m_passDebugView.IsDirty(pSrcTex->GetTextureID(), pOutputTex->GetTextureID(), pOutputTex->GetWidth(), pOutputTex->GetHeight()))
+	{
+		static CCryNameTSCRC techDebugView("SSDO_DebugView");
+
+		m_passDebugView.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_PS);
+		m_passDebugView.SetPrimitiveType(CRenderPrimitive::ePrim_ProceduralTriangle);
+		m_passDebugView.SetTechnique(CShaderMan::s_shDeferredShading, techDebugView, 0);
+		m_passDebugView.SetRenderTarget(0, pOutputTex);
+		m_passDebugView.SetState(GS_NODEPTHTEST);
+		m_passDebugView.SetRequirePerViewConstantBuffer(true);
+		m_passDebugView.SetTexture(0, m_graphicsPipelineResources.m_pTexSceneNormalsMap);
+		m_passDebugView.SetTexture(1, m_graphicsPipelineResources.m_pTexLinearDepth);
+		m_passDebugView.SetTexture(5, pSrcTex);
+	}
+
+	static CCryNameR debugParamsName("SSDO_DebugParams");
+
+	// x: mode, y: ambient amount, zw: source pixels per output pixel
+	const Vec4 debugParams(
+		float(CRendererCVars::CV_r_ssdoDebug),
+		CRendererCVars::CV_r_ssdoAmountAmbient,
+		float(pSrcTex->GetWidth()) / float(pOutputTex->GetWidth()),
+		float(pSrcTex->GetHeight()) / float(pOutputTex->GetHeight()));
+
+	m_passDebugView.BeginConstantUpdate();
+	m_passDebugView.SetConstant(debugParamsName, debugParams, eHWSC_Pixel);
+	m_passDebugView.Execute();
+}
+// End of Code Modification - GTDO
