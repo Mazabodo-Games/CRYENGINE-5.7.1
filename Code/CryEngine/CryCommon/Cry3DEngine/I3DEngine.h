@@ -2329,6 +2329,8 @@ struct I3DEngine : public IProcess
 		std::vector<Vec3> materialFallbackTints;   // average colour of that texture, used when it has no atlas slice
 		uint32            generation = 0;
 		uint32            geometryGeneration = 0;  // the geometry these instances index into
+		Vec4              probeCoverage = Vec4(0, 0, 0, 0);
+		uint32            probePendingBuilds = 0;
 		// Code Modification - SVOGI Triangle Reflections Terrain: Where the level's terrain base colour sits in the
 		// terrain colour pool: x, y = offset, z = scale (applied to world y, x as the terrain shader does),
 		// w = terrain texture multiplier. w = 0 when the root terrain texture is not loaded.
@@ -2338,6 +2340,21 @@ struct I3DEngine : public IProcess
 		std::vector<SSvoBvhHitMaterialMaps> hitMaterialMaps;
 	};
 	// End of Code Modification - SVOGI Triangle Reflections Snapshots
+	// Separate CPU snapshot: these lights never enter the legacy voxel lists.
+	struct SProbeGILight
+	{
+		uint64 id = 0;
+		Vec4 positionRadius = Vec4(0, 0, 0, 0);
+		Vec4 directionFov = Vec4(0, 0, 0, 0);
+		Vec4 colorShadow = Vec4(0, 0, 0, 0);
+		float attenuationBulbSize = 0.0f; // Code Modification - Probe Light Attenuation: Match regular point and projector lights.
+	};
+	struct SProbeGILights : public CMultiThreadRefCount
+	{
+		std::vector<SProbeGILight> lights;
+		bool surfaceRadiosity = false; // Code Modification - Surface Radiosity: Publish the level's diffuse choice with the render snapshot.
+		bool screenProbeGather = false; // Code Modification - Screen Probe Gather: Preserve the diffuse method per view.
+	};
 	struct SSvoStaticTexInfo
 	{
 		SSvoStaticTexInfo()
@@ -2369,6 +2386,7 @@ struct I3DEngine : public IProcess
 		// Code Modification - SVOGI Triangle Reflections Snapshots: Null unless integration mode 3 is active.
 		_smart_ptr<SSvoBvhGeometry>  pBvhGeometry;
 		_smart_ptr<SSvoBvhInstances> pBvhInstances;
+		_smart_ptr<SProbeGILights> pProbeGILights;
 		// End of Code Modification - SVOGI Triangle Reflections Snapshots
 
 		_smart_ptr<ITexture> pGlobalSpecCM;

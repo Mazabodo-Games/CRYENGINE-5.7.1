@@ -125,6 +125,11 @@
 		<Run Job="CopySubfolderJob" SubFolder="EngineAssets" Input="*.cfg;*.dat;*.ini;*.lut;*.pfxp;*.pfx;*.txt;${AlembicTypes}" />
 		<Run Job="CopySubfolderJob" SubFolder="Fonts"        Input="*.ttf;*.txt" />
 		<Run Job="CopySubfolderJob" SubFolder="Shaders"      Input="*.ext;*.cfi;*.cfx" />
+		<!-- Code Modification - Probe GI Packaging: The DX11 renderer reads these compute sources through CryPak in source-enabled game exports. -->
+		<If IncludeShaderSource="1">
+			<Run Job="CopySubfolderJob" SubFolder="Shaders/ProbeGI" Input="*.hlsl;*.hlsli" />
+		</If>
+		<!-- End of Code Modification - Probe GI Packaging -->
 
 		<!-- Pack files -->
 		<Properties SourceRoot="${TempPath}/${DataFolder}_Assets" />

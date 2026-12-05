@@ -158,11 +158,15 @@ public:
 	void DetectMovement_StaticGeom();
 	void DetectMovement_StatLights();
 	void CollectLights();
+	void CollectProbeGILights(bool requested);
+	static bool IsProbeGIRequested(); // Code Modification - Probe GI
+	bool m_probeOnlyMode = false;
 	void CollectAnalyticalOccluders();
 	void AddAnalyticalOccluder(IRenderNode* pRN, Vec3 camPos);
 	void GetGlobalEnvProbeProperties(_smart_ptr<ITexture>& specEnvCM, float& mult);
 
 	PodArray<I3DEngine::SLightTI>            m_lightsTI_S, m_lightsTI_D;
+	_smart_ptr<I3DEngine::SProbeGILights> m_probeGILights;
 	PodArray<I3DEngine::SAnalyticalOccluder> m_analyticalOccluders[2];
 	Vec4                      m_vSvoOriginAndSize;
 	AABB                      m_aabbLightsTI_D;

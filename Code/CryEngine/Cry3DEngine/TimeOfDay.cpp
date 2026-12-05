@@ -1417,7 +1417,7 @@ void CTimeOfDay::GetAdvancedInfo(SAdvancedInfo& advInfo) const
 }
 
 // Code Modification - Independent Indirect Lighting: Version the mission payload independently of .env presets.
-static constexpr int kLevelIndirectLightingVersion = 2;
+static constexpr int kLevelIndirectLightingVersion = 3; // Code Modification - Probe GI
 
 const ITimeOfDay::SLevelIndirectLighting* CTimeOfDay::GetLevelIndirectLighting() const
 {
@@ -1462,7 +1462,7 @@ bool CTimeOfDay::SetLevelIndirectLighting(const SLevelIndirectLighting* pSetting
 	}
 
 	const int method = static_cast<int>(pSettings->reflections);
-	if (pSettings->diffuseMode < 0 || pSettings->diffuseMode > 2
+	if (pSettings->diffuseMode < 0 || (pSettings->diffuseMode > 1 && pSettings->diffuseMode != int(EDiffuseGIMode::ProbeGI))
 		|| (pSettings->preserveLegacyFullDiffuse && pSettings->diffuseMode != 1)
 		|| pSettings->voxelReflectionCloudShadows < -1 || pSettings->voxelReflectionCloudShadows > 1
 		|| method < static_cast<int>(EReflectionMethod::Default)
@@ -1499,12 +1499,20 @@ void CTimeOfDay::Serialize(XmlNodeRef& node, bool bLoading)
 			int version = 0;
 			int method = 0;
 			SLevelIndirectLighting settings;
-			bool supported = indirectLighting->getAttr("Version", version) && (version == 1 || version == kLevelIndirectLightingVersion)
+			bool supported = indirectLighting->getAttr("Version", version) && (version >= 1 && version <= kLevelIndirectLightingVersion)
 				&& indirectLighting->getAttr("DiffuseMode", settings.diffuseMode)
 				&& indirectLighting->getAttr("Reflections", method);
 			if (supported)
 			{
 				settings.reflections = static_cast<EReflectionMethod>(method);
+				// Code Modification - Probe GI Method: Preserve explicitly authored methods and default older levels to surface transport.
+				int probeMethod = 0;
+				// Code Modification - Screen-Space Probe Gather: Accept the appended method without changing existing serialized values.
+				if (indirectLighting->getAttr("ProbeMethod", probeMethod) && probeMethod >= int(EProbeGIMethod::VolumetricProbes)
+					&& probeMethod <= int(EProbeGIMethod::ScreenProbeGather))
+					settings.probeMethod = static_cast<EProbeGIMethod>(probeMethod);
+				// End of Code Modification - Screen-Space Probe Gather
+				// End of Code Modification - Probe GI Method
 				indirectLighting->getAttr("SSR", settings.ssr);
 				indirectLighting->getAttr("SSDepthTrace", settings.ssDepthTrace);
 				// Code Modification - Independent Indirect Lighting: Older level attributes cannot override the console-only SSR policy.
@@ -1514,11 +1522,18 @@ void CTimeOfDay::Serialize(XmlNodeRef& node, bool bLoading)
 				if (version == 1)
 				{
 					settings.preserveLegacyFullDiffuse = settings.diffuseMode == 2;
-					if (settings.diffuseMode >= 2 && settings.diffuseMode <= 3)
-						--settings.diffuseMode;
+					// Code Modification - Probe GI: V1 used 3 for the reserved probe option.
+					if (settings.diffuseMode == 2)
+						settings.diffuseMode = int(EDiffuseGIMode::Advanced);
+					// End of Code Modification - Probe GI
 				}
 				else
+				{
 					indirectLighting->getAttr("PreserveLegacyFullDiffuse", settings.preserveLegacyFullDiffuse);
+					// Code Modification - Probe GI: V2 temporarily stored the reserved probe option as 2.
+					if (version == 2 && settings.diffuseMode == 2)
+						settings.diffuseMode = int(EDiffuseGIMode::ProbeGI);
+				}
 				// End of Code Modification - Independent Indirect Lighting
 				supported = SetLevelIndirectLighting(&settings);
 			}
@@ -1624,6 +1639,7 @@ void CTimeOfDay::Serialize(XmlNodeRef& node, bool bLoading)
 			const auto& settings = m_levelIndirectLighting;
 			indirectLighting->setAttr("Version", kLevelIndirectLightingVersion);
 			indirectLighting->setAttr("DiffuseMode", settings.diffuseMode);
+			indirectLighting->setAttr("ProbeMethod", static_cast<int>(settings.probeMethod)); // Code Modification - Probe GI Method: Persist the level's authored method.
 			indirectLighting->setAttr("Reflections", static_cast<int>(settings.reflections));
 			indirectLighting->setAttr("SSR", settings.ssr);
 			indirectLighting->setAttr("SSDepthTrace", settings.ssDepthTrace);

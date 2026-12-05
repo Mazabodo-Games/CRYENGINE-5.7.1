@@ -15,6 +15,7 @@
 #include "CommonSVOBvh.cfi"
 // End of Code Modification - SVOGI Triangle Reflections Traversal
 #include "ShadowCommon.cfi"
+#include "ProbeGIReflection.cfi" // Code Modification - Probe GI
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Defines
@@ -1569,7 +1570,8 @@ float SvoBvhHitLightCosine(float3 meshNormal, float3 shadingNormal, float3 light
 // End of Code Modification - RT Reflection Shadow Terminator
 
 void ProcessLights(inout float4 vALD, inout float4 vRGB, in float3 vPos0, in float3 vNor0, in float fOffset, bool bSpec, float3 vReflection, float fSpecPow, float fLightRadMin, bool bAllowDynamicVoxels = true, bool bShadows = true, float fCustomSunConesLen = 0, bool bSkipSun = false,
-                   bool bShadeBvhHit = false, float3 hitView = 0, float3 hitMeshNormal = 0, float3 hitAlbedo = 0, float4 hitSpecularAndGloss = 0, float sunSpecularScale = 1, float3 hairTangent = 0)
+                   bool bShadeBvhHit = false, float3 hitView = 0, float3 hitMeshNormal = 0, float3 hitAlbedo = 0, float4 hitSpecularAndGloss = 0, float sunSpecularScale = 1, float3 hairTangent = 0,
+                   uint2 triangleShadowScene = 0) // Code Modification - Probe GI Reflections
 {
 #if %_RT_SAMPLE5
 
@@ -1646,8 +1648,18 @@ void ProcessLights(inout float4 vALD, inout float4 vRGB, in float3 vPos0, in flo
 					float4 vPos1 = 0, vNor1 = 0;
 
 					float4 vC = 0;
+					// Code Modification - Probe GI Reflections: Share the triangle occluders with the diffuse field.
+#if %_RT_DEBUG3 && %_PS
+					if (vCol.a > 0 && triangleShadowScene.x > 0 && fDist > 0.04f)
+					{
+						const float3 shadowOrigin = vPos0 + normalize(vNor0) * 0.02f + r.direction * 0.01f;
+						vC.a = SvoBvhTraceShadow(shadowOrigin, r.direction, fDist - 0.03f, triangleShadowScene) ? 1.0f : 0.0f;
+					}
+#else
 					if (vCol.a > 0 && bShadows)
 						vC = ConeTraceTree(r, SvoParamsCommon.x, vPos1, vNor1, 0, fRayLen);
+#endif
+					// End of Code Modification - Probe GI Reflections
 
 					float3 vColorAdd = fNdotL * (1.f - vC.a) * vCol.xyz * saturate(1.f - fDist / vPosR.w) * fFovAtt;// * vShadowCol;
 
@@ -3654,7 +3666,15 @@ float3 SvoBvhShadeHitDiffuse(SSvoBvhHit hit, float3 vOrigin, float3 vDir, float 
 	// End of Code Modification - BVH Hit Materials
 	// Code Modification - BVH Hit Material Parity: Match Illum's diffuse energy budget after sampling the material maps.
 	const float3 lightingAlbedo = isHair ? vAlbedo : vAlbedo * saturate(1.0f - GetLuminance(specularAndSmoothness.rgb));
-	const bool bSunRay = SVO_BvhParams1.y > 0.0f;
+	// Code Modification - Probe GI Reflections: Evaluate direct lighting without voxel resources.
+#if %_RT_DEBUG3 && %_PS
+	const bool triangleOnly = true;
+#else
+	const bool triangleOnly = false;
+#endif
+	const uint2 triangleShadowScene = triangleOnly ? (uint2)SVO_BvhSceneCounts.xy : uint2(0, 0);
+	const bool bSunRay = triangleOnly || SVO_BvhParams1.y > 0.0f;
+	// End of Code Modification - Probe GI Reflections
 
 	// Every light the voxel lighting uses, with voxel cone shadows. The sun is left out when it gets a triangle shadow ray.
 	float4 vALD = 0;
@@ -3662,10 +3682,13 @@ float3 SvoBvhShadeHitDiffuse(SSvoBvhHit hit, float3 vOrigin, float3 vDir, float 
 	float3 vSunSpecular = 0;
 	// Code Modification - BVH Hit Lighting: Use the existing light iteration and voxel visibility at the hit point.
 #if %_RT_DECAL_TEXGEN_2D && %_PS
-	ProcessLights(vALD, vLight, vHitPos, vN, fOffset * 2.0f, false, 0, 0, 0.0f, false, true, 4000, bSunRay,
-		true, -vDir, vMeshN, lightingAlbedo, specularAndSmoothness, SVO_BvhParams4.y, hairTangent); // Use the smooth mesh horizon for hit lighting.
+	// Code Modification - Probe GI Reflections: Local lights use the triangle scene when the voxel producer is absent.
+	ProcessLights(vALD, vLight, vHitPos, vN, fOffset * 2.0f, false, 0, 0, 0.0f, false, !triangleOnly, 4000, bSunRay,
+		true, -vDir, vMeshN, lightingAlbedo, specularAndSmoothness, SVO_BvhParams4.y, hairTangent, triangleShadowScene);
 #else
-	ProcessLights(vALD, vLight, vHitPos, vN * 0.75f, fOffset * 2.0f, false, 0, 0, 1.0f, false, true, 4000, bSunRay);
+	ProcessLights(vALD, vLight, vHitPos, vN * 0.75f, fOffset * 2.0f, false, 0, 0, 1.0f, false, !triangleOnly, 4000, bSunRay,
+		false, 0, 0, 0, 0, 1, 0, triangleShadowScene);
+	// End of Code Modification - Probe GI Reflections
 #endif
 	// End of Code Modification - BVH Hit Lighting
 
@@ -3700,7 +3723,7 @@ float3 SvoBvhShadeHitDiffuse(SSvoBvhHit hit, float3 vOrigin, float3 vDir, float 
 
 				// Occluders the hierarchy does not hold (terrain, meshes beyond its radius) still shadow through the voxels.
 				[branch]
-				if (fShadow > 0.0f && vCol.a > 0.0f)
+				if (!triangleOnly && fShadow > 0.0f && vCol.a > 0.0f) // Code Modification - Probe GI Reflections
 				{
 					Ray rShadow;
 					rShadow.direction = vL;
@@ -3747,7 +3770,8 @@ float3 SvoBvhShadeHitDiffuse(SSvoBvhHit hit, float3 vOrigin, float3 vDir, float 
 	// light the voxels bounce; the objects in the world do not get brighter with it, so their reflections must not
 	// either. Only the bias of the voxel lighting is kept.
 	// Code Modification - BVH Hit Lighting: The textured path already integrates the BRDF for each local light.
-	const float skyBias = max(0.0f, SvoParamsCommon.z * vSkyColorTop.z);
+	// Code Modification - Probe GI Reflections: The field supplies indirect diffuse when selected.
+	const float skyBias = triangleOnly ? 0.0f : max(0.0f, SvoParamsCommon.z * vSkyColorTop.z);
 #if %_RT_DECAL_TEXGEN_2D && %_PS
 	float3 vRadiance = (emittance + vLight.xyz + lightingAlbedo * skyBias + vSunSpecular) * SvoParamsSpecular.w;
 #else
@@ -3756,6 +3780,17 @@ float3 SvoBvhShadeHitDiffuse(SSvoBvhHit hit, float3 vOrigin, float3 vDir, float 
 	// End of Code Modification - BVH Emittance
 	// End of Code Modification - BVH Hit Lighting
 
+#if %_RT_ALPHABLEND && %_PS
+    // Code Modification - Probe GI: Evaluate actual hit-space diffuse radiance, including off-screen surfaces.
+    [branch]
+    if (SVO_BvhParams1.z > 0.0f)
+    {
+        const PGFieldSample field = PGSampleField(vHitPos, vN, -vDir, false, true); // Code Modification - Probe Distance Transition
+        // Code Modification - Probe Local Lighting Groups: Reflections see the same combined diffuse history as the main view.
+        vRadiance += lightingAlbedo * (field.irradiance + field.localIrradiance + field.secondaryLocalIrradiance) * (field.confidence * SVO_BvhParams1.z * SvoParamsSpecular.w);
+    }
+    // End of Code Modification - Probe GI
+#elif !%_RT_DEBUG3
 	[branch]
 	if (SVO_BvhParams1.z > 0.0f && any(lightingAlbedo != 0.0f))
 	{
@@ -3831,6 +3866,7 @@ float3 SvoBvhShadeHitDiffuse(SSvoBvhHit hit, float3 vOrigin, float3 vDir, float 
 		vRadiance += lightingAlbedo * irradiance * (SVO_BvhParams1.z * SvoParamsSpecular.w);
 		// End of Code Modification - BVH Hit Indirect
 	}
+#endif
 
 	vOutAlbedo = vAlbedo;
 	vOutNormal = vN;
@@ -5516,5 +5552,7 @@ technique
 		  ComputePropagateLighting();
 	}
 }
+
+#include "ProbeGIHost.cfi" // Code Modification - Probe GI
 
 #endif // FEATURE_SVO_GI

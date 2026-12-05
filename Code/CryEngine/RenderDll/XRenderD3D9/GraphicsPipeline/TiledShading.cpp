@@ -107,14 +107,14 @@ void CTiledShadingStage::Execute()
 #if defined(FEATURE_SVO_GI)
 	if (CSvoRenderer::GetInstance()->IsActive())
 	{
-		if (CSvoRenderer::GetInstance()->GetDiffuseFinRT())
-			pTexGiDiff = (CTexture*)CSvoRenderer::GetInstance()->GetDiffuseFinRT();
+		if (CSvoRenderer::GetInstance()->GetDiffuseFinRT(RenderView()))
+			pTexGiDiff = (CTexture*)CSvoRenderer::GetInstance()->GetDiffuseFinRT(RenderView());
 		if (CSvoRenderer::GetInstance()->GetSpecularFinRT())
 			pTexGiSpec = (CTexture*)CSvoRenderer::GetInstance()->GetSpecularFinRT();
 	}
 #endif
 
-	if (m_passCullingShading.IsDirty(rtFlags, pTexCaustics->GetID(), pTexGiDiff->GetID(), pTexGiSpec->GetID(), pTexAOColorBleed->GetID()))
+	if (m_passCullingShading.IsDirty(rtFlags, pTexCaustics->GetID(), pTexGiDiff->GetID(), pTexGiSpec->GetID(), pTexAOColorBleed->GetID(), pTexBentNormals->GetID()))
 	{
 		static CCryNameTSCRC techTiledShading("TiledDeferredShading");
 		m_passCullingShading.SetTechnique(CShaderMan::s_shDeferredShading, techTiledShading, rtFlags);
@@ -202,8 +202,12 @@ void CTiledShadingStage::Execute()
 		if (CSvoRenderer::GetInstance()->IsActive())
 			ssdoParams *= CSvoRenderer::GetInstance()->GetSsaoAmount();
 #endif
-		Vec4 ssdoNullParams(0, 0, 0, 0);
-		m_passCullingShading.SetConstant(ssdoParamsName, CRenderer::CV_r_ssdo ? ssdoParams : ssdoNullParams);
+		// Code Modification - Probe GI Ambient Occlusion: Darken indirect diffuse contacts without tinting direct light or reflection hits.
+		if (ssObscurance->GetProbeAOOverride() >= 0)
+			ssdoParams = Vec4(0, ssObscurance->GetProbeAOStrength(), 0, 0);
+		const Vec4 ssdoNullParams(0, 0, 0, 0);
+		m_passCullingShading.SetConstant(ssdoParamsName, ssObscurance->IsObscuring() ? ssdoParams : ssdoNullParams);
+		// End of Code Modification - Probe GI Ambient Occlusion
 	}
 
 	if (m_graphicsPipeline.GetVrProjectionManager()->IsMultiResEnabledStatic())

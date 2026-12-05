@@ -761,7 +761,7 @@ bool CSceneForwardStage::UpdatePerPassResources(bool bOnInit, bool bShadowMask, 
 		}
 		else
 		{
-			pGiDiffuse = pSVOGIStage->GetDiffuseFinRT();
+			pGiDiffuse = pSVOGIStage->GetDiffuseFinRT(pRenderView);
 			pGiSpecular = pSVOGIStage->GetSpecularFinRT();
 		}
 	}

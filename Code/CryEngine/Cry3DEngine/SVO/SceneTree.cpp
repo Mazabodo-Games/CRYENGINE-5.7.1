@@ -97,6 +97,22 @@ Vec3* GeneratePointsOnHalfSphere(int n);
 static Vec3* pKernelPoints = 0;
 const int kRaysNum = 512;
 
+// Code Modification - Probe GI: Derive the field demand independently of the legacy integration enum.
+bool CSvoEnv::IsProbeGIRequested()
+{
+    if (!gEnv->pRenderer || !GetCVars()->e_svoTI_Apply || !GetCVars()->e_svoTI_Active)
+        return false;
+    // Code Modification - Probe GI DX12: Only renderers with a field producer should request triangle lighting data.
+    const auto backend = gEnv->pRenderer->GetRenderType();
+    if (backend != ERenderType::Direct3D11 && backend != ERenderType::Direct3D12)
+        return false;
+    // End of Code Modification - Probe GI DX12
+    const auto* pLevelLighting = Get3DEngine()->GetTimeOfDay()->GetLevelIndirectLighting();
+    return GetCVars()->e_ti_ProbeGI_Enable ||
+        (pLevelLighting && pLevelLighting->diffuseMode == int(ITimeOfDay::EDiffuseGIMode::ProbeGI));
+}
+// End of Code Modification - Probe GI
+
 // Code Modification - BVH Offscreen Cloth: Carry the initial render view to the BVH gather.
 bool CSvoEnv::Render(const SRenderingPassInfo* pPassInfo)
 {
@@ -104,17 +120,25 @@ bool CSvoEnv::Render(const SRenderingPassInfo* pPassInfo)
 
 	AUTO_LOCK(m_csLockTree);
 
-	CVoxelSegment::CheckAllocateTexturePool();
-
-	CVoxelSegment::UpdateObjectLayersInfo();
+    // Code Modification - Probe GI: The triangle-only mode has no voxel atlas or brick updates.
+    if (!m_probeOnlyMode)
+    {
+        CVoxelSegment::CheckAllocateTexturePool();
+        CVoxelSegment::UpdateObjectLayersInfo();
+    }
+    // End of Code Modification - Probe GI
 
 	CollectLights();
+	// Code Modification - Probe GI: The level owns diffuse selection and shares triangle residency with reflections.
+	const bool probeGIRequested = IsProbeGIRequested();
+	CollectProbeGILights(probeGIRequested);
+	// End of Code Modification - Probe GI
 
 	CollectAnalyticalOccluders();
-	// Code Modification - Independent Indirect Lighting: Build triangle geometry only for Ray Tracing.
-	if (ITimeOfDay::ResolveReflectionMethod(GetCVars()->e_svoTI_ReflectionMethod, GetCVars()->e_svoTI_IntegrationMode)
-		== ITimeOfDay::EReflectionMethod::RayTracing && GetCVars()->e_svoTI_Apply)
-		m_bvhScene.Update(CVoxelSegment::m_voxCam.GetPosition(), pPassInfo);
+	// Code Modification - Independent Indirect Lighting: Keep one shared triangle scene for its active consumers.
+	if ((probeGIRequested || ITimeOfDay::ResolveReflectionMethod(GetCVars()->e_svoTI_ReflectionMethod, GetCVars()->e_svoTI_IntegrationMode)
+		== ITimeOfDay::EReflectionMethod::RayTracing) && GetCVars()->e_svoTI_Apply)
+		m_bvhScene.Update(CVoxelSegment::m_voxCam.GetPosition(), pPassInfo, probeGIRequested); // Code Modification - Probe GI
 	else if (m_bvhScene.GetGeometry())
 		m_bvhScene.Reset();
 	// End of Code Modification - Independent Indirect Lighting
@@ -144,6 +168,10 @@ bool CSvoEnv::Render(const SRenderingPassInfo* pPassInfo)
 			}
 		}
 	}
+
+	// Code Modification - Probe GI: Publish the shared triangle scene without advancing voxel streaming.
+	if (m_probeOnlyMode)
+		return true;
 
 	// Teleport SVO root when camera comes close to the border of current SVO bounds
 	if (GetCVars()->e_svoRootless && m_pSvoRoot && CVoxelSegment::m_streamingTasksInProgress == 0 && GetCVars()->e_svoTI_Apply && SVO_ROOTLESS_PARENT_SIZE < Get3DEngine()->GetTerrainSize())
@@ -1766,8 +1794,17 @@ bool CSvoEnv::GetSvoStaticTextures(I3DEngine::SSvoStaticTexInfo& svoInfo, PodArr
 
 	*pLightsTI_S = m_lightsTI_S;
 	*pLightsTI_D = m_lightsTI_D;
-
-	return /*!GetCVars()->e_svoQuad && */ svoInfo.pTexTree != 0;
+	// Code Modification - Probe GI: A triangle snapshot is useful before any voxel resources exist.
+	svoInfo.pProbeGILights = m_probeGILights;
+	if (m_probeOnlyMode)
+	{
+		svoInfo.bSvoReady = false;
+		svoInfo.pTexTree = nullptr;
+		svoInfo.pBasicDiffuseTree = nullptr;
+		svoInfo.pBasicDiffuseOpacity = nullptr;
+	}
+	return svoInfo.pTexTree != nullptr || svoInfo.pProbeGILights != nullptr;
+	// End of Code Modification - Probe GI
 }
 
 void CSvoEnv::GetSvoBricksForUpdate(PodArray<I3DEngine::SSvoNodeInfo>& arrNodeInfo, float nodeSize, PodArray<SVF_P3F_C4B_T2F>* pVertsOut)
@@ -2475,6 +2512,78 @@ void CVars::RegisterTICVars()
 	{
 		GetRenderer()->GetISvoRenderer()->InitCVarValues(); // allocate SVO sub-system in renderer
 	}
+}
+
+// Probe lights are gathered on the main thread under m_csLockTree and published
+// by GetSvoStaticTextures. The legacy light lists keep their original policy.
+void CSvoEnv::CollectProbeGILights(bool requested)
+{
+	m_probeGILights = nullptr;
+	if (!requested)
+		return;
+
+	_smart_ptr<I3DEngine::SProbeGILights> snapshot = new I3DEngine::SProbeGILights;
+	// Code Modification - Surface Radiosity: Keep mode selection consistent with this frame's scene snapshot.
+	const auto* pLevelLighting = Get3DEngine()->GetTimeOfDay()->GetLevelIndirectLighting();
+	snapshot->surfaceRadiosity = pLevelLighting && pLevelLighting->diffuseMode == int(ITimeOfDay::EDiffuseGIMode::ProbeGI)
+		&& pLevelLighting->probeMethod != ITimeOfDay::EProbeGIMethod::VolumetricProbes; // Code Modification - Screen-Space Probe Gather: Both geometry methods need surface history.
+	snapshot->screenProbeGather = snapshot->surfaceRadiosity
+		&& pLevelLighting->probeMethod == ITimeOfDay::EProbeGIMethod::ScreenProbeGather; // Code Modification - Screen Probe Gather
+	// End of Code Modification - Surface Radiosity
+	const float cells = float(clamp_tpl(GetCVars()->e_ti_ProbeGI_GridResolution, 4, 64));
+	const int levels = clamp_tpl(GetCVars()->e_ti_ProbeGI_Clipmaps, 1, 6);
+	// Code Modification - Probe Cascade Spacing: Cover light sources for the same outer spacing as the renderer.
+	const float ratio = clamp_tpl(GetCVars()->e_ti_ProbeGI_ClipmapSpacingRatio, 1.25f, 2.0f);
+	const float spacing = max(GetCVars()->e_ti_ProbeGI_CellSize, 0.001f) * powf(ratio, float(levels - 1));
+	// End of Code Modification - Probe Cascade Spacing
+	const float range = max(128.0f, 1.73205081f * (cells * 0.5f + 1.0f) * spacing +
+	    2.0f * max(GetCVars()->e_ti_ProbeGI_RayDistance, 0.001f));
+	const Vec3 camera = GetISystem()->GetViewCamera().GetPosition();
+	const AABB box(camera - Vec3(range), camera + Vec3(range));
+	int count = Get3DEngine()->GetObjectsByTypeInBox(eERType_Light, box, (IRenderNode**)0);
+	if (count > 0)
+	{
+		PodArray<IRenderNode*> objects(count, count);
+		count = Get3DEngine()->GetObjectsByTypeInBox(eERType_Light, box, objects.GetElements());
+		for (int i = 0; i < count; ++i)
+		{
+			ILightSource* source = static_cast<ILightSource*>(objects[i]);
+			const SRenderLight& light = source->GetLightProperties();
+			if (source->IsHidden() || !(light.m_fRadius > 0.0f) ||
+			    (light.m_Flags & (DLF_DISABLED | DLF_FAKE | DLF_DEFERRED_CUBEMAPS | DLF_SUN)))
+				continue;
+			// Code Modification - Probe GI Entity Lights: Keep the bounce in sync with direct light visibility while GI is active.
+			if (source->IRenderNode::GetGIMode() == IRenderNode::eGM_HideIfGiIsActive ||
+			    (GetCVars()->e_svoTI_SkipNonGILights && source->GetGIMode() == IRenderNode::eGM_None))
+				continue;
+			// End of Code Modification - Probe GI Entity Lights
+			I3DEngine::SProbeGILight value;
+			// CPU-only identity; m_Id is a per-render light index, not a stable ID.
+			// The entity component distinguishes normal entity allocation reuse.
+			const uintptr_t address = reinterpret_cast<uintptr_t>(source);
+			uint64 id = 1469598103934665603ull;
+			auto mix = [&id](const void* data, size_t size)
+			{
+				const unsigned char* bytes = static_cast<const unsigned char*>(data);
+				for (size_t j = 0; j < size; ++j) { id ^= bytes[j]; id *= 1099511628211ull; }
+			};
+			mix(&address, sizeof(address)); mix(&light.m_nEntityId, sizeof(light.m_nEntityId));
+			value.id = id > 1 ? id : id + 2; // 1 is reserved for the sun.
+			value.positionRadius = Vec4(light.m_Origin, light.m_fRadius);
+			const bool projector = (light.m_Flags & DLF_PROJECT) &&
+			    light.m_fLightFrustumAngle < 90.0f && light.m_pLightImage;
+			value.directionFov = projector ? Vec4(source->GetMatrix().GetColumn(0), light.m_fLightFrustumAngle * 2.0f)
+			    : Vec4(0, 0, 0, 0);
+			// Code Modification - Probe Light Attenuation: Area and ambient sources have different attenuation models.
+			if ((light.m_Flags & (DLF_POINT | DLF_PROJECT)) && !(light.m_Flags & (DLF_AMBIENT | DLF_AREA)))
+				value.attenuationBulbSize = max(light.m_fAttenuationBulbSize, 0.001f);
+			// End of Code Modification - Probe Light Attenuation
+			value.colorShadow = light.m_Color.toVec4();
+			value.colorShadow.w = (light.m_Flags & DLF_CASTSHADOW_MAPS) ? 1.0f : 0.0f;
+			snapshot->lights.push_back(value);
+		}
+	}
+	m_probeGILights = snapshot;
 }
 
 static int32 SLightTI_Compare(const void* v1, const void* v2)

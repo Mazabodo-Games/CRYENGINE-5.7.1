@@ -37,6 +37,10 @@ CSvoRenderer* CSvoRenderer::s_pInstance = 0;
 SSvoPrimitivePasses::SSvoPrimitivePasses(CGraphicsPipeline* pGraphicsPipeline)
 	: m_tsDiff(pGraphicsPipeline)
 	, m_tsSpec(pGraphicsPipeline)
+#if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D == 110 || CRY_RENDERER_DIRECT3D == 120)
+	, m_passProbeGIPrepare(pGraphicsPipeline)
+	, m_passProbeGICompose(pGraphicsPipeline)
+#endif
 	, m_passClearBricks(pGraphicsPipeline)
 	, m_passInjectDynamicLights(pGraphicsPipeline)
 	, m_passInjectStaticLights(pGraphicsPipeline)
@@ -186,7 +190,8 @@ void CSvoRenderer::UpdateCompute(CRenderView* pRenderView)
 	#ifdef FEATURE_SVO_GI_ALLOW_HQ
 
 	// Code Modification - Independent Indirect Lighting: Mode 0 can inject lighting solely for voxel specular.
-	const bool bUpdateVoxelLighting = GetIntegratioMode() || UsesSpecularOnlyVoxelRadiance();
+	const bool bUpdateVoxelLighting = m_texInfo.pProbeGILights
+	    ? IsVoxelReflectionRequested() : (GetIntegratioMode() || UsesSpecularOnlyVoxelRadiance()); // Code Modification - Probe GI
 	if (bUpdateVoxelLighting)
 	{
 		gEnv->p3DEngine->GetSvoBricksForUpdate(m_arrNodeInfo, (float)0, &m_arrVerts);
@@ -1119,7 +1124,13 @@ void CSvoRenderer::UpdateBvhGpuScene()
 	SSvoBvhGpuScene& gpu = m_bvhGpu;
 	gpu.bReady = false;
 
-	if (!IsBvhReflectionRequested()) // Code Modification - Independent Indirect Lighting
+	// Code Modification - Probe GI: Reuse the shared upload when the diffuse field is an active consumer.
+	bool probeGIRequested = false;
+#if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D == 110 || CRY_RENDERER_DIRECT3D == 120)
+	probeGIRequested = m_texInfo.pProbeGILights != nullptr;
+#endif
+	if (!IsBvhReflectionRequested() && !probeGIRequested)
+	// End of Code Modification - Probe GI
 	{
 		const bool hasScene = gpu.capacity[SSvoBvhGpuScene::eBuffer_Triangles] || gpu.atlasSize;
 #if (CRY_RENDERER_DIRECT3D >= 120)
@@ -1597,7 +1608,27 @@ bool CSvoRenderer::BvhReflectionShadePass(CSvoFullscreenPass& rp, const char* sz
 	const bool useVelocity = CTexture::IsTextureExist(pVelocity);
 	const uint64 motionFlag = useVelocity ? g_HWSR_MaskBit[HWSR_SAMPLE6] : 0;
 	// Code Modification - Independent Indirect Lighting: Keep the triangle material path independent of the AO-only diffuse permutation.
-	rp.SetTechnique(m_pShader, szTechnique, (GetRunTimeFlags(false, true, true) & ~screenTraceMask) | GetReflectionFogFlags(bReflectionFog) | hitFlags | motionFlag);
+    // Code Modification - Probe GI: Compile the field sampling out of legacy reflection techniques.
+    bool probeGIReflection = false;
+    float probeReflectionGain = 0.0f;
+    const bool probeGISelected = m_texInfo.pProbeGILights && !m_bTracingWaterVolume;
+#if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D == 110 || CRY_RENDERER_DIRECT3D == 120)
+    if (!bRayGen && probeGISelected)
+    {
+        const auto* gain = gEnv->pConsole->GetCVar("e_ti_ProbeGI_ReflectionIndirect");
+        probeReflectionGain = gain ? max(gain->GetFVal(), 0.0f) : 1.0f;
+        // A gain change uses the same permutation once the field is ready.
+        probeGIReflection = BindProbeGIReflectionField(rp);
+    }
+    if (!probeGIReflection)
+        rp.ClearProbeGIReflectionBindings();
+    else
+        rp.hasProbeGIReflectionBindings = true;
+#endif
+    const uint64 fieldFlag = probeGIReflection ? g_HWSR_MaskBit[HWSR_ALPHABLEND] : 0;
+    const uint64 triangleOnlyFlag = probeGISelected && !bRayGen ? g_HWSR_MaskBit[HWSR_DEBUG3] : 0;
+    rp.SetTechnique(m_pShader, szTechnique, (GetRunTimeFlags(false, true, true) & ~screenTraceMask) | GetReflectionFogFlags(bReflectionFog) | hitFlags | motionFlag | fieldFlag | triangleOnlyFlag);
+    // End of Code Modification - Probe GI
 	if (useVelocity)
 		rp.SetTexture(8, pVelocity);
 	// End of Code Modification - BVH Screen Depth Trace Motion
@@ -1617,6 +1648,10 @@ bool CSvoRenderer::BvhReflectionShadePass(CSvoFullscreenPass& rp, const char* sz
 	// The hit is lit with the voxel lighting functions, which read the same textures as the cone trace pass.
 	SetupRsmSunTextures(rp);
 	SetupSvoTexturesForRead(m_texInfo, rp, (e_svoTI_Active ? e_svoTI_NumberOfBounces : 0), 0, 0);
+	// Code Modification - Probe GI Reflections: The resource set type-checks the unused voxel slot even in triangle-only mode.
+	if (m_texInfo.pProbeGILights && !m_texInfo.pTexTree && !m_bTracingWaterVolume)
+		rp.SetTexture(0, CRendererResources::s_ptexWhite3D);
+	// End of Code Modification - Probe GI Reflections
 	// Code Modification - SVOGI Dynamic Sky Environment: Triangle rays that find nothing read the live sky as well.
 	BindSkyEnvironment(rp, false);
 	// End of Code Modification - SVOGI Dynamic Sky Environment
@@ -1738,13 +1773,36 @@ bool CSvoRenderer::BvhReflectionShadePass(CSvoFullscreenPass& rp, const char* sz
 	// End of Code Modification - BVH Hit Indirect Cost
 	// w = divider of the trace resolution (1 / e_svoTI_BVH_ResScale); the compose pass upsamples when it is above 1.
 	// Code Modification - Independent Indirect Lighting: The basic GI mode can trace triangles without a voxel radiance pool.
-	const float hitIndirect = e_svoTI_IntegrationMode > 0 ? max(e_svoTI_BVH_HitIndirect, 0.0f) : 0.0f;
+    // Code Modification - Probe GI: A pending field never falls back to voxel lighting in reflected hits.
+    const float hitIndirect = probeGISelected ? (probeGIReflection ? probeReflectionGain : 0.0f)
+        : (e_svoTI_IntegrationMode > 0 ? max(e_svoTI_BVH_HitIndirect, 0.0f) : 0.0f);
+#if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D == 110 || CRY_RENDERER_DIRECT3D == 120)
+    if (probeGIReflection)
+    {
+        auto& renderer = *m_probeGiHost->renderer;
+        const auto& config = renderer.GetConfig();
+        const auto& tuning = renderer.GetTuning();
+        const uint32 capacity = config.gridResolution * config.gridResolution * config.gridResolution * config.clipmapCount;
+        rp.SetConstant(CCryNameR("ProbeGIReflectionLayout"), Vec4(float(capacity), float(config.clipmapCount),
+            float(config.irradianceResolution), float(config.occlusionResolution)));
+        rp.SetConstant(CCryNameR("ProbeGIReflectionBias"), Vec4(tuning.normalBias, tuning.viewBias,
+            tuning.visibilityFloor, tuning.minVariance));
+        // Code Modification - Probe Local Lighting History: Match the epoch selected by the diffuse gather.
+        // Code Modification - Probe Local Lighting Groups: Reflections use both current validity tokens.
+        rp.SetConstant(CCryNameR("ProbeGIReflectionLighting"), Vec4(
+            config.localHistoryGroups > 0 ? float(m_probeGiHost->localLightEpochs[0]) : 0.0f,
+            config.localHistoryGroups > 1 ? float(m_probeGiHost->localLightEpochs[1]) : 0.0f,
+            tuning.clipmapBlendCells, tuning.distanceBlend ? 1.0f : 0.0f)); // Code Modification - Probe Distance Transition
+        // End of Code Modification - Probe Local Lighting Groups
+    }
+#endif
+    // End of Code Modification - Probe GI
 	const Vec4 params1(float(e_svoTI_BVH_Debug), e_svoTI_BVH_SunShadowRay ? 1.0f : 0.0f, hitIndirect, 1.0f / clamp_tpl(e_svoTI_BVH_ResScale, 0.25f, 1.0f));
 	const Vec4 params2(float(pTarget->GetWidth()), float(pTarget->GetHeight()), 1.0f / float(pTarget->GetWidth()), 1.0f / float(pTarget->GetHeight()));
 	// Code Modification - Ray Tracing Voxel Handoff: Keep the voxel base behind the trace's existing coverage fade.
 	// A nearby miss covers the coarse voxel silhouette with sky or a valid screen trace.
 	const bool legacyComposition = e_svoTI_ReflectionMethod < 0 || e_svoTI_LegacyReflectionComposition;
-	const float voxelMissBlend = legacyComposition ? clamp_tpl(e_svoTI_BVH_VoxelFallback, 0.0f, 1.0f) : 0.0f;
+	const float voxelMissBlend = legacyComposition && !probeGISelected ? clamp_tpl(e_svoTI_BVH_VoxelFallback, 0.0f, 1.0f) : 0.0f;
 	const Vec4 params3(pixelAngle, float(gpu.atlasSize), float(clamp_tpl(e_svoTI_BVH_Samples, 1, 4)), voxelMissBlend);
 	// End of Code Modification - Ray Tracing Voxel Handoff
 	rp.SetConstantArray(paramName0, &params0, 1);
@@ -1886,6 +1944,7 @@ void CSvoRenderer::GetBvhReflectionHistorySettings(Vec4& traceSettings, Vec4& sh
 		| (e_svoTI_ReflectionMethod < 0 || e_svoTI_LegacyReflectionComposition ? 128 : 0)
 		// Code Modification - RT Hit Environment: History from the other fallback mode has different radiance.
 		| (r_RT_Reflections_HitEnvironmentFallback ? 256 : 0)
+		| (m_texInfo.pProbeGILights ? 512 : 0) // Code Modification - Probe GI Reflections: Reject voxel history when the field takes over.
 		| (clamp_tpl(e_svoTI_BVH_ReflectionDenoiser, 0, 2) << 10) // Code Modification - BVH Glossy Convergence: Reject history from a different reconstruction.
 		| (CanReuseRasterDiffuse() ? 4096 : 0) // Code Modification - BVH Raster Diffuse: Reject history after the irradiance source changes.
 		| (r_RT_Reflections_HitDiffuseProbes ? 8192 : 0); // Code Modification - BVH Hit Diffuse Probes
@@ -1893,7 +1952,15 @@ void CSvoRenderer::GetBvhReflectionHistorySettings(Vec4& traceSettings, Vec4& sh
 	// End of Code Modification - BVH Secondary Hit Indirect
 	// End of Code Modification - BVH Hit Indirect Cost
 	traceSettings = Vec4(e_svoTI_BVH_MinSmoothness, e_svoTI_BVH_MaxDistCam, e_svoTI_BVH_MaxDistRay, float(e_svoTI_BVH_Samples));
-	shadingSettings = Vec4(e_svoTI_BVH_HitIndirect, e_svoTI_BVH_HitSpecular, e_svoTI_BVH_VoxelFallback, float(shadingFlags));
+	// Code Modification - Probe GI Reflections: Reject history when the reflected field contribution changes.
+	float indirect = e_svoTI_BVH_HitIndirect;
+	if (m_texInfo.pProbeGILights)
+	{
+		const auto* gain = gEnv->pConsole->GetCVar("e_ti_ProbeGI_ReflectionIndirect");
+		indirect = m_pPasses->m_passBvhTrace.hasProbeGIReflectionBindings ? (gain ? max(gain->GetFVal(), 0.0f) : 1.0f) : 0.0f;
+	}
+	shadingSettings = Vec4(indirect, e_svoTI_BVH_HitSpecular, e_svoTI_BVH_VoxelFallback, float(shadingFlags));
+	// End of Code Modification - Probe GI Reflections
 }
 
 // Code Modification - BVH Raster Diffuse: Legacy quality and secondary views retain the world-space gather.
@@ -1993,7 +2060,8 @@ CTexture* CSvoRenderer::BvhReflectionTemporalPass(bool bHardware)
 	rp.SetTexture(61, bUseHistory ? passes.pRT_BVH_HISTORY_GUIDE[readIndex].get() : CRendererResources::s_ptexBlack);
 
 	rp.BeginConstantUpdate();
-	SetupCommonConstants(&passes.m_tsDiff, rp, pTarget);
+	// Code Modification - Probe GI Reflections: The denoiser uses its own resolution and can run without a voxel diffuse target.
+	SetupCommonConstants(nullptr, rp, pTarget);
 	const Vec4 settings(bUseHistory ? 1.0f : 0.0f, float(clamp_tpl(e_svoTI_BVH_ReflectionDenoiser, 0, 2)), lightingDelta, 0.0f); // Code Modification - BVH Lighting History
 	const Vec4 resolution(float(width), float(height), 1.0f / float(width), 1.0f / float(height));
 	rp.SetConstantArray(CCryNameR("SVO_BvhParams1"), &settings, 1);
@@ -2665,6 +2733,13 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 	if (gEnv->IsEditor())
 		CRenderer::CV_r_shadersasynccompiling = 0;
 
+	// Code Modification - Probe GI: Keep legacy diffuse passes only when used for fallback or by legacy consumers.
+#if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D == 110 || CRY_RENDERER_DIRECT3D == 120)
+	UpdateProbeGI();
+#endif
+	const bool needLegacyDiffuse = !m_texInfo.pProbeGILights;
+	// End of Code Modification - Probe GI
+
 	#ifdef FEATURE_SVO_GI_ALLOW_HQ
 	if (!m_bTracingWaterVolume && e_svoEnabled && e_svoTI_Active && e_svoTI_Apply && m_texInfo.bSvoReady && e_svoTI_Troposphere_Active && m_pRT_AIR_MIN)
 	{
@@ -2682,6 +2757,7 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 	}
 	#endif
 
+	if (needLegacyDiffuse)
 	{
 		PROFILE_LABEL_SCOPE("TI_GEN_DIFF");
 
@@ -2696,6 +2772,7 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 		ConeTracePass(&m_pPasses->m_tsSpec);
 	}
 
+	if (needLegacyDiffuse)
 	{
 		PROFILE_LABEL_SCOPE("TI_DEMOSAIC_DIFF");
 
@@ -2710,6 +2787,7 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 		DemosaicPass(&m_pPasses->m_tsSpec);
 	}
 
+	if (needLegacyDiffuse)
 	{
 		PROFILE_LABEL_SCOPE("TI_UPSCALE_DIFF");
 
@@ -2754,9 +2832,12 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 	const bool bLegacyComposition = e_svoTI_ReflectionMethod < 0 || e_svoTI_LegacyReflectionComposition;
 	CTexture* pVoxelBase = bVoxelSpecular && (bLegacyComposition || m_pPasses->bVoxelSpecularReady)
 		? m_pPasses->m_tsSpec.pRT_FIN_OUT_0.get() : nullptr;
+	// Code Modification - Probe GI Reflections: The triangle scene is complete without a voxel tree in this mode.
+	const bool bReflectionSceneReady = m_texInfo.pTexTree || (m_texInfo.pProbeGILights && !m_bTracingWaterVolume);
 	if (bTraceReflections && m_bvhGpu.bReady && e_svoTI_SpecularAmplifier
-	    && e_svoTI_Active && e_svoTI_Apply && e_svoRender && m_pShader && !m_texInfo.bSvoFreeze && m_texInfo.pTexTree
+	    && e_svoTI_Active && e_svoTI_Apply && e_svoRender && m_pShader && !m_texInfo.bSvoFreeze && bReflectionSceneReady
 	    && (!bLegacyComposition || !bVoxelSpecular || pVoxelBase))
+	// End of Code Modification - Probe GI Reflections
 	{
 		PROFILE_LABEL_SCOPE("TI_BVH_REFLECTIONS");
 
@@ -3283,6 +3364,8 @@ void CSvoRenderer::FillForwardParams(SForwardParams& svogiParams, bool enable) c
 		}
 
 		// Code Modification - Independent Indirect Lighting: The integer part remains the existing diffuse integration mode.
+		if (m_texInfo.pProbeGILights)
+			fModeFin = 3.0f; // Code Modification - Probe GI: Keep environment fallback where the field has no coverage.
 		svogiParams.IntegrationMode.y = fModeFin + 0.25f * GetIndependentSpecularResolve();
 		svogiParams.IntegrationMode.z = e_svoDVR ? (float)e_svoDVR : ((m_texInfo.bSvoReady && e_svoTI_NumberOfBounces) ? e_svoTI_SpecularAmplifier : 0);
 		svogiParams.IntegrationMode.w = e_svoTI_SkyColorMultiplier;
@@ -3456,7 +3539,11 @@ bool CSvoRenderer::SetShaderParameters(float*& pSrc, uint32 paramType, UFloat4* 
 			sData[0].f[0] = pSR->e_svoTI_Specular_Sev;
 			sData[0].f[1] = pSR->m_texInfo.vSkyColorTop.z;
 			sData[0].f[2] = pSR->e_svoTI_Troposphere_Brightness * pSR->e_svoTI_Troposphere_Active;
-			sData[0].f[3] = (pSR->m_texInfo.bSvoReady && pSR->e_svoTI_NumberOfBounces) ? pSR->e_svoTI_SpecularAmplifier : 0;
+			// Code Modification - Probe GI Reflections: Preserve the selected specular intensity without voxel radiance.
+			const bool probeGISelected = pSR->m_texInfo.pProbeGILights && !pSR->m_bTracingWaterVolume;
+			sData[0].f[3] = (probeGISelected || (pSR->m_texInfo.bSvoReady && pSR->e_svoTI_NumberOfBounces))
+				? pSR->e_svoTI_SpecularAmplifier : 0;
+			// End of Code Modification - Probe GI Reflections
 			break;
 		}
 
@@ -3487,6 +3574,8 @@ bool CSvoRenderer::SetShaderParameters(float*& pSrc, uint32 paramType, UFloat4* 
 			}
 
 			// Code Modification - Independent Indirect Lighting: Match the forward parameter layout for tiled deferred shading.
+			if (pSR->m_texInfo.pProbeGILights)
+				fModeFin = 3.0f; // Code Modification - Probe GI: Keep environment fallback where the field has no coverage.
 			sData[0].f[1] = pSR->IsActive() ? fModeFin + 0.25f * pSR->GetIndependentSpecularResolve() : -1.f;
 			sData[0].f[2] = pSR->e_svoDVR ? (float)pSR->e_svoDVR : ((pSR->m_texInfo.bSvoReady && pSR->e_svoTI_NumberOfBounces) ? pSR->e_svoTI_SpecularAmplifier : 0);
 			sData[0].f[3] = pSR->e_svoTI_SkyColorMultiplier;
@@ -3837,6 +3926,8 @@ bool CSvoRenderer::IsVoxelSpecularRequired() const
 	// Code Modification - Basic GI Voxel Fallback: Share the Basic voxel producer once its radiance is available.
 	if (e_svoTI_IntegrationMode == 0)
 		return UsesSpecularOnlyVoxelRadiance();
+    if (m_texInfo.pProbeGILights)
+        return IsVoxelReflectionRequested(); // Code Modification - Probe GI: The ray traced method uses its own hit lighting.
 	return IsVoxelReflectionRequested()
 		|| (IsBvhReflectionRequested() && (e_svoTI_ReflectionMethod < 0
 			|| e_svoTI_LegacyReflectionComposition || e_svoTI_BVH_VoxelFallback > 0.0f));
@@ -3854,7 +3945,7 @@ bool CSvoRenderer::UsesSpecularOnlyVoxelRadiance() const
 
 bool CSvoRenderer::IsSpecularFromDiffuseRequired() const
 {
-	return !m_bTracingWaterVolume && e_svoTI_SpecularFromDiffuse
+	return !m_bTracingWaterVolume && !m_texInfo.pProbeGILights && e_svoTI_SpecularFromDiffuse
 		&& (e_svoTI_ReflectionMethod < 0 || IsVoxelSpecularRequired() || e_svoTI_LegacyReflectionComposition);
 }
 // End of Code Modification - Independent Indirect Lighting
@@ -3937,8 +4028,49 @@ CTexture* CSvoRenderer::GetTracedSunShadowsRT()
 	return NULL;
 }
 
-CTexture* CSvoRenderer::GetDiffuseFinRT()
+// Code Modification - Probe GI Live Sky: Generate a cube only for a verified Probe GI consumer.
+bool CSvoRenderer::WantsProbeGILiveSky()
 {
+#if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D == 110 || CRY_RENDERER_DIRECT3D == 120)
+	if (!m_texInfo.pProbeGILights || !IsActive() || !e_svoEnabled || !e_svoRender || !e_svoTI_Active || m_texInfo.bSvoFreeze)
+		return false;
+	const auto* pLiveSky = gEnv->pConsole->GetCVar("e_ti_ProbeGI_LiveSky");
+	if (!pLiveSky || !pLiveSky->GetIVal())
+		return false;
+	const auto* pValidated = gEnv->pConsole->GetCVar("e_ti_ProbeGI_ValidatedScene");
+	const auto* pAllowSky = gEnv->pConsole->GetCVar("e_ti_ProbeGI_AllowSkyMiss");
+	const auto* pScale = gEnv->pConsole->GetCVar("e_ti_ProbeGI_SkyScale");
+	const auto* pDebug = gEnv->pConsole->GetCVar("e_ti_ProbeGI_DebugLighting");
+	return pValidated && pValidated->GetIVal() && pAllowSky && pAllowSky->GetIVal()
+		&& pScale && pScale->GetFVal() > 0.0f && (!pDebug || pDebug->GetIVal() <= 0);
+#else
+	return false;
+#endif
+}
+// End of Code Modification - Probe GI Live Sky
+
+// Code Modification - Probe GI Ambient Occlusion: Reject secondary views and renderers using legacy diffuse.
+bool CSvoRenderer::UsesProbeGIView(const CRenderView* pView)
+{
+#if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D == 110 || CRY_RENDERER_DIRECT3D == 120)
+	// The diffuse pass releases its temporary render-view pointer before AO and tiled shading.
+	return !m_bTracingWaterVolume && IsActive() && m_probeGiHost && pView
+		&& m_probeGiHost->outputView == pView && m_probeGiHost->outputFrame == gRenDev->GetRenderFrameID();
+#else
+	return false;
+#endif
+}
+// End of Code Modification - Probe GI Ambient Occlusion
+
+CTexture* CSvoRenderer::GetDiffuseFinRT(const CRenderView* pForView)
+{
+#if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D == 110 || CRY_RENDERER_DIRECT3D == 120)
+	if (!m_bTracingWaterVolume && m_probeGiHost && pForView && m_probeGiHost->outputView == pForView &&
+	    m_probeGiHost->outputFrame == gRenDev->GetRenderFrameID())
+		return m_probeGiHost->output;
+#endif
+	if (m_texInfo.pProbeGILights)
+		return nullptr; // Code Modification - Probe GI: Stale voxel diffuse targets are not a fallback.
 	return m_pPasses->m_tsDiff.pRT_FIN_OUT_0;
 }
 
@@ -4324,5 +4456,7 @@ void CSvoRenderer::SVoxPool::Init(ITexture* _pTex)
 }
 
 	#endif
+
+#include "ProbeGIHost.inl" // Code Modification - Probe GI
 
 #endif

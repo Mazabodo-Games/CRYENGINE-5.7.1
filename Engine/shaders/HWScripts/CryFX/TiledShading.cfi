@@ -102,11 +102,37 @@ float GetClipVolumeWeightBinary(uint nClipVolumeID, uint nLightStencilID)
 }
 
 #if FEATURE_SVO_GI
-void ApplyGI(inout float3 specularAcc, inout float3 diffuseAcc, float3 diffuseForwAcc, uint2 pixelCoord, float3 surfGloss, float3 surfSpecCol,
+float ApplyGI(inout float3 specularAcc, inout float3 diffuseAcc, float3 diffuseForwAcc, uint2 pixelCoord, float3 surfGloss, float3 surfSpecCol,
              Texture2D<float4> TexGiDiffuse, Texture2D<float4> TexGiSpecular, SamplerState samplerTrilinearClamp, const int nIntegrMode, float4 fParms,
              const int specularResolve = 0) // Code Modification - Independent Indirect Lighting
 {
-	if(nIntegrMode == 0) // AO only mode
+    float probeContactVisibility = 1.0f;
+	// Code Modification - Probe GI: Replace only diffuse irradiance while retaining independent specular composition.
+	if (int(fParms.y) == 3)
+	{
+		const float4 probeGI = TexGiDiffuse[pixelCoord];
+		if (probeGI.a < 0.0f)
+		{
+			// Code Modification - Probe GI Upsampling: Fill uncertain field samples gradually with environment lighting.
+			// Code Modification - Probe Coverage Precision: Decode the single weight without the contact bit split.
+			float coverage;
+			if (probeGI.a > -1.0f)
+			{
+				coverage = saturate((-probeGI.a - 0.25f) * 2.0f);
+			}
+			else
+			{
+				const uint weights = (uint)round(saturate(-probeGI.a - 1.0f) * 1024.0f);
+				coverage = float(weights >> 5u) / 31.0f;
+				probeContactVisibility = lerp(1.0f, float(weights & 31u) / 31.0f, coverage);
+			}
+			// End of Code Modification - Probe Coverage Precision
+			diffuseAcc = lerp(diffuseAcc, max(probeGI.rgb, 0.0f), coverage);
+			// End of Code Modification - Probe GI Upsampling
+		}
+	}
+	// End of Code Modification - Probe GI
+	else if(nIntegrMode == 0) // AO only mode
 	{
 		float4 vSkyLightIrradiance = TexGiDiffuse[pixelCoord];
 		specularAcc *= lerp(vSkyLightIrradiance.xyz, 1.f, surfGloss * GetLuminance(surfSpecCol));
@@ -133,6 +159,7 @@ void ApplyGI(inout float3 specularAcc, inout float3 diffuseAcc, float3 diffuseFo
 		specularAcc = traced.rgb + specularAcc * (1.0f - traced.a);
 	}
 	// End of Code Modification - Independent Indirect Lighting
+    return probeContactVisibility;
 }
 #endif
 
@@ -278,9 +305,10 @@ void TiledForwardShading(in ForwardShadingAttribs attribs, inout float3 diffuseA
 #if FEATURE_SVO_GI
 	if (bOpaque)
 	{
-		ApplyGI(specularAcc, diffuseAcc, diffuseAcc, int2(attribs.screenUV * CV_ScreenSize.xy), attribs.smoothness, attribs.reflectance,
+		const float contactVisibility = ApplyGI(specularAcc, diffuseAcc, diffuseAcc, int2(attribs.screenUV * CV_ScreenSize.xy), attribs.smoothness, attribs.reflectance,
 			Fwd_GiDiffuseRT, Fwd_GiSpecularRT, ssTrilinearClamp, (int)(cbSVOGI.IntegrationMode.y), cbSVOGI.IntegrationMode,
 			(int)(4.0f * frac(cbSVOGI.IntegrationMode.y))); // Code Modification - Independent Indirect Lighting
+        diffuseAcc *= contactVisibility; // Code Modification - Probe GI Contact Occlusion
 	}
 #endif
 	
@@ -840,6 +868,7 @@ void TiledDeferredShadingCS( uint3 GroupID : SV_GroupID,
 		}
 	}
 
+    float probeContactVisibility = 1.0f;
 #if FEATURE_SVO_GI
 	// ==============================================================================================
 	// Global Illumination
@@ -860,7 +889,7 @@ void TiledDeferredShadingCS( uint3 GroupID : SV_GroupID,
 		#else
 		const int specularResolve = 0;
 		#endif
-		ApplyGI(specularAcc, diffuseAcc, 0, pixelCoord, surfGloss, surfSpecCol,
+		probeContactVisibility = ApplyGI(specularAcc, diffuseAcc, 0, pixelCoord, surfGloss, surfSpecCol,
 		        GiDiffuseRT, GiSpecularRT, SampStateTrilinearClamp, nIntegrMode, ForwGiIntegrationMode, specularResolve);
 		// End of Code Modification - Independent Indirect Lighting
 	}
@@ -879,7 +908,8 @@ void TiledDeferredShadingCS( uint3 GroupID : SV_GroupID,
 
 		// Apply simple color bleeding approximation to AO (1/8 resolution)
 		float3 bleedColor = AOColorBleedRT.SampleLevel( SampStateTrilinearClamp, pixelUV, 0 );
-		diffuseAcc *= pow( occlDiff, 1 - min( bleedColor * bleedColor * bleedColor * 3, 0.7 ) );
+        // Both signals describe local visibility; multiplying them would over-darken the same contact.
+		diffuseAcc *= min(probeContactVisibility, pow(occlDiff, 1 - min(bleedColor * bleedColor * bleedColor * 3, 0.7)));
 		
 		// Specular occlusion
 		float NdotV = dot( -normalize( position ), surfNormal );

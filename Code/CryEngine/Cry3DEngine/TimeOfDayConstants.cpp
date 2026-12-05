@@ -17,9 +17,26 @@ SERIALIZATION_ENUM_END()
 SERIALIZATION_ENUM_BEGIN_NESTED(ITimeOfDay, EDiffuseGIMode, "Diffuse GI Mode")
 SERIALIZATION_ENUM(ITimeOfDay::EDiffuseGIMode::Basic, "Basic", "0 - Basic Diffuse GI")
 SERIALIZATION_ENUM(ITimeOfDay::EDiffuseGIMode::Advanced, "Advanced", "1 - Advanced Diffuse GI")
-SERIALIZATION_ENUM(ITimeOfDay::EDiffuseGIMode::ProbeGI, "ProbeGI", "2 - Probe GI (Unavailable)")
+SERIALIZATION_ENUM(ITimeOfDay::EDiffuseGIMode::ProbeGI, "ProbeGI", "3 - Probe GI")
 SERIALIZATION_ENUM_END()
+// Code Modification - Probe GI Method: Expose placement separately from diffuse and reflection selection.
+SERIALIZATION_ENUM_BEGIN_NESTED(ITimeOfDay, EProbeGIMethod, "Probe Method")
+SERIALIZATION_ENUM(ITimeOfDay::EProbeGIMethod::VolumetricProbes, "VolumetricProbes", "Volumetric Probes")
+SERIALIZATION_ENUM(ITimeOfDay::EProbeGIMethod::SurfaceRadiosity, "SurfaceRadiosity", "Surface Radiosity")
+SERIALIZATION_ENUM(ITimeOfDay::EProbeGIMethod::ScreenProbeGather, "ScreenProbeGather", "Screen Probe Gather") // Code Modification - Screen Probe Gather
+SERIALIZATION_ENUM_END()
+// End of Code Modification - Probe GI Method
 // End of Code Modification - Independent Indirect Lighting
+
+// Code Modification - Probe GI Ambient Occlusion: Match the existing renderer method identifiers.
+enum class EProbeAOMethod { SSDO = 0, CTAO = 1, GTSSDO = 2, Reference = 3 };
+SERIALIZATION_ENUM_BEGIN(EProbeAOMethod, "Screen-space AO Method")
+SERIALIZATION_ENUM(EProbeAOMethod::SSDO, "SSDO", "SSDO")
+SERIALIZATION_ENUM(EProbeAOMethod::CTAO, "CTAO", "CTAO")
+SERIALIZATION_ENUM(EProbeAOMethod::GTSSDO, "GTSSDO", "GT-SSDO")
+SERIALIZATION_ENUM(EProbeAOMethod::Reference, "Reference", "Reference (Debug)")
+SERIALIZATION_ENUM_END()
+// End of Code Modification - Probe GI Ambient Occlusion
 
 namespace
 {
@@ -56,12 +73,82 @@ void SerializeReflectionConsoleValue(Serialization::IArchive& ar, T& displayed, 
 
 	if (ar.isOutput())
 		displayed = static_cast<T>(pCVar->GetFVal());
-	const T previous = displayed;
+	const T previous = static_cast<T>(pCVar->GetFVal()); // Code Modification - Probe GI Inspector: Compare against live settings on input.
 	if (ar(field, name, label) && ar.isInput() && displayed != previous)
 		pCVar->Set(static_cast<float>(displayed));
-	ar.doc(string().Format("%s\nSession console setting. Changes apply immediately.", help ? help : pCVar->GetHelp()));
+	// Code Modification - Environment Editor Tooltips: The legacy property tree retains the help pointer after serialization.
+	ar.doc(help ? help : pCVar->GetHelp());
 }
 // End of Code Modification - Ray Tracing Quality Controls
+// Code Modification - Probe GI Ambient Occlusion: Tune the main-view native AO without editing the renderer-wide profile.
+void SerializeProbeAmbientOcclusion(Serialization::IArchive& ar)
+{
+	if (!gEnv->pConsole || !ar.openBlock("ProbeAmbientOcclusion", "Screen-space AO"))
+		return;
+
+	ICVar* const pEnabled = gEnv->pConsole->GetCVar("e_ti_ProbeGI_NativeAO");
+	const bool wasEnabled = pEnabled && pEnabled->GetIVal() > 0;
+	bool enabled = wasEnabled;
+	if (ar(enabled, "ProbeAOEnabled", "Enabled") && ar.isInput() && pEnabled && enabled != wasEnabled)
+		pEnabled->Set(enabled ? 1 : 0);
+	ar.doc("Enable native screen-space ambient occlusion for the Probe GI main view.");
+
+	if (enabled)
+	{
+		EProbeAOMethod method = EProbeAOMethod::SSDO;
+		if (auto* pMethod = gEnv->pConsole->GetCVar("e_ti_ProbeGI_AOMethod"))
+		{
+			const auto previous = static_cast<EProbeAOMethod>(clamp_tpl(pMethod->GetIVal(), 0, 3));
+			method = previous;
+			if (ar(method, "ProbeAOMethod", "Method") && ar.isInput() && method != previous)
+				pMethod->Set(static_cast<int>(method));
+			ar.doc("Use SSDO, CTAO or GT-SSDO. Reference is intended for debugging.");
+		}
+		const char* radiusName = "e_ti_ProbeGI_AORadius";
+		const auto* pRadius = gEnv->pConsole->GetCVar(radiusName);
+		float radius = pRadius ? pRadius->GetFVal() : 1.0f;
+		SerializeReflectionConsoleValue(ar, radius, yasli::Range<float>(radius, 0.05f, 5.0f),
+			radiusName, "Radius (m)", "Increase the radius to keep larger contacts visible from farther away.");
+		const auto* pStrength = gEnv->pConsole->GetCVar("e_ti_ProbeGI_AOStrength");
+		float strength = pStrength ? pStrength->GetFVal() : 1.0f;
+		SerializeReflectionConsoleValue(ar, strength, yasli::Range<float>(strength, 0.0f, 4.0f),
+			"e_ti_ProbeGI_AOStrength", "Indirect Strength");
+	}
+	ar.closeBlock();
+}
+// End of Code Modification - Probe GI Ambient Occlusion
+
+// Code Modification - Probe GI Inspector: Reuse the renderer's controls without writing them into shared environment presets.
+void SerializeProbeQuality(Serialization::IArchive& ar, ITimeOfDay::EProbeGIMethod method)
+{
+	if (!gEnv->pConsole || !ar.openBlock("ProbeQuality", "Probe Quality"))
+		return;
+
+	float lightScale = 0.0f;
+	float rayDistance = 0.0f;
+	SerializeReflectionConsoleValue(ar, lightScale, yasli::Range<float>(lightScale, 0.0f, 8.0f),
+		"e_ti_ProbeGI_LightScale", "Bounce Intensity");
+	SerializeReflectionConsoleValue(ar, rayDistance, yasli::Range<float>(rayDistance, 2.0f, 128.0f),
+		"e_ti_ProbeGI_RayDistance", "Ray Distance (m)");
+
+	if (method == ITimeOfDay::EProbeGIMethod::VolumetricProbes)
+	{
+		float spacing = 0.0f;
+		SerializeReflectionConsoleValue(ar, spacing, yasli::Range<float>(spacing, 0.15f, 4.0f),
+			"e_ti_ProbeGI_CellSize", "Fine Grid Spacing (m)");
+	}
+	// Code Modification - Screen Probe Gather: Screen traces are an optional first step for this diffuse method.
+	if (method == ITimeOfDay::EProbeGIMethod::ScreenProbeGather)
+	{
+		bool screenTraces = false;
+		SerializeReflectionConsoleValue(ar, screenTraces, screenTraces,
+			"e_ti_ProbeGI_ScreenTraces", "GI Screen Traces",
+			"Try visible depth first. The screen probe grid and scene tracing remain active when disabled.");
+	}
+	// End of Code Modification - Screen Probe Gather
+	ar.closeBlock();
+}
+// End of Code Modification - Probe GI Inspector
 } // unnamed namespace
 
 //////////////////////////////////////////////////////////////////////////
@@ -231,6 +318,12 @@ void TotalIllumImpl::ResetVariables()
 void TotalIllumImpl::Serialize(Serialization::IArchive& ar)
 {
 	SerializeSvoTi(ar, active, "Active", "Active");
+	// Code Modification - Probe GI Inspector: Show voxel preset settings only while a viewport consumer uses them.
+	const auto* pLevelEdit = ar.isEdit() ? ar.context<ITimeOfDay::SLevelIndirectLightingEdit>() : nullptr;
+	if (pLevelEdit && pLevelEdit->available && pLevelEdit->settings.diffuseMode == int(ITimeOfDay::EDiffuseGIMode::ProbeGI)
+		&& pLevelEdit->settings.reflections != ITimeOfDay::EReflectionMethod::Voxel)
+		return;
+	// End of Code Modification - Probe GI Inspector
 	SerializeSvoTi(ar, injectionMultiplier, 0.0f, 32.0f, "InjectionMultiplier", "Injection Multiplier");
 	SerializeSvoTi(ar, skyColorMultiplier, 0.0f, 32.0f, "SkyColorMultiplier", "Sky Color Multiplier");
 	SerializeSvoTi(ar, useTodSkyColor, 0.0f, 1.0f, "UseTODSkyColor", "Use TOD Sky Color");
@@ -310,16 +403,31 @@ void TotalIllumAdvImpl::Serialize(Serialization::IArchive& ar)
 		&& pLevelEdit->settings.reflections == ITimeOfDay::EReflectionMethod::Voxel;
 	const bool showRayTracingFields = pLevelEdit && pLevelEdit->available
 		&& pLevelEdit->settings.reflections == ITimeOfDay::EReflectionMethod::RayTracing;
+	// Code Modification - Probe GI Inspector: Keep legacy serialization and choose viewport controls from the current selection.
+	bool showVoxelDiffuse = !pLevelEdit || !pLevelEdit->available;
+	// End of Code Modification - Probe GI Inspector
 	if (pLevelEdit)
 	{
 		if (pLevelEdit->available)
 		{
 			auto& settings = pLevelEdit->settings;
-			// Mode 2 is reserved in the level schema. Until Probe GI is available it previews Advanced Diffuse GI.
+			// Code Modification - Probe GI: The diffuse producer is selected independently of reflections.
 			auto diffuseMode = static_cast<ITimeOfDay::EDiffuseGIMode>(settings.diffuseMode);
 			if (ar(diffuseMode, "LevelDiffuseMode", "Integration Mode") && ar.isInput())
 				settings.diffuseMode = static_cast<int>(diffuseMode);
-			ar.doc("Selects diffuse indirect lighting. Probe GI is reserved for a future renderer. Until then it previews Advanced Diffuse GI.");
+			showVoxelDiffuse = diffuseMode != ITimeOfDay::EDiffuseGIMode::ProbeGI; // Code Modification - Probe GI Inspector
+			ar.doc("Selects diffuse indirect lighting. Probe GI uses the triangle scene on Direct3D 11 and 12. Other renderers use Advanced Diffuse GI.");
+			// Code Modification - Probe GI Method: Show the method and contact controls where they apply.
+			if (diffuseMode == ITimeOfDay::EDiffuseGIMode::ProbeGI)
+			{
+				ar(settings.probeMethod, "LevelProbeMethod", "Probe Method");
+				// Code Modification - Screen-Space Probe Gather: Describe the first tracing step independently of reflection settings.
+				ar.doc("Volumetric Probes uses a world-space grid. Surface Radiosity uses geometry anchors. Screen Probe Gather places probes on the visible depth buffer and traces against scene geometry, with optional screen traces.");
+				// End of Code Modification - Screen-Space Probe Gather
+				SerializeProbeQuality(ar, settings.probeMethod); // Code Modification - Probe GI Inspector
+				SerializeProbeAmbientOcclusion(ar);
+			}
+			// End of Code Modification - Probe GI Method
 			ar(settings.reflections, "LevelReflections", "Reflections");
 			ar.doc("Default uses environment cubemaps and available screen traces. Voxel uses voxel radiance. Ray Tracing traces scene geometry using a BVH.");
 			if (!pLevelEdit->reflectionBackendStatus.empty())
@@ -339,8 +447,13 @@ void TotalIllumAdvImpl::Serialize(Serialization::IArchive& ar)
 			if (ar(useSsr, "LevelSSR", "SSR") && ar.isInput() && useSsr != (ssr > 0))
 				settings.ssr = useSsr ? 1 : 0;
 			AddHelp(ar, "SSReflections", "r_");
-			ar(yasli::Range<float>(settings.ssDepthTrace, 0.0f, 1.4f), "LevelSSDepthTrace", "SVOGI Depth Trace");
-			AddHelp(ar, "SSDepthTrace", "e_svoTI_");
+			// Code Modification - Probe GI Inspector: The depth trace still applies to explicit reflection methods.
+			if (showVoxelDiffuse || showVoxelFields || showRayTracingFields)
+			{
+				ar(yasli::Range<float>(settings.ssDepthTrace, 0.0f, 1.4f), "LevelSSDepthTrace", "SVOGI Depth Trace");
+				AddHelp(ar, "SSDepthTrace", "e_svoTI_");
+			}
+			// End of Code Modification - Probe GI Inspector
 			if (showVoxelFields)
 			{
 				const bool previous = settings.voxelReflectionCloudShadows < 0
@@ -358,39 +471,52 @@ void TotalIllumAdvImpl::Serialize(Serialization::IArchive& ar)
 		SerializeSvoTi(ar, integrationMode, 0, 3, "IntegrationMode", "Integration Mode");
 	}
 	// End of Code Modification - Independent Indirect Lighting
-	SerializeSvoTi(ar, portalsDeform, 0.0f, 1.0f, "PortalsDeform", "Portals Deform");
-	SerializeSvoTi(ar, portalsInject, 0.0f, 10.0f, "PortalsInject", "Portals Inject");
-	SerializeSvoTi(ar, diffuseAmplifier, 0.0f, 10.0f, "DiffuseAmplifier", "Diffuse Amplifier");
-	if (showLegacyFields || showVoxelFields)
-		SerializeSvoTi(ar, specularFromDiffuse, "SpecularFromDiffuse", "Specular From Diffuse");
-	SerializeSvoTi(ar, numberOfBounces, 0, 3, "NumberOfBounces", "Number Of Bounces");
-	SerializeSvoTi(ar, saturation, 0.0f, 4.0f, "Saturation", "Saturation");
-	SerializeSvoTi(ar, propagationBooster, 0.0f, 4.0f, "PropagationBooster", "Propagation Booster");
-	SerializeSvoTi(ar, diffuseConeWidth, 1.0f, 36.0f, "DiffuseConeWidth", "Diffuse Cone Width");
-	SerializeSvoTi(ar, updateLighting, "UpdateLighting", "Update Lighting");
-	SerializeSvoTi(ar, halfResKernelPrimary, "HalfresKernelPrimary", "Halfres Kernel Primary");
-	SerializeSvoTi(ar, halfresKernelSecondary, "HalfresKernelSecondary", "Halfres Kernel Secondary");
-	SerializeSvoTi(ar, useLightProbes, "UseLightProbes", "Use Light Probes");
-	SerializeSvoTi(ar, voxelizationLodRatio, 0.5f, 14.0f, "VoxelizationLODRatio", "Voxelization LOD Ratio");
-	SerializeSvoTi(ar, voxelizationMapBorder, 0, 1000000, "VoxelizationMapBorder", "Voxelization Map Border");
-	SerializeSvoTi(ar, voxelPoolResolution, 128, 256, "VoxelPoolResolution", "Voxel Pool Resolution", "e_svo");
-	SerializeSvoTi(ar, objectsMaxViewDistance, 0.0f, 128.0f, "ObjectsMaxViewDistance", "Objects Max View Distance");
-	SerializeSvoTi(ar, sunRSMInject, 0, 16, "SunRSMInject", "Sun RSM Inject");
-	if (!pLevelEdit) // Code Modification - Independent Indirect Lighting: Keep the original preset field in file archives.
-		SerializeSvoTi(ar, SSDepthTrace, 0.0f, 1.4f, "SSDepthTrace", "SS Depth Trace");
-	SerializeSvoTi(ar, shadowsFromSun, "ShadowsFromSun", "Shadows From Sun");
-	SerializeSvoTi(ar, shadowsSoftness, 0.2f, 5.0f, "ShadowsSoftness", "Shadows Softness");
-	SerializeSvoTi(ar, shadowsFromHeightmap, "ShadowsFromHeightmap", "Shadows From Heightmap");
-	SerializeSvoTi(ar, troposphere_Active, "Troposphere_Active", "Troposphere Active");
-	SerializeSvoTi(ar, troposphere_Brightness, "Troposphere_Brightness", "Troposphere Brightness");
-	SerializeSvoTi(ar, troposphere_Density, "Troposphere_Density", "Troposphere Density");
-	SerializeSvoTi(ar, analyticalOccluders, "AnalyticalOccluders", "Analytical Occluders");
-	SerializeSvoTi(ar, analyticalGI, "AnalyticalGI", "Analytical GI");
-	SerializeSvoTi(ar, traceVoxels, "TraceVoxels", "Trace Voxels");
-	SerializeSvoTi(ar, streamVoxels, "StreamVoxels", "Stream Voxels", "e_svo");
-	SerializeSvoTi(ar, translucentBrightness, 0.0f, 8.0f, "TranslucentBrightness", "Translucent Brightness");
-	SerializeSvoTi(ar, pointLightsBias, 0.0f, 1.0f, "PointLightsBias", "Point Lights Bias");
-	SerializeSvoTi(ar, highGlossOcclusion, -100.0f, 1.0f, "HighGlossOcclusion", "High Gloss Occlusion");
+	// Code Modification - Probe GI Inspector: Keep legacy voxel controls out of the triangle-based diffuse method.
+	if (showVoxelDiffuse)
+	{
+		SerializeSvoTi(ar, portalsDeform, 0.0f, 1.0f, "PortalsDeform", "Portals Deform");
+		SerializeSvoTi(ar, portalsInject, 0.0f, 10.0f, "PortalsInject", "Portals Inject");
+		SerializeSvoTi(ar, diffuseAmplifier, 0.0f, 10.0f, "DiffuseAmplifier", "Diffuse Amplifier");
+		if (showLegacyFields || showVoxelFields)
+			SerializeSvoTi(ar, specularFromDiffuse, "SpecularFromDiffuse", "Specular From Diffuse");
+		SerializeSvoTi(ar, numberOfBounces, 0, 3, "NumberOfBounces", "Number Of Bounces");
+		SerializeSvoTi(ar, saturation, 0.0f, 4.0f, "Saturation", "Saturation");
+		SerializeSvoTi(ar, propagationBooster, 0.0f, 4.0f, "PropagationBooster", "Propagation Booster");
+		SerializeSvoTi(ar, updateLighting, "UpdateLighting", "Update Lighting");
+		SerializeSvoTi(ar, halfResKernelPrimary, "HalfresKernelPrimary", "Halfres Kernel Primary");
+		SerializeSvoTi(ar, halfresKernelSecondary, "HalfresKernelSecondary", "Halfres Kernel Secondary");
+		SerializeSvoTi(ar, useLightProbes, "UseLightProbes", "Use Light Probes");
+	}
+	if (showVoxelDiffuse || showVoxelFields)
+	{
+		// Code Modification - Probe GI Inspector: Voxel reflections still use this cone setting with an independent diffuse method.
+		SerializeSvoTi(ar, diffuseConeWidth, 1.0f, 36.0f, "DiffuseConeWidth", "Diffuse Cone Width");
+		// End of Code Modification - Probe GI Inspector
+		SerializeSvoTi(ar, voxelizationLodRatio, 0.5f, 14.0f, "VoxelizationLODRatio", "Voxelization LOD Ratio");
+		SerializeSvoTi(ar, voxelizationMapBorder, 0, 1000000, "VoxelizationMapBorder", "Voxelization Map Border");
+		SerializeSvoTi(ar, voxelPoolResolution, 128, 256, "VoxelPoolResolution", "Voxel Pool Resolution", "e_svo");
+		SerializeSvoTi(ar, objectsMaxViewDistance, 0.0f, 128.0f, "ObjectsMaxViewDistance", "Objects Max View Distance");
+	}
+	if (showVoxelDiffuse)
+	{
+		SerializeSvoTi(ar, sunRSMInject, 0, 16, "SunRSMInject", "Sun RSM Inject");
+		if (!pLevelEdit) // Code Modification - Independent Indirect Lighting: Keep the original preset field in file archives.
+			SerializeSvoTi(ar, SSDepthTrace, 0.0f, 1.4f, "SSDepthTrace", "SS Depth Trace");
+		SerializeSvoTi(ar, shadowsFromSun, "ShadowsFromSun", "Shadows From Sun");
+		SerializeSvoTi(ar, shadowsSoftness, 0.2f, 5.0f, "ShadowsSoftness", "Shadows Softness");
+		SerializeSvoTi(ar, shadowsFromHeightmap, "ShadowsFromHeightmap", "Shadows From Heightmap");
+		SerializeSvoTi(ar, troposphere_Active, "Troposphere_Active", "Troposphere Active");
+		SerializeSvoTi(ar, troposphere_Brightness, "Troposphere_Brightness", "Troposphere Brightness");
+		SerializeSvoTi(ar, troposphere_Density, "Troposphere_Density", "Troposphere Density");
+		SerializeSvoTi(ar, analyticalOccluders, "AnalyticalOccluders", "Analytical Occluders");
+		SerializeSvoTi(ar, analyticalGI, "AnalyticalGI", "Analytical GI");
+		SerializeSvoTi(ar, traceVoxels, "TraceVoxels", "Trace Voxels");
+		SerializeSvoTi(ar, streamVoxels, "StreamVoxels", "Stream Voxels", "e_svo");
+		SerializeSvoTi(ar, translucentBrightness, 0.0f, 8.0f, "TranslucentBrightness", "Translucent Brightness");
+		SerializeSvoTi(ar, pointLightsBias, 0.0f, 1.0f, "PointLightsBias", "Point Lights Bias");
+		SerializeSvoTi(ar, highGlossOcclusion, -100.0f, 1.0f, "HighGlossOcclusion", "High Gloss Occlusion");
+	}
+	// End of Code Modification - Probe GI Inspector
 	// Code Modification - Independent Indirect Lighting: Keep full preset serialization while filtering the level UI by method.
 	if (showLegacyFields || showVoxelFields || showRayTracingFields)
 	{
@@ -419,25 +545,9 @@ void TotalIllumAdvImpl::Serialize(Serialization::IArchive& ar)
 		SerializeReflectionConsoleValue(ar, edit.reflectionSamples, yasli::Range<int>(edit.reflectionSamples, 1, 4),
 			"r_RT_Reflections_Samples", "Software Samples");
 		SerializeReflectionConsoleValue(ar, edit.reflectionDenoiser, yasli::Range<int>(edit.reflectionDenoiser, 0, 2),
-			"r_RT_Reflections_Denoiser", "Denoiser");
+			"r_RT_Reflections_Denoiser", "Denoiser", "0 = raw trace, 1 = stable, 2 = progressive (default).");
 		SerializeReflectionConsoleValue(ar, edit.roughnessTraceReduction, yasli::Range<float>(edit.roughnessTraceReduction, 0.0f, 1.0f),
 			"r_RT_Reflections_RoughnessTraceReduction", "Roughness Ray Reduction");
-		if (edit.reflectionDenoiser > 0)
-			SerializeReflectionConsoleValue(ar, edit.roughReflectionBlur, yasli::Range<float>(edit.roughReflectionBlur, 0.0f, 2.0f),
-				"r_RT_Reflections_RoughBlur", "Rough Reflection Blur");
-		SerializeReflectionConsoleValue(ar, edit.contactBlur, yasli::Range<float>(edit.contactBlur, 0.0f, 1.0f),
-			"r_RT_Reflections_ContactBlur", "Contact Blur");
-		SerializeReflectionConsoleValue(ar, edit.mirrorContactBlur, yasli::Range<float>(edit.mirrorContactBlur, 0.0f, 1.0f),
-			"r_RT_Reflections_MirrorContactBlur", "Mirror Contact Blur");
-		if (edit.mirrorContactBlur > 0.0f)
-			SerializeReflectionConsoleValue(ar, edit.mirrorContactBlurHeight, edit.mirrorContactBlurHeight,
-				"r_RT_Reflections_MirrorContactBlurHeight", "Mirror Contact Blur Height");
-		if (edit.reflectionDenoiser > 0 && edit.reflectionResolutionScale < 1.0f)
-			SerializeReflectionConsoleValue(ar, edit.reflectionUpscale, edit.reflectionUpscale,
-				"r_RT_Reflections_Upscale", "Reflection Upscale");
-		if (edit.reflectionDenoiser > 0 && (edit.reflectionResolutionScale >= 1.0f || edit.reflectionUpscale))
-			SerializeReflectionConsoleValue(ar, edit.reflectionDenoiserStrength, yasli::Range<float>(edit.reflectionDenoiserStrength, 0.0f, 3.0f),
-				"r_RT_Reflections_DenoiserStrength", "Denoiser Strength");
 		ar.closeBlock();
 	}
 	// End of Code Modification - Ray Tracing Quality Controls

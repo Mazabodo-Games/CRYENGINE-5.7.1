@@ -29,6 +29,15 @@ class CSvoFullscreenPass : public CFullscreenPass
 public:
 	CSvoFullscreenPass(CGraphicsPipeline* pGraphicsPipeline) : CFullscreenPass(pGraphicsPipeline) {}
 	int nPrevTargetSize = 0;
+	// Code Modification - Probe GI Reflections: Drop borrowed bindings before retiring their backing buffers.
+	bool hasProbeGIReflectionBindings = false;
+	void ClearProbeGIReflectionBindings()
+	{
+		if (hasProbeGIReflectionBindings)
+			ResetPrimitive();
+		hasProbeGIReflectionBindings = false;
+	}
+	// End of Code Modification - Probe GI Reflections
 };
 
 struct SSvoTargetsSet
@@ -58,6 +67,7 @@ struct SSvoTargetsSet
 // reflection ray can hit, so a hit shows the real texture of the mesh and not a voxel average.
 // The mip chain of a material atlas slice is built with the stock mip generation pass.
 #include "GraphicsPipeline/Common/UtilityPasses.h"
+#include "ProbeGIHost.h" // Code Modification - Probe GI
 #include <atomic> // Code Modification - Independent Indirect Lighting
 
 struct SSvoBvhMaterialAtlas
@@ -132,6 +142,9 @@ struct SSvoPrimitivePasses
 	SSvoTargetsSet m_tsDiff, m_tsSpec;
 
 	// passes
+#if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D == 110 || CRY_RENDERER_DIRECT3D == 120)
+	CSvoFullscreenPass m_passProbeGIPrepare, m_passProbeGICompose;
+#endif
 	CSvoComputePass      m_passClearBricks;
 	CSvoComputePass      m_passInjectDynamicLights;
 	CSvoComputePass      m_passInjectStaticLights;
@@ -257,8 +270,12 @@ public:
 	CTexture*            GetTroposphereMaxRT();
 	CTexture*            GetTroposphereShadRT();
 	CTexture*            GetTracedSunShadowsRT();
-	CTexture*            GetDiffuseFinRT();
+	CTexture*            GetDiffuseFinRT(const CRenderView* pForView = nullptr);
 	CTexture*            GetSpecularFinRT();
+	// Code Modification - Probe GI Ambient Occlusion: Only the native field's main view uses its AO profile.
+	// Code Modification - Probe GI Live Sky: Request the sky before diffuse tracing.
+	bool                 WantsProbeGILiveSky();
+	bool                 UsesProbeGIView(const CRenderView* pView);
 	float                GetSsaoAmount()           { return IsActive() ? e_svoTI_SSAOAmount : 1.f; }
 	float                GetVegetationMaxOpacity() { return e_svoTI_VegetationMaxOpacity; }
 	CTexture*            GetRsmPoolCol()           { return IsActive() ? s_pRsmPoolCol.get() : NULL; }
@@ -436,6 +453,13 @@ protected:
 	// End of Code Modification - Ray Tracing Warmup
 
 	SSvoBvhGpuScene m_bvhGpu;
+	// Code Modification - Probe GI: The field and native D3D11 bridge belong to the renderer instance.
+#if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D == 110 || CRY_RENDERER_DIRECT3D == 120)
+	bool UpdateProbeGI();
+	bool BindProbeGIReflectionField(CSvoFullscreenPass& pass) const;
+	std::unique_ptr<SProbeGIHostState> m_probeGiHost;
+#endif
+	// End of Code Modification - Probe GI
 	// End of Code Modification - SVOGI Triangle Reflections Renderer
 	// Code Modification - SVOGI Triangle Reflections Hardware Backend
 	#if (CRY_RENDERER_DIRECT3D >= 120)

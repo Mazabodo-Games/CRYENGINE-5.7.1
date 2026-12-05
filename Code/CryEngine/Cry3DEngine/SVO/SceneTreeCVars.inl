@@ -37,6 +37,89 @@ PodArray<ICVar*> m_arrVars;
 #endif
 // End of Code Modification - Ray Tracing CVar Names
 
+// Code Modification - Probe GI: Keep experimental field controls independent of the legacy mode.
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_Enable, 0, VF_NULL, "Enable the experimental Probe GI diffuse producer on DX11");
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ValidatedScene, 0, VF_NULL, "Assertion for a verified supported scene with complete triangle residency; see the integration guide");
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_AllowSkyMiss, 0, VF_NULL, "A complete finite trace miss may evaluate the sky only when the test scene justifies this assumption");
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_SparseSlots, 0, VF_NULL, "Physical probe slots reserved for visible surface requests; zero uses dense clipmaps"); // Code Modification - Probe Sparse Allocation
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_SparseKeepFrames, 0, VF_NULL, "Protect recently requested sparse probes from eviction for this many frames"); // Code Modification - Probe Sparse Residency
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_GridResolution, 14, VF_NULL, "Probe cells per axis, 4 to 64, subject to the total physical capacity");
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_Clipmaps, 4, VF_NULL, "Automatic camera clipmaps, 1 to 6");
+// Code Modification - Probe Clipmap Anchoring: Allow position-only layout for checking direction-dependent lighting.
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ClipmapScrollMargin, 2, VF_NULL, "Clipmap movement hysteresis in cells, 0 to 2; zero anchors each level to the current camera cell");
+// Code Modification - Probe Cascade Transition: Make a wider crossfade available for scrolling grids.
+REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_ClipmapBlendCells, 1.0f, VF_NULL, "Cascade crossfade width in cells, 1 to 4");
+// Code Modification - Probe Distance Transition: Preserve the close range crossfade while widening distant transitions.
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_DistanceBlend, -1, VF_NULL, "Continuous cascade boundaries: -1 automatic for sparse probes, 0 off, 1 on; wider blends apply at distance");
+REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_CellSize, 0.65f, VF_NULL, "First clipmap spacing in meters");
+// Code Modification - Probe Cascade Spacing: Make intermediate spacing tunable within the existing probe capacity.
+REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_ClipmapSpacingRatio, 2.0f, VF_NULL, "Ratio of probe spacing between successive clipmaps, 1.25 to 2");
+REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_RayDistance, 32.0f, VF_NULL, "Finite primary and directional shadow ray reach in meters");
+// Code Modification - Probe Update Priority: Optionally warm the field toward the primary view first.
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_PrioritizeView, 0, VF_NULL, "Prefer probes in front of the camera during initial updates; preserve offscreen updates");
+// Code Modification - Probe Surface Priority: Spend the existing trace budget where visible pixels read the field.
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_PrioritizeVisibleSurfaces, 0, VF_NULL, "Visible probe priority: 0 disabled, 1 continuous, 2 first update only");
+// Code Modification - Probe Bounce Coverage: Test residency at indirect hits without changing the ray budget.
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_BounceCoverage, 0, VF_NULL, "Request sparse probe cells at nearby indirect hits for surface lighting: 0 off, 1 on");
+// End of Code Modification - Probe Bounce Coverage
+// Code Modification - Surface Ray Budget: Tune surface transport independently of the volumetric ray grid.
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_SurfaceRays, 8, VF_NULL, "Cosine-weighted rays per surface anchor update (8 to 64)");
+// End of Code Modification - Surface Ray Budget
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_UpdateBudget, 100, VF_NULL, "Maximum updated probes per frame");
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_RayResolution, 16, VF_NULL, "Directional ray resolution; rays per updated probe are the square of this value");
+// Code Modification - Probe Visibility Resolution: Allow independent evaluation of the visibility atlas.
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_VisibilityResolution, 0, VF_NULL, "Directional visibility resolution; 0 matches the ray grid, explicit values are clamped to [4,16]");
+// Code Modification - Probe Angular Visibility: Filter one-ray visibility bins without reducing directional resolution.
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_FilterMatchedVisibility, 0, VF_NULL, "Visibility for matching angular grids: 0 per ray, 1 angular filter, 2 clamp isolated long rays"); // Code Modification - Probe Visibility Outliers
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_IrradianceResolution, 6, VF_NULL, "Directional irradiance resolution per probe");
+// Code Modification - Probe Surface Placement: Keep the uniform grid available for direct comparisons.
+// Code Modification - Probe Surface Gather: Keep the additional BVH trace pass opt-in.
+REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_SurfaceGather, 0.0f, VF_NULL, "Experimental surface hemisphere gather blend, 0 disables the additional pass");
+// Code Modification - Probe GI Temporal Resolve: Allow direct comparison with the unfiltered diffuse gather.
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_TemporalResolve, 0, VF_NULL, "Reproject diffuse irradiance on matching receivers (0 off, 1 on)");
+// End of Code Modification - Probe GI Temporal Resolve
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ScreenTraces, 0, VF_NULL, "Use screen-space tracing first in the Screen Probe Gather method"); // Code Modification - Screen Probe Gather: Keep the experimental trace opt-in.
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_AdaptiveScreenProbes, 0, VF_NULL, "Add a secondary screen probe where a tile contains distinct surfaces"); // Code Modification - Adaptive Screen Probes
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_SurfacePlacement, 0, VF_NULL, "Use visible surfaces to reposition probes within their logical cells");
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_Downsample, 2, VF_NULL, "Gather at half or full width and height; 2 uses depth and normal aware upsampling");
+REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_ContactOcclusion, 0.65f, VF_NULL, "Short-range diffuse contact visibility strength; zero bypasses the screen-space taps");
+REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_ContactRadiusPixels, 32.0f, VF_NULL, "Maximum screen-space contact radius at full resolution");
+REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_ContactMaxDistance, 0.65f, VF_NULL, "World-distance limit for contact occlusion in meters");
+// Code Modification - Probe GI Ambient Occlusion: Scope the native AO preset to the probe-lit view.
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_NativeAO, 1, VF_NULL, "Probe GI screen-space AO: -1 use renderer settings and probe contact, 0 off, 1 on");
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_AOMethod, 1, VF_NULL, "Probe GI native screen-space AO method: 0 SSDO, 1 CTAO, 2 GT-SSDO, 3 reference");
+REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_AORadius, 1.35f, VF_NULL, "Probe GI ambient occlusion radius in meters");
+REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_AOStrength, 1.65f, VF_NULL, "Probe GI ambient occlusion applied only to indirect diffuse");
+// End of Code Modification - Probe GI Ambient Occlusion
+// Code Modification - Probe GI Debug: Display placement validity or the active cascade without a GPU readback.
+// Code Modification - Probe Demand Debug: Expose the visible interpolation subset alongside the full volume.
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_DebugProbes, 0, VF_NULL, "Probe display: 0 off, 1 or 3 cached irradiance, 2 valid probes by cascade, 4 placement status, 5 irradiance near visible surfaces, 6 surface radiosity anchors"); // Code Modification - Surface Radiosity Debug
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_DebugClipmap, -1, VF_NULL, "Cascade displayed by the probe overlay; -1 displays all cascades");
+// Code Modification - Probe GI Debug Shape: Keep the overlay geometry independent of what it displays.
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_DebugProbeShape, 0, VF_NULL, "Geometry for the probe overlay: 0 spheres, 1 cubes");
+// Code Modification - Probe GI Debug Lighting: Isolate the energy sources that can tint indirect light.
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_DebugLighting, 0, VF_NULL, "Lighting isolation: 0 full, 1 sun only, 2 first bounce from direct lights, 3 emissive only, 4 multiple bounces from direct lights");
+// Code Modification - Probe GI Sampling Bias: Let indoor tests tune the two receiver offsets in cell units.
+REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_NormalBias, 0.2f, VF_NULL, "Sample offset along the surface normal, in probe cell units");
+REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_ViewBias, 0.2f, VF_NULL, "Maximum diffuse sample offset toward the camera, in probe cell units");
+// Code Modification - Probe Publication Fade: Keep the original gather available for comparison.
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_PublicationFadeFrames, 8, VF_NULL, "Diffuse gather fade-in for newly valid world-space probes, 0 off, 1 to 16 frames");
+REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_FarViewBias, 0.0f, VF_NULL, "Far diffuse sample offset toward the camera, in probe cell units; zero keeps ViewBias at every distance"); // Code Modification - Probe Distant Sampling
+// End of Code Modification - Probe GI Sampling Bias
+REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_VisibilityFloor, 0.0f, VF_NULL, "Minimum cached visibility; zero prevents fully occluded probes from contributing");
+REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_ReflectionIndirect, 1.0f, VF_NULL, "Scale the probe field at ray traced reflection hits; zero disables this lookup");
+// Code Modification - Probe Light Attenuation: Allow comparison with existing local-light content.
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_PhysicalLightFalloff, 0, VF_NULL, "Use renderer attenuation for regular point and projector lights");
+// Code Modification - Probe Local Lighting History: Opt in to a separate radiance layer for local sources.
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_SplitLocalHistory, 0, VF_NULL, "Local indirect history: 0 unified, 1 separate from directional, 2 two independent local groups");
+// Code Modification - Probe Bounce Chroma: Calibrate recurrent color independently of the direct bounce.
+REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_RecurrentSaturation, 1.0f, VF_NULL, "Saturation retained by recurrent diffuse illumination in the main atlas; 1 preserves the original path");
+REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_LightScale, 1.3f, VF_NULL, "Indirect sun and local light calibration multiplier");
+// Code Modification - Probe GI Live Sky: Opt in after checking that the trace scene covers occluders.
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_LiveSky, 0, VF_NULL, "Use the dynamic sky cubemap for verified Probe GI ray misses");
+REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_SkyScale, 0.0f, VF_NULL, "Upper and lower sky radiance multiplier; set after calibrating the test scene");
+// End of Code Modification - Probe GI
+
 REGISTER_CVAR_AUTO(int, e_svoLoadTree, 0, VF_NULL, "Start SVO generation or loading from disk");
 REGISTER_CVAR_AUTO(int, e_svoDispatchX, 64, VF_NULL, "Controls parameters of SVO compute shaders execution");
 REGISTER_CVAR_AUTO(int, e_svoDispatchY, SVO_BRICK_ALLOC_CHUNK_SIZE, VF_NULL, "Controls parameters of SVO compute shaders execution");

@@ -28,7 +28,13 @@ public:
 
 	void ExecuteShadowGen();
 	// Code Modification - SVOGI Dynamic Sky Environment: Fill the cube that reflected rays read where they find nothing.
-	void      ExecuteSvoSkyEnvironment(class CSkyStage* pSkyStage, CTexture* pFallbackEnvironment);
+	void      ExecuteSvoSkyEnvironment(class CSkyStage* pSkyStage, CTexture* pFallbackEnvironment, bool probeGISky);
+	// Code Modification - Probe GI Live Sky: A newly allocated cube can still be waiting for its shader.
+	CTexture* GetProbeGISkyEnvironmentTexture() const
+	{
+		return m_svoSkyEnvironmentUpdatedFrame >= 0 ? m_pSvoSkyEnvironmentTexture.get() : nullptr;
+	}
+	// End of Code Modification - Probe GI Live Sky
 	CTexture* GetSvoSkyEnvironmentTexture() const { return m_pSvoSkyEnvironmentTexture.get(); }
 	// End of Code Modification - SVOGI Dynamic Sky Environment
 	// Code Modification - Planar Reflection Cloud Target: Composite recursive clouds into the active environment texture instead of the pipeline HDR target.

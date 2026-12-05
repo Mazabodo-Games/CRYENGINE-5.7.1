@@ -1,8 +1,8 @@
 // Code Modification - SVOGI Triangle Reflections Scene: see SvoBvhScene.h.
 //
-// CSvoEnv::Render updates the triangle scene on the main thread when the effective reflection method is Ray Tracing:
+// CSvoEnv::Render updates the shared triangle scene on the main thread when reflections or Probe GI request it:
 //   1. GatherInstances collects meshes, transforms and materials within the reflection camera-plus-ray distance.
-//      Enabled vegetation uses the shared geometry budget.
+//      Probe GI can extend that range to cover its clipmaps. Enabled vegetation uses the shared geometry budget.
 //   2. GatherTerrain: square terrain tiles around the camera are triangulated from the heightmap; each triangle carries
 //      the surface type under it, so the terrain layer textures can be looked up like any material texture.
 //   3. FindOrRequestBlas schedules and caches mesh hierarchies. Meshes pending a build are absent from the triangle
@@ -184,7 +184,7 @@ void CSvoBvhScene::Reset()
 	// End of Code Modification - BVH TLAS Refit
 }
 
-void CSvoBvhScene::Update(const Vec3& vCameraPos, const SRenderingPassInfo* pPassInfo)
+void CSvoBvhScene::Update(const Vec3& vCameraPos, const SRenderingPassInfo* pPassInfo, bool probeGIRequested)
 {
 	FUNCTION_PROFILER_3DENGINE;
 
@@ -193,10 +193,20 @@ void CSvoBvhScene::Update(const Vec3& vCameraPos, const SRenderingPassInfo* pPas
 	DrainFinishedBuilds();
 
 	// Everything a ray can reach: a pixel up to MaxDistCam away may send a ray MaxDistRay further.
-	const float radius = max(GetCVars()->e_svoTI_BVH_MaxDistCam, 0.0f) + max(GetCVars()->e_svoTI_BVH_MaxDistRay, 0.0f);
+	float radius = max(GetCVars()->e_svoTI_BVH_MaxDistCam, 0.0f) + max(GetCVars()->e_svoTI_BVH_MaxDistRay, 0.0f);
+	if (probeGIRequested)
+	{
+		const float cells = float(clamp_tpl(GetCVars()->e_ti_ProbeGI_GridResolution, 4, 64));
+		const int levels = clamp_tpl(GetCVars()->e_ti_ProbeGI_Clipmaps, 1, 6);
+		const float spacing = max(GetCVars()->e_ti_ProbeGI_CellSize, 0.001f) * powf(2.0f, float(levels - 1));
+		const float reach = max(GetCVars()->e_ti_ProbeGI_RayDistance, 0.001f);
+		// Include the outer grid, primary segments, and shadow segments at their hits.
+		radius = max(radius, 1.73205081f * (cells * 0.5f + 1.0f) * spacing + 2.0f * reach);
+	}
 	m_buildBudget = max(GetCVars()->e_svoTI_BVH_BuildsPerFrame, 1);
 	m_vegetationTrianglesRemaining = uint32(max(GetCVars()->e_svoTI_BVH_VegetationDeformTriangles, 0));
 
+	m_probeCoverage = probeGIRequested ? Vec4(vCameraPos, radius) : Vec4(0, 0, 0, 0);
 	GatherInstances(vCameraPos, radius, pPassInfo);
 	// Code Modification - SVOGI Triangle Reflections Terrain
 	GatherTerrain(vCameraPos, radius);
@@ -2189,6 +2199,9 @@ void CSvoBvhScene::UpdateInstances()
 	// Nothing moved and no material changed: the snapshot the renderer already has stays valid.
 	uint64 hash = 1469598103934665603ull;
 	hash = HashBytes(hash, &m_geometryGeneration, sizeof(m_geometryGeneration));
+	const uint32 probePending = m_probeCoverage.w > 0 ? uint32(m_buildsInFlight.size()) : 0;
+	hash = HashBytes(hash, &m_probeCoverage, sizeof(m_probeCoverage));
+	hash = HashBytes(hash, &probePending, sizeof(probePending));
 	// Code Modification - SVOGI Triangle Reflections Terrain: The base colour mapping moves when the terrain texture
 	// is regenerated or streamed, and that has to reach the renderer even when no instance changed.
 	m_terrainBaseTexGen = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -2223,6 +2236,8 @@ void CSvoBvhScene::UpdateInstances()
 
 	_smart_ptr<I3DEngine::SSvoBvhInstances> pInstances = new I3DEngine::SSvoBvhInstances;
 	pInstances->geometryGeneration = m_pGeometry->generation;
+	pInstances->probeCoverage = m_probeCoverage;
+	pInstances->probePendingBuilds = probePending;
 	m_instanceGeneration = ++s_instanceGenerationCounter;
 	pInstances->generation = m_instanceGeneration;
 

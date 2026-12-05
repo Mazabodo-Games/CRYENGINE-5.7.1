@@ -271,6 +271,26 @@ void CSvoManager::Render(bool bSyncUpdate, const SRenderingPassInfo* pPassInfo)
 		}
 	}
 
+    // Code Modification - Probe GI: Only an explicitly selected voxel reflection method needs the voxel tree.
+    const bool probeOnly = !bSyncUpdate && !CVoxelSegment::m_bExportMode && CSvoEnv::IsProbeGIRequested()
+        && ITimeOfDay::ResolveReflectionMethod(GetCVars()->e_svoTI_ReflectionMethod, GetCVars()->e_svoTI_IntegrationMode)
+            != ITimeOfDay::EReflectionMethod::Voxel;
+    if (probeOnly && GetCVars()->e_svoRender)
+    {
+        GetCVars()->e_svoEnabled = 1;
+        CheckAllocateGlobalCloud();
+        if (gSvoEnv)
+        {
+            gSvoEnv->m_probeOnlyMode = true;
+            gSvoEnv->m_svoFreezeTime = -1;
+            gSvoEnv->Render(pPassInfo);
+        }
+        return;
+    }
+    if (gSvoEnv && gSvoEnv->m_probeOnlyMode)
+        gSvoEnv->m_probeOnlyMode = false;
+    // End of Code Modification - Probe GI
+
 	// Code Modification - Independent Indirect Lighting: Recreate the tree only when the brick layout or its source changes.
 	const bool specularOnlyRadiance = CVoxelSegment::IsSpecularOnlyRadianceRequested();
 	const bool layoutChanged = gSvoEnv && GetCVars()->e_svoTI_Active && !CVoxelSegment::m_bExportMode

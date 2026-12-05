@@ -52,13 +52,16 @@ public:
 	}
 
 	bool    IsColorBleeding() const { return CRendererCVars::CV_r_ssdoColorBleeding != 0; }
-	bool    IsObscuring() const     { return CRendererCVars::CV_r_ssdo != 0; }
-	// Code Modification - GTDO: Clamp console input to the supported methods.
-	EMethod GetMethod() const       { return EMethod(clamp_tpl<int>(CRendererCVars::CV_r_ssdoMethod, eMethod_SSDO, eMethod_Reference)); }
+	// Code Modification - Probe GI Ambient Occlusion: Let the main-view AO use a separate preset.
+	bool    IsObscuring() const;
+	EMethod GetMethod() const;
+	int     GetProbeAOOverride() const;
+	float   GetProbeAOStrength() const;
+	// End of Code Modification - Probe GI Ambient Occlusion
 
 	bool IsStageActive(EShaderRenderingFlags flags) const final
 	{
-		return CRendererCVars::CV_r_ssdo && !CRendererCVars::CV_r_DeferredShadingDebugGBuffer;
+		return IsObscuring() && !CRendererCVars::CV_r_DeferredShadingDebugGBuffer;
 	}
 
 	// Code Modification - GTDO: Gate the final-output obscurance visualization.
@@ -79,7 +82,7 @@ private:
 	bool PrepareReferenceResources(int width, int height);
 	bool PrepareTemporalResources(int width, int height);
 
-	void ExecuteOccluderMethods(EMethod method, CTexture* pTempTex);
+	void ExecuteOccluderMethods(EMethod method, CTexture* pTempTex, float radius);
 	void ExecuteReference(const Vec4& screenSize, const Vec4& unprojectParams, const Vec4& projectParams, const Vec4& radiusParams, float farClipPlane, const Matrix44& viewProjMatrix);
 // End of Code Modification - GTDO
 
@@ -111,6 +114,9 @@ private:
 	_smart_ptr<CTexture> m_pTexTemporalCurrent;     // Spatially filtered result of the current frame
 	_smart_ptr<CTexture> m_pTexTemporalHistory[2];  // Accumulated result (ping-pong), more precise than the 8 bit output
 	_smart_ptr<CTexture> m_pTexTemporalDepth;       // Linear depth of the previous frame, to detect disocclusions
+	// Code Modification - Probe GI Ambient Occlusion: Reject bright or dark history after an AO preset change.
+	int                  m_previousMethod = -1;
+	float                m_previousRadius = -1.0f;
 	uint32               m_temporalFrame = 0;       // Drives the sampling pattern
 	int                  m_temporalIndex = 0;
 	int                  m_temporalLastFrameID = -100;

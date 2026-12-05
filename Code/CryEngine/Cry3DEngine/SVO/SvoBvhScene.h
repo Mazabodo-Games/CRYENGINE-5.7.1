@@ -1,5 +1,5 @@
-// Code Modification - SVOGI Triangle Reflections Scene: Maintain the triangle scene for ray-traced reflections.
-// Per-mesh and instance hierarchies are published as immutable snapshots for upload by the renderer.
+// Code Modification - SVOGI Triangle Reflections Scene: Maintain the triangle scene requested by ray-traced reflections
+// and Probe GI. Per-mesh and instance hierarchies are published as immutable snapshots for upload by the renderer.
 // The independent reflection setting can request this scene with either Basic or Advanced Diffuse GI.
 
 #pragma once
@@ -76,9 +76,9 @@ public:
 	CSvoBvhScene();
 	~CSvoBvhScene();
 
-	// Called from the main thread while ray-traced reflections request the scene. CSvoEnv::m_csLockTree
-	// also protects the renderer's snapshot reads, so publishing needs no additional lock.
-	void Update(const Vec3& vCameraPos, const SRenderingPassInfo* pPassInfo);
+	// Called from the main thread while a consumer requests the scene. CSvoEnv::m_csLockTree also protects
+	// the renderer's snapshot reads, so publishing needs no additional lock.
+	void Update(const Vec3& vCameraPos, const SRenderingPassInfo* pPassInfo, bool probeGIRequested);
 
 	// Drops everything (level unload, mode switched off). Waits for the build jobs still running.
 	void Reset();
@@ -270,6 +270,7 @@ private:
 	uint32                                  m_lastTlasBuild = 0;
 	// End of Code Modification - BVH TLAS Refit
 	uint32                                  m_frameId = 0;
+	Vec4                                    m_probeCoverage = Vec4(0, 0, 0, 0);
 };
 
 #endif

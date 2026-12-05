@@ -532,8 +532,17 @@ struct ITimeOfDay
 	{
 		Basic = 0,
 		Advanced = 1,
-		ProbeGI = 2
+		ProbeGI = 3 // Code Modification - Probe GI: Preserve legacy full diffuse as a distinct serialized value.
 	};
+
+	// Code Modification - Probe GI Method: Select placement and transport within Probe GI.
+	enum class EProbeGIMethod : uint8
+	{
+		VolumetricProbes = 0,
+		SurfaceRadiosity = 1,
+		ScreenProbeGather = 2 // Code Modification - Screen Probe Gather
+	};
+	// End of Code Modification - Probe GI Method
 
 	static EReflectionMethod ResolveReflectionMethod(int overrideValue, int legacyMode)
 	{
@@ -552,6 +561,7 @@ struct ITimeOfDay
 		float ssDepthTrace = 0.0f;
 		bool preserveLegacyReflectionComposition = false;
 		bool preserveLegacyFullDiffuse = false;
+		EProbeGIMethod probeMethod = EProbeGIMethod::SurfaceRadiosity; // Code Modification - Probe GI Method: Default to surface transport when no method is authored.
 		int voxelReflectionCloudShadows = -1; // Code Modification - Independent Indirect Lighting: Inherit the preset until the level authors a choice.
 
 		bool operator==(const SLevelIndirectLighting& other) const
@@ -560,6 +570,7 @@ struct ITimeOfDay
 				&& ssDepthTrace == other.ssDepthTrace
 				&& preserveLegacyReflectionComposition == other.preserveLegacyReflectionComposition
 				&& preserveLegacyFullDiffuse == other.preserveLegacyFullDiffuse
+				&& probeMethod == other.probeMethod // Code Modification - Probe GI Method: Propagate method-only edits from the property tree.
 				&& voxelReflectionCloudShadows == other.voxelReflectionCloudShadows;
 		}
 	};
@@ -581,14 +592,8 @@ struct ITimeOfDay
 		float reflectionResolutionScale = 1.0f;
 		int reflectionSamples = 1;
 		int reflectionDenoiser = 2;
-		float reflectionDenoiserStrength = 1.0f;
-		bool reflectionUpscale = false;
 		// Code Modification - Ray Tracing Quality Controls: Keep reconstruction tuning independent of the level preset.
 		float roughnessTraceReduction = 1.0f;
-		float roughReflectionBlur = 0.0f;
-		float contactBlur = 0.0f;
-		float mirrorContactBlur = 0.0f;
-		float mirrorContactBlurHeight = 3.0f;
 		// End of Code Modification - Ray Tracing Quality Controls
 	};
 

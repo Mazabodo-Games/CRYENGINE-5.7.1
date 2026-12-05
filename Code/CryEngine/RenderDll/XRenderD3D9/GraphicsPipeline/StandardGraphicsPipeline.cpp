@@ -339,7 +339,10 @@ void CStandardGraphicsPipeline::Execute()
 				CSvoRenderer::GetInstance()->UpdateCompute(pRenderView);
 				// Code Modification - SVOGI Dynamic Sky Environment: After SVOGI has found the level probe (the fallback
 				// below the horizon) and before the specular trace reads the cube.
-				GetStage<CVolumetricCloudsStage>()->ExecuteSvoSkyEnvironment(GetStage<CSkyStage>(), CSvoRenderer::GetInstance()->GetGlobalSpecularCubemap());
+				// Code Modification - Probe GI Live Sky: Prepare the cube before the diffuse pass when requested.
+				GetStage<CVolumetricCloudsStage>()->ExecuteSvoSkyEnvironment(GetStage<CSkyStage>(),
+					CSvoRenderer::GetInstance()->GetGlobalSpecularCubemap(), CSvoRenderer::GetInstance()->WantsProbeGILiveSky());
+				// End of Code Modification - Probe GI Live Sky
 				// End of Code Modification - SVOGI Dynamic Sky Environment
 				CSvoRenderer::GetInstance()->UpdateRender(pRenderView);
 			}

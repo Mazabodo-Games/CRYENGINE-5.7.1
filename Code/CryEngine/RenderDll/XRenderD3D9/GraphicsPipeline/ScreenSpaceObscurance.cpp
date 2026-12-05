@@ -17,6 +17,41 @@ struct ObscuranceConstants
 	Vec4 hmaoParams;
 };
 
+// Code Modification - Probe GI Ambient Occlusion: Share the existing AO passes while isolating the probe preset.
+static float ReadProbeAOSetting(const char* name, float fallback)
+{
+	const ICVar* pCVar = gEnv->pConsole ? gEnv->pConsole->GetCVar(name) : nullptr;
+	return pCVar ? pCVar->GetFVal() : fallback;
+}
+
+int CScreenSpaceObscuranceStage::GetProbeAOOverride() const
+{
+#if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D == 110 || CRY_RENDERER_DIRECT3D == 120) && defined(FEATURE_SVO_GI)
+	if (CSvoRenderer::GetInstance()->UsesProbeGIView(RenderView()))
+		return clamp_tpl(static_cast<int>(ReadProbeAOSetting("e_ti_ProbeGI_NativeAO", 1.0f)), -1, 1);
+#endif
+	return -1;
+}
+
+bool CScreenSpaceObscuranceStage::IsObscuring() const
+{
+	const int probeOverride = GetProbeAOOverride();
+	return probeOverride < 0 ? CRendererCVars::CV_r_ssdo != 0 : probeOverride > 0;
+}
+
+CScreenSpaceObscuranceStage::EMethod CScreenSpaceObscuranceStage::GetMethod() const
+{
+	const int method = GetProbeAOOverride() > 0
+		? static_cast<int>(ReadProbeAOSetting("e_ti_ProbeGI_AOMethod", 1.0f)) : CRendererCVars::CV_r_ssdoMethod;
+	return EMethod(clamp_tpl<int>(method, eMethod_SSDO, eMethod_Reference));
+}
+
+float CScreenSpaceObscuranceStage::GetProbeAOStrength() const
+{
+	return clamp_tpl(ReadProbeAOSetting("e_ti_ProbeGI_AOStrength", 1.65f), 0.0f, 4.0f);
+}
+// End of Code Modification - Probe GI Ambient Occlusion
+
 void CScreenSpaceObscuranceStage::Init()
 {
 	m_passObscurance.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_VS);
@@ -25,7 +60,7 @@ void CScreenSpaceObscuranceStage::Init()
 
 void CScreenSpaceObscuranceStage::Update()
 {
-	if (CRendererCVars::CV_r_ssdo)
+	if (IsObscuring())
 	{
 		// Code Modification - GTDO: Only the original SSDO supports half-resolution output.
 		const bool bLowResOutput = (GetMethod() == eMethod_SSDO) && (CRendererCVars::CV_r_ssdoHalfRes == 3);
@@ -41,6 +76,17 @@ void CScreenSpaceObscuranceStage::Execute()
 
 	// Code Modification - GTDO: Choose the output size before dispatching either sampling path.
 	const EMethod method = GetMethod();
+	// Code Modification - Probe GI Ambient Occlusion: Keep a world-space radius across camera distances.
+	const bool useProbeProfile = GetProbeAOOverride() > 0;
+	const float configuredRadius = method == eMethod_SSDO ? CRenderer::CV_r_ssdoRadius : CRendererCVars::CV_r_ssdoGTRadius;
+	const float worldRadius = useProbeProfile ? clamp_tpl(ReadProbeAOSetting("e_ti_ProbeGI_AORadius", 1.35f), 0.05f, 5.0f) : configuredRadius;
+	if (method != m_previousMethod || worldRadius != m_previousRadius)
+	{
+		m_previousMethod = method;
+		m_previousRadius = worldRadius;
+		m_temporalLastFrameID = -100;
+	}
+	// End of Code Modification - Probe GI Ambient Occlusion
 	const bool bLowResOutput = (method == eMethod_SSDO) && (CRendererCVars::CV_r_ssdoHalfRes == 3);
 	// End of Code Modification - GTDO
 	CTexture* CRendererResources__s_ptexSceneSpecular = m_graphicsPipelineResources.m_pTexSceneSpecularTmp[bLowResOutput];
@@ -54,7 +100,7 @@ void CScreenSpaceObscuranceStage::Execute()
 	// Code Modification - GTDO: Keep the packed depth, lookup tables and temporal passes out of native SSDO.
 	if (method != eMethod_SSDO)
 	{
-		ExecuteOccluderMethods(method, CRendererResources__s_ptexSceneSpecular);
+		ExecuteOccluderMethods(method, CRendererResources__s_ptexSceneSpecular, worldRadius);
 	}
 	else
 	// End of Code Modification - GTDO
@@ -109,9 +155,9 @@ void CScreenSpaceObscuranceStage::Execute()
 			constants->screenSize = Vec4((float)m_graphicsPipelineResources.m_pTexLinearDepth->GetWidth(), (float)m_graphicsPipelineResources.m_pTexLinearDepth->GetHeight(), 1.0f / (float)CRendererResources__s_ptexSceneSpecular->GetWidth(), 1.0f / (float)CRendererResources__s_ptexSceneSpecular->GetHeight());
 			constants->nearFarClipDist = Vec4(viewInfo[0].nearClipPlane, viewInfo[0].farClipPlane, 0, 0);
 
-			float radius = CRenderer::CV_r_ssdoRadius / viewInfo[0].farClipPlane;
+			float radius = worldRadius / viewInfo[0].farClipPlane;
 #if defined(FEATURE_SVO_GI)
-			if (CSvoRenderer::GetInstance()->IsActive())
+			if (!useProbeProfile && CSvoRenderer::GetInstance()->IsActive())
 				radius *= CSvoRenderer::GetInstance()->GetSsaoAmount();
 #endif
 			constants->ssdoParams = Vec4(radius * 0.5f * viewInfo[0].projMatrix.m00, radius * 0.5f * viewInfo[0].projMatrix.m11,
@@ -393,7 +439,7 @@ bool CScreenSpaceObscuranceStage::PrepareTemporalResources(int width, int height
 	return bReady;
 }
 
-void CScreenSpaceObscuranceStage::ExecuteOccluderMethods(EMethod method, CTexture* pTempTex)
+void CScreenSpaceObscuranceStage::ExecuteOccluderMethods(EMethod method, CTexture* pTempTex, float radius)
 {
 	PROFILE_LABEL_SCOPE("SSDO_OCCLUDERS");
 
@@ -521,7 +567,7 @@ void CScreenSpaceObscuranceStage::ExecuteOccluderMethods(EMethod method, CTextur
 	const float mipBias = -4.0f;
 
 	const Vec4 radiusParams(
-		max(CRendererCVars::CV_r_ssdoGTRadius, 0.01f),
+		max(radius, 0.01f),
 		maxApparentRadius / sqrtf(maxApparentRadius * maxApparentRadius + 1.0f),
 		invProjX / float(width) * sqrtf(2.0f),
 		logf(projMat.m11 * float(height) * 0.5f) / logf(2.0f) + mipBias);

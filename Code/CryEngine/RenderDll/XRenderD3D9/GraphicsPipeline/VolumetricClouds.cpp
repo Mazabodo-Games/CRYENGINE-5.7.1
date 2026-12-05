@@ -733,7 +733,7 @@ void CVolumetricCloudsStage::ExecuteShadowGen()
 // reflected sky moves with time of day and wind. Cost: one small dispatch per frame; nothing runs in modes 0 and 1 or
 // with e_svoTI_ReflectSkyClouds 0. Only integration modes 2 and 3 read it, so nothing runs in modes 0 and 1, and switching it off releases
 // everything the feature owns.
-void CVolumetricCloudsStage::ExecuteSvoSkyEnvironment(CSkyStage* pSkyStage, CTexture* pFallbackEnvironment)
+void CVolumetricCloudsStage::ExecuteSvoSkyEnvironment(CSkyStage* pSkyStage, CTexture* pFallbackEnvironment, bool probeGISky)
 {
 	static ICVar* s_pEnable = gEnv->pConsole->GetCVar("e_svoTI_ReflectSkyClouds");
 	static ICVar* s_pQuality = gEnv->pConsole->GetCVar("e_svoTI_ReflectSkyCloudsQuality");
@@ -756,7 +756,8 @@ void CVolumetricCloudsStage::ExecuteSvoSkyEnvironment(CSkyStage* pSkyStage, CTex
 	static const ICVar* pHitEnvironment = gEnv->pConsole->GetCVar("r_RT_Reflections_HitEnvironmentFallback");
 	const bool reflectClouds = s_pEnable && s_pEnable->GetIVal() != 0;
 	const bool useHitSky = method == ITimeOfDay::EReflectionMethod::RayTracing && pHitEnvironment && pHitEnvironment->GetIVal() != 0;
-	const bool bEnabled = ((reflectClouds && skyConsumer) || useHitSky)
+	// Code Modification - Probe GI Live Sky: Diffuse sky demand is independent of the reflection method.
+	const bool bEnabled = ((reflectClouds && skyConsumer) || useHitSky || probeGISky)
 	                      && s_pActive && s_pActive->GetIVal() != 0
 	                      && s_pApply && s_pApply->GetIVal() != 0;
 	// End of Code Modification - RT Hit Environment
