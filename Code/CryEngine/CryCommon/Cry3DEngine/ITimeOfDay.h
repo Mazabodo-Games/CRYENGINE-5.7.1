@@ -9,6 +9,7 @@
 #include <CryNetwork/SerializeFwd.h>
 #include <CrySerialization/Forward.h>
 #include <CryString/CryString.h>
+#include <functional> // Code Modification - Property Reset
 
 struct SBezierKey;
 class XmlNodeRef;
@@ -525,15 +526,71 @@ struct ITimeOfDay
 	{
 		Default = 0,
 		Voxel = 1,
-		RayTracing = 2
+		RayTracing = 2,
+		// Code Modification - GI Selector Renumber: Off is appended so saved levels keep 0 to 2. It runs the Default path and also keeps
+		// the diffuse GI from adding, replacing or scaling any specular (the same as r_GI_Reflections 0).
+		Off = 3
+		// End of Code Modification - GI Selector Renumber
 	};
 
 	enum class EDiffuseGIMode
 	{
 		Basic = 0,
 		Advanced = 1,
-		ProbeGI = 2
+		ProbeGI = 3, // Code Modification - Probe GI: Preserve legacy full diffuse as a distinct serialized value.
+		// Code Modification - GI Integration Modes: Split Radiance Cascades and Surfel GI are diffuse GI modes of their own, siblings of
+		// Probe GI rather than Probe Method entries. They still run on the triangle-scene probe host, so their output is unchanged.
+		SplitRadianceCascades = 4,
+		SurfelGI = 5,
+		// End of Code Modification - GI Integration Modes
+		// Code Modification - GI Off Mode: Never saved with a level. Value 2 is skipped because the legacy Integration Mode used it for
+		// Full GI; 6 keeps every saved number unchanged.
+		// Code Modification - GI Selector Renumber: Internal token only. The console selects it with r_GI 0 and the level with a cleared
+		// Total Illumination Active checkbox; the console numbers are mapped to these values in CSvoManager.
+		Off = 6
+		// End of Code Modification - GI Selector Renumber
+		// End of Code Modification - GI Off Mode
 	};
+
+	// Code Modification - Probe GI Method: Select placement and transport within Probe GI.
+	enum class EProbeGIMethod : uint8
+	{
+		VolumetricProbes = 0,
+		SurfaceRadiosity = 1,
+		ScreenProbeGather = 2, // Code Modification - Screen Probe Gather
+		// Code Modification - Probe GI Method Routing: Appended so saved levels keep their method numbers.
+		// Code Modification - GI Integration Modes: Internal producer ids only; levels select them with EDiffuseGIMode 4 and 5, and older
+		// levels that stored them here are migrated on load. e_ti_ProbeGI_MethodOverride 3 and 4 remain as legacy session aliases.
+		SplitRadianceCascades = 3,
+		SurfelGI = 4
+		// End of Code Modification - GI Integration Modes
+		// End of Code Modification - Probe GI Method Routing
+	};
+	// End of Code Modification - Probe GI Method
+
+	// Code Modification - GI Integration Modes: One place that maps the level's diffuse mode to the producer of the probe host.
+	//! True for every diffuse mode rendered by the triangle-scene probe host (Probe GI, Split Radiance Cascades, Surfel GI).
+	static bool UsesProbeGIHost(int diffuseMode)
+	{
+		return diffuseMode >= static_cast<int>(EDiffuseGIMode::ProbeGI) && diffuseMode <= static_cast<int>(EDiffuseGIMode::SurfelGI);
+	}
+
+	//! Producer selected by a level: modes 4 and 5 name their producer, mode 3 uses the Probe Method, other modes return -1.
+	static int ResolveLevelProbeGIMethod(int diffuseMode, EProbeGIMethod probeMethod)
+	{
+		switch (static_cast<EDiffuseGIMode>(diffuseMode))
+		{
+		case EDiffuseGIMode::ProbeGI:
+			return static_cast<int>(probeMethod);
+		case EDiffuseGIMode::SplitRadianceCascades:
+			return static_cast<int>(EProbeGIMethod::SplitRadianceCascades);
+		case EDiffuseGIMode::SurfelGI:
+			return static_cast<int>(EProbeGIMethod::SurfelGI);
+		default:
+			return -1;
+		}
+	}
+	// End of Code Modification - GI Integration Modes
 
 	static EReflectionMethod ResolveReflectionMethod(int overrideValue, int legacyMode)
 	{
@@ -552,6 +609,9 @@ struct ITimeOfDay
 		float ssDepthTrace = 0.0f;
 		bool preserveLegacyReflectionComposition = false;
 		bool preserveLegacyFullDiffuse = false;
+		// Code Modification - Probe GI Default Method: New Probe GI selections start with the volumetric field; saved levels without a method are mapped on load.
+		EProbeGIMethod probeMethod = EProbeGIMethod::VolumetricProbes;
+		// End of Code Modification - Probe GI Default Method
 		int voxelReflectionCloudShadows = -1; // Code Modification - Independent Indirect Lighting: Inherit the preset until the level authors a choice.
 
 		bool operator==(const SLevelIndirectLighting& other) const
@@ -560,6 +620,7 @@ struct ITimeOfDay
 				&& ssDepthTrace == other.ssDepthTrace
 				&& preserveLegacyReflectionComposition == other.preserveLegacyReflectionComposition
 				&& preserveLegacyFullDiffuse == other.preserveLegacyFullDiffuse
+				&& probeMethod == other.probeMethod // Code Modification - Probe GI Method: Propagate method-only edits from the property tree.
 				&& voxelReflectionCloudShadows == other.voxelReflectionCloudShadows;
 		}
 	};
@@ -581,15 +642,14 @@ struct ITimeOfDay
 		float reflectionResolutionScale = 1.0f;
 		int reflectionSamples = 1;
 		int reflectionDenoiser = 2;
-		float reflectionDenoiserStrength = 1.0f;
-		bool reflectionUpscale = false;
 		// Code Modification - Ray Tracing Quality Controls: Keep reconstruction tuning independent of the level preset.
 		float roughnessTraceReduction = 1.0f;
-		float roughReflectionBlur = 0.0f;
-		float contactBlur = 0.0f;
-		float mirrorContactBlur = 0.0f;
-		float mirrorContactBlurHeight = 3.0f;
 		// End of Code Modification - Ray Tracing Quality Controls
+		// Code Modification - Property Reset: Set only while the editor builds reference rows for "Reset to Default" and "Revert to
+		// Saved Value". Console-backed controls then show the value returned here instead of the live console value and never write
+		// to the console, so building a reference cannot change the scene. A false return keeps the live value.
+		std::function<bool(const char* szCVarName, string& value)> consoleValueSource;
+		// End of Code Modification - Property Reset
 	};
 
 	// End of Code Modification - Independent Indirect Lighting
@@ -606,4 +666,25 @@ public:
 	virtual bool SetLevelIndirectLighting(const SLevelIndirectLighting* pSettings) = 0;
 	virtual SLevelIndirectLighting GetInheritedLevelIndirectLighting() const = 0;
 	// End of Code Modification - Independent Indirect Lighting
+	// Code Modification - GI Mode Persistence: The level remembers the tuning of its GI mode. The values live in their console variables,
+	// so the editor compares this signature to notice panel edits that must mark the level as modified. Appended to keep the vtable layout.
+	//! Changes whenever a console value that the level saves with its indirect lighting settings changes.
+	virtual uint32 GetLevelGIValuesSignature() const = 0;
+	// End of Code Modification - GI Mode Persistence
+	// Code Modification - GI Selector: Changes whenever a console selection of the GI or reflections changes, so the editor can redraw
+	// the panel for the GI that now runs. Appended to keep the vtable layout.
+	virtual uint32 GetSessionGISelection() const = 0;
+	// End of Code Modification - GI Selector
+	// Code Modification - Property Reset: The value a level GI console variable takes when the level does not store it, so the
+	// editor can offer it as the default. Null when the variable is not one the level saves. Appended to keep the vtable layout.
+	virtual const char* GetLevelGIDefaultValue(const char* szCVarName) const = 0;
+	// End of Code Modification - Property Reset
+	// Code Modification - Engine Default Values: Rows of the editor panel can opt in to always return to the engine default, never to a
+	// value saved with the level or the preset (UseEngineDefaultOnReset in TimeOfDayConstants.cpp): Reset to Default and Revert to Saved
+	// Value then show the engine default, and Discard Changes calls this to set it. The rows are kept by the engine, so no memory moves
+	// between the engine and the editor. Rows that are not console variables write their hard-coded default into the level settings of
+	// pEditContext, the panel's edit context; the return value tells the editor it must apply those settings. Appended to keep the
+	// vtable layout.
+	virtual bool ApplyEngineDefaultRows(SLevelIndirectLightingEdit* pEditContext) = 0;
+	// End of Code Modification - Engine Default Values
 };

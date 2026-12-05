@@ -135,6 +135,56 @@ void CRenderPipelineProfiler::Finish()
 		UpdateThreadTimings(prevFrameIndex);
 
 		m_frameDataLRU = m_frameData + prevFrameIndex;
+
+		// Code Modification - Probe GI Pass Profiling: With -gipasslog on the command line, log the GPU time of every GI
+		// section (TI_* and PGI_*) and of the whole frame every 30 resolved frames, so test runs can read per-pass shares
+		// from the log without the on-screen display. Without the flag nothing is formatted or written.
+		static const bool logPasses = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Pre, "gipasslog") != nullptr;
+		static int loggedFrames = 0;
+		if (logPasses && (++loggedFrames % 30) == 0)
+		{
+			const SFrameData& frameData = m_frameData[prevFrameIndex];
+			stack_string line;
+			line.Format("[GIPASS] frame=%d", frameData.m_frameID);
+			for (uint32 i = 0; i < frameData.m_numSections; ++i)
+			{
+				const SProfilerSection& section = frameData.m_sections[i];
+				if (strncmp(section.name, "TI_", 3) == 0 || strncmp(section.name, "PGI_", 4) == 0 || i == 0)
+				{
+					char entry[64];
+					cry_sprintf(entry, " %s=%.3f", section.name, section.gpuTime);
+					line.append(entry);
+				}
+			}
+			CryLogAlways("%s", line.c_str());
+		}
+		// End of Code Modification - Probe GI Pass Profiling
+		// Code Modification - Frame Pass Profiling: With -framepasslog, log every GPU section up to the sixth nesting level and the
+		// CPU frame summary every 30 resolved frames, so whole-frame costs can be read from a hidden test run. Without the flag
+		// nothing is formatted or written.
+		static const bool logFrame = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Pre, "framepasslog") != nullptr;
+		static int loggedFrameSections = 0;
+		if (logFrame && (++loggedFrameSections % 30) == 0)
+		{
+			const SFrameData& frameData = m_frameData[prevFrameIndex];
+			const SRenderStatistics::SFrameSummary& summary = frameData.m_frameTimings;
+			stack_string line;
+			line.Format("[FRAMEPASS] frame=%d cpu_frame=%.3f render=%.3f waitMain=%.3f waitRender=%.3f waitGPU_RT=%.3f gpuIdle=%.1f",
+				frameData.m_frameID, summary.frameTime * 1000.0f, summary.renderTime * 1000.0f, summary.waitForMain * 1000.0f,
+				summary.waitForRender * 1000.0f, summary.waitForGPU_RT * 1000.0f, summary.gpuIdlePerc);
+			for (uint32 i = 0; i < frameData.m_numSections; ++i)
+			{
+				const SProfilerSection& section = frameData.m_sections[i];
+				if (section.recLevel >= 0 && section.recLevel <= 6)
+				{
+					char entry[64];
+					cry_sprintf(entry, " %d:%s=%.3f", (int)section.recLevel, section.name, section.gpuTime);
+					line.append(entry);
+				}
+			}
+			CryLogAlways("%s", line.c_str());
+		}
+		// End of Code Modification - Frame Pass Profiling
 	}
 
 	if (m_frameDataLRU)
@@ -1046,5 +1096,8 @@ void CRenderPipelineProfiler::DisplayOverviewStats(uint32 frameDataIndex) const
 
 bool CRenderPipelineProfiler::IsEnabled() const
 {
-	return (!m_paused) & (m_enabled | (CRenderer::CV_r_profiler ? true : false) | (gcpRendD3D->m_CVDisplayInfo->GetIVal() == 3));
+	// Code Modification - Probe GI Pass Profiling: -gipasslog records sections without the on-screen display, so captures stay clean.
+	static const bool logPasses = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Pre, "gipasslog") != nullptr;
+	return (!m_paused) & (m_enabled | logPasses | (CRenderer::CV_r_profiler ? true : false) | (gcpRendD3D->m_CVDisplayInfo->GetIVal() == 3));
+	// End of Code Modification - Probe GI Pass Profiling
 }

@@ -36,10 +36,14 @@
 #include "PostEffects.h"
 #include "Rain.h"
 #include "Snow.h"
+// Code Modification - Ocean Wetness
+#include "OceanWetness.h"
+// End of Code Modification - Ocean Wetness
 #include "MobileComposition.h"
 #include "OmniCamera.h"
 #include "TiledLightVolumes.h"
 #include "DebugRenderTargets.h"
+#include "HairStrands.h" // Code Modification - Strand Hair Stage
 
 #include "Common/TypedConstantBuffer.h"
 #include "Common/Textures/TextureHelpers.h"
@@ -51,6 +55,7 @@
 #include "../D3DPostProcess.h"
 #include "Common/ReverseDepth.h"
 #include "D3D_SVO.h"
+#include "DLSS/StreamlineDLSS.h" // Code Modification - DLSS HDR Evaluate
 
 CStandardGraphicsPipeline::CStandardGraphicsPipeline(const IRenderer::SGraphicsPipelineDescription& desc, const std::string& uniqueIdentifier, const SGraphicsPipelineKey key)
 	: CGraphicsPipeline(desc, uniqueIdentifier, key)
@@ -87,9 +92,13 @@ void CStandardGraphicsPipeline::Init()
 	RegisterStage<CPostEffectStage>();
 	RegisterStage<CRainStage>();
 	RegisterStage<CSnowStage>();
+	// Code Modification - Ocean Wetness
+	RegisterStage<COceanWetnessStage>();
+	// End of Code Modification - Ocean Wetness
 	RegisterStage<CSceneDepthStage>();
 	RegisterStage<COmniCameraStage>();
 	RegisterStage<CVolumetricFogStage>();
+	RegisterStage<CHairStrandsStage>(); // Code Modification - Strand Hair Stage
 
 	// Register and initialize all common stages
 	CGraphicsPipeline::Init();
@@ -250,12 +259,81 @@ void CStandardGraphicsPipeline::ExecuteHDRPostProcessing()
 	if (GetStage<CColorGradingStage>()->IsStageActive(m_renderingFlags))
 		GetStage<CColorGradingStage>()->Execute();
 
+	// Code Modification - DLSS HDR Evaluate: With r_DLSS_HDR 1, DLSS upscales the HDR scene here and tone mapping runs at
+	// the output size; on success the render-size tone mapping is skipped (the LDR chain that follows still runs on the
+	// render-size targets, but CD3D9Renderer::ResolveDLSS presents the output-size result). Any failure keeps the
+	// original tone mapping, so the frame falls back to the LDR evaluate or the native upscale.
+	if (ExecuteDLSSHDR())
+		return;
+	// End of Code Modification - DLSS HDR Evaluate
+
 	// 0 is used for disable debugging and 1 is used to just show the average and estimated luminance, and exposure values.
 	if (GetStage<CToneMappingStage>()->IsDebugDrawEnabled())
 		GetStage<CToneMappingStage>()->ExecuteDebug();
 	else
 		GetStage<CToneMappingStage>()->Execute();
 }
+
+// Code Modification - DLSS HDR Evaluate: DLSS on the HDR scene (before tone mapping), then tone mapping and color grading
+// at the output size into the DLSS output target. Depth of field, motion blur, bloom, sun shafts and the luminance were
+// computed above at the render size: the blurs are therefore upscaled by DLSS, and the low-frequency textures are
+// sampled by UV in the output-size tone mapping.
+bool CStandardGraphicsPipeline::ExecuteDLSSHDR()
+{
+	CStreamlineDLSS& dlss = CStreamlineDLSS::Get();
+	if (!dlss.IsHDREvaluateRequested() || GetStage<CToneMappingStage>()->IsDebugDrawEnabled())
+		return false;
+
+	CRenderView* pRenderView = GetCurrentRenderView();
+	CRenderDisplayContext* pDC = gcpRendD3D->GetActiveDisplayContext();
+	CTexture* pBackBuffer = pDC ? pDC->GetCurrentBackBuffer() : nullptr;
+	if (!pRenderView || pRenderView->IsRecursive() || !pBackBuffer || !pRenderView->GetDepthTarget())
+		return false;
+
+	CPostAAStage* pPostAA = GetStage<CPostAAStage>();
+	if (!pPostAA || !pPostAA->PrepareDLSSMotionVectors())
+		return false; // not the DLSS main view (reflection, preview, size mismatch)
+
+	CTexture* pHDROutput = dlss.GetHDROutputTarget(pBackBuffer->GetWidth(), pBackBuffer->GetHeight());
+	CTexture* pOutput = dlss.GetOutputTarget(pBackBuffer->GetWidth(), pBackBuffer->GetHeight());
+	if (!pHDROutput || !pOutput)
+		return false;
+
+	// Ray Reconstruction: the G-buffer guides are the fallback when the ray tracing passes set none for this frame.
+	CStreamlineDLSS::SRRGuides gbufferGuides;
+	const CStreamlineDLSS::SRRGuides* pFallbackGuides = nullptr;
+	if (dlss.IsRayReconstructionActive())
+	{
+		// Skip the fallback pass when the ray tracing passes already published guides for this frame (the evaluate
+		// would ignore the G-buffer set anyway); its targets stay allocated for frames without ray tracing guides.
+		if (!dlss.HasRayReconstructionGuidesThisFrame() &&
+		    pPostAA->PrepareDLSSRRGuides(gbufferGuides.pDiffuseAlbedo, gbufferGuides.pSpecularAlbedo, gbufferGuides.pNormalRoughness))
+			pFallbackGuides = &gbufferGuides;
+	}
+	else
+		pPostAA->ReleaseDLSSRRGuides();
+
+	bool bEvaluated = false;
+	{
+		PROFILE_LABEL_SCOPE("RESOLVE_DLSS_HDR");
+		const SRenderViewInfo& viewInfo = pRenderView->GetViewInfo(CCamera::eEye_Left);
+		bEvaluated = dlss.Evaluate(m_pipelineResources.m_pTexHDRTarget, pRenderView->GetDepthTarget(), pPostAA->GetDLSSMotionVectors(), pHDROutput,
+		                           viewInfo, pRenderView->m_vProjMatrixSubPixoffset, pRenderView->GetFrameId(), true, pFallbackGuides);
+	}
+	if (!bEvaluated)
+		return false;
+
+	GetStage<CToneMappingStage>()->ExecuteOutputResolution(pHDROutput, pOutput);
+	// Code Modification - Anime Outline DLSS HDR: This output-size target is what gets presented; the render-size
+	// LDR chain that still runs afterwards is discarded, so the outline is composited here. Its resolve samples
+	// the render-size mask by UV, and the call in the post chain is then skipped for this frame.
+	GetStage<CSceneCustomStage>()->ExecuteAnimeOutline(pOutput);
+	// End of Code Modification - Anime Outline DLSS HDR
+	dlss.TagHUDLessColor(pOutput);
+	dlss.MarkHDRFrameResolved(pRenderView->GetFrameId());
+	return true;
+}
+// End of Code Modification - DLSS HDR Evaluate
 
 void CStandardGraphicsPipeline::Execute()
 {
@@ -325,6 +403,12 @@ void CStandardGraphicsPipeline::Execute()
 		if (GetStage<CSnowStage>()->IsDeferredSnowEnabled())
 			GetStage<CSnowStage>()->ExecuteDeferredSnowGBuffer();
 
+		// Code Modification - Ocean Wetness: After the decals and before anything reads the GBuffer for lighting or
+		// reflections, so all of them see the wet albedo and smoothness.
+		if (GetStage<COceanWetnessStage>()->IsStageActive(m_renderingFlags))
+			GetStage<COceanWetnessStage>()->Execute();
+		// End of Code Modification - Ocean Wetness
+
 		// Generate cloud volume textures for shadow mapping.
 		if (GetStage<CVolumetricCloudsStage>()->IsStageActive(m_renderingFlags))
 			GetStage<CVolumetricCloudsStage>()->ExecuteShadowGen();
@@ -339,7 +423,11 @@ void CStandardGraphicsPipeline::Execute()
 				CSvoRenderer::GetInstance()->UpdateCompute(pRenderView);
 				// Code Modification - SVOGI Dynamic Sky Environment: After SVOGI has found the level probe (the fallback
 				// below the horizon) and before the specular trace reads the cube.
-				GetStage<CVolumetricCloudsStage>()->ExecuteSvoSkyEnvironment(GetStage<CSkyStage>(), CSvoRenderer::GetInstance()->GetGlobalSpecularCubemap());
+				// Code Modification - Probe GI Live Sky: Prepare the cube before the diffuse pass when requested.
+				GetStage<CVolumetricCloudsStage>()->ExecuteSvoSkyEnvironment(GetStage<CSkyStage>(),
+					CSvoRenderer::GetInstance()->GetGlobalSpecularCubemap(), CSvoRenderer::GetInstance()->WantsProbeGILiveSky());
+				GetStage<CVolumetricCloudsStage>()->ExecuteSvoLiveSkyProbe(); // Code Modification - Live Sky Global Probe
+				// End of Code Modification - Probe GI Live Sky
 				// End of Code Modification - SVOGI Dynamic Sky Environment
 				CSvoRenderer::GetInstance()->UpdateRender(pRenderView);
 			}
@@ -385,6 +473,11 @@ void CStandardGraphicsPipeline::Execute()
 			{
 				GetStage<CShadowMaskStage>()->Prepare();
 				GetStage<CShadowMaskStage>()->Execute();
+				// Code Modification - Strand Hair Shadows: The hair opacity maps add the hair shadow to the sun shadow mask before
+				// tiled shading reads it, so the hair shadows the scene.
+				if (GetStage<CHairStrandsStage>()->IsStageActive(m_renderingFlags))
+					GetStage<CHairStrandsStage>()->ExecuteShadows();
+				// End of Code Modification - Strand Hair Shadows
 
 				GetStage<CTiledShadingStage>()->Execute();
 
@@ -406,6 +499,7 @@ void CStandardGraphicsPipeline::Execute()
 		// Deferred ocean caustics
 		if (GetStage<CWaterStage>()->IsDeferredOceanCausticsEnabled())
 			GetStage<CWaterStage>()->ExecuteDeferredOceanCaustics();
+
 		{
 			// Fog
 			if (GetStage<CVolumetricFogStage>()->IsStageActive(m_renderingFlags))
@@ -419,6 +513,13 @@ void CStandardGraphicsPipeline::Execute()
 			// Clouds
 			if (GetStage<CVolumetricCloudsStage>()->IsStageActive(m_renderingFlags))
 				GetStage<CVolumetricCloudsStage>()->Execute();
+
+			// Code Modification - Strand Hair Stage: Strand hair after fog and clouds: the clouds are composited with depth
+			// downscaled before this point, so hair drawn earlier was cut in blocks along its outline against the sky. Close
+			// to the camera, where strands are visible, the fog it misses is negligible. Transparents are drawn over it.
+			if (GetStage<CHairStrandsStage>()->IsStageActive(m_renderingFlags))
+				GetStage<CHairStrandsStage>()->Execute();
+			// End of Code Modification - Strand Hair Stage
 
 			// Water fog volumes
 			GetStage<CWaterStage>()->ExecuteWaterFogVolumeBeforeTransparent();
@@ -481,7 +582,14 @@ void CStandardGraphicsPipeline::Execute()
 			if (GetStage<CPostEffectStage>()->IsStageActive(m_renderingFlags))
 				GetStage<CPostEffectStage>()->Execute();
 			else
+			{
+				// Code Modification - Anime Outline PostAA Fallback: Without the post-effect stage the display
+				// target is copied straight to the output, so composite the outline into it first.
+				if (CRenderer::CV_r_AnimeOutline)
+					GetStage<CSceneCustomStage>()->ExecuteAnimeOutline(m_pipelineResources.m_pTexDisplayTargetDst);
+				// End of Code Modification - Anime Outline PostAA Fallback
 				m_PostToFramePass->Execute(m_pipelineResources.m_pTexDisplayTargetDst, pRenderView->GetRenderOutput()->GetColorTarget());
+			}
 
 			// CRenderOutput->m_pColorTarget
 			GetStage<CSceneForwardStage>()->ExecuteAfterPostProcessLDR();

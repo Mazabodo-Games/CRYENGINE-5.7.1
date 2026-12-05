@@ -1,0 +1,31 @@
+#ifndef PROBE_GI_FIELD_DATA_CFI
+#define PROBE_GI_FIELD_DATA_CFI
+
+// Code Modification - Probe GI: Use one resource layout for both diffuse gather and reflected hit shading.
+// Keep these literals visible when the effect compiler extracts individual shader functions.
+#define PG_PI (3.14159265358979323846f)
+#define PG_INVALID (0xffffffffu)
+#define PG_ALLOCATED (1u)
+#define PG_GEOMETRY_DIRTY (8u)
+// Code Modification - Probe Surface Placement
+#define PG_RELOCATED (32u)
+#define PG_RAY_VALID (1u)
+#define PG_RAY_HIT (2u)
+#define PG_RAY_BACKFACE (4u)
+#define PG_RAY_NEAR_SURFACE (8u)
+
+struct PGProbe
+{
+    float3 position; uint generation;
+    int3 worldCell; uint clipmap;
+    uint epoch; uint flags; float cellSize; uint reserved;
+};
+
+struct PGClipmap
+{
+    int3 minCell; uint resolution;
+    float cellSize; uint indirectionOffset; uint scrollMargin; uint pad1; // Code Modification - Probe Clipmap Anchoring
+};
+
+// End of Code Modification - Probe GI
+#endif

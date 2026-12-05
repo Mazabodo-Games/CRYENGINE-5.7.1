@@ -6,7 +6,7 @@
 
 // Code Modification - SVOGI Triangle Reflections Scene: Included before the pack pragma below, so the class has the
 // same member alignment here as in its own translation unit.
-#include "SvoBvhScene.h"
+#include "../RayTracing/BvhScene.h"
 // End of Code Modification - SVOGI Triangle Reflections Scene
 #pragma pack(push,4)
 
@@ -137,9 +137,9 @@ class CSvoEnv : public Cry3DEngineBase
 public:
 
 	CSvoEnv(const AABB& worldBox);
-	// Code Modification - SVOGI Triangle Reflections Scene: The reflected triangle set of integration mode 3.
-	CSvoBvhScene m_bvhScene;
-	// End of Code Modification - SVOGI Triangle Reflections Scene
+	// Code Modification - RT Scene Ownership: The triangle scene moved to CSvoManager (GetRTScene) so a voxel tree rebuild
+	// no longer destroys it.
+	// End of Code Modification - RT Scene Ownership
 	~CSvoEnv();
 	bool GetSvoStaticTextures(I3DEngine::SSvoStaticTexInfo& svoInfo, PodArray<I3DEngine::SLightTI>* pLightsTI_S, PodArray<I3DEngine::SLightTI>* pLightsTI_D);
 	void GetSvoBricksForUpdate(PodArray<I3DEngine::SSvoNodeInfo>& arrNodeInfo, float nodeSize, PodArray<SVF_P3F_C4B_T2F>* pVertsOut);
@@ -158,11 +158,17 @@ public:
 	void DetectMovement_StaticGeom();
 	void DetectMovement_StatLights();
 	void CollectLights();
+	void CollectProbeGILights(bool requested);
+	static bool IsProbeGIRequested(); // Code Modification - Probe GI
+	static bool IsRayTracedAORequested(); // Code Modification - RTAO: r_ssdoMethod 4 needs the triangle scene on its own
+	static bool IsRayTracedSunShadowRequested(); // Code Modification - RT Sun Shadows: r_ShadowsSunMode 2 needs the triangle scene on its own
+	bool m_probeOnlyMode = false;
 	void CollectAnalyticalOccluders();
 	void AddAnalyticalOccluder(IRenderNode* pRN, Vec3 camPos);
 	void GetGlobalEnvProbeProperties(_smart_ptr<ITexture>& specEnvCM, float& mult);
 
 	PodArray<I3DEngine::SLightTI>            m_lightsTI_S, m_lightsTI_D;
+	_smart_ptr<I3DEngine::SProbeGILights> m_probeGILights;
 	PodArray<I3DEngine::SAnalyticalOccluder> m_analyticalOccluders[2];
 	Vec4                      m_vSvoOriginAndSize;
 	AABB                      m_aabbLightsTI_D;

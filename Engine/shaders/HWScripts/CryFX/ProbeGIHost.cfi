@@ -1,0 +1,378 @@
+// Prepared inputs use absolute world positions and signed world normals.
+struct ProbeGIInputTargets
+{
+    float4 position : SV_Target0;
+    float4 normal : SV_Target1;
+    float4 albedo : SV_Target2;
+};
+
+// Code Modification - Probe GI Contact Occlusion: Use short screen-space horizons to recover detail below the probe spacing.
+float4 ProbeGIContactParams; // strength, radius in source pixels, maximum reach in meters, translucent gather (1 = on)
+
+float ProbeGIContactArc(float horizonCos, float normalCos, float normalSin)
+{
+    const float sinSquared = saturate(1.0f - horizonCos * horizonCos);
+    const float angularTerm = acos(horizonCos) - horizonCos * sqrt(sinSquared);
+    return 0.5f * (normalCos * sinSquared + normalSin * angularTerm);
+}
+
+float ProbeGIContactVisibility(vtxOutWPOS IN, float3 position, float3 normal)
+{
+    const float2 texel = rcp(max(SVO_DepthTargetRes.xy, 1.0f));
+    const float3 rayDx = ddx(IN.CamVec.xyz);
+    const float3 rayDy = ddy(IN.CamVec.xyz);
+    const float2 uvDx = ddx(IN.baseTC.xy);
+    const float2 uvDy = ddy(IN.baseTC.xy);
+    const float determinant = uvDx.x * uvDy.y - uvDx.y * uvDy.x;
+    if (abs(determinant) < 1.0e-12f)
+        return 1.0f;
+
+    const float3 view = -normalize(IN.CamVec.xyz);
+    const float radius = ProbeGIContactParams.y;
+    const float reach = ProbeGIContactParams.z;
+    float visible = 0.0f;
+    float unoccluded = 0.0f;
+    [unroll]
+    for (int axis = 0; axis < 2; ++axis)
+    {
+        const float2 screenAxis = axis == 0 ? float2(texel.x, 0) : float2(0, texel.y);
+        const float2 pixelDelta = float2(screenAxis.x * uvDy.y - screenAxis.y * uvDy.x,
+            uvDx.x * screenAxis.y - uvDx.y * screenAxis.x) / determinant;
+        const float3 rayDelta = rayDx * pixelDelta.x + rayDy * pixelDelta.y;
+        const float3 tangent = normalize(rayDelta - view * dot(rayDelta, view));
+        const float2 projectedNormal = float2(max(dot(normal, view), 0.0f), dot(normal, tangent));
+        const float projection = length(projectedNormal);
+        if (projection < 1.0e-4f) continue;
+        const float2 unitNormal = projectedNormal / projection;
+        const float normalAngle = atan2(unitNormal.y, unitNormal.x);
+        unoccluded += projection * (unitNormal.x + normalAngle * unitNormal.y);
+
+        [unroll]
+        for (int sideIndex = 0; sideIndex < 2; ++sideIndex)
+        {
+            const float side = sideIndex == 0 ? 1.0f : -1.0f;
+            const float normalSin = side * unitNormal.y;
+            const float unoccludedHorizon = -normalSin;
+            float horizonCos = unoccludedHorizon;
+            [unroll]
+            for (int stepIndex = 0; stepIndex < 2; ++stepIndex)
+            {
+                const float stepPixels = side * radius * (stepIndex == 0 ? 0.18f : 0.78f);
+                const float2 sampleUv = IN.baseTC.xy + screenAxis * stepPixels;
+                if (any(sampleUv <= 0.0f) || any(sampleUv >= 1.0f)) continue;
+                const float sampleDepth = SampleLinearDepth(sceneDepth, sampleUv);
+                if (sampleDepth >= 0.999999f) continue;
+                const float3 sampleRay = IN.CamVec.xyz + rayDelta * stepPixels;
+                const float3 displacement = GetWorldPos(sampleDepth, sampleRay) - position;
+                const float distance = length(displacement);
+                if (distance <= 0.008f || distance >= reach || dot(normal, displacement) <= 0.008f) continue;
+                const float falloff = 1.0f - smoothstep(0.25f * reach, reach, distance);
+                const float candidate = lerp(unoccludedHorizon, dot(view, displacement) / distance, falloff);
+                horizonCos = max(horizonCos, candidate);
+            }
+            visible += projection * ProbeGIContactArc(clamp(horizonCos, -1.0f, 1.0f), unitNormal.x, normalSin);
+        }
+    }
+    const float visibility = unoccluded > 1.0e-4f ? saturate(visible / unoccluded) : 1.0f;
+    return lerp(1.0f, visibility, ProbeGIContactParams.x);
+}
+// End of Code Modification - Probe GI Contact Occlusion
+
+ProbeGIInputTargets ProbeGIPreparePS(vtxOutWPOS IN)
+{
+    ProbeGIInputTargets OUT;
+    float depth = SampleLinearDepth(sceneDepth, IN.baseTC.xy);
+    float transmittance;
+    float3 normal = GetWorldSpaceNormals(IN.baseTC.xy, transmittance, normalize(IN.CamVec.xyz));
+    const float3 position = GetWorldPos(depth, IN.CamVec.xyz);
+    const float3 validNormal = dot(normal, normal) > 1.0e-6f ? normalize(normal) : float3(0, 0, 1);
+    float contactVisibility = 1.0f;
+    [branch]
+    if (ProbeGIContactParams.x > 0.0f)
+        contactVisibility = ProbeGIContactVisibility(IN, position, validNormal);
+    // Code Modification - Probe GI Translucent Gather: Inside a canopy the neighbouring leaves read as a closed horizon, which
+    // turned foliage and skin black. Light also reaches these surfaces through them, so their contact term fades with transmittance.
+    [branch]
+    if (ProbeGIContactParams.w > 0.0f)
+        contactVisibility = lerp(contactVisibility, 1.0f, saturate(DecodeGBufferTransmittanceLum(tex2DlodPC(sceneGBuffer0, IN.baseTC.xy)) * 4.0f));
+    // End of Code Modification - Probe GI Translucent Gather
+    // Pack visibility with position validity so the contact pass runs at gather resolution.
+    OUT.position = float4(position, depth < 0.999999f ? 1.0f + contactVisibility : 0.0f);
+    OUT.normal = float4(validNormal, 1.0f);
+    OUT.albedo = float4(DecodeGBufferAlbedoAndScattering(tex2DlodPC(sceneGBuffer1, IN.baseTC.xy)).rgb, 1.0f);
+    return OUT;
+}
+
+// Code Modification - Probe GI Upsampling: Preserve material boundaries when searching farther for a valid gather pixel.
+void ProbeGIAccumulateGather(int2 tap, float weight, float3 position, float3 normal, float tolerance,
+    inout float3 radiance, inout float radianceWeight, inout float support, inout float contact)
+{
+    const float4 tapPosition = sceneAldMin.Load(int3(tap, 0));
+    const float3 tapNormal = sceneAldMax.Load(int3(tap, 0)).xyz;
+    if (tapPosition.w <= 0 || dot(tapNormal, tapNormal) < 1.0e-6f) return;
+    const float depthError = abs(dot(tapPosition.xyz - position, normal)) / tolerance;
+    const float alignment = saturate(dot(normalize(tapNormal), normal));
+    const float geometricWeight = weight * pow(alignment, 16.0f) * exp2(-depthError * 4.0f);
+    const float4 lighting = sceneRgb.Load(int3(tap, 0));
+    const float validWeight = geometricWeight * saturate(lighting.a);
+    radiance += max(lighting.rgb, 0) * validWeight;
+    radianceWeight += validWeight;
+    support += geometricWeight;
+    contact += saturate(tapPosition.w - 1.0f) * validWeight;
+}
+// End of Code Modification - Probe GI Upsampling
+
+// Code Modification - Probe GI Translucent Gather: Foliage and skin (the transmittance lighting model) change normal and depth from
+// pixel to pixel, so the strict weights above rejected nearly every coarse gather tap and these pixels kept only the environment
+// probe. For them the weights are looser, and taps facing away are kept apart as the light arriving from behind, which the
+// environment probe path also adds for this lighting model (the probe seen along the negated normal, scaled by transmittance).
+float4 ProbeGIComposeParams; // x: 1 = translucent gather for transmittance pixels, 0 = original upsample only; y: 1 = edge upsample (Code Modification - Probe GI Edge Upsample)
+
+void ProbeGIAccumulateTranslucentGather(int2 tap, float weight, float3 position, float3 normal, float tolerance,
+    inout float3 frontRadiance, inout float frontWeight, inout float3 backRadiance, inout float backWeight,
+    inout float support, inout float contact)
+{
+    const float4 tapPosition = sceneAldMin.Load(int3(tap, 0));
+    const float3 tapNormal = sceneAldMax.Load(int3(tap, 0)).xyz;
+    if (tapPosition.w <= 0 || dot(tapNormal, tapNormal) < 1.0e-6f) return;
+    // Three times the depth tolerance and a fourth power instead of the sixteenth: leaves of one plant still agree, a wall behind them does not.
+    const float depthError = abs(dot(tapPosition.xyz - position, normal)) / (3.0f * tolerance);
+    const float alignment = dot(normalize(tapNormal), normal);
+    const float geometricWeight = weight * pow(abs(alignment), 4.0f) * exp2(-depthError * 4.0f);
+    const float4 lighting = sceneRgb.Load(int3(tap, 0));
+    const float validWeight = geometricWeight * saturate(lighting.a);
+    if (alignment >= 0.0f)
+    {
+        frontRadiance += max(lighting.rgb, 0) * validWeight;
+        frontWeight += validWeight;
+    }
+    else
+    {
+        backRadiance += max(lighting.rgb, 0) * validWeight;
+        backWeight += validWeight;
+    }
+    support += geometricWeight;
+    contact += saturate(tapPosition.w - 1.0f) * validWeight;
+}
+// End of Code Modification - Probe GI Translucent Gather
+
+pixout ProbeGIComposePS(vtxOutWPOS IN)
+{
+    pixout OUT;
+    OUT.Color = 0;
+    float depth = SampleLinearDepth(sceneDepth, IN.baseTC.xy);
+    if (depth >= 0.999999f) return OUT;
+    float transmittance;
+    float3 position = GetWorldPos(depth, IN.CamVec.xyz);
+    float3 normal = normalize(GetWorldSpaceNormals(IN.baseTC.xy, transmittance, normalize(IN.CamVec.xyz)));
+    uint width, height;
+    sceneRgb.GetDimensions(width, height);
+    float2 pixel = IN.baseTC.xy * float2(width, height) - 0.5f;
+    int2 basePixel = (int2)floor(pixel);
+    float2 fraction = frac(pixel);
+    float tolerance = max(0.02f, length(position - PS_WorldViewPos.xyz) / max(float(height), 1.0f) * 2.0f);
+    float3 total = 0;
+    float weightSum = 0;
+    float support = 0;
+    float contactSum = 0;
+    // Code Modification - Probe GI Translucent Gather: Only transmittance pixels take this path, and only with the switch on.
+    const float translucency = ProbeGIComposeParams.x > 0.0f ? DecodeGBufferTransmittanceLum(tex2DlodPC(sceneGBuffer0, IN.baseTC.xy)) : 0.0f;
+    [branch]
+    if (translucency > 0.0f)
+    {
+        float3 frontTotal = 0, backTotal = 0;
+        float frontWeight = 0, backWeight = 0;
+        // A 3x3 footprint from the start: single leaves are often smaller than one gather pixel.
+        const int2 center = int2(floor(pixel + 0.5f));
+        [unroll] for (int y = -1; y <= 1; ++y)
+        [unroll] for (int x = -1; x <= 1; ++x)
+        {
+            const int2 tap = clamp(center + int2(x, y), int2(0, 0), int2(width, height) - 1);
+            const float tapWeight = (x == 0 && y == 0) ? 0.36f : ((x == 0 || y == 0) ? 0.12f : 0.04f);
+            ProbeGIAccumulateTranslucentGather(tap, tapWeight, position, normal, tolerance, frontTotal, frontWeight, backTotal, backWeight, support, contactSum);
+        }
+        weightSum = frontWeight + backWeight;
+        if (weightSum > 1.0e-6f)
+        {
+            // A side without taps borrows the other one, as the environment probe would return light for both directions.
+            const float3 front = frontWeight > 1.0e-6f ? frontTotal / frontWeight : backTotal / backWeight;
+            const float3 back = backWeight > 1.0e-6f ? backTotal / backWeight : front;
+            total = (front + back * translucency) * weightSum; // divided by weightSum below, like the original sum
+        }
+    }
+    else
+    {
+    // End of Code Modification - Probe GI Translucent Gather
+    // Code Modification - Probe GI Upsampling: A coarse gather can miss thin regions next to geometry edges.
+    [unroll] for (uint y = 0; y < 2; ++y)
+    [unroll] for (uint x = 0; x < 2; ++x)
+    {
+        int2 tap = clamp(basePixel + int2(x, y), int2(0, 0), int2(width, height) - 1);
+        const float weight = (x ? fraction.x : 1 - fraction.x) * (y ? fraction.y : 1 - fraction.y);
+        ProbeGIAccumulateGather(tap, weight, position, normal, tolerance, total, weightSum, support, contactSum);
+    }
+    [branch]
+    if (weightSum < 0.08f)
+    {
+        const int2 center = int2(floor(pixel + 0.5f));
+        [unroll] for (int y = -1; y <= 1; ++y)
+        [unroll] for (int x = -1; x <= 1; ++x)
+        {
+            const int2 tap = clamp(center + int2(x, y), int2(0, 0), int2(width, height) - 1);
+            ProbeGIAccumulateGather(tap, 0.12f, position, normal, tolerance, total, weightSum, support, contactSum);
+        }
+    }
+    // Code Modification - Probe GI Edge Upsample: Thin faces at concave edges (baseboard tops, stair nosings and undersides,
+    // door frames) are often narrower than one gather pixel, so no coarse tap lies on their plane and the 3x3 search above
+    // still leaves them without radiance; they then showed as dark, tile-stepped lines that disappear with a full resolution
+    // gather. These pixels search a 5x5 footprint and accept taps on nearby parallel planes (same facing within ~40 degrees,
+    // plane offset up to several pixel footprints), which carry the lighting of the adjacent surface with the same facing.
+    // Only pixels still unsupported take the branch.
+    [branch]
+    if (ProbeGIComposeParams.y > 0.0f && weightSum < 0.08f)
+    {
+        const int2 center = int2(floor(pixel + 0.5f));
+        const float relaxedTolerance = tolerance * 8.0f;
+        // Code Modification - Probe GI Distant Edge Fill: Seen from a distance, mouldings, baseboards and frame lips become one or
+        // two pixels wide with normals that no gather pixel within 5x5 shares, so they kept no radiance and showed as dotted dark
+        // lines. A second pass, run only when the first found nothing, accepts any tap that does not face away (cosine above 0.2).
+        [loop] for (uint edgePass = 0u; edgePass < 2u && weightSum < 1.0e-3f; ++edgePass)
+        {
+        const float minimumAlignment = edgePass == 0u ? 0.75f : 0.2f;
+        // End of Code Modification - Probe GI Distant Edge Fill
+        [loop] for (int y = -2; y <= 2; ++y)
+        [loop] for (int x = -2; x <= 2; ++x)
+        {
+            const int2 tap = clamp(center + int2(x, y), int2(0, 0), int2(width, height) - 1);
+            const float4 tapPosition = sceneAldMin.Load(int3(tap, 0));
+            const float3 tapNormal = sceneAldMax.Load(int3(tap, 0)).xyz;
+            if (tapPosition.w <= 0 || dot(tapNormal, tapNormal) < 1.0e-6f) continue;
+            const float alignment = saturate(dot(normalize(tapNormal), normal));
+            if (alignment < minimumAlignment) continue; // Code Modification - Probe GI Distant Edge Fill
+            const float depthError = abs(dot(tapPosition.xyz - position, normal)) / relaxedTolerance;
+            const float distanceWeight = 1.0f / (1.0f + float(x * x + y * y));
+            const float geometricWeight = 0.05f * distanceWeight * alignment * alignment * exp2(-depthError * 2.0f);
+            const float4 lighting = sceneRgb.Load(int3(tap, 0));
+            const float validWeight = geometricWeight * saturate(lighting.a);
+            total += max(lighting.rgb, 0) * validWeight;
+            weightSum += validWeight;
+            support += geometricWeight;
+            contactSum += saturate(tapPosition.w - 1.0f) * validWeight;
+        }
+        } // Code Modification - Probe GI Distant Edge Fill: end of the pass loop
+    }
+    // End of Code Modification - Probe GI Edge Upsample
+    } // Code Modification - Probe GI Translucent Gather: end of the original upsample branch
+    if (weightSum > 1.0e-6f)
+    {
+        // Code Modification - Probe Coverage Precision: Keep the environment blend smooth when contact is fully visible.
+        const float coverage = saturate(weightSum / max(support, 0.01f));
+        const float contactBits = round(saturate(contactSum / weightSum) * 31.0f);
+        // The native AO path leaves contact at one. Store coverage directly in a disjoint half-float range.
+        float encodedWeights = -0.25f - coverage * 0.5f;
+        if (contactBits < 31.0f)
+        {
+            // Preserve both quantized weights where the gather supplies contact occlusion.
+            const float coverageBits = round(coverage * 31.0f);
+            encodedWeights = -1.0f - (32.0f * coverageBits + contactBits) / 1024.0f;
+        }
+        OUT.Color = float4(max(total / weightSum, 0), encodedWeights);
+        // End of Code Modification - Probe Coverage Precision
+    }
+    // End of Code Modification - Probe GI Upsampling
+    return OUT;
+}
+
+// Code Modification - Probe GI Temporal Resolve: Accumulate only irradiance that reprojects onto the same receiver.
+float4 ProbeGIPreviousProjection[3];
+float4 ProbeGIHistoryParams; // width, height, reuse weight, reserved
+
+struct ProbeGIHistoryTargets
+{
+    float4 light : SV_Target0;
+    float4 guide : SV_Target1;
+};
+
+ProbeGIHistoryTargets ProbeGITemporalPS(vtxOutWPOS IN)
+{
+    ProbeGIHistoryTargets OUT;
+    const int2 size = int2(ProbeGIHistoryParams.xy);
+    const int2 pixel = clamp(int2(IN.baseTC.xy * size), 0, size - 1);
+    const float4 pos = sceneAldMin.Load(int3(pixel, 0));
+    const float3 n = sceneAldMax.Load(int3(pixel, 0)).xyz;
+    const float4 current = sceneRgb.Load(int3(pixel, 0));
+    OUT.light = current;
+    OUT.guide = 0;
+    if (pos.w <= 0 || current.a <= 0) return OUT;
+
+    // Ten bits per octahedral coordinate fit exactly in a float next to the world position.
+    float3 oct = n / max(dot(abs(n), 1.0f.xxx), 1.0e-5f);
+    if (oct.z < 0) oct.xy = (1 - abs(oct.yx)) * (step(0, oct.xy) * 2 - 1);
+    const uint2 bits = (uint2)round(saturate(oct.xy * 0.5f + 0.5f) * 1023);
+    OUT.guide = float4(pos.xyz, 1.0f + float(bits.x | (bits.y << 10)));
+    if (ProbeGIHistoryParams.z <= 0) return OUT;
+    const float4 receiverPosition = float4(pos.xyz, 1);
+    const float clipW = dot(receiverPosition, ProbeGIPreviousProjection[2]);
+    if (clipW <= 0.001f) return OUT;
+    const float2 uv = float2(dot(receiverPosition, ProbeGIPreviousProjection[0]), dot(receiverPosition, ProbeGIPreviousProjection[1]))
+        / clipW * float2(0.5f, -0.5f) + 0.5f;
+    if (any(uv < 0) || any(uv >= 1)) return OUT;
+    const float2 coord = uv * size - 0.5f;
+    const int2 base = int2(floor(coord));
+    const float2 fracCoord = frac(coord);
+    const float footprint = max(0.015f, clipW * 3.0f / size.y);
+    float3 sum = 0;
+    float total = 0;
+    [unroll] for (int y = 0; y < 2; ++y)
+    [unroll] for (int x = 0; x < 2; ++x)
+    {
+        const int2 tap = clamp(base + int2(x,y), 0, size - 1);
+        const float4 guide = sceneAldMinPrev.Load(int3(tap,0));
+        const float3 delta = guide.xyz - pos.xyz;
+        if (guide.w < 1 || dot(delta,delta) > footprint * footprint ||
+            abs(dot(delta,n)) > min(0.05f, footprint * 0.3f)) continue;
+        const uint packed = (uint)(guide.w - 1);
+        const float2 xy = float2(packed & 1023u, packed >> 10u) * (2.0f/1023.0f) - 1;
+        float3 prevNormal = float3(xy, 1.0f - abs(xy.x) - abs(xy.y));
+        prevNormal.xy -= (step(0, xy) * 2 - 1) * saturate(-prevNormal.z);
+        if (dot(normalize(prevNormal), n) < 0.95f) continue;
+        const float4 light = sceneRgbMinPrev.Load(int3(tap,0));
+        const float w = (x ? fracCoord.x : 1-fracCoord.x) * (y ? fracCoord.y : 1-fracCoord.y)
+            * saturate(light.a / max(current.a, 1.0e-4f));
+        sum += light.rgb * w;
+        total += w;
+    }
+    OUT.light.rgb = lerp(current.rgb, sum / max(total, 1.0e-5f), saturate(total) * ProbeGIHistoryParams.z);
+    return OUT;
+}
+
+technique ProbeGITemporal
+{
+    pass p0
+    {
+        VertexShader = RenderLightingCommonVS();
+        PixelShader = ProbeGITemporalPS();
+        CullMode = None;
+    }
+}
+// End of Code Modification - Probe GI Temporal Resolve
+
+technique ProbeGIPrepare
+{
+    pass p0
+    {
+        VertexShader = RenderLightingCommonVS();
+        PixelShader = ProbeGIPreparePS();
+        CullMode = None;
+    }
+}
+
+technique ProbeGICompose
+{
+    pass p0
+    {
+        VertexShader = RenderLightingCommonVS();
+        PixelShader = ProbeGIComposePS();
+        CullMode = None;
+    }
+}

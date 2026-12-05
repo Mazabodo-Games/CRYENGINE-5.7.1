@@ -911,6 +911,18 @@ add_sources("NoUberFile"
 		"ResourceCompilerHelpers.cpp"
 )
 
+add_sources("NoUberFile"
+    PROJECTS CryRenderD3D11 CryRenderD3D12
+    SOURCE_GROUP "Probe GI"
+        "ProbeGIHostModule.cpp"
+        "ProbeGIHost.h"
+        "ProbeGIHost.inl"
+        "ProbeGI/ProbeGI.h"
+        "ProbeGI/ProbeGIMath.h"
+        "ProbeGI/ProbeGILighting.h"
+        "ProbeGI/DX11/ProbeGIDX11.h"
+)
+
 end_sources()
 #END-FILE-LIST
 
