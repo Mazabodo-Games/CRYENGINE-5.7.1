@@ -1330,7 +1330,14 @@ void CD3D9Renderer::ResolveSubsampledOutput(std::shared_ptr<CGraphicsPipeline> p
 	CRY_ASSERT(pOutput->GetColorTarget() != pDC->GetCurrentBackBuffer());
 
 	// TODO: add HDR meta-data coding to upscaling
-	pActiveGraphicsPipeline->m_UpscalePass->Execute(pOutput->GetColorTarget(), pDC->GetCurrentBackBuffer());
+	// Code Modification - Internal Render Scale: Filter larger render targets down to the original swap chain.
+	CTexture* pSource = pOutput->GetColorTarget();
+	CTexture* pBackBuffer = pDC->GetCurrentBackBuffer();
+	if (pSource->GetWidth() > pBackBuffer->GetWidth() || pSource->GetHeight() > pBackBuffer->GetHeight())
+		pActiveGraphicsPipeline->m_ResolvePass->Execute(pSource, pBackBuffer);
+	else
+		pActiveGraphicsPipeline->m_UpscalePass->Execute(pSource, pBackBuffer);
+	// End of Code Modification - Internal Render Scale
 }
 
 void CD3D9Renderer::ResolveHighDynamicRangeDisplay(std::shared_ptr<CGraphicsPipeline> pActiveGraphicsPipeline)

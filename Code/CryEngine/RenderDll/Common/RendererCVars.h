@@ -24,24 +24,35 @@ public:
 		return std::min(CV_r_CustomResMaxSize, maxTextureSize ? maxTextureSize : INT_MAX);
 	}
 
+	// Code Modification - Internal Render Scale: Keep the legacy range unless extended scaling is explicitly selected.
+	static int ClampCustomResAxis(int requested, int displaySize, int maxTextureSize)
+	{
+		const int limit = GetMaxCustomResSize(maxTextureSize);
+		if (displaySize <= 0)
+			return std::min(requested, limit);
+
+		const int minSize = CV_r_CustomResExtendedRange ? (displaySize + 4) / 5 : (displaySize + 1) / 2;
+		const int maxSize = CV_r_CustomResExtendedRange ? displaySize * 2 : displaySize;
+		return std::min(std::max(requested, minSize), std::min(maxSize, limit));
+	}
+	// End of Code Modification - Internal Render Scale
+
 	static int GetCustomResWidth(bool custom = false, int maxTextureSize = 0, int textureWidth = 0)
 	{
 		if (!CV_r_CustomResWidth || !custom) return textureWidth;
 
-		const int customWidth = std::min(GetMaxCustomResSize(CV_r_CustomResWidth), maxTextureSize ? maxTextureSize : INT_MAX);
-		const int clampedWidth = std::max(std::min(customWidth, textureWidth ? textureWidth : INT_MAX), textureWidth ? (textureWidth + 1) >> 1 : 0);
-
-		return clampedWidth; // If multiple of 8: std::min(Align(clampedWidth, 8), customWidth);
+		// Code Modification - Internal Render Scale: Use the same limits for both axes.
+		return ClampCustomResAxis(CV_r_CustomResWidth, textureWidth, maxTextureSize);
+		// End of Code Modification - Internal Render Scale
 	}
 
 	static int GetCustomResHeight(bool custom = false, int maxTextureSize = 0, int textureHeight = 0)
 	{
 		if (!CV_r_CustomResHeight || !custom) return textureHeight;
 
-		const int customHeight = std::min(GetMaxCustomResSize(CV_r_CustomResHeight), maxTextureSize ? maxTextureSize : INT_MAX);
-		const int clampedHeight = std::max(std::min(customHeight, textureHeight ? textureHeight : INT_MAX), textureHeight ? (textureHeight + 1) >> 1 : 0);
-
-		return clampedHeight; // If multiple of 8: std::min(Align(clampedHeight, 8), customHeight);
+		// Code Modification - Internal Render Scale: Use the same limits for both axes.
+		return ClampCustomResAxis(CV_r_CustomResHeight, textureHeight, maxTextureSize);
+		// End of Code Modification - Internal Render Scale
 	}
 
 	static bool IsRainEnabled() { return CV_r_rain > 0; }
@@ -685,6 +696,8 @@ public:
 	// End of Code Modification - GTDO
 
 	static int   CV_r_CustomResMaxSize;
+	// Code Modification - Internal Render Scale: Expose the optional extended range to native plugins.
+	static int   CV_r_CustomResExtendedRange;
 	static int   CV_r_CustomResWidth;
 	static int   CV_r_CustomResHeight;
 	static int   CV_r_CustomResPreview;
