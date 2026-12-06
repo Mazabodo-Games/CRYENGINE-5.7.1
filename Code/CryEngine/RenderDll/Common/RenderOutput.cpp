@@ -70,8 +70,8 @@ void CRenderOutput::InitializeDisplayContext()
 {
 	CRY_ASSERT(m_pDisplayContext);
 
-	const int outputWidth  = CRendererCVars::GetCustomResWidth (m_pDisplayContext->IsScalable(), 0, m_pDisplayContext->GetDisplayResolution()[0]);
-	const int outputHeight = CRendererCVars::GetCustomResHeight(m_pDisplayContext->IsScalable(), 0, m_pDisplayContext->GetDisplayResolution()[1]);
+	const int outputWidth  = CRendererCVars::GetCustomResWidth (m_pDisplayContext->IsScalable(), gcpRendD3D->GetMaxTextureSize(), m_pDisplayContext->GetDisplayResolution()[0]);
+	const int outputHeight = CRendererCVars::GetCustomResHeight(m_pDisplayContext->IsScalable(), gcpRendD3D->GetMaxTextureSize(), m_pDisplayContext->GetDisplayResolution()[1]);
 
 	InitializeOutputResolution(outputWidth, outputHeight);
 	SetViewport(SRenderViewport(0, 0, outputWidth, outputHeight));
@@ -87,8 +87,8 @@ void CRenderOutput::ReinspectDisplayContext()
 	m_clearColor = m_pDisplayContext->m_desc.clearColor;
 	m_clearDepth = m_pDisplayContext->m_desc.clearDepthStencil.r;
 
-	const int outputWidth  = CRendererCVars::GetCustomResWidth (m_pDisplayContext->IsScalable(), 0, m_pDisplayContext->GetDisplayResolution()[0]);
-	const int outputHeight = CRendererCVars::GetCustomResHeight(m_pDisplayContext->IsScalable(), 0, m_pDisplayContext->GetDisplayResolution()[1]);
+	const int outputWidth  = CRendererCVars::GetCustomResWidth (m_pDisplayContext->IsScalable(), gcpRendD3D->GetMaxTextureSize(), m_pDisplayContext->GetDisplayResolution()[0]);
+	const int outputHeight = CRendererCVars::GetCustomResHeight(m_pDisplayContext->IsScalable(), gcpRendD3D->GetMaxTextureSize(), m_pDisplayContext->GetDisplayResolution()[1]);
 
 	ChangeOutputResolution(outputWidth, outputHeight);
 	SetViewport(SRenderViewport(0, 0, outputWidth, outputHeight));
@@ -106,8 +106,8 @@ void CRenderOutput::BeginRendering(CRenderView* pRenderView, stl::optional<uint3
 
 	if (m_pDisplayContext)
 	{
-		CRY_ASSERT(m_OutputWidth  == CRendererCVars::GetCustomResWidth (m_pDisplayContext->IsScalable(), 0, m_pDisplayContext->GetDisplayResolution()[0]));
-		CRY_ASSERT(m_OutputHeight == CRendererCVars::GetCustomResHeight(m_pDisplayContext->IsScalable(), 0, m_pDisplayContext->GetDisplayResolution()[1]));
+		CRY_ASSERT(m_OutputWidth  == CRendererCVars::GetCustomResWidth (m_pDisplayContext->IsScalable(), gcpRendD3D->GetMaxTextureSize(), m_pDisplayContext->GetDisplayResolution()[0]));
+		CRY_ASSERT(m_OutputHeight == CRendererCVars::GetCustomResHeight(m_pDisplayContext->IsScalable(), gcpRendD3D->GetMaxTextureSize(), m_pDisplayContext->GetDisplayResolution()[1]));
 
 		if (pRenderView)
 		{
@@ -241,9 +241,11 @@ void CRenderOutput::InitializeOutputResolution(int outputWidth, int outputHeight
 		if (0 != displayResolution[0] &&
 			0 != displayResolution[1])
 		{
-			// Rule is: factor between [0.5,1.0] for output-to-display upscaling
-			CRY_ASSERT((outputWidth  >= ((displayResolution[0] + 1) >> 1)) && (outputWidth  <= displayResolution[0]));
-			CRY_ASSERT((outputHeight >= ((displayResolution[1] + 1) >> 1)) && (outputHeight <= displayResolution[1]));
+			// Code Modification - Internal Render Scale: Accept the same range as the display sizing path.
+			const int maxTextureSize = gcpRendD3D->GetMaxTextureSize();
+			CRY_ASSERT(outputWidth == CRendererCVars::GetCustomResWidth(m_pDisplayContext->IsScalable(), maxTextureSize, displayResolution[0]));
+			CRY_ASSERT(outputHeight == CRendererCVars::GetCustomResHeight(m_pDisplayContext->IsScalable(), maxTextureSize, displayResolution[1]));
+			// End of Code Modification - Internal Render Scale
 		}
 	}
 
