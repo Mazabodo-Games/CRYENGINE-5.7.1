@@ -1,6 +1,21 @@
 // Copyright 2004-2021 Crytek GmbH / Crytek Group. All rights reserved.
 
 #include "StdAfx.h"
+
+// Code Modification - Project Packager: An optional local public key enables encrypted game PAKs before the first mount.
+#if CRY_PLATFORM_WINDOWS && defined(INCLUDE_LIBTOMCRYPT)
+	#if __has_include("../../../Tools/PakEncrypt/key.h")
+		#include "../../../Tools/PakEncrypt/key.h"
+		#define CRY_HAS_PACKAGER_PUBLIC_KEY 1
+	#elif __has_include("../../../Tools/PakEncrypt/win_x64/key.h")
+		#include "../../../Tools/PakEncrypt/win_x64/key.h"
+		#define CRY_HAS_PACKAGER_PUBLIC_KEY 1
+	#elif __has_include("../../../Tools/PakEncrypt/win_x86/key.h")
+		#include "../../../Tools/PakEncrypt/win_x86/key.h"
+		#define CRY_HAS_PACKAGER_PUBLIC_KEY 1
+	#endif
+#endif
+// End of Code Modification - Project Packager
 #include "SystemInit.h"
 #if defined(MAP_LOADING_SLICING)
 	#include "SystemScheduler.h"
@@ -1830,6 +1845,12 @@ bool CSystem::InitFileSystem(const SSystemInitParams& startupParams)
 	}
 
 	m_env.pCryPak->ClosePack(szConfigPakPath);
+
+	// Code Modification - Project Packager: Provide a default key even for projects without a legacy game DLL.
+#if defined(CRY_HAS_PACKAGER_PUBLIC_KEY)
+	static_cast<CCryPak*>(m_env.pCryPak)->SetDecryptionKey(g_rsa_public_key_data, sizeof(g_rsa_public_key_data));
+#endif
+	// End of Code Modification - Project Packager
 
 	// Legacy support for setting decryption key from IGameStartup interface
 	// Should be removed when legacy game dll's are gone

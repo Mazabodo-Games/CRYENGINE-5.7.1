@@ -70,6 +70,14 @@ add_subdirectory("Code/Sandbox/Plugins/DependencyGraph")
 add_subdirectory("Code/Sandbox/Plugins/MaterialEditorPlugin")
 add_subdirectory("Code/Sandbox/Plugins/PrefabAssetType")
 add_subdirectory("Code/Sandbox/Plugins/CryTestRunnerPlugin")
+# Code Modification - Project Packager: Register the Windows packaging tools with Sandbox.
+if(WIN32
+	AND EXISTS "${CRYENGINE_DIR}/Code/SDKs/zlib-1.2.11/contrib/minizip/zip.c"
+	AND EXISTS "${CRYENGINE_DIR}/Code/SDKs/zlib-1.2.11/contrib/minizip/ioapi.c"
+	AND EXISTS "${CRYENGINE_DIR}/Code/SDKs/zlib-1.2.11/contrib/minizip/iowin32.c")
+	add_subdirectory("Code/Sandbox/Plugins/ProjectPackager")
+endif()
+# End of Code Modification - Project Packager
 # Code Modification - LOD Generator: Register static-mesh LOD authoring with Sandbox.
 if(WIN32
 	AND EXISTS "${CRYENGINE_DIR}/Code/SDKs/meshoptimizer/meshoptimizer.h"
