@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="5ba4f74f-b817-1c08-f48b-6c09ca791b64" source="layer_effect_anim_function.tif">
+ <Files>
+  <File path="layer_effect_anim_function.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">128</Detail>
+  <Detail name="height">128</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

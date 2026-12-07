@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="5bd6fe8c-b14d-84e4-25f9-c965caf3382c" source="environmentBRDF.tif">
+ <Files>
+  <File path="environmentBRDF.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">128</Detail>
+  <Detail name="height">128</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

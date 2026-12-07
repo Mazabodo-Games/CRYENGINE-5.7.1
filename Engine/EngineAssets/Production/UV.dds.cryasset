@@ -1,0 +1,14 @@
+<AssetMetadata version="0" type="Texture" guid="1e5692bb-3905-5fc0-e479-8b62f20abdf8" source="UV.tif">
+ <Files>
+  <File path="UV.dds"/>
+  <File path="UV.dds.1"/>
+  <File path="UV.dds.2"/>
+  <File path="UV.dds.3"/>
+  <File path="UV.dds.4"/>
+ </Files>
+ <Details>
+  <Detail name="width">256</Detail>
+  <Detail name="height">256</Detail>
+  <Detail name="mipCount">7</Detail>
+ </Details>
+</AssetMetadata>

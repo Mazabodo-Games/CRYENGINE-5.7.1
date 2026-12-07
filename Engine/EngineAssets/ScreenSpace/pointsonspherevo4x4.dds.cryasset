@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="f50ae771-0597-9bf2-7d73-3670fb4b1e10" source="PointsOnSphereVO4x4.tif">
+ <Files>
+  <File path="PointsOnSphereVO4x4.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">4</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

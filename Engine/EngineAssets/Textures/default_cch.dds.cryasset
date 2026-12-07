@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="9e67bc94-ee4a-6a14-813f-2a33c9ae1a62" source="default_cch.tif">
+ <Files>
+  <File path="default_cch.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">256</Detail>
+  <Detail name="height">16</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

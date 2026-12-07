@@ -1,0 +1,43 @@
+$accent_color: #00a1de;
+
+$background_outer: #3f3f3f;
+$background_inner: #474747;
+
+$control_background: #3c3c3c;
+$control_midground: $background_inner;
+$control_foreground: #ffffff;
+$control_border: 1px solid #808080;
+$control_border_highlight: 1px solid #00a1de;
+$control_background_disabled: #4c4c4c;
+$control_midground_disabled: $background_inner;
+$control_foreground_disabled: #787878;
+$control_highlight: #4b7384;
+$control_down: #1e6f8d;
+
+$text_highlight: $accent_color;
+
+$menu_highlight: $control_highlight;
+$menu_highlight_border: $control_border_highlight;
+$menu_background: $control_background;
+$menu_border: $control_border;
+
+$tab_color: $control_background;
+$tab_border: 1px solid #808080;
+$tab_selection_color: $background_inner;
+$tab_window_border: 1px solid #808080;
+$tab_window_top_border: 2px solid #808080;
+$tab_spacing: 3px;
+$blend_tab_selection_with_window: true;
+
+$group_box_border: $control_border;
+
+$draggable_color: $control_midground * 1.5;
+$draggable_disabled_color: $control_midground_disabled * 1.1;
+$draggable_hover_color: $control_foreground * 0.8;
+$draggable_pressed_color: $control_foreground;
+
+$match_scroll_corner_color: true;
+
+$ui_roundness: 0px; // Max 6px, min 0
+
+@import '../main.qscss';

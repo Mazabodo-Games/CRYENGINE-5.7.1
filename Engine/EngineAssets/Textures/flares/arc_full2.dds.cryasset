@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="8702de38-3a6f-51f4-d720-d77fcd567f43" source="arc_full2.tif">
+ <Files>
+  <File path="arc_full2.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">4</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

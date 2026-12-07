@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="986f82bf-56ec-a44c-ab50-bd11d8d1cb15" source="default-flares_tile_2x2.tif">
+ <Files>
+  <File path="default-flares_tile_2x2.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">4</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

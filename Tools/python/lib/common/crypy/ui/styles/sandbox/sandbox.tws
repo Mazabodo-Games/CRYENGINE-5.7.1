@@ -1,0 +1,19 @@
+{
+  "name": "Sandbox",
+  "stylesheet": "sandbox.qscss",
+  "icons_search_path": ":/icons",
+  "icons_tints":
+  {
+    "normal": "#a6a6a6",
+	"disabled": "#303030",
+	"active": "#d0d0d0",
+	"selected": "#61acec"
+  },
+  "alert_colors":
+  {
+    "neutral": "#a6a6a6",
+	"warning": "#d7a01c",
+	"error": "#ee3729",
+	"success": "#3db63d"
+  }
+}

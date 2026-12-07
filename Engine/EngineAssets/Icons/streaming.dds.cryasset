@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="bf37578a-d890-d585-0977-4a15689e3561" source="Streaming.tif">
+ <Files>
+  <File path="Streaming.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">32</Detail>
+  <Detail name="height">32</Detail>
+  <Detail name="mipCount">4</Detail>
+ </Details>
+</AssetMetadata>

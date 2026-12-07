@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="fa499558-f4c2-645f-4579-e614f212875d" source="cloak_palette.tif">
+ <Files>
+  <File path="cloak_palette.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">256</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

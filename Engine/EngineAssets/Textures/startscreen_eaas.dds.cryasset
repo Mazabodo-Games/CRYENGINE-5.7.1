@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="3b10b6f3-2933-f7e3-658d-bc8b07da3ec6" source="startscreen_eaas.tif">
+ <Files>
+  <File path="startscreen_eaas.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">2048</Detail>
+  <Detail name="height">1024</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

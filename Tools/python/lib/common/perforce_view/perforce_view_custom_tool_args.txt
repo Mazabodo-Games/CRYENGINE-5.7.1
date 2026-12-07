@@ -1,0 +1,29 @@
+// uppercase %: multiple items will be passed in a group
+// lowercase %: tool will be called for each single item
+%D Selected files or folders (depot syntax used for depot files)
+%d Selected files or folders (depot syntax used for depot files)
+%F Selected files (workspace syntax used for depot files)
+%f Selected files (workspace syntax used for depot files)
+%O Selected checked out files (when left pane has focus) All checked out files (when right pane has focus)
+%o Selected checked out files (when left pane has focus) All checked out files (when right pane has focus)
+%C Selected changelists
+%c Selected changelists
+%P Selected pending changelists
+%p Selected pending changelists
+%i Selected workspace
+%t Selected stream
+%b Selected branch
+%a Selected label
+%S Selected submitted changelists
+%J Selected jobs
+%j Selected jobs
+%u Selected user
+
+$c Current workspace
+$p Current port
+$r Current workspace root
+$u Current user
+$D Arguments from prompt dialog
+
+$% Literal "%' character
+$$ Literal '$* character

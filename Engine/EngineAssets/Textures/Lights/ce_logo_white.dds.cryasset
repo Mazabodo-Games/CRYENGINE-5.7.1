@@ -1,0 +1,15 @@
+<AssetMetadata version="0" type="Texture" guid="9e2c2597-3880-8839-e8ff-d72b83b2149f" source="ce_logo_white.tif">
+ <Files>
+  <File path="ce_logo_white.dds"/>
+  <File path="ce_logo_white.dds.1"/>
+  <File path="ce_logo_white.dds.2"/>
+  <File path="ce_logo_white.dds.3"/>
+  <File path="ce_logo_white.dds.4"/>
+  <File path="ce_logo_white.dds.5"/>
+ </Files>
+ <Details>
+  <Detail name="width">512</Detail>
+  <Detail name="height">512</Detail>
+  <Detail name="mipCount">8</Detail>
+ </Details>
+</AssetMetadata>

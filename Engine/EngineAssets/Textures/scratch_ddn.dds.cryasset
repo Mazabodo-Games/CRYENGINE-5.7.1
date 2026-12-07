@@ -1,0 +1,15 @@
+<AssetMetadata version="0" type="Texture" guid="31813303-3abe-69fa-5a21-22496cfe115c" source="scratch_ddn.tif">
+ <Files>
+  <File path="scratch_ddn.dds"/>
+  <File path="scratch_ddn.dds.1"/>
+  <File path="scratch_ddn.dds.2"/>
+  <File path="scratch_ddn.dds.3"/>
+  <File path="scratch_ddn.dds.4"/>
+  <File path="scratch_ddn.dds.5"/>
+ </Files>
+ <Details>
+  <Detail name="width">512</Detail>
+  <Detail name="height">512</Detail>
+  <Detail name="mipCount">8</Detail>
+ </Details>
+</AssetMetadata>

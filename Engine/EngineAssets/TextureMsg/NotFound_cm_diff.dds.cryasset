@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="73d6e1b2-0257-8d18-2103-47332ad3903f" source="NotFound_cm.tif">
+ <Files>
+  <File path="NotFound_cm_diff.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">192</Detail>
+  <Detail name="height">32</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

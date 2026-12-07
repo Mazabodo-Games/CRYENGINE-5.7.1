@@ -1,0 +1,72 @@
+{
+    "floatingWindows": [
+        {}, 
+        {}, 
+        {}, 
+        {}
+    ], 
+    "mainWrapper": {
+        "geometry": {
+            "__type__": "QByteArray", 
+            "data": "AdnQywABAAAAAAAAAAAAAAAABDgAAAMeAAAAAAAAAAAAAAQ4AAADHgAAAAEAAA=="
+        }, 
+        "splitter": {
+            "items": [
+                {
+                    "items": [
+                        {
+                            "currentIndex": 0, 
+                            "objectNames": [
+                                "Tree View"
+                            ], 
+                            "type": "area"
+                        }, 
+                        {
+                            "currentIndex": 2, 
+                            "objectNames": [
+                                "Buffers", 
+                                "File List", 
+                                "Outline"
+                            ], 
+                            "type": "area"
+                        }
+                    ], 
+                    "state": {
+                        "__type__": "QByteArray", 
+                        "data": "AAAA/wAAAAAAAAACAAAC4gAAAUYAAAAABQEAAAAC"
+                    }, 
+                    "type": "splitter"
+                }, 
+                {
+                    "items": [
+                        {
+                            "currentIndex": 0, 
+                            "objectNames": [
+                                "Console Output"
+                            ], 
+                            "type": "area"
+                        }, 
+                        {
+                            "currentIndex": 0, 
+                            "objectNames": [
+                                "Editor"
+                            ], 
+                            "type": "area"
+                        }
+                    ], 
+                    "state": {
+                        "__type__": "QByteArray", 
+                        "data": "AAAA/wAAAAAAAAACAAABPwAAAdwAAAAABQEAAAAC"
+                    }, 
+                    "type": "splitter"
+                }
+            ], 
+            "state": {
+                "__type__": "QByteArray", 
+                "data": "AAAA/wAAAAAAAAACAAAA1gAAA10AAAAABQEAAAAB"
+            }, 
+            "type": "splitter"
+        }
+    }, 
+    "toolWindowManagerStateFormat": 2
+}

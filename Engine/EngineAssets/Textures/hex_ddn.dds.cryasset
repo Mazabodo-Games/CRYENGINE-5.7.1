@@ -1,0 +1,13 @@
+<AssetMetadata version="0" type="Texture" guid="7331b02c-8d06-2dc4-eeb7-08c04af2d7c7" source="hex_ddn.tif">
+ <Files>
+  <File path="hex_ddn.dds"/>
+  <File path="hex_ddn.dds.1"/>
+  <File path="hex_ddn.dds.2"/>
+  <File path="hex_ddn.dds.3"/>
+ </Files>
+ <Details>
+  <Detail name="width">128</Detail>
+  <Detail name="height">128</Detail>
+  <Detail name="mipCount">6</Detail>
+ </Details>
+</AssetMetadata>

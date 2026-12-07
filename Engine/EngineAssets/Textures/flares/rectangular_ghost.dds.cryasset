@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="42040a7d-5d34-be6a-0c8b-b92d286b4a08" source="rectangular_ghost.tif">
+ <Files>
+  <File path="rectangular_ghost.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">4</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

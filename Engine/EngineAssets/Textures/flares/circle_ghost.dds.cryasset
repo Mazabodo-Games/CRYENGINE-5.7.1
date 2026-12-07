@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="5f705b83-dc4e-d619-7da1-9bafdd1da906" source="circle_ghost.tif">
+ <Files>
+  <File path="circle_ghost.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">4</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

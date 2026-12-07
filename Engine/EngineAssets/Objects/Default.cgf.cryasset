@@ -1,0 +1,14 @@
+<AssetMetadata version="0" type="Mesh" guid="9436f61f-1874-e0e5-f01c-2ba6eb95fba8">
+ <Files>
+  <File path="Default.cgf"/>
+ </Files>
+ <Details>
+  <Detail name="materialCount">3</Detail>
+  <Detail name="triangleCount">120</Detail>
+  <Detail name="vertexCount">73</Detail>
+  <Detail name="16BitPrecision">false</Detail>
+ </Details>
+ <Dependencies>
+  <Path usageCount="1">./helper.mtl</Path>
+ </Dependencies>
+</AssetMetadata>

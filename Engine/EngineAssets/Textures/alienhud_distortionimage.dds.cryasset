@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="b569833d-81ad-d7eb-a52c-e2dde1e455b7" source="alienhud_distortionimage.tif">
+ <Files>
+  <File path="alienhud_distortionimage.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">512</Detail>
+  <Detail name="height">512</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

@@ -1,0 +1,7 @@
+{
+    "script_path": "standalone.py", 
+    "python_path": "..\\..\\..\\python27", 
+    "output_name": "Console", 
+    "show_console": false, 
+    "output_directory": "..\\..\\..\\.."
+}

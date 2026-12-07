@@ -1,0 +1,9 @@
+{
+    "authors": [
+        "Hussein"
+    ], 
+    "class": "rename_tool.rename_tool.RenameTool", 
+    "menu": "__main__", 
+    "name": "Rename Tool", 
+    "tooltip": "Multi rename tool"
+}

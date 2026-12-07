@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="8d45021f-5ac6-d2ee-85d2-d42102a9ad5c" source="test_demo.tif">
+ <Files>
+  <File path="test_demo.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">96</Detail>
+  <Detail name="height">96</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

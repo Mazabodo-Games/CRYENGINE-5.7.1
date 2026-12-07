@@ -1,0 +1,15 @@
+<AssetMetadata version="0" type="Texture" guid="4b08061b-fc26-2416-8f42-375503793b9d" source="water_gloss.tif">
+ <Files>
+  <File path="water_gloss.dds"/>
+  <File path="water_gloss.dds.1"/>
+  <File path="water_gloss.dds.2"/>
+  <File path="water_gloss.dds.3"/>
+  <File path="water_gloss.dds.4"/>
+  <File path="water_gloss.dds.5"/>
+ </Files>
+ <Details>
+  <Detail name="width">512</Detail>
+  <Detail name="height">512</Detail>
+  <Detail name="mipCount">8</Detail>
+ </Details>
+</AssetMetadata>

@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="a28e1ddf-6479-9bb7-8dc6-3f19aba2b741" source="smudgy_ghost.tif">
+ <Files>
+  <File path="smudgy_ghost.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">4</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

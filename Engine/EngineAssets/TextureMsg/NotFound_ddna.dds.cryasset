@@ -1,0 +1,17 @@
+<AssetMetadata version="0" type="Texture" guid="6dee21f8-6371-010a-9e10-e9cf2e6c550a" source="NotFound_ddna.tif">
+ <Files>
+  <File path="NotFound_ddna.dds"/>
+  <File path="NotFound_ddna.dds.1"/>
+  <File path="NotFound_ddna.dds.2"/>
+  <File path="NotFound_ddna.dds.3"/>
+  <File path="NotFound_ddna.dds.a"/>
+  <File path="NotFound_ddna.dds.1a"/>
+  <File path="NotFound_ddna.dds.2a"/>
+  <File path="NotFound_ddna.dds.3a"/>
+ </Files>
+ <Details>
+  <Detail name="width">128</Detail>
+  <Detail name="height">128</Detail>
+  <Detail name="mipCount">6</Detail>
+ </Details>
+</AssetMetadata>

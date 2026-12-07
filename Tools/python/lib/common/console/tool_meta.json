@@ -1,0 +1,16 @@
+{
+    "authors": [
+        "Martin Palko", 
+        "Roman Zawada", 
+        "eric"
+    ], 
+    "class": "console.Console", 
+    "docs_url": "https://crywiki.intern.crytek.de/display/TA/Console", 
+    "icon": "resources\\console.svg", 
+    "name": "PythonConsole", 
+    "splash_screen": "resources\\console_splash.png", 
+    "tags": [
+        "code"
+    ], 
+    "version_major": 1
+}

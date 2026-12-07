@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="b47265a9-9fd0-c1dc-706d-bbf039fad1a1" source="luma_falloff.tif">
+ <Files>
+  <File path="luma_falloff.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">4</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="a82ca205-6eb4-c5be-ee8c-fef35e736add" source="orbs.tif">
+ <Files>
+  <File path="orbs.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">96</Detail>
+  <Detail name="height">96</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

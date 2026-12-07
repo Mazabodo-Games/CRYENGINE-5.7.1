@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="fe75f7de-d5c4-e346-3b6d-1ff796805e49" source="SonarVisionGradient.TIF">
+ <Files>
+  <File path="SonarVisionGradient.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">256</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

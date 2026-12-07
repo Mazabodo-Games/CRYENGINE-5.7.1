@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="fb15fab1-5c64-9580-63f6-6df8fc2f1bd3" source="bokeh_pentagon.TIF">
+ <Files>
+  <File path="bokeh_pentagon.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">64</Detail>
+  <Detail name="height">64</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

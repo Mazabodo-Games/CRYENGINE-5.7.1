@@ -1,0 +1,331 @@
+$background_color: rgb(35,35,35);
+$text_color: rgb(166,166,166);
+$icons_color: $text_color;
+
+$hover_color: rgb(200,200,200);
+$main_body_color: rgb(66,66,66);
+
+$selection_color: rgb(97,172,236);
+$red_color: rgb(193,70,70);
+$green_color: rgb(125,198,83);
+$yellow: rgb(233,233,117);
+$checkbox_size: 18px;
+
+
+QWidget {
+	color: $text_color;
+}
+
+QGroupBox
+{
+    border:2px solid rgb(50,50,50);
+    border-radius: 0px;
+
+    margin-top: 7px;
+    padding-top: 5px;
+
+    &::title
+    {
+        color: $text_color * 0.85;
+        left: 8px;
+        top: -8px;
+        padding-left: 3px;
+        padding-right: 3px;
+    }
+}
+
+QGroupBox::indicator {
+    background: rgb(50,50,50);
+    border-radius: 2px;
+    height: $checkbox_size;
+    width: $checkbox_size;
+    
+    &:checked {
+    image: url(icons:General/Tick_Tinted.ico);
+    }
+}
+
+QPushButton[flat="true"] {
+    background-color:transparent;
+}
+
+/* Apply Sandbox style from main */
+
+@import 'stylesheet.qss';
+
+/* Additional styling */
+
+QPushButton {
+    padding-left: 5px;
+    padding-right: 5px;
+}
+
+
+QTabWidget QCheckBox
+{
+	margin-left:0px;
+	margin-right:0px;
+}
+
+QCheckBox
+{
+	background:transparent;
+}
+
+QCheckBox::indicator
+{
+	height: $checkbox_size;
+	width: $checkbox_size;
+    &:hover {
+        background-color: rgb(60,60,60);
+    }
+}
+
+QToolWindowArea QTabBar {
+    border-bottom:2px solid rgb(80,80,80);
+}
+
+
+QTabWidget QTabWidget > QTabBar {
+    font-size: 12px;
+    background-color: $main_body_color;
+}
+
+
+QTabWidget QTabWidget > QTabBar::tab {
+    color: $text_color;
+    /*background-color: $background_color;*/
+    background-color: rgb(70,70,70);
+    border-radius: 0px;
+    margin-bottom: 1px;
+}
+
+
+QTabWidget QTabWidget > QTabBar::tab:selected {
+    color: $text_color;
+    /*background-color: $main_body_color;*/
+    background-color: rgb(80,80,80);
+    padding-bottom:0px;
+}
+
+QTabWidget QTabWidget > QTabBar::tab:hover {
+    color: $text_color;
+    background-color: rgb(90,90,90);
+    border-radius: 0px;
+}
+
+
+QScrollBar::sub-page,
+QScrollBar::add-page{
+	background: none; /*Added to prevent scroll bar background from showing checkerboard on Qt4 */
+}
+
+QTreeView,
+QTreeWidget
+{
+    @extend QListView;
+
+    &::branch:has-children:!has-siblings:closed,
+    &::branch:closed:has-children:has-siblings
+    {
+        border-image: none;
+        image: url(icons:General/Pointer_Right_Tinted.ico);
+    }
+
+    &::branch:open:has-children:!has-siblings,
+    &::branch:open:has-children:has-siblings
+    {
+        border-image: none;
+        image: url(icons:General/Pointer_Down_Tinted.ico);
+    }
+}
+
+/* QToolWindowCustomWrapper was renamed to QCustomWindowFrame */
+QCustomWindowFrame QSplitter, QCustomWindowFrame > QWidget {
+	background-color: $background_color;
+}
+QCustomWindowFrame > QFrame {
+	background-color: $background_color;
+	/*border-top:2px solid $selection_color;*/
+}
+QCustomWindowFrame {           /*CEditorDialog*/
+	background-color: $background_color;
+	border:0px solid $selection_color;
+}
+QCustomWindowFrame QCustomWindowFrame {
+	background-color:$background_color;                         /* this is the wierd line that goes long the toolbar */
+	/*padding:-10px;*/
+	margin:0px;
+	border:0px;
+}
+QCustomWindowFrame QTabWidget QSplitter{              /*vegetation inner frame*/
+	background-color: $main_body_color;
+	padding:0px;
+	margin-right:2px;
+}
+
+QCustomWindowFrame > QDialog {
+	background-color: $main_body_color;
+}
+
+QTabWidget::pane
+{
+	border: 0px;
+}
+
+/* Tech-Art added, progress bar style */
+QProgressBar
+{
+    background: $background_color;
+    border: none;
+    color: $text_color * 0.5f;
+    text-align: center;
+
+    &::chunk
+    {
+        background: $selection_color;
+        border: $selection_color;
+        margin:  2px;
+        border-radius: 0px;
+    }
+}
+
+
+/* Tech-Art added, for styling auto-complete popup. */
+QAbstractItemView[objectName="completerpopup"]
+{
+	background: rgb(50,50,50);
+}
+
+QCustomTitleBar #minimizeButton {
+	image: url(icons:Window/Window_Minimize.ico);
+}
+
+QCustomTitleBar #maximizeButton {
+	image: url(icons:Window/Window_Maximize.ico);
+}
+
+QCustomTitleBar #restoreButton {
+	image: url(icons:Window/Window_Restore.ico);
+}
+
+QCustomTitleBar #closeButton {
+	image: url(icons:Window/Window_Close.ico);
+}
+
+/* Tech-Art added, Styling more scroll areas with a dark background. */
+/* Copied from stylesheet.qss, QTreeView. */
+QColumnView,
+QHeaderView,
+QListView,
+QTableView,
+QTreeView,
+QPlainTextEdit,
+QTextEdit {
+	color:rgb(166,166,166);
+	background-color:$background_color;
+	margin-top:0px;
+	margin-left:4px;
+	margin-right:2px;
+	margin-bottom:4px;
+	selection-background-color: $selection_color;
+	outline:none;
+}
+
+/* Tech-Art added. alternate-background was white before */
+QAbstractItemView,
+QAbstractScrollArea::item {
+    alternate-background-color: rgb(30,30,30);
+}
+
+/* Tech-Art change. rgba seems not to work in Qt4 */
+QAbstractItemView::item:hover,
+QAbstractScrollArea::item:hover {
+	color:rgb(230,230,230);
+	background-color: rgb(44,44,44);
+	alternate-background-color: rgb(34,34,34);
+}
+
+QAbstractScrollArea::item:selected {
+	color:white;
+	background-color: $selection_color;
+}
+
+QAbstractScrollArea::indicator:indeterminate
+{
+	background-color: rgb(50,50,50);
+	border-radius: 2px;
+	image: url("icons:General/Tick_Box_Tinted.ico");
+}
+
+QAbstractScrollArea::indicator:unchecked
+{
+	background-color: rgb(50,50,50);
+	border-radius: 2px;
+}
+
+QAbstractScrollArea::indicator:checked
+{
+	background-color: rgb(50,50,50);
+	border-radius: 2px;
+	image: url("icons:General/Tick_Tinted.ico");
+}
+
+QAbstractScrollArea QHeaderView {
+	color:rgb(166,166,166);
+	image: none;
+}
+
+QAbstractScrollArea QScrollBar:vertical {
+	background-color:transparent;
+	margin-left:0px;
+	margin-right:0px;
+}
+
+QAbstractScrollArea QScrollBar:horizontal {
+	background-color:transparent;
+	margin-top:0px;
+	margin-bottom:0px;
+}
+
+QAbstractScrollArea QHeaderView::section {
+	background-color: $background_color;
+	color:rgb(166,166,166);
+	border: 0px;
+	border-right: 2px solid $main_body_color;
+	border-left: 0px solid $main_body_color;
+	border-bottom: 2px solid $main_body_color;
+	border-top: 2px solid $main_body_color;
+	padding-left:3px;
+	padding-right:3px;
+	padding-top:1px;
+	padding-bottom:0px;
+	font-size:12px;
+	font:bold;
+}
+
+QCheckBox::disabled,
+QLabel::disabled {
+	color: $text_color * 0.8f;
+}
+
+TagEditor {
+    background-color: $background_color;
+    padding:0px;
+}
+
+TagAddButton,
+_TagButton {
+    background-color: $main_body_color;
+    border-radius: 1px;
+    &:hover
+    {
+        color: black;
+        background-color: $hover_color;
+    }
+}
+
+CodeField,
+SnippetField {
+    font-family: "Consolas";
+}

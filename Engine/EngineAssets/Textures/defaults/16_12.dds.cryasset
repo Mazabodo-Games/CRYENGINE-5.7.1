@@ -1,0 +1,12 @@
+<AssetMetadata version="0" type="Texture" guid="a4b0dbd5-d760-381f-e3dd-49a91cf80833" source="16_12.tif">
+ <Files>
+  <File path="16_12.dds"/>
+  <File path="16_12.dds.1"/>
+  <File path="16_12.dds.2"/>
+ </Files>
+ <Details>
+  <Detail name="width">64</Detail>
+  <Detail name="height">64</Detail>
+  <Detail name="mipCount">5</Detail>
+ </Details>
+</AssetMetadata>

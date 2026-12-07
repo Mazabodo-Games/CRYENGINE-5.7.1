@@ -1,0 +1,44 @@
+    $accent_color: #5285a6;
+
+    $background_outer: #505050;
+    $background_inner: #444444;
+
+    $control_background: #363636;
+    $control_midground: #5d5d5d;
+    $control_foreground: #bdbdbd;
+    $control_border: none;
+    $control_border_highlight: none;
+    $control_background_disabled: #3a3a3a;
+    $control_midground_disabled: #515151;
+    $control_foreground_disabled: #6f6f6f;
+    $control_highlight: $accent_color;
+    $control_down: $accent_color * 0.9;
+
+    $text_highlight: $accent_color;
+
+    $menu_highlight: $accent_color;
+    $menu_highlight_border: none;
+    $menu_background: $control_midground;
+    $menu_border: 1px solid $control_background;
+
+    $tab_color: $control_background;
+    $tab_border: none;
+    $tab_selection_color: #6d6d6d;
+    $tab_window_border: 1px solid #2b2b2b;
+    $tab_window_top_border: $tab_window_border;
+    $tab_spacing: 2px;
+    $tab_vertical_offset: 0px;
+    $blend_tab_selection_with_window: false;
+
+    $group_box_border: 1px solid $control_midground;
+
+    $draggable_color: $control_midground_disabled * 1.5;
+    $draggable_disabled_color: $control_midground_disabled * 1.1;
+    $draggable_hover_color: $control_foreground * 0.8;
+    $draggable_pressed_color: $control_foreground;
+
+    $match_scroll_corner_color: false;
+
+    $ui_roundness: 3px; // Max 6px, min 0
+
+	@import '../main.qscss';

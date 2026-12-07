@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="98c211dc-c6ad-9936-4f8b-0f005625fbd7" source="generic_reflections.tif">
+ <Files>
+  <File path="generic_reflections_diff.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">192</Detail>
+  <Detail name="height">32</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

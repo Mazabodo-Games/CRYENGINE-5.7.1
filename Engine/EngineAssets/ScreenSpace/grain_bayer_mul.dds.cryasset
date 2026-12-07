@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="416ee57b-1c92-c793-7763-5e34d044ea83" source="grain_bayer_mul.tif">
+ <Files>
+  <File path="grain_bayer_mul.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">64</Detail>
+  <Detail name="height">64</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

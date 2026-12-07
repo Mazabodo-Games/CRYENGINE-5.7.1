@@ -1,0 +1,14 @@
+<AssetMetadata version="0" type="Mesh" guid="cf2eb17f-f5ea-6773-8697-eac53f1c8e27">
+ <Files>
+  <File path="primitive_cube.cgf"/>
+ </Files>
+ <Details>
+  <Detail name="materialCount">2</Detail>
+  <Detail name="triangleCount">12</Detail>
+  <Detail name="vertexCount">24</Detail>
+  <Detail name="16BitPrecision">false</Detail>
+ </Details>
+ <Dependencies>
+  <Path usageCount="1">./editorprimitive.mtl</Path>
+ </Dependencies>
+</AssetMetadata>

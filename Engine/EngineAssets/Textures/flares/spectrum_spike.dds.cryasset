@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="8fd90f98-4115-d6a3-4127-ea3dcdef83ab" source="spectrum_spike.tif">
+ <Files>
+  <File path="spectrum_spike.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">4</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

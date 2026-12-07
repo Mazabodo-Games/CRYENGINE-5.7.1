@@ -1,0 +1,14 @@
+<AssetMetadata version="0" type="Texture" guid="1bc4c93d-3762-9e5f-5024-3ec83698fc38" source="perlinNoise_sum.tif">
+ <Files>
+  <File path="perlinNoise_sum.dds"/>
+  <File path="perlinNoise_sum.dds.1"/>
+  <File path="perlinNoise_sum.dds.2"/>
+  <File path="perlinNoise_sum.dds.3"/>
+  <File path="perlinNoise_sum.dds.4"/>
+ </Files>
+ <Details>
+  <Detail name="width">256</Detail>
+  <Detail name="height">256</Detail>
+  <Detail name="mipCount">7</Detail>
+ </Details>
+</AssetMetadata>

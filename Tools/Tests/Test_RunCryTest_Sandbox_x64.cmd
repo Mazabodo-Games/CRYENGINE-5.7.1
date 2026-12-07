@@ -1,0 +1,3 @@
+REM Running unit tests...
+cd ..\..\
+bin\win_x64\Sandbox.exe -run_crytest -crytest_open_report -console

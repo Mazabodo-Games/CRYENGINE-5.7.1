@@ -1,0 +1,10 @@
+{
+    "icons": [
+        "img\\install.ico"
+    ], 
+    "output_directory": "..\\..\\..", 
+    "python_path": "..\\..\\python27", 
+    "show_console": false, 
+    "script_path": "crysetup.py", 
+    "output_name": "crysetup"
+}

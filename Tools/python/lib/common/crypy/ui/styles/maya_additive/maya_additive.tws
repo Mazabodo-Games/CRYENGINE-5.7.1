@@ -1,0 +1,12 @@
+{
+  "name": "Maya_Additive",
+  "stylesheet": "stylesheet.qscss",
+  "icons_search_path": ":/icons",
+  "icons_tints":
+  {
+    "normal": "#bdbdbd",
+	"disabled": "#616161",
+	"active": "#efefef",
+	"selected": "#bdbdbd"
+  }
+}

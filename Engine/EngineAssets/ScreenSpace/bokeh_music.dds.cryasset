@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="32578ae5-1acd-75ec-c6d9-f2a0a9f3afdb" source="bokeh_music.TIF">
+ <Files>
+  <File path="bokeh_music.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">64</Detail>
+  <Detail name="height">64</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

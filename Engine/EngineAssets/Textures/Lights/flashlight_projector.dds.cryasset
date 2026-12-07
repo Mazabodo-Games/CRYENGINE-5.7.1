@@ -1,0 +1,15 @@
+<AssetMetadata version="0" type="Texture" guid="11dbdae3-0e24-eee2-2d52-c999a958c340" source="flashlight_projector.tif">
+ <Files>
+  <File path="flashlight_projector.dds"/>
+  <File path="flashlight_projector.dds.1"/>
+  <File path="flashlight_projector.dds.2"/>
+  <File path="flashlight_projector.dds.3"/>
+  <File path="flashlight_projector.dds.4"/>
+  <File path="flashlight_projector.dds.5"/>
+ </Files>
+ <Details>
+  <Detail name="width">512</Detail>
+  <Detail name="height">512</Detail>
+  <Detail name="mipCount">8</Detail>
+ </Details>
+</AssetMetadata>

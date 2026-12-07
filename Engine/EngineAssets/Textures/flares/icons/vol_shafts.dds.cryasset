@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="bf801fab-63df-0a18-bcf3-711671b5ecbb" source="vol_shafts.tif">
+ <Files>
+  <File path="vol_shafts.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">96</Detail>
+  <Detail name="height">96</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

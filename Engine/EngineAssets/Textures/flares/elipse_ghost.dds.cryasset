@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="a5c261bb-6d67-af3e-b2f9-8626f18a81c6" source="elipse_ghost.tif">
+ <Files>
+  <File path="elipse_ghost.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">4</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

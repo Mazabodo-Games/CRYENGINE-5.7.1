@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="ca277e3e-1b8c-9e58-ac35-c5fc4b780010" source="RCError_cm.tif">
+ <Files>
+  <File path="RCError_cm_diff.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">192</Detail>
+  <Detail name="height">32</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

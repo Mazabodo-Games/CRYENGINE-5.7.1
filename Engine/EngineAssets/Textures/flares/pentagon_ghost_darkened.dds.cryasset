@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="ee151f52-6828-11dd-f749-8e90eda136e8" source="pentagon_ghost_darkened.tif">
+ <Files>
+  <File path="pentagon_ghost_darkened.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">4</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

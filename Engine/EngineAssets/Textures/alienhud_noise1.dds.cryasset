@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="df25564e-2ab7-88f4-f114-ffe1a380714c" source="alienhud_noise1.tif">
+ <Files>
+  <File path="alienhud_noise1.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">256</Detail>
+  <Detail name="height">256</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

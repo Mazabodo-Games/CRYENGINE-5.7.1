@@ -1,0 +1,12 @@
+<AssetMetadata version="0" type="Texture" guid="128ff68f-23b7-4889-c14d-b1d5c541daed" source="MidGray.tif">
+ <Files>
+  <File path="MidGray.dds"/>
+  <File path="MidGray.dds.1"/>
+  <File path="MidGray.dds.2"/>
+ </Files>
+ <Details>
+  <Detail name="width">64</Detail>
+  <Detail name="height">64</Detail>
+  <Detail name="mipCount">5</Detail>
+ </Details>
+</AssetMetadata>

@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="f075c583-508f-20ae-75c8-caa868627fff" source="ghost.tif">
+ <Files>
+  <File path="ghost.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">96</Detail>
+  <Detail name="height">96</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

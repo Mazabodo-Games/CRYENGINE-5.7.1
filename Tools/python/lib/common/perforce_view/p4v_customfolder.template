@@ -1,0 +1,6 @@
+﻿
+  <CustomToolFolder>
+    <Name>{name}</Name>
+    {context}<CustomToolDefList>
+    </CustomToolDefList>
+  </CustomToolFolder>

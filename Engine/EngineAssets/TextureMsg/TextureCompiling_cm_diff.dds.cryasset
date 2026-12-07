@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="badc3f0d-6331-c5b0-f0b2-49890a2dc7a4" source="TextureCompiling_cm.tif">
+ <Files>
+  <File path="TextureCompiling_cm_diff.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">192</Detail>
+  <Detail name="height">32</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

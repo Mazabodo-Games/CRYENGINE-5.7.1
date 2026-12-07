@@ -1,0 +1,15 @@
+<AssetMetadata version="0" type="Texture" guid="6c5d52ae-e53a-382f-9d11-40970ed0ea46" source="rain_streak.tif">
+ <Files>
+  <File path="rain_streak.dds"/>
+  <File path="rain_streak.dds.1"/>
+  <File path="rain_streak.dds.2"/>
+  <File path="rain_streak.dds.3"/>
+  <File path="rain_streak.dds.4"/>
+  <File path="rain_streak.dds.5"/>
+ </Files>
+ <Details>
+  <Detail name="width">512</Detail>
+  <Detail name="height">512</Detail>
+  <Detail name="mipCount">8</Detail>
+ </Details>
+</AssetMetadata>

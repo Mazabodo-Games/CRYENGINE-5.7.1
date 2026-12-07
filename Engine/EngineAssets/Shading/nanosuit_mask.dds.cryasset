@@ -1,0 +1,12 @@
+<AssetMetadata version="0" type="Texture" guid="2b808f5d-7dee-0430-72b5-039fd9c77421" source="nanosuit_mask.TIF">
+ <Files>
+  <File path="nanosuit_mask.dds"/>
+  <File path="nanosuit_mask.dds.1"/>
+  <File path="nanosuit_mask.dds.2"/>
+ </Files>
+ <Details>
+  <Detail name="width">64</Detail>
+  <Detail name="height">64</Detail>
+  <Detail name="mipCount">5</Detail>
+ </Details>
+</AssetMetadata>

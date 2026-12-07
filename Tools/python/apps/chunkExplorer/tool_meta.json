@@ -1,0 +1,5 @@
+{
+    "class": "chunkexplorer.ChunkExplorer", 
+    "icon": "res/chunkExplorer.ico", 
+    "name": "ChunkExplorer"
+}

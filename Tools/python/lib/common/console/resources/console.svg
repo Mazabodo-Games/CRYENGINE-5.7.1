@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   xmlns:dc="http://purl.org/dc/elements/1.1/"
+   xmlns:cc="http://creativecommons.org/ns#"
+   xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+   xmlns:svg="http://www.w3.org/2000/svg"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   width="34.133335"
+   height="34.133335"
+   viewBox="0 0 32 32"
+   id="svg4164"
+   version="1.1"
+   inkscape:version="0.92.1 r15371"
+   sodipodi:docname="console.svg">
+  <metadata
+     id="metadata13">
+    <rdf:RDF>
+      <cc:Work
+         rdf:about="">
+        <dc:format>image/svg+xml</dc:format>
+        <dc:type
+           rdf:resource="http://purl.org/dc/dcmitype/StillImage" />
+      </cc:Work>
+    </rdf:RDF>
+  </metadata>
+  <defs
+     id="defs4166" />
+  <sodipodi:namedview
+     id="base"
+     pagecolor="#ffffff"
+     bordercolor="#666666"
+     borderopacity="1.0"
+     inkscape:pageopacity="0.0"
+     inkscape:pageshadow="2"
+     inkscape:zoom="15.839192"
+     inkscape:cx="-0.54056458"
+     inkscape:cy="10.50544"
+     inkscape:document-units="px"
+     inkscape:current-layer="layer1"
+     showgrid="false"
+     units="px"
+     inkscape:window-width="1920"
+     inkscape:window-height="1060"
+     inkscape:window-x="1914"
+     inkscape:window-y="-6"
+     inkscape:window-maximized="1" />
+  <g
+     inkscape:label="Layer 1"
+     inkscape:groupmode="layer"
+     id="layer1"
+     transform="translate(0,-1020.3622)"
+     style="display:inline">
+    <path
+       sodipodi:type="star"
+       style="opacity:1;fill:#27abe2;fill-opacity:1;fill-rule:nonzero;stroke:none;stroke-width:10;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1"
+       id="path4714"
+       sodipodi:sides="6"
+       sodipodi:cx="16"
+       sodipodi:cy="1036.3622"
+       sodipodi:r1="15.748813"
+       sodipodi:r2="0"
+       sodipodi:arg1="0.52359878"
+       sodipodi:arg2="1.0471976"
+       inkscape:flatsided="true"
+       inkscape:rounded="0"
+       inkscape:randomized="0"
+       d="M 29.638872,1044.2366 16,1052.111 l -13.6388719,-7.8744 10e-8,-15.7488 L 16,1020.6134 l 13.638872,7.8744 z" />
+    <g
+       id="g4507"
+       transform="translate(0.67873852,-0.02855326)">
+      <rect
+         y="1042.3258"
+         x="19.123507"
+         height="1.6963009"
+         width="6.5173664"
+         id="rect4139"
+         style="opacity:1;fill:#ffffff;fill-opacity:1;fill-rule:nonzero;stroke:none;stroke-width:10;stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1" />
+      <g
+         id="text4141"
+         style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:condensed;font-size:23.06072044px;line-height:0%;font-family:'Agency FB';-inkscape-font-specification:'Agency FB, Condensed';font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-feature-settings:normal;text-align:start;letter-spacing:0px;word-spacing:0px;writing-mode:lr-tb;text-anchor:start;fill:#ffffff;fill-opacity:1;stroke:none;stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1"
+         aria-label="py">
+        <path
+           id="path4498"
+           style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:condensed;font-size:23.06072044px;line-height:1.25;font-family:'Agency FB';-inkscape-font-specification:'Agency FB, Condensed';font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-feature-settings:normal;text-align:start;writing-mode:lr-tb;text-anchor:start;stroke-width:0.52036536px"
+           d="m 11.296056,1037.4297 q 0,1.0134 -0.664347,1.689 -0.6643472,0.6644 -1.6664976,0.6644 H 6.4992456 v 4.155 H 5.00165 v -15.1111 h 1.4975956 v 0.304 q 0.8895493,-0.1126 1.7790986,-0.2252 1.1260117,-0.1464 1.7678388,-0.1464 1.249873,0 1.249873,1.2274 z m -1.497596,-0.2252 v -7.0376 l -3.2992144,0.09 v 8.2086 h 2.0718617 q 1.2273527,0 1.2273527,-1.2611 z"
+           inkscape:connector-curvature="0" />
+        <path
+           id="path4500"
+           style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:condensed;font-size:23.06072044px;line-height:1.25;font-family:'Agency FB';-inkscape-font-specification:'Agency FB, Condensed';font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-feature-settings:normal;text-align:start;writing-mode:lr-tb;text-anchor:start;stroke-width:0.52036536px"
+           d="m 19.819964,1028.827 -2.634867,10.866 -1.092232,4.2451 H 14.61779 l 1.103492,-4.2451 -2.702429,-10.866 h 1.542636 l 1.86918,8.6252 1.8917,-8.6252 z"
+           inkscape:connector-curvature="0" />
+      </g>
+    </g>
+  </g>
+  <g
+     inkscape:groupmode="layer"
+     id="layer2"
+     inkscape:label="Layer 2"
+     style="display:none">
+    <text
+       transform="translate(0,-1020.3622)"
+       id="text4493"
+       y="1039.7831"
+       x="3.7742972"
+       style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:condensed;font-size:23.06072044px;line-height:0%;font-family:'Agency FB';-inkscape-font-specification:'Agency FB, Condensed';font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-feature-settings:normal;text-align:start;letter-spacing:0px;word-spacing:0px;writing-mode:lr-tb;text-anchor:start;display:inline;fill:#ffffff;fill-opacity:1;stroke:none;stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1"
+       xml:space="preserve"><tspan
+         style="font-style:normal;font-variant:normal;font-weight:normal;font-stretch:condensed;font-size:23.06072044px;line-height:1.25;font-family:'Agency FB';-inkscape-font-specification:'Agency FB, Condensed';font-variant-ligatures:normal;font-variant-caps:normal;font-variant-numeric:normal;font-feature-settings:normal;text-align:start;writing-mode:lr-tb;text-anchor:start;stroke-width:0.52036536px"
+         id="tspan4491"
+         y="1039.7831"
+         x="3.7742972"
+         sodipodi:role="line">py</tspan></text>
+  </g>
+</svg>

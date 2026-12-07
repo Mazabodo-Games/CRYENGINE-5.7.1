@@ -1,0 +1,49 @@
+    $cry_red: #e84620; // Red
+    $cry_green: #5c993c; // Green
+    $cry_yellow: #f6b118; // Yellow
+    $cry_blue: #0682be; // Blue
+
+    $accent_color: #004d8c;
+
+
+    $background_outer: #1f1f1f;
+    $background_inner: #171717;
+
+    $control_background: #131313;
+    $control_midground: #1f1f1f;
+    $control_foreground: #b4b4b4;
+    $control_border: none;
+    $control_border_highlight: none;
+    $control_background_disabled: #2e2e31;
+    $control_midground_disabled: #3f3f46;
+    $control_foreground_disabled: #6a6a76;
+    $control_highlight: $accent_color * 1.2;
+    $control_down: $accent_color * 0.8;
+
+    $text_highlight: $accent_color;
+
+    $menu_highlight: $control_midground;
+    $menu_highlight_border: none;
+    $menu_background: $control_background;
+    $menu_border: 1px solid $control_midground;
+
+    $tab_color: $background_inner;
+    $tab_border: none;
+    $tab_selection_color: $accent_color;
+    $tab_window_border: none;
+    $tab_window_top_border: 4px solid $accent_color;
+    $tab_spacing: 0px;
+    $blend_tab_selection_with_window: true;
+
+    $group_box_border: 1px solid $control_midground;
+
+    $draggable_color: $control_midground * 1.5;
+    $draggable_disabled_color: $control_midground_disabled * 1.1;
+    $draggable_hover_color: $control_foreground * 0.8;
+    $draggable_pressed_color: $control_foreground;
+
+    $match_scroll_corner_color: true;
+
+    $ui_roundness: 0px; // Max 6px, min 0
+
+	@import '../main.qscss';

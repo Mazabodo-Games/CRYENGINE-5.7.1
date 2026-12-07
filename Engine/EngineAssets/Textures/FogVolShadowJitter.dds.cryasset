@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="85b0dd58-00b3-27dd-b883-d9ccd8ddedbb" source="FogVolShadowJitter.tif">
+ <Files>
+  <File path="FogVolShadowJitter.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">64</Detail>
+  <Detail name="height">64</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

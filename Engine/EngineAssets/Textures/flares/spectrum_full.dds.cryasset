@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="68668d2b-b064-9faa-264f-4a09a69a5e9f" source="spectrum_full.tif">
+ <Files>
+  <File path="spectrum_full.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">4</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

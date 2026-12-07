@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="3beef620-6c7a-bca6-7250-5bd680fe9a12" source="GreyAlpha.tif">
+ <Files>
+  <File path="GreyAlpha.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">4</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

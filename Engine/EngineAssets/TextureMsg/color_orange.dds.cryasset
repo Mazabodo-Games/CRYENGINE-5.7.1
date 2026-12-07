@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="de47f87c-dc4a-e668-cef7-6efe864e4e5f" source="color_Orange.tif">
+ <Files>
+  <File path="color_Orange.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">4</Detail>
+  <Detail name="height">4</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

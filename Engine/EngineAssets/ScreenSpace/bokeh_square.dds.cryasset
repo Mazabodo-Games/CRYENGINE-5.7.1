@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="0b54e9a9-5fc7-7555-11cc-56427a33a68c" source="bokeh_square.TIF">
+ <Files>
+  <File path="bokeh_square.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">64</Detail>
+  <Detail name="height">64</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

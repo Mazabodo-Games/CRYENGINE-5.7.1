@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="f06cc4fe-881d-ee5c-72f6-9ae7d9409714" source="bokeh_love.TIF">
+ <Files>
+  <File path="bokeh_love.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">64</Detail>
+  <Detail name="height">64</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

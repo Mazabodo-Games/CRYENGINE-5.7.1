@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="0cf0d0bc-472b-8537-97c4-647ae3f6eb8e" source="bokeh_spherical.TIF">
+ <Files>
+  <File path="bokeh_spherical.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">64</Detail>
+  <Detail name="height">64</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

@@ -1,0 +1,3 @@
+REM Running unit tests...
+cd ..\..\
+bin\win_x86\GameLauncher.exe -run_crytest -crytest_open_report -console

@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="95fde7d2-547c-7d8a-10f9-f1f11d088032" source="glow.tif">
+ <Files>
+  <File path="glow.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">96</Detail>
+  <Detail name="height">96</Detail>
+  <Detail name="mipCount">1</Detail>
+ </Details>
+</AssetMetadata>

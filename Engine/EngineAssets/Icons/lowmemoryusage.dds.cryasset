@@ -1,0 +1,10 @@
+<AssetMetadata version="0" type="Texture" guid="65f7e314-40e8-b3b7-7699-201cb242e458" source="LowMemoryUsage.TIF">
+ <Files>
+  <File path="LowMemoryUsage.dds"/>
+ </Files>
+ <Details>
+  <Detail name="width">16</Detail>
+  <Detail name="height">16</Detail>
+  <Detail name="mipCount">3</Detail>
+ </Details>
+</AssetMetadata>
