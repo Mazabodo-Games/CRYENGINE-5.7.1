@@ -70,6 +70,17 @@ add_subdirectory("Code/Sandbox/Plugins/DependencyGraph")
 add_subdirectory("Code/Sandbox/Plugins/MaterialEditorPlugin")
 add_subdirectory("Code/Sandbox/Plugins/PrefabAssetType")
 add_subdirectory("Code/Sandbox/Plugins/CryTestRunnerPlugin")
+# Code Modification - LOD Generator: Register static-mesh LOD authoring with Sandbox.
+if(WIN32
+	AND EXISTS "${CRYENGINE_DIR}/Code/SDKs/meshoptimizer/meshoptimizer.h"
+	AND EXISTS "${CRYENGINE_DIR}/Code/SDKs/meshoptimizer/allocator.cpp"
+	AND EXISTS "${CRYENGINE_DIR}/Code/SDKs/meshoptimizer/simplifier.cpp"
+	AND EXISTS "${CRYENGINE_DIR}/Code/SDKs/meshoptimizer/vfetchoptimizer.cpp"
+	AND EXISTS "${CRYENGINE_DIR}/Code/SDKs/xatlas/xatlas.h"
+	AND EXISTS "${CRYENGINE_DIR}/Code/SDKs/xatlas/xatlas.cpp")
+	add_subdirectory("Code/Sandbox/Plugins/LODGenerator")
+endif()
+# End of Code Modification - LOD Generator
 if(OPTION_SANDBOX_SUBSTANCE)
 	include("${CRYENGINE_DIR}/Tools/CMake/modules/Substance.cmake")
 	add_subdirectory("Code/Sandbox/Libs/CrySubstance")
