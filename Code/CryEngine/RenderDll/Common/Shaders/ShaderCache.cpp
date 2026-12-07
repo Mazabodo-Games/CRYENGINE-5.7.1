@@ -1755,6 +1755,8 @@ void CShaderMan::_PrecacheShaderList(bool bStatsOnly)
 					continue;
 				m_szShaderPrecache = &c[1];
 
+				// Code Modification - Shader Cache Builder: An unresolved entry must not pass verification as a cache hit.
+				bool matchedStage = false;
 				for (int m = 0; m < pSH->m_HWTechniques.Num(); m++)
 				{
 					SShaderTechnique* pTech = pSH->m_HWTechniques[m];
@@ -1767,8 +1769,10 @@ void CShaderMan::_PrecacheShaderList(bool bStatsOnly)
 						CHWShader* shaders[] = { pPass->m_PShader, pPass->m_VShader, pPass->m_GShader, pPass->m_HShader, pPass->m_CShader, pPass->m_DShader };
 						for (auto* shader : shaders)
 						{
-							if (shader && (!m_szShaderPrecache || (stricmp(m_szShaderPrecache, shader->m_EntryFunc.c_str()) == 0)))
+							if (shader && (!m_szShaderPrecache || (stricmp(m_szShaderPrecache, shader->m_EntryFunc.c_str()) == 0))
+							    && (!gRenDev->IsShaderCacheGenMode() || shader->m_eSHClass == cmba->eCL))
 							{
+								matchedStage = true;
 								uint64 nFlagsOrigShader_RT = (cmbSaved.Ident.m_RTMask & shader->m_nMaskAnd_RT) | shader->m_nMaskOr_RT;
 								uint64 nFlagsOrigShader_GL = shader->m_nMaskGenShader;
 								uint32 nFlagsOrigShader_LT = cmbSaved.Ident.m_LightMask;
@@ -1778,7 +1782,7 @@ void CShaderMan::_PrecacheShaderList(bool bStatsOnly)
 								if (nFlagsOrigShader_RT != cmbSaved.Ident.m_RTMask || nFlagsOrigShader_GL != shader->m_nMaskGenShader || nFlagsOrigShader_LT != cmbSaved.Ident.m_LightMask)
 								{
 									m_nCombinationsEmpty++;
-									if (!bStatsOnly)
+									if (!bStatsOnly && CRenderer::CV_r_shadersAllowCompilation)
 										shader->mfAddEmptyCombination(nFlagsOrigShader_RT, nFlagsOrigShader_GL, nFlagsOrigShader_LT, cmbSaved);
 								}
 							}							
@@ -1798,6 +1802,9 @@ void CShaderMan::_PrecacheShaderList(bool bStatsOnly)
 	#endif
 					}
 				}
+				if (!matchedStage && gRenDev->IsShaderCacheGenMode())
+					CryLogAlways("Shader cache coverage failure: no matching stage for %s", cmba->CacheName.c_str());
+				// End of Code Modification - Shader Cache Builder
 				iLog->Update();
 			}
 
@@ -1827,6 +1834,9 @@ void CShaderMan::_PrecacheShaderList(bool bStatsOnly)
 	EHWShaderClass classes[] = { eHWSC_Vertex, eHWSC_Pixel, eHWSC_Geometry, eHWSC_Domain, eHWSC_Hull, eHWSC_Compute };
 	for (const auto &c : classes)
 	{
+		// Code Modification - Shader Cache Builder: Cache verification never optimizes or rewrites shader archives.
+		if (gRenDev->IsShaderCacheGenMode() && !CRendererCVars::CV_r_shadersAllowCompilation)
+			break;
 		CryAutoReadLock<CryRWLock> lock(CBaseResource::s_cResLock);
 		const SResourceContainer* shaderCaches = CBaseResource::GetResourcesForClass(CHWShader::mfGetCacheClassName(c));
 		if (!shaderCaches)

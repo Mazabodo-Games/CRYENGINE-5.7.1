@@ -947,7 +947,9 @@ void CShaderMan::mfInitLookups()
 
 	dirdatafilename = m_szUserPath + string(m_ShadersCache);
 
-	mfUpdateBuildVersion(dirdatafilename.c_str());
+	// Code Modification - Shader Cache Builder: Preserve the cache contents and version stamp during offline verification.
+	if (!gRenDev->IsShaderCacheGenMode() || CRendererCVars::CV_r_shadersAllowCompilation)
+		mfUpdateBuildVersion(dirdatafilename.c_str());
 
 	m_ResLookupDataMan[static_cast<int>(cacheSource::user)].Clear();
 	dirdatafilename += "lookupdata.bin";

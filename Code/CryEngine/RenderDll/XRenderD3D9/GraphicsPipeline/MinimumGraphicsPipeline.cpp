@@ -157,8 +157,14 @@ void CMinimumGraphicsPipeline::Execute()
 	const bool bRecursive = pRenderView->IsRecursive();
 	// Code Modification - Complete Planar Reflection Effects: Resolve feature policy from the active recursive family so each 5.5 CVar controls the corresponding 5.7 producer.
 	const bool bPlanarReflection = (m_renderingFlags & SHDF_PLANAR_REFLECTION) != 0;
-	const bool bOceanPlanarReflection = pRenderView->IsViewFlag(SRenderViewInfo::eFlags_OceanPlanarReflection);
-	const bool bWaterVolumePlanarReflection = pRenderView->IsViewFlag(SRenderViewInfo::eFlags_WaterVolumePlanarReflection);
+	// Code Modification - Shader Cache Builder: A Perspective cook view gets its reflection family from its dedicated pipeline flags.
+	const bool bCookPlanarReflection = bPlanarReflection && !bRecursive && CRendererCVars::CV_r_ShaderCacheBuilderCapture;
+	const bool bCookWaterVolume = bCookPlanarReflection && (m_renderingFlags & SHDF_WATER_VOLUME_PLANAR_REFLECTION);
+	const bool bOceanPlanarReflection = pRenderView->IsViewFlag(SRenderViewInfo::eFlags_OceanPlanarReflection)
+	                                    || (bCookPlanarReflection && !bCookWaterVolume);
+	const bool bWaterVolumePlanarReflection = pRenderView->IsViewFlag(SRenderViewInfo::eFlags_WaterVolumePlanarReflection)
+	                                          || bCookWaterVolume;
+	// End of Code Modification - Shader Cache Builder
 	const bool bPlanarSSDO = bPlanarReflection && CRendererCVars::CV_r_ssdo > 0 &&
 		((bOceanPlanarReflection && CRendererCVars::CV_r_oceanplanarreflection_ssdo > 0) ||
 		 (bWaterVolumePlanarReflection && CRendererCVars::CV_r_watervolumeplanarreflection_ssdo > 0));

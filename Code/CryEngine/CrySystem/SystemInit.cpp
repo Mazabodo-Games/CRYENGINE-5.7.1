@@ -2782,6 +2782,19 @@ bool CSystem::Initialize(SSystemInitParams& startupParams)
 			m_sys_user_folder->Set(startupParams.szUserPath);
 		}
 
+		// Code Modification - Shader Cache Builder: Apply the job's user alias before CryPak mounts engine and project data.
+		const auto* shaderCacheJob = startupParams.bShaderCacheGen ? m_pCmdLine->FindArg(eCLAT_Pre, "shadercachejob") : nullptr;
+		if (shaderCacheJob)
+		{
+			if (!m_env.pCryPak->IsAbsPath(shaderCacheJob->GetValue()))
+			{
+				CryLogAlways("ShaderCacheGen requires an absolute job directory.");
+				return false;
+			}
+			m_sys_user_folder->Set(shaderCacheJob->GetValue());
+		}
+		// End of Code Modification - Shader Cache Builder
+
 		// Set this as soon as the system cvars got initialized.
 		static_cast<CCryPak* const>(m_env.pCryPak)->SetLocalizationFolder(g_cvars.sys_localization_folder->GetString());
 
@@ -2979,6 +2992,19 @@ bool CSystem::Initialize(SSystemInitParams& startupParams)
 		CryLogAlways("BuildTime: " __DATE__ " " __TIME__);
 
 		InlineInitializationProcessing("CSystem::Init LoadConfigurations");
+
+		// Code Modification - Shader Cache Builder: Job CVars must supersede project defaults before the renderer opens its cache.
+		if (shaderCacheJob)
+		{
+			const string jobConfig = PathUtil::Make(shaderCacheJob->GetValue(), "shadercachegen.cfg");
+			if (!m_env.pCryPak->IsFileExist(jobConfig.c_str(), ICryPak::eFileLocation_OnDisk))
+			{
+				CryLogAlways("ShaderCacheGen job configuration does not exist: %s", jobConfig.c_str());
+				return false;
+			}
+			LoadConfiguration(jobConfig.c_str(), nullptr, eLoadConfigInit);
+		}
+		// End of Code Modification - Shader Cache Builder
 
 #if ENABLE_STATOSCOPE
 		if (!m_env.pStatoscope)

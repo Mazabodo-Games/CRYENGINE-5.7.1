@@ -1463,7 +1463,15 @@ void CSystem::ChangeUserPath(const char* sUserPath)
 	else
 	#endif // defined(DEDICATED_SERVER)
 	{
-		if (userFolder.empty())
+		// Code Modification - Shader Cache Builder: A caller-supplied absolute root isolates shader lists, caches and verification runs.
+		if (!userFolder.empty() && m_env.pCryPak->IsAbsPath(userFolder.c_str()))
+		{
+			userFolder = PathUtil::RemoveSlash(PathUtil::ToDosPath(userFolder));
+			m_env.pCryPak->MakeDir(userFolder.c_str());
+			folderCreated = true;
+		}
+		// End of Code Modification - Shader Cache Builder
+		else if (userFolder.empty())
 		{
 			userFolder = "USER";
 			m_env.pCryPak->MakeDir(userFolder.c_str());
