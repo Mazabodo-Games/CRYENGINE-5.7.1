@@ -308,8 +308,14 @@ void CStatObj::LoadLowLODS_Finalize(int nLoadedLods, CStatObj* loadedLods[MAX_ST
 
 		bool bLodCompound = (loadedLods[lodLevel]->GetFlags() & STATIC_OBJECT_COMPOUND) != 0;
 		bool bLod0Compund = (GetFlags() & STATIC_OBJECT_COMPOUND) != 0;
-		if (bLodCompound != bLod0Compund)
+			// Code Modification - Compound-to-Merged LODs: A populated root mesh is a
+			// valid external LOD for an unmerged compound. Other mismatches remain diagnostic.
+			const bool bConsolidatedLod = bLod0Compund && !m_bMerged && !bLodCompound
+				&& loadedLods[lodLevel]->m_nLoadedTrisCount > 0
+				&& loadedLods[lodLevel]->m_nSubObjectMeshCount == 0;
+			if (bLodCompound != bLod0Compund && !bConsolidatedLod)
 			FileWarning(0, loadedLods[lodLevel]->GetFilePath(), "Invalid LOD%d: Has different merging property from LOD0", lodLevel);
+			// End of Code Modification - Compound-to-Merged LODs
 	}
 
 	// Put LODs into the sub objects.

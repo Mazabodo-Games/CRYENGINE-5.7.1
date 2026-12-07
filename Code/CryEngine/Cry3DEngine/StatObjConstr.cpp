@@ -553,8 +553,15 @@ void CStatObj::SetLodObject(int nLod, IStatObj* pObj)
 		if (m_pParentObject && (m_pParentObject->m_nMaxUsableLod < m_nMaxUsableLod))
 			m_pParentObject->m_nMaxUsableLod = m_nMaxUsableLod;
 
+		// Code Modification - External LOD Materials: The companion loader prelinks the root
+		// before assignment. Keep authored atlas materials on those companions, while
+		// embedded LODs and companions without a material still inherit from their parent.
+		const bool hasCompanionMaterial = pLod->m_pLod0 == this && pLod->m_szFileName != m_szFileName &&
+			pLod->m_pMaterial && !pLod->m_pMaterial->IsDefault();
 		pLod->m_pLod0 = this;
-		pLod->m_pMaterial = m_pMaterial; // Lod must use same material as parent.
+		if (!hasCompanionMaterial)
+			pLod->m_pMaterial = m_pMaterial;
+		// End of Code Modification - External LOD Materials
 
 		if (pLod->m_nLoadedTrisCount > MAX_TRIS_IN_LOD_0)
 		{
