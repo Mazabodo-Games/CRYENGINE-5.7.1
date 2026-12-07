@@ -81,6 +81,11 @@ if(WIN32
 	add_subdirectory("Code/Sandbox/Plugins/LODGenerator")
 endif()
 # End of Code Modification - LOD Generator
+# Code Modification - Shader Cache Builder: Install the shader cache workflow as a Windows Sandbox pane.
+if(WIN32)
+	add_subdirectory("Code/Sandbox/Plugins/GlobalShaderCacheBuilder")
+endif()
+# End of Code Modification - Shader Cache Builder
 if(OPTION_SANDBOX_SUBSTANCE)
 	include("${CRYENGINE_DIR}/Tools/CMake/modules/Substance.cmake")
 	add_subdirectory("Code/Sandbox/Libs/CrySubstance")

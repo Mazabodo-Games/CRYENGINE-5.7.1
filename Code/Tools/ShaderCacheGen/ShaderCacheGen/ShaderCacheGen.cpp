@@ -39,7 +39,8 @@ int main(int argc, char* argv[])
 	startupParams.pPrintSync = &printSink;
 
 	// Note: lpCmdLine does not contain the filename.
-	string commandLine = CryStringUtils::ANSIToUTF8(GetCommandLineA());
+	// Code Modification - Shader Cache Builder: Preserve Unicode project and job paths passed by the Qt worker.
+	string commandLine = CryStringUtils::WStrToUTF8(GetCommandLineW());
 	cry_strcpy(startupParams.szSystemCmdLine, commandLine.c_str());
 
 	if (CryInitializeEngine(startupParams, true))
