@@ -884,7 +884,10 @@ void CShadowUtils::GetForwardShadowSamplingInfo(
 	{
 		float fFilteredArea = gcpRendD3D->GetShadowJittering() * (pFr->fWidthS + pFr->fBlurS);
 		// Code Modification - DrawNear Shadow Bias: Keep the first-person PCF footprint independently adjustable.
-		if (pFr->m_eFrustumType == ShadowMapFrustum::e_Nearest)
+		// Code Modification - DrawNear Local Light Shadows: Keep the targeted local first-person map on the same tight PCF footprint.
+		if (pFr->m_eFrustumType == ShadowMapFrustum::e_Nearest ||
+		    pFr->m_eFrustumType == ShadowMapFrustum::e_NearestLocal)
+		// End of Code Modification - DrawNear Local Light Shadows
 		{
 			fFilteredArea *= CRendererCVars::CV_r_DrawNearShadowsKernelScale;
 		}

@@ -680,7 +680,10 @@ void CShadowMapStage::PreparePassIDForFrustum(const SShadowFrustumToRender& frus
 	const ShadowMapFrustum& frustum = *frustumToRender.pFrustum;
 
 #if defined(FEATURE_SVO_GI)
-	if (CSvoRenderer::GetRsmColorMap(m_graphicsPipeline, frustum, true) && CSvoRenderer::GetRsmNormlMap(m_graphicsPipeline, frustum, true))
+	// Code Modification - DrawNear Local Light Shadows: The isolated first-person depth map is never an RSM and must not inherit that route from its cloned local frustum.
+	if (frustum.m_eFrustumType != ShadowMapFrustum::e_NearestLocal &&
+	    CSvoRenderer::GetRsmColorMap(m_graphicsPipeline, frustum, true) && CSvoRenderer::GetRsmNormlMap(m_graphicsPipeline, frustum, true))
+	// End of Code Modification - DrawNear Local Light Shadows
 	{
 		if (frustumRenderType == CRenderView::eShadowFrustumRenderType_SunDynamic)
 		{
@@ -737,6 +740,15 @@ void CShadowMapStage::PreparePassIDForFrustum(const SShadowFrustumToRender& frus
 				cry_sprintf(profileLabel, "LOCAL LIGHT %s", frustumToRender.pLight->m_sName);
 			}
 			break;
+		// Code Modification - DrawNear Local Light Shadows: Route the opt-in frustum through the local-light pipeline states
+		// so the map stores the same linear local depth that the local shadow-mask path expects.
+		case CRenderView::eShadowFrustumRenderType_LocalNearest:
+			{
+				passID = ePass_LocalLight;
+				cry_sprintf(profileLabel, "LOCAL LIGHT NEAREST %s", frustumToRender.pLight->m_sName);
+			}
+			break;
+		// End of Code Modification - DrawNear Local Light Shadows
 		}
 	}
 }
@@ -804,6 +816,26 @@ bool CShadowMapStage::PrepareOutputsForPass(const SShadowFrustumToRender& frustu
 			// End of Code Modification - DrawNear Shadow Resolution
 			// End of Code Modification - Runtime Sun Shadow Resolution
 		}
+		// Code Modification - DrawNear Local Light Shadows: Give each selected light its own depth target so later shadow
+		// passes cannot overwrite earlier depth. Targets are created only after mode 1 or 2 selects a light.
+		else if (frustum.m_eFrustumType == ShadowMapFrustum::e_NearestLocal)
+		{
+			const int mapIndex = clamp_tpl(frustum.nShadowMapLod, 0, ShadowMapFrustum::MaxNearestLocalShadowMaps - 1);
+			char targetName[64];
+			cry_sprintf(targetName, "$NearestLocalShadowMap%d", mapIndex);
+
+			const int targetSize = max(frustum.nTexSize, 32);
+			// The pass reuses the local-light pipeline states, whose render pass was built for the shadow pool format.
+			const ETEX_Format targetFormat = m_pTexRT_ShadowPool ? m_pTexRT_ShadowPool->GetSrcFormat() : frustum.m_eReqTF;
+			pDepthTarget = CTexture::GetOrCreateTextureObjectPtr(targetName, targetSize, targetSize, 1, eTT_2D, FT_USAGE_TEMPORARY | FT_NOMIPS | FT_STATE_CLAMP, targetFormat);
+
+			// Resolution and format are runtime settings. Recreate only this slot when either changes
+			// instead of keeping a stale target from an earlier CVar value.
+			pDepthTarget->Invalidate(targetSize, targetSize, targetFormat);
+			if (!CTexture::IsTextureExist(pDepthTarget))
+				pDepthTarget->CreateDepthStencil(targetFormat, Clr_FarPlane);
+		}
+		// End of Code Modification - DrawNear Local Light Shadows
 		else
 		{
 			pDepthTarget = PrepareOutputsForFrustumWithCaching(pName, frustum, pClearDepthMapProvider, clearMode);
@@ -815,8 +847,13 @@ bool CShadowMapStage::PrepareOutputsForPass(const SShadowFrustumToRender& frustu
 	}
 
 #if defined(FEATURE_SVO_GI)
-	colorTargets[0] = CSvoRenderer::GetInstance()->GetRsmColorMap(m_graphicsPipeline, frustum);
-	colorTargets[1] = CSvoRenderer::GetInstance()->GetRsmNormlMap(m_graphicsPipeline, frustum);
+	// Code Modification - DrawNear Local Light Shadows: The first-person-only pass writes depth alone even if the source Light Entity also participates in SVO RSM generation.
+	if (frustum.m_eFrustumType != ShadowMapFrustum::e_NearestLocal)
+	{
+		colorTargets[0] = CSvoRenderer::GetInstance()->GetRsmColorMap(m_graphicsPipeline, frustum);
+		colorTargets[1] = CSvoRenderer::GetInstance()->GetRsmNormlMap(m_graphicsPipeline, frustum);
+	}
+	// End of Code Modification - DrawNear Local Light Shadows
 #endif
 
 	targetPass.m_pDepthTarget = pDepthTarget;
@@ -1126,9 +1163,13 @@ bool CShadowMapStage::CShadowMapPass::PrepareResources(const CRenderView* pMainV
 		// Code Modification - Near Shadows: The nearest-object vertex shader restores world-space
 		// translation from camera-relative matrices using the per-view camera position. The nearest
 		// shadow pass therefore needs the main camera, while regular shadow passes keep the frustum camera.
-		const CCamera& constantBufferCamera = (frustum.m_eFrustumType == ShadowMapFrustum::e_Nearest)
+		// Code Modification - DrawNear Local Light Shadows: The local nearest pass draws the same camera-relative
+		// first-person objects, so it also needs the main camera to restore their world-space translation.
+		const CCamera& constantBufferCamera = (frustum.m_eFrustumType == ShadowMapFrustum::e_Nearest ||
+		                                       frustum.m_eFrustumType == ShadowMapFrustum::e_NearestLocal)
 			? *viewInfo.pCamera
 			: shadowCam;
+		// End of Code Modification - DrawNear Local Light Shadows
 		viewInfo.cameraOrigin = constantBufferCamera.GetPosition();
 		viewInfo.cameraVX = constantBufferCamera.GetRenderVectorX();
 		viewInfo.cameraVY = constantBufferCamera.GetRenderVectorY();
@@ -1261,6 +1302,13 @@ void CShadowMapStage::ClearShadowMaps(PassGroupList& shadowMapPasses)
 			{
 				if (localLightPass.m_clearMode == CShadowMapPass::eClearMode_None)
 					continue;
+
+				// Code Modification - DrawNear Local Light Shadows: The opt-in nearest map shares local-light pipeline states but owns a
+				// standalone target, so the generic full-clear path below clears it instead of the shadow-pool rectangle clear.
+				const SShadowFrustumToRender* pFrustumToRender = localLightPass.m_pFrustumToRender;
+				if (pFrustumToRender && pFrustumToRender->pFrustum->m_eFrustumType == ShadowMapFrustum::e_NearestLocal)
+					continue;
+				// End of Code Modification - DrawNear Local Light Shadows
 
 				CRY_ASSERT(localLightPass.GetPassDesc().GetDepthTarget().pTexture == m_pTexRT_ShadowPool);
 				CRY_ASSERT(localLightPass.m_clearMode == CShadowMapPass::eClearMode_FillRect);

@@ -21,6 +21,10 @@ Texture2DMS<float4> sceneDepthTextureMS : register(t3) = TS_ZTargetMS;
 Texture2D  <float4> sceneGBufferA       : register(t4) = TS_SceneNormals;
 Texture2D  <float4> sceneGBufferB       : register(t5) = TS_SceneDiffuse;
 Texture2D  <float4> sceneGBufferC       : register(t6) = TS_SceneSpecular;
+// Code Modification - Sun Shadow Mode Ray Traced: x visibility, y weight over the cascades, z complete distance along the sun
+// ray / 256 m, w 1 when vegetation or characters are left out of the ray tracing scene. Read only by the SAMPLE2 cascades.
+Texture2D<float4> rayTracedSunShadowTex : register(t7);
+// End of Code Modification - Sun Shadow Mode Ray Traced
 
 SamplerComparisonState ssShadowComparison     : register(s0) = SS_Shadow2;
 SamplerState           ssShadowPointClamp     : register(s1) = SS_Shadow0;
@@ -208,7 +212,9 @@ pixout_cl_void_depth ReprojectShadowMap(vtxOut IN)
 	return OUT;
 }
 
-float4 CalcShadowSpace(float4 HPos)
+// Code Modification - DrawNear Local Light Shadows: The nearest permutation also serves the targeted local-light map, whose
+// perspective depth is either linear (divided by the far distance) or ordinary perspective depth, selected by fOneDivFarDist.z.
+float4 CalcShadowSpace(float4 HPos, const bool bLocalNearestShadow)
 {
   float4 P0 = HPos;
 	P0.xy /= P0.w;
@@ -216,10 +222,19 @@ float4 CalcShadowSpace(float4 HPos)
 	#if !%_RT_NEAREST
 		//TOFIX: concatenate this operations to the projection matrix
 		P0.z *= c_ShadowMaskConstants.fOneDivFarDist.x;
+	#else
+		if (bLocalNearestShadow)
+		{
+			if (c_ShadowMaskConstants.fOneDivFarDist.z > 0.5f)
+				P0.z /= P0.w;
+			else
+				P0.z *= c_ShadowMaskConstants.fOneDivFarDist.x;
+		}
 	#endif
 	
   return P0;
 }
+// End of Code Modification - DrawNear Local Light Shadows
 
 
 half CalcShadow(float4 vShPos, float2 vNoisePos, const bool bContactHardening)
@@ -245,16 +260,58 @@ half CalcShadow(float4 vShPos, float2 vNoisePos, const bool bContactHardening)
 	filterKernel.noiseLookupPos = NoiseP.xy * (filterKernel.scale.y * 15.h);
 	filterKernel.adaption       = c_ShadowMaskConstants.vAdaption;
 
+// Code Modification - Sun Shadow Mode Soft Filter: The soft permutation replaces the original filter; it runs with or without
+// shadow jittering because its softness comes from the sun source angle. Every other permutation is unchanged.
+#if %_RT_SAMPLE5
+	fInShadow = SunSoftShadowFilter(shadowDepthTex, samplingContext, filterKernel, P0,
+	                                c_ShadowMaskConstants.fOneDivFarDist.z, c_ShadowMaskConstants.fOneDivFarDist.w, c_ShadowMaskConstants.vAdaption.w);
+#else
+// End of Code Modification - Sun Shadow Mode Soft Filter
 #if %_RT_SHADOW_JITTERING
       irregular_filter(shadowDepthTex, c_ShadowMaskConstants.vInvShadowMapSize.xx, samplingContext, filterKernel, P0, fInShadow, bContactHardening);
 	  fInShadow = pow(fInShadow,2);
-#else 
+#else
 	//debug one-tap sampling
 	shadow_sample(shadowDepthTex, samplingContext.comparisonSampler, P0, fInShadow);
 #endif
+// Code Modification - Sun Shadow Mode Soft Filter
+#endif
+// End of Code Modification - Sun Shadow Mode Soft Filter
 
   return fInShadow;
 }
+
+// Code Modification - RT Sun Shadows Far Range: The original rotated-disc filter with a level-zero noise fetch, so it can run
+// inside the dynamic branch of the ray traced composition (gradient fetches are refused in divergent flow).
+half CalcShadowOriginalLevelZero(float4 vShPos, float2 vNoisePos, const bool bContactHardening)
+{
+	half fInShadow = 1;
+#if %_RT_SHADOW_JITTERING
+	ShadowSamplingContext samplingContext;
+	samplingContext.comparisonSampler = ssShadowComparison;
+	samplingContext.pointSamplerClamp = ssShadowPointClamp;
+	samplingContext.pointSamplerWrap  = ssShadowPointWrap;
+	samplingContext.noiseTex          = noiseTex;
+
+	IrregularFilterKernel filterKernel;
+	filterKernel.taps           = c_ShadowMaskConstants.irreg_kernel_2d;
+	filterKernel.scale          = GetShadowQuality() == QUALITY_LOW ? float2(1.1f, 1.1f) : c_ShadowMaskConstants.fKernelRadius;
+	filterKernel.noiseLookupPos = vNoisePos.xy * (filterKernel.scale.y * 15.h);
+	filterKernel.adaption       = c_ShadowMaskConstants.vAdaption;
+
+	const float2 kernelRadius = filterKernel.scale * c_ShadowMaskConstants.vInvShadowMapSize.xx;
+	const half2 rotSample = noiseTex.SampleLevel(ssShadowPointWrap, filterKernel.noiseLookupPos.xy, 0).xy * kernelRadius.xy;
+	const float4 rotMatr = float4(rotSample.x, -rotSample.y, rotSample.y, rotSample.x);
+
+	float shadowTest = 1;
+	irregular_filter_impl(shadowDepthTex, samplingContext, filterKernel, vShPos, rotMatr, kernelRadius, shadowTest, bContactHardening);
+	fInShadow = pow(shadowTest, 2);
+#else
+	shadow_sample(shadowDepthTex, ssShadowComparison, vShPos, fInShadow);
+#endif
+	return fInShadow;
+}
+// End of Code Modification - RT Sun Shadows Far Range
 
 ////////////////////////////////////////////////////////////
 struct vtxOutShadowMaskVolume { float4 HPosition : SV_Position; };
@@ -285,10 +342,45 @@ pixout_cl DeferredShadowPS(float4 WPos : SV_POSITION)
   
   float2 NoiseP = mul(c_ShadowMaskConstants.NoiseProjection, P0).xy;
   
+  // Code Modification - DrawNear Local Light Shadows: A local nearest primitive is fullscreen at the first-person depth boundary,
+  // so explicitly reject pixels behind its light. lightPos.w is 0 for the sun, 1 for local and 2 for the local diagnostic mode.
+  // The branch exists only in the nearest permutation, leaving every cascade permutation unchanged.
+#if %_RT_NEAREST
+  const bool bLocalNearestShadow = c_ShadowMaskConstants.lightPos.w > 0.5f;
+  const bool bDebugLocalNearestShadow = c_ShadowMaskConstants.lightPos.w > 1.5f;
+  if (bLocalNearestShadow && P0.w <= 0.0f)
+  {
+    OUT.Color = 0;
+    return OUT;
+  }
+#else
+  const bool bLocalNearestShadow = false;
+#endif
+  // End of Code Modification - DrawNear Local Light Shadows
+
   float4 pOutBlend = float4(P0.xy / P0.w, P0.zw);
   pOutBlend.xy = pOutBlend.xy * c_ShadowMaskConstants.BlendTcNormalize.xy + c_ShadowMaskConstants.BlendTcNormalize.zw;
   
-  P0 = CalcShadowSpace(P0);
+  // Code Modification - DrawNear Local Light Shadows: pass the local-map flag so CalcShadowSpace picks that map's depth mapping.
+  P0 = CalcShadowSpace(P0, bLocalNearestShadow);
+
+  // Code Modification - DrawNear Local Light Shadows: Prevent the comparison sampler border from projecting the local map across
+  // unrelated first-person pixels, and offer a single-tap comparison that bypasses PCF for diagnosis.
+#if %_RT_NEAREST
+  if (bLocalNearestShadow && (any(P0.xyz < 0.0f) || any(P0.xyz > 1.0f)))
+  {
+    OUT.Color = 0;
+    return OUT;
+  }
+
+  if (bDebugLocalNearestShadow)
+  {
+    const float nearestLocalStoredDepth = shadowDepthTex.SampleLevel(ssShadowPointClamp, P0.xy, 0).x;
+    OUT.Color = P0.z - c_ShadowMaskConstants.fDepthTestBias.x > nearestLocalStoredDepth ? 1 : 0;
+    return OUT;
+  }
+#endif
+  // End of Code Modification - DrawNear Local Light Shadows
 	
 	// Apply bias
 #if %_RT_SAMPLE4
@@ -306,7 +398,46 @@ pixout_cl DeferredShadowPS(float4 WPos : SV_POSITION)
 	const bool bContactHardening = false;
 #endif
 
+// Code Modification - Sun Shadow Mode Ray Traced: Inside the traced range the cascade copies the traced visibility and skips its
+// filter; in the fade band it lerps with the cascade filter. A ray only sees occluders inside the ray tracing scene:
+// - traced.w = 1 (vegetation or characters out of the scene): wherever the map sees an occluder its shadow is kept in full (min),
+//   so a character's contact shadow never fades out;
+// - otherwise the map is kept only for occluders farther along the sun ray than the scene is complete (traced.z), with a short
+//   band relative to that distance.
+// Every cascade reads the same texel, so the additive cascade blend bands stay continuous.
+#if %_RT_SAMPLE2
+	const float4 traced = rayTracedSunShadowTex.Load(int3(WPos.xy, 0));
+	const float storedDepth = shadowDepthTex.SampleLevel(ssShadowPointClamp, P0.xy, 0).x;
+#if %_RT_SAMPLE5
+	const float metresPerDepth = c_ShadowMaskConstants.vAdaption.x;
+#else
+	const float metresPerDepth = c_ShadowMaskConstants.fOneDivFarDist.w;
+#endif
+	const float gapMetres = max(P0.z - storedDepth, 0.0f) * metresPerDepth;
+	const float exitMetres = traced.z * 256.0f;
+	const float band = clamp(exitMetres * 0.1f, 0.25f, 2.0f);
+	const float outsideScene = traced.w > 0.5f ? 1.0f : (gapMetres > 0.0f ? saturate((gapMetres - exitMetres) / band) : 0.0f);
+	half fInShadow;
+	[branch] if (traced.y >= 0.999f && outsideScene <= 0.0f)
+	{
+		fInShadow = traced.x;
+	}
+	else
+	{
+#if %_RT_SAMPLE5
+		const half mapLit = CalcShadow(P0, NoiseP, bContactHardening);
+#else
+		const half mapLit = CalcShadowOriginalLevelZero(P0, NoiseP, bContactHardening);
+#endif
+		const half fusedLit = min(traced.x, lerp(1.0f, mapLit, outsideScene));
+		fInShadow = lerp(mapLit, fusedLit, traced.y);
+	}
+#else
+// End of Code Modification - Sun Shadow Mode Ray Traced
   half fInShadow = CalcShadow(P0, NoiseP, bContactHardening);
+// Code Modification - Sun Shadow Mode Ray Traced
+#endif
+// End of Code Modification - Sun Shadow Mode Ray Traced
 
 	// Code Modification - DrawNear Shadow Stability: Do not modulate first-person shadow strength as its fitted map moves.
 	// The regular GSM edge fade is view-dependent for the tightly fitted nearest frustum and makes the weapon shadow
@@ -322,7 +453,11 @@ pixout_cl DeferredShadowPS(float4 WPos : SV_POSITION)
 
 	// Apply POM self-shadowing
 	uint2 pixelCoord = int2(WPos.xy);
-	OUT.Color = 1 - fInShadow * (1 - DecodeSunSelfShadowing(sceneGBufferA[pixelCoord], sceneGBufferB[pixelCoord], sceneGBufferC[pixelCoord]));
+	// Code Modification - DrawNear Local Light Shadows: Local lights must not inherit the sun-only material self-shadow term.
+	OUT.Color = bLocalNearestShadow
+	  ? 1 - fInShadow
+	  : 1 - fInShadow * (1 - DecodeSunSelfShadowing(sceneGBufferA[pixelCoord], sceneGBufferB[pixelCoord], sceneGBufferC[pixelCoord]));
+	// End of Code Modification - DrawNear Local Light Shadows
 	
 	OUT.Color *= saturate(fFadeF);
 
