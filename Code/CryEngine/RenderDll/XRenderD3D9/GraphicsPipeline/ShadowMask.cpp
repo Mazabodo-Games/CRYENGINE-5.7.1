@@ -15,6 +15,52 @@
 namespace ShadowMaskInternal
 {
 
+// Code Modification - DrawNear Shadow FOV: Reconstruct nearest-shadow sampling rays with the same projection used by first-person geometry.
+static const CCamera& GetShadowMaskSamplingCamera(const ShadowMapFrustum* pFrustum, const CCamera& sourceCamera, CCamera& drawNearCamera)
+{
+	// Code Modification - DrawNear Local Light Shadows: The local first-person map samples the same DrawNear pixels.
+	if (pFrustum &&
+	    (pFrustum->m_eFrustumType == ShadowMapFrustum::e_Nearest ||
+	     pFrustum->m_eFrustumType == ShadowMapFrustum::e_NearestLocal))
+	// End of Code Modification - DrawNear Local Light Shadows
+	{
+		const float drawNearFov = gcpRendD3D->GetDrawNearestFOV();
+		if (drawNearFov > 1.0f && drawNearFov < 179.0f)
+		{
+			drawNearCamera = sourceCamera;
+			// Code Modification - DrawNear Local Light Shadows: The linear-depth target stores DrawNear view depth normalized
+			// by the engine's maximum view distance. Reconstructing with the ordinary camera far plane scales perspective
+			// local-light samples along the wrong ray and makes the shadow slide or rotate on first-person objects.
+			if (pFrustum->m_eFrustumType == ShadowMapFrustum::e_NearestLocal)
+			{
+				const float sourceNear = max(sourceCamera.GetNearPlane(), 0.001f);
+				const float nearestAsymmetryScale = DRAW_NEAREST_MIN / sourceNear;
+				const float linearDepthFar = max(gEnv->p3DEngine->GetMaxViewDistance(), CRendererCVars::CV_r_DrawNearFarPlane + 0.01f);
+
+				drawNearCamera.SetFrustum(
+				  sourceCamera.GetViewSurfaceX(),
+				  sourceCamera.GetViewSurfaceZ(),
+				  DEG2RAD(drawNearFov),
+				  DRAW_NEAREST_MIN,
+				  linearDepthFar,
+				  sourceCamera.GetPixelAspectRatio());
+				drawNearCamera.SetAsymmetry(
+				  sourceCamera.GetAsymL() * nearestAsymmetryScale,
+				  sourceCamera.GetAsymR() * nearestAsymmetryScale,
+				  sourceCamera.GetAsymB() * nearestAsymmetryScale,
+				  sourceCamera.GetAsymT() * nearestAsymmetryScale);
+				return drawNearCamera;
+			}
+			// End of Code Modification - DrawNear Local Light Shadows
+			drawNearCamera.SetFrustum(sourceCamera.GetViewSurfaceX(), sourceCamera.GetViewSurfaceZ(), DEG2RAD(drawNearFov), sourceCamera.GetNearPlane(), sourceCamera.GetFarPlane(), sourceCamera.GetPixelAspectRatio());
+			return drawNearCamera;
+		}
+	}
+
+	return sourceCamera;
+}
+// End of Code Modification - DrawNear Shadow FOV
+
 class CSunShadows
 {
 	struct STypedConstants
@@ -441,6 +487,14 @@ int CSunShadows::PreparePrimitives(CPrimitiveRenderPass& sliceGenPass, int& firs
 	{
 		customPrimitiveCount = 0;
 		rtFlags &= ~g_HWSR_MaskBit[HWSR_SAMPLE1]; // disable contact hardening for custom frustums
+		// Code Modification - DrawNear Soft Shadows: The first-person (nearest) map takes the soft filter in modes 1 and 2 too, so the
+		// weapon and arms match the soft world shadows. It never gets the traced composition: the first-person geometry is not in
+		// the ray tracing scene. Mode 0 keeps the original flags.
+		const uint64 rtFlagsNearest = rtFlags & ~g_HWSR_MaskBit[HWSR_SAMPLE2];
+		// End of Code Modification - DrawNear Soft Shadows
+		// Code Modification - Sun Shadow Mode: Per-object maps keep the original filter in every mode.
+		rtFlags &= ~(g_HWSR_MaskBit[HWSR_SAMPLE5] | g_HWSR_MaskBit[HWSR_SAMPLE2]); // Code Modification - RT Sun Shadows: and no traced composition
+		// End of Code Modification - Sun Shadow Mode
 
 		for (auto& pFrustumToRender : pRenderView->GetShadowFrustumsByType(CRenderView::eShadowFrustumRenderType_Custom))
 		{
@@ -448,7 +502,7 @@ int CSunShadows::PreparePrimitives(CPrimitiveRenderPass& sliceGenPass, int& firs
 
 			if (pFrustum->m_eFrustumType == ShadowMapFrustum::e_Nearest)
 			{
-				PrepareNearestPrimitive(nearestShadowPrimitive, pFrustum, rtFlags, pRenderView->GetGraphicsPipeline().get());
+				PrepareNearestPrimitive(nearestShadowPrimitive, pFrustum, rtFlagsNearest, pRenderView->GetGraphicsPipeline().get()); // Code Modification - DrawNear Soft Shadows: soft filter flags
 				nearestShadowPrimitive.Compile(sliceGenPass);
 
 				sliceGenPass.AddPrimitive(&nearestShadowPrimitive);
@@ -904,7 +958,11 @@ void CSunShadows::PrepareConstantBuffers(CRenderPrimitive& primitive, ShadowMapF
 	for (int i = 0; i < shadowMaskStage.m_viewInfoCount; ++i)
 	{
 		const SRenderViewInfo& viewInfo = shadowMaskStage.m_viewInfo[i];
-		auto shadowSamplingInfo = CShadowUtils::GetDeferredShadowSamplingInfo(pFrustum, 0, *viewInfo.pCamera, viewInfo.viewport, shadowMaskStage.RenderView()->m_vProjMatrixSubPixoffset);
+		// Code Modification - DrawNear Shadow FOV: Keep nearest-shadow lookup aligned with r_DrawNearFoV instead of the world-camera FOV.
+		CCamera drawNearSamplingCamera;
+		const CCamera& samplingCamera = GetShadowMaskSamplingCamera(pFrustum, *viewInfo.pCamera, drawNearSamplingCamera);
+		auto shadowSamplingInfo = CShadowUtils::GetDeferredShadowSamplingInfo(pFrustum, 0, samplingCamera, viewInfo.viewport, shadowMaskStage.RenderView()->m_vProjMatrixSubPixoffset);
+		// End of Code Modification - DrawNear Shadow FOV
 
 		constants->unitMeshTransform.SetIdentity();
 		constants->camPos = shadowSamplingInfo.camPosShadowSpace;
@@ -989,6 +1047,7 @@ void CSunShadows::PrepareCustomShadowsPrimitive(CRenderPrimitive& primitive, _sm
 	// apply screen space shadows on entire screen
 	if (CRenderer::CV_r_ShadowsScreenSpace == 1)
 		rtFlags |= g_HWSR_MaskBit[HWSR_SAMPLE5];
+
 
 	primitive.SetTechnique(pShader, techCustomShadows, rtFlags);
 	primitive.SetRenderState(GS_NODEPTHTEST | GS_BLSRC_ONE | GS_BLDST_ONE | GS_BLEND_OP_MAX);

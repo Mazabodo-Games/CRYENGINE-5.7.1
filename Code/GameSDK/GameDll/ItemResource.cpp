@@ -624,8 +624,13 @@ void CItem::DrawSlot(int slot, bool bDraw, bool bNear)
 	else
 		flags &= ~ENTITY_SLOT_RENDER;
 
+	// Code Modification - DrawNear Attachment Shadows: Attachment render nodes introduced in 5.7 inherit
+	// shadow-casting state from the first-person weapon slot, so nearest slots must remain explicit casters.
 	if (bNear)
-		flags |= ENTITY_SLOT_RENDER_NEAREST;
+	{
+		flags |= ENTITY_SLOT_RENDER_NEAREST | ENTITY_SLOT_CAST_SHADOW;
+	}
+	// End of Code Modification - DrawNear Attachment Shadows
 	else
 		flags &= ~ENTITY_SLOT_RENDER_NEAREST;
 	

@@ -494,8 +494,15 @@ bool CShadowMapStage::CreatePipelineState(const SGraphicsPipelineStateDescriptio
 	if (!(objectFlags & FOB_TRANS_MASK))  //&& gRenDev->m_RP.m_RIs[0].Num() <= 1
 		psoDesc.m_ShaderFlags_RT |= g_HWSR_MaskBit[HWSR_OBJ_IDENTITY];
 
+	// Code Modification - Near Shadows: Nearest object transforms are camera-relative, while
+	// the shadow-generation view-projection matrix is world-space. The nearest permutation and
+	// non-identity object path let the vertex shader restore world-space translation with the main camera.
 	if (objectFlags & FOB_NEAREST)
+	{
 		psoDesc.m_ShaderFlags_RT |= g_HWSR_MaskBit[HWSR_NEAREST];
+		psoDesc.m_ShaderFlags_RT &= ~g_HWSR_MaskBit[HWSR_OBJ_IDENTITY];
+	}
+	// End of Code Modification - Near Shadows
 	if (objectFlags & FOB_DISSOLVE)
 		psoDesc.m_ShaderFlags_RT |= g_HWSR_MaskBit[HWSR_DISSOLVE];
 	if (psoDesc.m_RenderState & GS_ALPHATEST)
@@ -738,11 +745,18 @@ bool CShadowMapStage::PrepareOutputsForPass(const SShadowFrustumToRender& frustu
 		    frustum.m_eFrustumType == ShadowMapFrustum::e_Nearest)
 		{
 			// Only look for a (possibly) existing CTexture object (without re-creating the device-resource)
-			pDepthTarget = CTexture::GetOrCreateTextureObjectPtr(pName, frustum.nTextureWidth, frustum.nTextureHeight, 1, frustum.m_eReqTT, FT_USAGE_TEMPORARY | FT_NOMIPS | FT_STATE_CLAMP, frustum.m_eReqTF);
+			pDepthTarget = CTexture::GetOrCreateTextureObjectPtr(pName, targetWidth, targetHeight, 1, targetType, FT_USAGE_TEMPORARY | FT_NOMIPS | FT_STATE_CLAMP, targetFormat);
 
-			// Check if the embedded device-resource exist, and only create a new one when this is the first request
+			if (isDynamicSunCascade)
+			{
+				pDepthTarget->Invalidate(targetWidth, targetHeight, targetFormat);
+			}
+
+			// Check if the embedded device-resource exists, and only create a new one when this is the first request or its size changed.
 			if (!CTexture::IsTextureExist(pDepthTarget))
-				pDepthTarget->CreateDepthStencil(frustum.m_eReqTF, frustum.clearValue);
+				pDepthTarget->CreateDepthStencil(targetFormat, frustum.clearValue);
+			// End of Code Modification - DrawNear Shadow Resolution
+			// End of Code Modification - Runtime Sun Shadow Resolution
 		}
 		else
 		{
@@ -882,6 +896,14 @@ void CShadowMapStage::PrepareShadowPassForFrustum(const SShadowFrustumToRender& 
 		{
 			const Vec3 camPos = pMainView->GetCamera(CCamera::eEye_Left).GetPosition();
 			AABB aabb = frustum.aabbCasters;
+
+			// Code Modification - DrawNear Shadow Coverage: Reserve stable space around the aggregate first-person bounds.
+			// The nearest mask rejects samples outside its map to prevent scene leakage and intensity pulsing. Expanding the
+			// aggregate volume keeps long weapons and arms away from that hard border as their light-space orientation changes.
+			const float boundsScale = max(CRendererCVars::CV_r_DrawNearShadowsBoundsScale, 0.0f);
+			aabb.Expand(aabb.GetSize() * boundsScale);
+			// End of Code Modification - DrawNear Shadow Coverage
+
 			aabb.Move(camPos);
 
 			Matrix44A view, proj;

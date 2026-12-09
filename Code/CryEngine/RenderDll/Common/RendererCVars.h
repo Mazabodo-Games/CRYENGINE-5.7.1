@@ -269,6 +269,13 @@ public:
 	static int   CV_r_ShadowsCache;
 	static int   CV_r_ShadowsCacheFormat;
 	static int   CV_r_ShadowsNearestMapResolution;
+	// Code Modification - DrawNear Shadow Bias: Expose nearest-shadow bias and filtering values for runtime visual tuning.
+	static float CV_r_DrawNearShadowsConstBias;
+	static float CV_r_DrawNearShadowsDepthTestBiasScale;
+	static float CV_r_DrawNearShadowsSlopeBiasScale;
+	static float CV_r_DrawNearShadowsKernelScale;
+	static float CV_r_DrawNearShadowsBoundsScale;
+	// End of Code Modification - DrawNear Shadow Bias
 	static int   CV_r_ShadowsScreenSpace;
 	static float CV_r_ShadowsScreenSpaceLength;
 	DeclareStaticConstIntCVar(CV_r_debuglights, 0);
