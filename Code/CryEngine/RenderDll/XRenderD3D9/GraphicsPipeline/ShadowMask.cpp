@@ -171,6 +171,28 @@ private:
 
 class CLocalLightShadows
 {
+	// Code Modification - DrawNear Local Light Shadows: The standalone local nearest pass uses the same screen-to-shadow basis
+	// and constant layout as the sun nearest pass, because both run the ShadowMaskVolume technique.
+	struct SNearestTypedConstants
+	{
+		Matrix44 unitMeshTransform;
+		Vec4     camPos;
+		Matrix44 screenToShadowBasis;
+		Matrix44 noiseProjection;
+		Vec4     blendTcNormalize;
+		Vec4     oneDivFarDist;
+		Vec4     depthTestBias;
+		Vec4     irreg_kernel_2d[8];
+		Vec4     kernelRadius;
+		Vec4     adaption;
+		Vec4     invShadowMapSize;
+		Vec4     shadowFadingDist;
+		Matrix44 blendTexGen;
+		Vec4     blendInfo;
+		Vec4     lightPos;
+	};
+	// End of Code Modification - DrawNear Local Light Shadows
+
 	struct STypedConstants
 	{
 		Matrix44 unitMeshTransform;
@@ -206,6 +228,9 @@ class CLocalLightShadows
 
 public:
 	CLocalLightShadows(const CShadowMaskStage& stage);
+	// Code Modification - DrawNear Local Light Shadows: Release the lazily created fullscreen triangle.
+	~CLocalLightShadows();
+	// End of Code Modification - DrawNear Local Light Shadows
 
 	void InitPrimitives();
 	void ResetPrimitives();
@@ -216,9 +241,19 @@ public:
 private:
 	int  PreparePrimitivesForLight(const CRenderView* pRenderView, CPrimitiveRenderPass& sliceGenPass, int& firstUnusedStencilValue, bool usingScreenSpaceShadows, SShadowFrustumToRender* pFrustumToRender, uint64 qualityFlags, int& volumePrimitiveCount, int& quadPrimitiveCount);
 	void PrepareConstantBuffersForPrimitives(SLocalLightPrimitives& primitives, SShadowFrustumToRender* pFrustumToRender, int side, bool bVolumePrimitive) const;
+	// Code Modification - DrawNear Local Light Shadows: Compose the first-person-only map into the selected light's existing shadow-mask slice.
+	void PrepareNearestLocalPrimitive(CRenderPrimitive& primitive, ShadowMapFrustum* pFrustum, const SRenderLight* pLight, uint64 rtFlags, CGraphicsPipeline* pGraphicsPipeline);
+	void PrepareNearestLocalConstantBuffer(CRenderPrimitive& primitive, ShadowMapFrustum* pFrustum, const SRenderLight* pLight) const;
+	// End of Code Modification - DrawNear Local Light Shadows
 
 	std::array<SLocalLightPrimitives, MAX_SHADOWMAP_FRUSTUMS> volumePrimitives;
 	std::array<SLocalLightPrimitives, MAX_SHADOWMAP_FRUSTUMS> quadPrimitives;
+
+	// Code Modification - DrawNear Local Light Shadows: One primitive per bounded map preserves each light's texture and constants until pass execution.
+	std::array<CRenderPrimitive, ShadowMapFrustum::MaxNearestLocalShadowMaps> nearestLocalPrimitives;
+	buffer_handle_t         m_nearestFullscreenTri;
+	float                   m_nearestZ;
+	// End of Code Modification - DrawNear Local Light Shadows
 
 	const CShadowMaskStage& shadowMaskStage;
 
@@ -1136,9 +1171,21 @@ bool CSunShadows::PrepareDebugPrimitive(CPrimitiveRenderPass& debugPass, CRender
 CLocalLightShadows::CLocalLightShadows(const CShadowMaskStage& stage)
 	: shadowMaskStage(stage)
 	, m_shadowsLocalLightsLinearizeDepth(1)
+	// Code Modification - DrawNear Local Light Shadows: GPU resources stay unallocated until the opt-in path selects a light.
+	, m_nearestFullscreenTri(~0u)
+	, m_nearestZ(-1.0f)
+	// End of Code Modification - DrawNear Local Light Shadows
 {
 	InitPrimitives();
 }
+
+// Code Modification - DrawNear Local Light Shadows: Release the lazily created fullscreen triangle with the stage.
+CLocalLightShadows::~CLocalLightShadows()
+{
+	if (m_nearestFullscreenTri != buffer_handle_t(~0u))
+		gcpRendD3D->m_DevBufMan.Destroy(m_nearestFullscreenTri);
+}
+// End of Code Modification - DrawNear Local Light Shadows
 
 void CLocalLightShadows::InitPrimitives()
 {
@@ -1159,6 +1206,16 @@ void CLocalLightShadows::ResetPrimitives()
 {
 	for (auto& prim : volumePrimitives) prim.Reset();
 	for (auto& prim : quadPrimitives)   prim.Reset();
+	// Code Modification - DrawNear Local Light Shadows: Keep the opt-in primitive lifecycle aligned with the ordinary local-light cache.
+	for (CRenderPrimitive& primitive : nearestLocalPrimitives)
+		primitive.Reset();
+	if (m_nearestFullscreenTri != buffer_handle_t(~0u))
+	{
+		gcpRendD3D->m_DevBufMan.Destroy(m_nearestFullscreenTri);
+		m_nearestFullscreenTri = ~0u;
+		m_nearestZ = -1.0f;
+	}
+	// End of Code Modification - DrawNear Local Light Shadows
 }
 
 void CLocalLightShadows::OnCVarsChanged(const CCVarUpdateRecorder& cvarUpdater)
@@ -1207,10 +1264,69 @@ int CLocalLightShadows::PreparePrimitives(std::vector<CPrimitiveRenderPass>& mas
 		}
 	}
 
+	// Code Modification - DrawNear Local Light Shadows: Consumer stage for the frustums built by
+	// CRenderView::SShadows::PrepareNearestShadows. Add the first-person-only result after the ordinary
+	// local shadow so max blending preserves both contributions in one light slice. Mode 0 creates no
+	// e_NearestLocal frustum, so this loop has nothing to process and allocates nothing.
+	int nearestPrimitiveCount = 0;
+	int nearestPrimitiveIndex = 0;
+	for (auto* pFrustumToRender : pRenderView->GetShadowFrustumsByType(CRenderView::eShadowFrustumRenderType_LocalNearest))
+	{
+		if (nearestPrimitiveIndex >= static_cast<int>(nearestLocalPrimitives.size()))
+			break;
+
+		ShadowMapFrustum* pFrustum = pFrustumToRender ? pFrustumToRender->pFrustum.get() : nullptr;
+		SRenderLight* pLight = pFrustumToRender ? pFrustumToRender->pLight : nullptr;
+		if (!pFrustum || !pLight || !pFrustum->ShouldSample(0))
+			continue;
+
+		const int shadowMaskSlice = pLight->m_ShadowMaskIndex;
+		if (shadowMaskSlice < 0 || shadowMaskSlice >= static_cast<int>(maxSliceCount))
+		{
+			pFrustum->RequestSamples(0);
+			continue;
+		}
+
+		// Only slice 0 is cleared every frame when r_ShadowsMask is 1. The ordinary local path leaves texels outside its
+		// sampled faces untouched because tiled shading never reads them, but a selected light now reads every face.
+		// Clear the owning slice once so texels outside the ordinary volumes cannot keep stale masks from older frames.
+		if (CRendererCVars::CV_r_ShadowsMask == 1 && shadowMaskSlice > 0)
+		{
+			CDeviceCommandListRef commandList = GetDeviceObjectFactory().GetCoreCommandList();
+			const SResourceView sliceDesc = SResourceView::RenderTargetView(DeviceFormats::ConvertFromTexFormat(shadowMaskStage.m_pShadowMaskRT->GetDstFormat()), shadowMaskSlice, 1);
+			D3DSurface* pSliceRTV = shadowMaskStage.m_pShadowMaskRT->GetDevTexture()->GetOrCreateRTV(sliceDesc);
+			commandList.GetGraphicsInterface()->ClearSurface(pSliceRTV, Clr_Transparent);
+		}
+
+		// Match the custom-nearest path by keeping quality PCF while disabling VeryHigh contact hardening.
+		// Contact hardening estimates blocker distance from cascade-style depth ranges and is unstable for this compact projection.
+		uint64 rtFlags = qualityFlags | g_HWSR_MaskBit[HWSR_SAMPLE0];
+		rtFlags &= ~g_HWSR_MaskBit[HWSR_SAMPLE1];
+		rtFlags |= gcpRendD3D->GetShadowJittering() > 0.0f ? g_HWSR_MaskBit[HWSR_SHADOW_JITTERING] : 0;
+
+		// Allocate GPU primitive resources only after the opt-in frustum exists.
+		if (m_nearestFullscreenTri == buffer_handle_t(~0u))
+		{
+			m_nearestFullscreenTri = gcpRendD3D->m_DevBufMan.Create(BBT_VERTEX_BUFFER, BU_STATIC, 3 * sizeof(SVF_P3F));
+			m_nearestZ = -1.0f;
+			for (CRenderPrimitive& primitive : nearestLocalPrimitives)
+				primitive.AllocateTypedConstantBuffer(eConstantBufferShaderSlot_PerPrimitive, sizeof(SNearestTypedConstants), EShaderStage_Vertex | EShaderStage_Pixel);
+		}
+
+		CRenderPrimitive& nearestLocalPrimitive = nearestLocalPrimitives[nearestPrimitiveIndex++];
+		PrepareNearestLocalPrimitive(nearestLocalPrimitive, pFrustum, pLight, rtFlags, pRenderView->GetGraphicsPipeline().get());
+		nearestLocalPrimitive.Compile(maskGenPasses[shadowMaskSlice]);
+		if (maskGenPasses[shadowMaskSlice].AddPrimitive(&nearestLocalPrimitive))
+			++nearestPrimitiveCount;
+	}
+	// End of Code Modification - DrawNear Local Light Shadows
+
 #if defined(ENABLE_PROFILING_CODE)
 	SRenderStatistics::Write().m_NumShadowMaskChannels = (maxSliceCount << 16) | ((uint32)frustumsPerSlice.size() & 0xFFFF);
 #endif
-	return (volumePrimitiveCount + quadPrimitiveCount) * 3;
+	// Code Modification - DrawNear Local Light Shadows: Count the composed nearest primitives so the local slices execute.
+	return (volumePrimitiveCount + quadPrimitiveCount) * 3 + nearestPrimitiveCount;
+	// End of Code Modification - DrawNear Local Light Shadows
 }
 
 int CLocalLightShadows::PreparePrimitivesForLight(const CRenderView* pRenderView, CPrimitiveRenderPass& sliceGenPass, int& firstUnusedStencilValue, bool usingScreenSpaceShadows, SShadowFrustumToRender* pFrustumToRender, uint64 qualityFlags, int& volumePrimitiveCount, int& quadPrimitiveCount)
@@ -1327,6 +1443,112 @@ int CLocalLightShadows::PreparePrimitivesForLight(const CRenderView* pRenderView
 	firstUnusedStencilValue += nSides + 1;
 	return numStencilPrimitives + numSamplingPrimitives;
 }
+
+// Code Modification - DrawNear Local Light Shadows: Reuse the DrawNear fullscreen-depth boundary while sampling local linear shadow depth.
+void CLocalLightShadows::PrepareNearestLocalPrimitive(CRenderPrimitive& primitive, ShadowMapFrustum* pFrustum, const SRenderLight* pLight, uint64 rtFlags, CGraphicsPipeline* pGraphicsPipeline)
+{
+	static CCryNameTSCRC techSampling = "ShadowMaskVolume";
+	CShader* pShader = CShaderMan::s_ShaderShadowMaskGen;
+
+	CGraphicsPipelineResources& pipelineResource = pGraphicsPipeline->GetPipelineResources();
+	const SRenderViewInfo& viewInfo = shadowMaskStage.m_viewInfo[0];
+	const bool bReverseDepth = (viewInfo.flags & SRenderViewInfo::eFlags_ReverseDepth) != 0;
+	const uint64 gsDepthFunc = bReverseDepth ? GS_DEPTHFUNC_LEQUAL : GS_DEPTHFUNC_GEQUAL;
+
+	if (m_nearestZ != CRendererCVars::CV_r_DrawNearZRange)
+	{
+		m_nearestZ = CRendererCVars::CV_r_DrawNearZRange;
+
+		float renderZ = m_nearestZ - 0.001f;
+		if (bReverseDepth)
+			renderZ = 1.0f - renderZ;
+
+		CryStackAllocWithSizeVector(SVF_P3F, 3, fullscreenTriVertices, CDeviceBufferManager::AlignBufferSizeForStreaming);
+		fullscreenTriVertices[0].xyz = Vec3(-1.0f, 1.0f, renderZ);
+		fullscreenTriVertices[1].xyz = Vec3(-1.0f, -3.0f, renderZ);
+		fullscreenTriVertices[2].xyz = Vec3(3.0f, 1.0f, renderZ);
+
+		gcpRendD3D->m_DevBufMan.UpdateBuffer(m_nearestFullscreenTri, fullscreenTriVertices, 3 * sizeof(SVF_P3F));
+	}
+
+	// Share the sun-nearest permutation so the first-person depth boundary and shader-cache path remain identical.
+	// ShadowMaskGen applies the local light's depth normalization separately, selected by lightPos.w.
+	primitive.SetTechnique(pShader, techSampling, rtFlags | g_HWSR_MaskBit[HWSR_NEAREST]);
+	primitive.SetRenderState(gsDepthFunc | GS_BLSRC_ONE | GS_BLDST_ONE | GS_BLEND_OP_MAX);
+	primitive.SetCullMode(eCULL_Back);
+	primitive.SetCustomVertexStream(m_nearestFullscreenTri, EDefaultInputLayouts::P3F, sizeof(SVF_P3F));
+	primitive.SetCustomIndexStream(~0u, RenderIndexType(0));
+	primitive.SetTexture(0, pFrustum->pDepthTex ? pFrustum->pDepthTex : CRendererResources::s_ptexFarPlane);
+	primitive.SetTexture(1, CRendererResources::s_ptexShadowJitterMap);
+	primitive.SetTexture(2, pipelineResource.m_pTexLinearDepth);
+	primitive.SetTexture(3, CRendererResources::s_ptexFarPlane);
+	primitive.SetTexture(4, pipelineResource.m_pTexSceneNormalsMap);
+	primitive.SetTexture(5, pipelineResource.m_pTexSceneDiffuse);
+	primitive.SetTexture(6, pipelineResource.m_pTexSceneSpecular);
+	primitive.SetSampler(0, EDefaultSamplerStates::LinearCompare);
+	primitive.SetSampler(1, EDefaultSamplerStates::PointClamp);
+	primitive.SetSampler(2, EDefaultSamplerStates::PointWrap);
+	primitive.SetDrawInfo(eptTriangleList, 0, 0, 3);
+
+	PrepareNearestLocalConstantBuffer(primitive, pFrustum, pLight);
+}
+
+void CLocalLightShadows::PrepareNearestLocalConstantBuffer(CRenderPrimitive& primitive, ShadowMapFrustum* pFrustum, const SRenderLight* pLight) const
+{
+	SRenderViewShaderConstants& PF = shadowMaskStage.RenderView()->GetShaderConstants();
+	auto& constantManager = primitive.GetConstantManager();
+
+	constantManager.SetTypedConstantBuffer(eConstantBufferShaderSlot_PerView, shadowMaskStage.m_pPerViewConstantBuffer, EShaderStage_Vertex | EShaderStage_Pixel);
+	auto constants = constantManager.BeginTypedConstantUpdate<SNearestTypedConstants>(eConstantBufferShaderSlot_PerPrimitive, EShaderStage_Vertex | EShaderStage_Pixel);
+
+	// The local-light shadow-generation pipeline writes depth divided by the far distance when
+	// r_ShadowsLocalLightsLinearizeDepth is 1, and ordinary perspective depth otherwise.
+	const float hardwareDepth = m_shadowsLocalLightsLinearizeDepth == 1 ? 0.0f : 1.0f;
+
+	for (int i = 0; i < shadowMaskStage.m_viewInfoCount; ++i)
+	{
+		const SRenderViewInfo& viewInfo = shadowMaskStage.m_viewInfo[i];
+		CCamera drawNearSamplingCamera;
+		const CCamera& samplingCamera = GetShadowMaskSamplingCamera(pFrustum, *viewInfo.pCamera, drawNearSamplingCamera);
+		const auto shadowSamplingInfo = CShadowUtils::GetDeferredShadowSamplingInfo(
+		  pFrustum,
+		  0,
+		  samplingCamera,
+		  viewInfo.viewport,
+		  shadowMaskStage.RenderView()->m_vProjMatrixSubPixoffset);
+
+		constants->unitMeshTransform.SetIdentity();
+		constants->camPos = shadowSamplingInfo.camPosShadowSpace;
+		constants->screenToShadowBasis = shadowSamplingInfo.screenToShadowBasis;
+		constants->noiseProjection = shadowSamplingInfo.noiseProjection;
+		constants->blendTcNormalize = Vec4(ZERO);
+		constants->oneDivFarDist = Vec4(shadowSamplingInfo.oneDivFarDist, shadowSamplingInfo.oneDivFarDistBlend, hardwareDepth, 0.0f);
+		constants->depthTestBias = Vec4(shadowSamplingInfo.depthTestBias);
+		memcpy(constants->irreg_kernel_2d, PF.irregularFilterKernel, sizeof(PF.irregularFilterKernel));
+		static_assert(sizeof(constants->irreg_kernel_2d) == sizeof(PF.irregularFilterKernel), "Both sizes must be same.");
+		constants->kernelRadius = Vec4(shadowSamplingInfo.kernelRadius);
+		constants->adaption = Vec4(
+		  CRendererCVars::CV_r_ShadowsAdaptionRangeClamp,
+		  CRendererCVars::CV_r_ShadowsAdaptionSize * 250.0f,
+		  CRendererCVars::CV_r_ShadowsAdaptionMin,
+		  0.0f);
+		constants->invShadowMapSize = Vec4(shadowSamplingInfo.invShadowMapSize);
+		constants->shadowFadingDist = Vec4(shadowSamplingInfo.shadowFadingDist);
+		constants->blendTexGen.SetZero();
+		constants->blendInfo = Vec4(ZERO);
+
+		// The w component identifies the isolated local path without consuming a runtime permutation bit.
+		// Mode 2 keeps the single-tap comparison available for diagnosing projection, depth encoding and PCF.
+		const float localNearestMode = CRendererCVars::CV_r_DrawNearShadowsLocalLights == 2 ? 2.0f : 1.0f;
+		constants->lightPos = Vec4(pLight->m_Origin, localNearestMode);
+
+		if (shadowMaskStage.m_viewInfoCount > 1 && i == 0)
+			constants.BeginStereoOverride(false);
+	}
+
+	constantManager.EndTypedConstantUpdate(constants);
+}
+// End of Code Modification - DrawNear Local Light Shadows
 
 void CLocalLightShadows::PrepareConstantBuffersForPrimitives(SLocalLightPrimitives& primitives, SShadowFrustumToRender* pFrustumToRender, int side, bool bVolumePrimitive) const
 {

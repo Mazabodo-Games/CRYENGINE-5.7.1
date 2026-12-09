@@ -490,6 +490,18 @@ float CRendererCVars::CV_r_DrawNearZRange;
 float CRendererCVars::CV_r_DrawNearFarPlane;
 float CRendererCVars::CV_r_drawnearfov;
 int CRendererCVars::CV_r_DrawNearShadows;
+// Code Modification - DrawNear Local Light Shadows: Static storage for the opt-in local-light nearest shadow path and its bounded map count.
+int CRendererCVars::CV_r_DrawNearShadowsLocalLights;
+int CRendererCVars::CV_r_DrawNearShadowsLocalLightsMax;
+float CRendererCVars::CV_r_DrawNearShadowsLocalLightsResolutionScale;
+// End of Code Modification - DrawNear Local Light Shadows
+// Code Modification - DrawNear Shadow Bias: Storage for nearest-shadow bias and filtering CVars.
+float CRendererCVars::CV_r_DrawNearShadowsConstBias;
+float CRendererCVars::CV_r_DrawNearShadowsDepthTestBiasScale;
+float CRendererCVars::CV_r_DrawNearShadowsSlopeBiasScale;
+float CRendererCVars::CV_r_DrawNearShadowsKernelScale;
+float CRendererCVars::CV_r_DrawNearShadowsBoundsScale;
+// End of Code Modification - DrawNear Shadow Bias
 ICVar* CRendererCVars::CV_r_excludeshader;
 ICVar* CRendererCVars::CV_r_excludemesh;
 
@@ -2586,6 +2598,62 @@ void CRendererCVars::InitCVars()
 	REGISTER_CVAR3("r_DrawNearShadows", CV_r_DrawNearShadows, 0, VF_NULL,
 	               "Enable shadows for near objects.\n"
 	               "Usage: r_DrawNearShadows [0/1]\n");
+	// Code Modification - DrawNear Local Light Shadows: Runtime controls for the isolated first-person local-light shadow pipeline.
+	// Maintenance map for r_DrawNearShadowsLocalLights:
+	// - RenderView.cpp: Collect first-person casters, select local lights and build targeted frustums.
+	// - D3DShadows.cpp: Keep eligible local-light frustums alive even when no world caster was gathered.
+	// - ShadowMap.cpp: Allocate one depth target per selected light and render it through the local-light PSOs.
+	// - ShadowMask.cpp / ShadowMaskGen.cfx: Sample each map into its owning light's mask slice.
+	// - TiledLightVolumes.cpp: Let every face of a selected light consume the composed first-person result.
+	// - Shadow_Renderer.h / ShadowUtils.cpp: Describe the standalone map layout and sampling transform.
+	// - RenderView.h: Declare the LocalNearest frustum group, caster-bound storage and selected-light bookkeeping.
+	// - RendererCVars.h / RendererCVars.cpp: Declare and register these opt-in controls; 0 keeps the original path.
+	// - Engine/Config/CVarGroups/sys_spec_Shadows.cfg: Off on Low and Medium spec, enabled from High.
+	REGISTER_CVAR3("r_DrawNearShadowsLocalLights", CV_r_DrawNearShadowsLocalLights, 0, VF_NULL,
+	               "Enable targeted local Light Entity shadows for DrawNear objects.\n"
+	               "Requires r_DrawNearShadows=1.\n"
+	               "Uses r_ShadowsNearestMapResolution as the base resolution.\n"
+	               "Usage: r_DrawNearShadowsLocalLights [0/1/2]\n"
+	               "0 preserves the original sun-only path\n"
+	               "and performs no local-light work.\n"
+	               "1 selects the strongest eligible local lights\n"
+	               "intersecting the first-person caster bounds.\n"
+	               "2 uses one hard local-depth comparison\n"
+	               "without PCF/contact hardening for diagnosis.\n"
+	               "Default is 0.");
+	REGISTER_CVAR3("r_DrawNearShadowsLocalLightsMax", CV_r_DrawNearShadowsLocalLightsMax, 2, VF_NULL,
+	               "Maximum simultaneous local Light Entity shadows on DrawNear objects.\n"
+	               "Clamped to 1-4.\n"
+	               "Each selected light owns an independent nearest-local depth map.\n"
+	               "Usage: r_DrawNearShadowsLocalLightsMax [1-4]\n"
+	               "Default is 2.");
+	REGISTER_CVAR3("r_DrawNearShadowsLocalLightsResolutionScale", CV_r_DrawNearShadowsLocalLightsResolutionScale, 1.0f, VF_NULL,
+	               "Resolution multiplier applied only to local Light Entity\n"
+	               "DrawNear shadow maps.\n"
+	               "The base resolution remains r_ShadowsNearestMapResolution.\n"
+	               "Clamped to 0.25-2.0 and 8192 pixels.\n"
+	               "Usage: r_DrawNearShadowsLocalLightsResolutionScale [0.25-2.0]\n"
+	               "Default is 1.0.");
+	// End of Code Modification - DrawNear Local Light Shadows
+	// Code Modification - DrawNear Shadow Bias: Match the tuned 5.5.2 controls while allowing runtime adjustment.
+	REGISTER_CVAR3("r_DrawNearShadowsConstBias", CV_r_DrawNearShadowsConstBias, 0.0001f, VF_NULL,
+	               "Constant depth bias applied when creating the DrawNear shadow frustum.\n"
+	               "Default is 0.0001.");
+	REGISTER_CVAR3("r_DrawNearShadowsDepthTestBiasScale", CV_r_DrawNearShadowsDepthTestBiasScale, 3.0f, VF_NULL,
+	               "Multiplier applied to DrawNear shadow sampling depth bias.\n"
+	               "Default is 3.0.");
+	REGISTER_CVAR3("r_DrawNearShadowsSlopeBiasScale", CV_r_DrawNearShadowsSlopeBiasScale, 7.0f, VF_NULL,
+	               "Multiplier applied to DrawNear shadow generation slope bias.\n"
+	               "Default is 7.0.");
+	REGISTER_CVAR3("r_DrawNearShadowsKernelScale", CV_r_DrawNearShadowsKernelScale, 0.1f, VF_NULL,
+	               "Scale applied to the DrawNear PCF filtering kernel.\n"
+	               "Default is 0.1.");
+	REGISTER_CVAR3("r_DrawNearShadowsBoundsScale", CV_r_DrawNearShadowsBoundsScale, 0.2f, VF_NULL,
+	               "Proportional margin added to each side\n"
+	               "of the DrawNear shadow caster bounds.\n"
+	               "Increase this value if long weapons are clipped at extreme sun angles.\n"
+	               "Default is 0.2.");
+	// End of Code Modification - DrawNear Shadow Bias
 	REGISTER_CVAR3("r_NoDrawNear", CV_r_nodrawnear, 0, VF_RENDERER_CVAR,
 	               "Disable drawing of near objects.\n"
 	               "Usage: r_NoDrawNear [0/1]\n"

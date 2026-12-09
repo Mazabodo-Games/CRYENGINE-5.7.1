@@ -1506,6 +1506,19 @@ void CRenderView::AddRenderItem(CRenderElement* pElem, CRenderObject* RESTRICT_P
 	pElem->mfGetBBox(aabb);
 	float objDistance = pObj->m_fDistance;
 
+	// Code Modification - DrawNear Local Light Shadows: Keep one canonical first-person caster set on the main
+	// view while the opt-in feature is active. This removes the local map's dependency on a sun cascade or any
+	// pre-existing shadow-generation view. Mode 0 skips this block entirely.
+	if (!passInfo.IsShadowPass() &&
+	    nList == EFSLIST_NEAREST_OBJECTS &&
+	    CRendererCVars::CV_r_DrawNearShadowsLocalLights > 0 &&
+	    pObj->m_pRenderNode)
+	{
+		m_shadows.AddNearestCaster(pObj, passInfo);
+		m_shadows.AddNearestLocalCaster(pObj->TransformAABB(pObj->m_ObjFlags, aabb, passInfo.GetCamera().GetPosition()));
+	}
+	// End of Code Modification - DrawNear Local Light Shadows
+
 	ERenderObjectFlags objFlags = pObj->m_ObjFlags;    // last time we read flags from renderObject
 
 	if (!(pElem->mfGetFlags() & FCEF_KEEP_DISTANCE) || passInfo.IsShadowPass())
@@ -2508,7 +2521,10 @@ void CRenderView::PrepareShadowViews()
 		}
 	}
 
-	m_shadows.PrepareNearestShadows();
+	// Code Modification - DrawNear Local Light Shadows: Pass the owning main view so the opt-in local path can read its
+	// canonical first-person render items and camera.
+	m_shadows.PrepareNearestShadows(this);
+	// End of Code Modification - DrawNear Local Light Shadows
 	m_shadows.CreateFrustumGroups();
 }
 
@@ -2592,6 +2608,19 @@ struct SCompareFrustumsByLightIds
 //////////////////////////////////////////////////////////////////////////
 void CRenderView::SShadows::GenerateSortedFrustumsForTiledShadingByScreenspaceOverlap()
 {
+	// Code Modification - DrawNear Local Light Shadows: Keep tiled-shadow raw pointers stable when nearest-local frustums are appended later.
+	// The tiled slice lists below retain addresses of entries in m_renderFrustums. PrepareNearestShadows runs after these lists are built
+	// and can append a bounded number of local-light frustums, so reserve their slots before any entry address escapes this vector.
+	if (CRendererCVars::CV_r_DrawNearShadowsLocalLights > 0)
+	{
+		const int localShadowLimit = clamp_tpl(
+		  CRendererCVars::CV_r_DrawNearShadowsLocalLightsMax,
+		  1,
+		  ShadowMapFrustum::MaxNearestLocalShadowMaps);
+		m_renderFrustums.reserve(m_renderFrustums.size() + localShadowLimit);
+	}
+	// End of Code Modification - DrawNear Local Light Shadows
+
 	for (auto& fr : m_renderFrustums)
 	{
 		const auto pLight = fr.pLight;
@@ -2684,6 +2713,14 @@ void CRenderView::SShadows::CreateFrustumGroups()
 				m_frustumsByType[eShadowFrustumRenderType_Custom].push_back(&fr);
 			}
 			break;
+		// Code Modification - DrawNear Local Light Shadows: Keep the opt-in local nearest map out of the directional custom-shadow group.
+		case ShadowMapFrustum::e_NearestLocal:
+			if (fr.pFrustum->ShouldSample())
+			{
+				m_frustumsByType[eShadowFrustumRenderType_LocalNearest].push_back(&fr);
+			}
+			break;
+		// End of Code Modification - DrawNear Local Light Shadows
 		}
 	}
 }
@@ -2698,6 +2735,9 @@ void CRenderView::SShadows::Clear()
 
 	m_pShadowFrustumOwner = nullptr;
 	m_nearestCasterBoxes.clear();
+	// Code Modification - DrawNear Local Light Shadows: Clear the opt-in world-space caster bounds with the owning view.
+	m_nearestLocalCasterBoxes.clear();
+	// End of Code Modification - DrawNear Local Light Shadows
 	m_frustumsPerTiledShadingSlice.clear();
 }
 
@@ -2724,8 +2764,20 @@ void CRenderView::SShadows::AddNearestCaster(CRenderObject* pObj, const SRenderi
 	}
 }
 
+// Code Modification - DrawNear Local Light Shadows: Keep the precise main-view bound separate from the
+// render-node approximation used by the original sun path. AddRenderItem has already converted this
+// element bound to world space before the copy.
+void CRenderView::SShadows::AddNearestLocalCaster(const AABB& worldElementBounds)
+{
+	AABB* pLocalObjectBox = m_nearestLocalCasterBoxes.push_back_new();
+	*pLocalObjectBox = worldElementBounds;
+}
+// End of Code Modification - DrawNear Local Light Shadows
+
 //////////////////////////////////////////////////////////////////////////
-void CRenderView::SShadows::PrepareNearestShadows()
+// Code Modification - DrawNear Local Light Shadows: The owning main view is required by the opt-in local path below.
+void CRenderView::SShadows::PrepareNearestShadows(CRenderView* pMainView)
+// End of Code Modification - DrawNear Local Light Shadows
 {
 	FUNCTION_PROFILER_RENDERER();
 	SShadowFrustumToRender* pNearestFrustum = nullptr;
@@ -2770,6 +2822,384 @@ void CRenderView::SShadows::PrepareNearestShadows()
 		pNearestFrustum->pFrustum->RequestSamples(nearestRenderItems.empty() ? 0 : 1);
 		pNearestShadowsView->SwitchUsageMode(CRenderView::eUsageModeReading);
 	}
+
+	// Code Modification - DrawNear Local Light Shadows: Architecture overview.
+	// 1. Keep the original sun-nearest block above unchanged.
+	// 2. Read one canonical FOB_NEAREST caster set from the main view, independent of sun intensity.
+	// 3. Rank eligible shadow-casting local lights whose real volumes reach those caster bounds.
+	// 4. Clone a bounded number of selected lights, replace each cubemap with its own targeted
+	//    perspective map, and render the canonical casters into isolated nearest-local targets.
+	// 5. CShadowMaskStage composites each map into its owning light's existing mask slice;
+	//    CTiledLightVolumes then allows every face of those lights to consume the result.
+	// Mode 0 returns here before selection, shadow-view allocation, texture allocation, or GPU work.
+	if (CRendererCVars::CV_r_DrawNearShadowsLocalLights <= 0)
+		return;
+
+	// The CVar can change after tiled-shadow grouping on another thread. If that frame did not reserve
+	// the late slots, defer local-nearest creation for one frame instead of reallocating m_renderFrustums
+	// and invalidating the tiled shadow-mask pointers that are still consumed later in this frame.
+	const int requestedLocalShadowCount = clamp_tpl(
+	  CRendererCVars::CV_r_DrawNearShadowsLocalLightsMax,
+	  1,
+	  ShadowMapFrustum::MaxNearestLocalShadowMaps);
+	const int availableLocalShadowSlots = static_cast<int>(m_renderFrustums.capacity() - m_renderFrustums.size());
+	const int localShadowLimit = min(requestedLocalShadowCount, availableLocalShadowSlots);
+	if (localShadowLimit <= 0)
+		return;
+
+	if (CRendererCVars::CV_r_DrawNearShadows == 0 ||
+	    (CRendererCVars::CV_r_ShadowsMask != 1 && CRendererCVars::CV_r_ShadowsMask != 3) ||
+	    !pMainView ||
+	    pMainView->IsRecursive())
+		return;
+
+	CRenderView* pNearestCasterView = nullptr;
+	AABB nearestCasterBounds(AABB::RESET);
+
+	// The main view contains each visible FOB_NEAREST render item once, independent of sun intensity and
+	// local-light cubemap faces. Its items carry compiled objects whose pipeline states include every shadow
+	// pass, so they can be drawn directly by the shadow-map stage. Prefer it over every shadow-view fallback.
+	if (!pMainView->GetRenderItems(EFSLIST_NEAREST_OBJECTS).empty())
+	{
+		for (const AABB& casterBox : m_nearestCasterBoxes)
+			nearestCasterBounds.Add(casterBox);
+
+		if (!nearestCasterBounds.IsReset())
+			pNearestCasterView = pMainView;
+	}
+
+	// Preserve shadow-view fallbacks for render paths that do not place their nearest items on the main view.
+	// Select one source view instead of the sun-nearest view, which has already aggregated the same items from
+	// multiple cascades; a perspective local projection would expose those duplicates as separated silhouettes.
+	auto selectNearestCasterView = [&](bool requireSun)
+	{
+		for (auto& fr : m_renderFrustums)
+		{
+			if (fr.pFrustum->m_eFrustumType != ShadowMapFrustum::e_GsmDynamic ||
+			    (requireSun && (!fr.pLight || (fr.pLight->m_Flags & DLF_SUN) == 0)))
+				continue;
+
+			CRenderView* pShadowView = reinterpret_cast<CRenderView*>(fr.pShadowsView.get());
+			if (!pShadowView || pShadowView->GetRenderItems(EFSLIST_NEAREST_OBJECTS).empty())
+				continue;
+
+			AABB candidateBounds(AABB::RESET);
+			for (const AABB& casterBox : pShadowView->m_shadows.m_nearestCasterBoxes)
+				candidateBounds.Add(casterBox);
+
+			if (!candidateBounds.IsReset())
+			{
+				pNearestCasterView = pShadowView;
+				nearestCasterBounds = candidateBounds;
+				return true;
+			}
+		}
+
+		return false;
+	};
+
+	if (!pNearestCasterView && !selectNearestCasterView(true))
+		selectNearestCasterView(false);
+
+	if (!pNearestCasterView || nearestCasterBounds.IsReset())
+		return;
+
+	// Preserve each precise element bound. Collapsing disjoint arms, weapon parts and attachments into one
+	// box creates empty corner combinations that force an unnecessarily wide projection when a light is close.
+	std::vector<AABB> worldNearestCasterElementBounds;
+	AABB worldNearestCasterBounds(AABB::RESET);
+	for (const AABB& elementBounds : pNearestCasterView->m_shadows.m_nearestLocalCasterBoxes)
+	{
+		worldNearestCasterElementBounds.push_back(elementBounds);
+		worldNearestCasterBounds.Add(elementBounds);
+	}
+
+	if (worldNearestCasterBounds.IsReset())
+	{
+		// Nearest caster boxes are camera-relative because FOB_NEAREST objects use camera-space matrices.
+		worldNearestCasterBounds = nearestCasterBounds;
+		worldNearestCasterBounds.Move(pMainView->GetCamera(CCamera::eEye_Left).GetPosition());
+		worldNearestCasterElementBounds.push_back(worldNearestCasterBounds);
+	}
+
+	// Select a bounded, stable set of local lights.
+	// Use the actual world-space light volume instead of ShadowMapFrustum::IntersectAABB: omni frustums keep
+	// camera-relative projection state, which can reject valid first-person casters after duplicated lights are
+	// moved, deleted, or observed from a different camera position.
+	struct SNearestLocalLightCandidate
+	{
+		SShadowFrustumToRender* pFrustumToRender;
+		float                   score;
+	};
+
+	std::vector<SNearestLocalLightCandidate> localLightCandidates;
+	for (auto& fr : m_renderFrustums)
+	{
+		if (fr.pFrustum->m_eFrustumType != ShadowMapFrustum::e_GsmDynamic || !fr.pLight)
+			continue;
+
+		const uint32 requiredFlags = DLF_CASTSHADOW_MAPS | DLF_DEFERRED_LIGHT;
+		const uint32 excludedFlags = DLF_SUN | DLF_DISABLED | DLF_FAKE | DLF_DEFERRED_CUBEMAPS | DLF_AMBIENT;
+		if ((fr.pLight->m_Flags & requiredFlags) != requiredFlags || (fr.pLight->m_Flags & excludedFlags) != 0)
+			continue;
+
+		if (fr.pLight->m_ShadowMaskIndex >= CRendererCVars::CV_r_ShadowCastingLightsMaxCount)
+			continue;
+
+		const float lightRadius = max(fr.pLight->m_fRadius, 0.0f);
+		const float distanceSq = Distance::Point_AABBSq(fr.pLight->m_Origin, worldNearestCasterBounds);
+		if (lightRadius <= 0.0f || distanceSq > sqr(lightRadius))
+			continue;
+
+		float lightScore = fr.pLight->m_Color.Max() * sqr(lightRadius) / max(distanceSq, 0.25f);
+		for (int previousIndex = 0; previousIndex < m_nearestLocalLightEntityCount; ++previousIndex)
+		{
+			if (m_nearestLocalLightEntityIds[previousIndex] == fr.pLight->m_nEntityId)
+			{
+				// A modest hysteresis bonus prevents equal lights from exchanging first-person shadow ownership
+				// every frame while still allowing a clearly stronger light to take over immediately.
+				lightScore *= 1.15f;
+				break;
+			}
+		}
+
+		bool duplicateLight = false;
+		for (SNearestLocalLightCandidate& candidate : localLightCandidates)
+		{
+			if (candidate.pFrustumToRender->nLightID == fr.nLightID)
+			{
+				if (lightScore > candidate.score)
+					candidate = { &fr, lightScore };
+				duplicateLight = true;
+				break;
+			}
+		}
+
+		if (!duplicateLight)
+			localLightCandidates.push_back({ &fr, lightScore });
+	}
+
+	std::sort(
+	  localLightCandidates.begin(),
+	  localLightCandidates.end(),
+	  [](const SNearestLocalLightCandidate& left, const SNearestLocalLightCandidate& right)
+	  {
+		  return left.score != right.score
+		    ? left.score > right.score
+		    : left.pFrustumToRender->nLightID < right.pFrustumToRender->nLightID;
+	  });
+
+	if (localLightCandidates.empty())
+	{
+		m_nearestLocalLightEntityCount = 0;
+		return;
+	}
+
+	const int selectedLocalLightCount = min(localShadowLimit, static_cast<int>(localLightCandidates.size()));
+
+	// A shadow view can submit the same first-person caster more than once. Consolidate those submissions by
+	// their render object and render element, then reuse that canonical list for every selected projection.
+	// Only items with a compiled object are kept: the shadow-map stage draws through compiled pipeline states.
+	struct SNearestLocalRenderItemKey
+	{
+		const CRenderObject*  pRenderObject;
+		const CRenderElement* pRenderElement;
+		uint32                sortValue;
+	};
+
+	std::vector<SNearestLocalRenderItemKey> nearestLocalItemKeys;
+	std::vector<SRendItem> canonicalNearestLocalItems;
+	for (const SRendItem& renderItem : pNearestCasterView->GetRenderItems(EFSLIST_NEAREST_OBJECTS))
+	{
+		if (!(renderItem.nBatchFlags & FB_COMPILED_OBJECT) || !renderItem.pCompiledObject)
+			continue;
+
+		const CRenderObject* pRenderObject = renderItem.pCompiledObject->m_pRO;
+
+		bool duplicateItem = false;
+		for (const SNearestLocalRenderItemKey& key : nearestLocalItemKeys)
+		{
+			if (key.pRenderObject == pRenderObject &&
+			    key.pRenderElement == renderItem.pElem &&
+			    key.sortValue == renderItem.SortVal)
+			{
+				duplicateItem = true;
+				break;
+			}
+		}
+
+		if (duplicateItem)
+			continue;
+
+		nearestLocalItemKeys.push_back({ pRenderObject, renderItem.pElem, renderItem.SortVal });
+		canonicalNearestLocalItems.push_back(renderItem);
+	}
+
+	if (canonicalNearestLocalItems.empty())
+	{
+		m_nearestLocalLightEntityCount = 0;
+		return;
+	}
+
+	int createdLocalShadowCount = 0;
+	for (int localShadowIndex = 0; localShadowIndex < selectedLocalLightCount; ++localShadowIndex)
+	{
+		SShadowFrustumToRender* pSelectedLocalFrustum = localLightCandidates[localShadowIndex].pFrustumToRender;
+		ShadowMapFrustumPtr pLocalNearestFrustum = pSelectedLocalFrustum->pFrustum->Clone();
+		pLocalNearestFrustum->m_eFrustumType = ShadowMapFrustum::e_NearestLocal;
+		pLocalNearestFrustum->bUseShadowsPool = false;
+		pLocalNearestFrustum->bBlendFrustum = false;
+		pLocalNearestFrustum->pPrevFrustum = nullptr;
+		pLocalNearestFrustum->pFrustumOwner = pLocalNearestFrustum.get();
+		pLocalNearestFrustum->pDepthTex = nullptr;
+		pLocalNearestFrustum->pShadowCacheData.reset();
+		pLocalNearestFrustum->pOnePassShadowView = nullptr;
+		pLocalNearestFrustum->fShadowFadingDist = 1.0f;
+		pLocalNearestFrustum->clearValue = Clr_FarPlane;
+		pLocalNearestFrustum->m_eReqTT = eTT_2D;
+		// The slot index selects one of the dedicated nearest-local depth targets in CShadowMapStage.
+		pLocalNearestFrustum->nShadowMapLod = localShadowIndex;
+		// Keep the original nearest-map CVar as the shared quality baseline while allowing local
+		// Light Entity shadows to spend more texels without enlarging the sun map.
+		const int baseNearestResolution = max(CRendererCVars::CV_r_ShadowsNearestMapResolution, 32);
+		const float localResolutionScale = clamp_tpl(
+		  CRendererCVars::CV_r_DrawNearShadowsLocalLightsResolutionScale,
+		  0.25f,
+		  2.0f);
+		pLocalNearestFrustum->nTexSize = clamp_tpl(
+		  static_cast<int>(baseNearestResolution * localResolutionScale + 0.5f),
+		  32,
+		  8192);
+		pLocalNearestFrustum->nTextureWidth = pLocalNearestFrustum->nTexSize;
+		pLocalNearestFrustum->nTextureHeight = pLocalNearestFrustum->nTexSize;
+		pLocalNearestFrustum->nShadowMapSize = pLocalNearestFrustum->nTexSize;
+		pLocalNearestFrustum->aabbCasters = worldNearestCasterBounds;
+		pLocalNearestFrustum->RequestUpdates(BIT(0));
+		pLocalNearestFrustum->RequestSamples(0);
+
+		// Aim one stable projection per light at the same compact first-person bounds. Fit the actual
+		// AABB corners in angular space so a nearby light does not magnify a conservative bounding sphere
+		// and reduce the caster to a small part of the map.
+		const Vec3 localLightPosition = pSelectedLocalFrustum->pLight->m_Origin;
+		const Vec3 nearestCasterCenter = worldNearestCasterBounds.GetCenter();
+		const float nearestCasterRadius = max(worldNearestCasterBounds.GetRadius(), 0.05f);
+		const Vec3 lightToNearestCasters = nearestCasterCenter - localLightPosition;
+		const float lightToNearestDistance = lightToNearestCasters.GetLength();
+		const Vec3 nearestShadowDirection = lightToNearestDistance > 0.001f
+		  ? lightToNearestCasters / lightToNearestDistance
+		  : pMainView->GetCamera(CCamera::eEye_Left).GetViewdir();
+		const Matrix33 nearestShadowRotation = Matrix33::CreateRotationVDir(nearestShadowDirection);
+		const Vec3 nearestShadowRight = nearestShadowRotation.GetColumn0();
+		const Vec3 nearestShadowUp = nearestShadowRotation.GetColumn2();
+
+		float minCasterDepth = 1e20f;
+		float maxCasterDepth = 0.0f;
+		float maxCasterTanHalfAngle = 0.0f;
+		bool casterCrossesLightPlane = false;
+		for (const AABB& elementBounds : worldNearestCasterElementBounds)
+		{
+			for (int cornerIndex = 0; cornerIndex < 8; ++cornerIndex)
+			{
+				const Vec3 casterCorner(
+				  (cornerIndex & BIT(0)) ? elementBounds.max.x : elementBounds.min.x,
+				  (cornerIndex & BIT(1)) ? elementBounds.max.y : elementBounds.min.y,
+				  (cornerIndex & BIT(2)) ? elementBounds.max.z : elementBounds.min.z);
+				const Vec3 lightToCorner = casterCorner - localLightPosition;
+				const float cornerDepth = lightToCorner.Dot(nearestShadowDirection);
+				if (cornerDepth <= 0.01f)
+				{
+					// A single perspective map cannot contain geometry spanning both sides of its origin.
+					// Keep a wide, finite projection until the light moves outside the caster bounds.
+					casterCrossesLightPlane = true;
+					continue;
+				}
+
+				// Fit the square map by its independent camera axes. A radial cone wastes up to
+				// sqrt(2) of the available texels when the limiting corner lies on a diagonal.
+				const float cornerTanHorizontal = fabsf(lightToCorner.Dot(nearestShadowRight)) / cornerDepth;
+				const float cornerTanVertical = fabsf(lightToCorner.Dot(nearestShadowUp)) / cornerDepth;
+				maxCasterTanHalfAngle = max(maxCasterTanHalfAngle, max(cornerTanHorizontal, cornerTanVertical));
+				minCasterDepth = min(minCasterDepth, cornerDepth);
+				maxCasterDepth = max(maxCasterDepth, cornerDepth);
+			}
+		}
+
+		float nearestShadowHalfAngle;
+		float nearestShadowNear;
+		float nearestShadowFar;
+		if (!casterCrossesLightPlane && minCasterDepth < 1e19f)
+		{
+			// Padding in tangent space keeps a nearly constant texel margin at every distance.
+			nearestShadowHalfAngle = atanf(max(maxCasterTanHalfAngle * 1.10f, tanf(DEG2RAD(2.5f))));
+			const float casterDepthPadding = max((maxCasterDepth - minCasterDepth) * 0.05f, 0.01f);
+			nearestShadowNear = max(minCasterDepth - casterDepthPadding, 0.01f);
+			nearestShadowFar = max(
+			  min(maxCasterDepth + casterDepthPadding, pSelectedLocalFrustum->pLight->m_fRadius),
+			  nearestShadowNear + 0.01f);
+		}
+		else
+		{
+			nearestShadowHalfAngle = DEG2RAD(80.0f);
+			nearestShadowNear = max(lightToNearestDistance - nearestCasterRadius * 1.25f, 0.01f);
+			nearestShadowFar = max(
+			  min(lightToNearestDistance + nearestCasterRadius * 1.25f, pSelectedLocalFrustum->pLight->m_fRadius),
+			  nearestShadowNear + 0.01f);
+		}
+
+		const float nearestShadowFovRadians = clamp_tpl(nearestShadowHalfAngle * 2.0f, DEG2RAD(5.0f), DEG2RAD(160.0f));
+
+		pLocalNearestFrustum->bOmniDirectionalShadow = false;
+		pLocalNearestFrustum->fFOV = RAD2DEG(nearestShadowFovRadians);
+		pLocalNearestFrustum->fProjRatio = 1.0f;
+		pLocalNearestFrustum->fNearDist = nearestShadowNear;
+		pLocalNearestFrustum->fRendNear = nearestShadowNear;
+		pLocalNearestFrustum->fFarDist = nearestShadowFar;
+
+		CCamera& nearestShadowCamera = pLocalNearestFrustum->FrustumPlanes[0];
+		const Matrix34 nearestShadowCameraMatrix(nearestShadowRotation, localLightPosition);
+		nearestShadowCamera.SetMatrix(nearestShadowCameraMatrix);
+		nearestShadowCamera.SetFrustum(
+		  pLocalNearestFrustum->nTexSize,
+		  pLocalNearestFrustum->nTexSize,
+		  nearestShadowFovRadians,
+		  nearestShadowNear,
+		  nearestShadowFar);
+		pLocalNearestFrustum->mLightViewMatrix =
+		  Matrix44A(nearestShadowCamera.GetRenderViewMatrix()) *
+		  Matrix44A(nearestShadowCamera.GetRenderProjectionMatrix());
+		pLocalNearestFrustum->mLightProjMatrix.SetIdentity();
+
+		const int selectedSide = 0;
+		CRenderView* pLocalNearestView = pLocalNearestFrustum->GetNextAvailableShadowsView(pMainView);
+		pLocalNearestView->SwitchUsageMode(CRenderView::eUsageModeWriting);
+		auto& localNearestItems = pLocalNearestView->m_renderItems[selectedSide];
+		for (const SRendItem& renderItem : canonicalNearestLocalItems)
+		{
+			localNearestItems.lockfree_push_back(renderItem);
+			UpdateRenderListBatchFlags<false>(pLocalNearestView->m_batchFlags[selectedSide], renderItem.nBatchFlags);
+		}
+
+		// Shadow views must finish their write job before Reading can wait on post-write sorting.
+		// Assigning the owner first lets the shadow-specific depth sort process the selected side.
+		pLocalNearestView->SetShadowFrustumOwner(pLocalNearestFrustum.get());
+		pLocalNearestView->SwitchUsageMode(CRenderView::eUsageModeWritingDone);
+		pLocalNearestView->SwitchUsageMode(CRenderView::eUsageModeReading);
+		pLocalNearestFrustum->RequestSamples(pLocalNearestView->GetRenderItems(ERenderListID(selectedSide)).empty() ? 0 : BIT(selectedSide));
+
+		SRenderLight* pSelectedLight = pSelectedLocalFrustum->pLight;
+		const int selectedLightID = pSelectedLocalFrustum->nLightID;
+		m_renderFrustums.emplace_back(
+		  std::move(pLocalNearestFrustum),
+		  pSelectedLight,
+		  selectedLightID,
+		  IRenderViewPtr(pLocalNearestView));
+
+		m_nearestLocalLightEntityIds[createdLocalShadowCount] = pSelectedLight->m_nEntityId;
+		++createdLocalShadowCount;
+	}
+
+	m_nearestLocalLightEntityCount = createdLocalShadowCount;
+	// End of Code Modification - DrawNear Local Light Shadows
 }
 
 //////////////////////////////////////////////////////////////////////////

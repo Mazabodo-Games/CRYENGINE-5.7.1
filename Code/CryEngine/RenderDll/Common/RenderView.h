@@ -100,6 +100,9 @@ public:
 		eShadowFrustumRenderType_SunDynamic  = 2,
 		eShadowFrustumRenderType_LocalLight  = 3,
 		eShadowFrustumRenderType_Custom      = 4,
+		// Code Modification - DrawNear Local Light Shadows: Separate group prevents the local nearest map from entering the directional custom-shadow pass.
+		eShadowFrustumRenderType_LocalNearest = 5,
+		// End of Code Modification - DrawNear Local Light Shadows
 
 		eShadowFrustumRenderType_Count,
 		eShadowFrustumRenderType_First = eShadowFrustumRenderType_SunCached
@@ -595,11 +598,24 @@ private:
 		TiledShadingFrustumListByMaskSlice                            m_frustumsPerTiledShadingSlice;
 
 		CryMT::CThreadSafePushContainer<AABB>                         m_nearestCasterBoxes;
+		// Code Modification - DrawNear Local Light Shadows: Per-render-element world bounds keep
+		// empty space between first-person attachments from inflating the targeted local projection.
+		CryMT::CThreadSafePushContainer<AABB>                         m_nearestLocalCasterBoxes;
+		// Retaining stable entity ids across frames gives previously selected local lights a small
+		// score advantage, preventing visible shadow ownership flicker near equal-score boundaries.
+		std::array<uint32, ShadowMapFrustum::MaxNearestLocalShadowMaps> m_nearestLocalLightEntityIds = {};
+		int                                                           m_nearestLocalLightEntityCount = 0;
+		// End of Code Modification - DrawNear Local Light Shadows
 
 		void Clear();
 		void AddNearestCaster(CRenderObject* pObj, const SRenderingPassInfo& passInfo);
+		// Code Modification - DrawNear Local Light Shadows: Main-view element bounds and the main view itself feed the local selection.
+		void AddNearestLocalCaster(const AABB& worldElementBounds);
+		// End of Code Modification - DrawNear Local Light Shadows
 		void CreateFrustumGroups();
-		void PrepareNearestShadows();
+		// Code Modification - DrawNear Local Light Shadows: The main view provides the canonical first-person casters and camera.
+		void PrepareNearestShadows(CRenderView* pMainView);
+		// End of Code Modification - DrawNear Local Light Shadows
 		void GenerateSortedFrustumsForTiledShadingByScreenspaceOverlap();
 	};
 

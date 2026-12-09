@@ -1059,6 +1059,22 @@ void CTiledLightVolumesStage::GenerateLightList()
 						ShadowMapFrustum& firstFrustum = *SMFrustums.front()->pFrustum;
 						assert(firstFrustum.bUseShadowsPool);
 
+						// Code Modification - DrawNear Local Light Shadows: The ordinary local frustum never renders first-person-only
+						// lists into its cubemap faces. Let the isolated nearest frustum enable mask sampling for this light without
+						// changing ordinary local-shadow behavior. Mode 0 never creates such a frustum.
+						bool nearestLocalShadow = false;
+						for (const SShadowFrustumToRender* pShadowFrustum : SMFrustums)
+						{
+							if (pShadowFrustum &&
+							    pShadowFrustum->pFrustum->m_eFrustumType == ShadowMapFrustum::e_NearestLocal &&
+							    pShadowFrustum->pFrustum->ShouldSample())
+							{
+								nearestLocalShadow = true;
+								break;
+							}
+						}
+						// End of Code Modification - DrawNear Local Light Shadows
+
 						int numSides = firstFrustum.bOmniDirectionalShadow ? 6 : 1;
 						float kernelSize = firstFrustum.bOmniDirectionalShadow ? 2.5f : 1.5f;
 
@@ -1070,7 +1086,10 @@ void CTiledLightVolumesStage::GenerateLightList()
 
 						for (int side = 0; side < numSides; ++side)
 						{
-							bool shouldSample = firstFrustum.ShouldSample(side) && renderLight.m_ShadowMaskIndex < maxSliceCount;
+							// Code Modification - DrawNear Local Light Shadows: The targeted first-person projection is already composed into
+							// this light's screen-space slice, so every ordinary face that shades a first-person pixel must consume that mask.
+							bool shouldSample = (firstFrustum.ShouldSample(side) || nearestLocalShadow) && renderLight.m_ShadowMaskIndex < maxSliceCount;
+							// End of Code Modification - DrawNear Local Light Shadows
 
 							CShadowUtils::SShadowsSetupInfo shadowsSetup = rd->ConfigShadowTexgen(pRenderView, &firstFrustum, side);
 							Matrix44A shadowMat = shadowsSetup.ShadowMat;

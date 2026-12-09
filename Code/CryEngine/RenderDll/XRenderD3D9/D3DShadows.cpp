@@ -339,9 +339,25 @@ bool CD3D9Renderer::PrepareShadowGenForFrustum(CRenderView* pRenderView, CRender
 	//////////////////////////////////////////////////////////////////////////
 
 	{
+		// Code Modification - DrawNear Local Light Shadows: Preserve local-light metadata even when the ordinary
+		// world-shadow gather found nothing to update or sample. DrawNear objects are absent from that gather, but
+		// PrepareNearestShadows still needs the light, radius, mask slot and source frustum to build its isolated
+		// first-person shadow later in the frame. The kept frustum samples nothing on its own.
+		const uint32 nearestLocalRequiredFlags = DLF_CASTSHADOW_MAPS | DLF_DEFERRED_LIGHT;
+		const uint32 nearestLocalExcludedFlags = DLF_SUN | DLF_DISABLED | DLF_FAKE | DLF_DEFERRED_CUBEMAPS | DLF_AMBIENT;
+		const bool keepAsNearestLocalSource =
+		  CRendererCVars::CV_r_DrawNearShadowsLocalLights > 0 &&
+		  CRendererCVars::CV_r_DrawNearShadows != 0 &&
+		  pCurFrustum->m_eFrustumType == ShadowMapFrustum::e_GsmDynamic &&
+		  (pLight->m_Flags & nearestLocalRequiredFlags) == nearestLocalRequiredFlags &&
+		  (pLight->m_Flags & nearestLocalExcludedFlags) == 0;
+		// End of Code Modification - DrawNear Local Light Shadows
+
 		// Group early outs
 		if ((pCurFrustum->m_eFrustumType == ShadowMapFrustum::e_GsmDynamic) & !pCurFrustum->ShouldProcess())
-			return false;
+			// Code Modification - DrawNear Local Light Shadows: Keep only eligible local lights; mode 0 returns false as before.
+			return keepAsNearestLocalSource;
+			// End of Code Modification - DrawNear Local Light Shadows
 		if ((pCurFrustum->m_eFrustumType == ShadowMapFrustum::e_GsmDynamic) & !pCurFrustum->ShouldUpdate())
 			return true;
 	}

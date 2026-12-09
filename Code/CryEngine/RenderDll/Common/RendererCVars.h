@@ -165,6 +165,11 @@ public:
 
 	static int CV_r_nodrawnear;
 	static int CV_r_DrawNearShadows;
+	// Code Modification - DrawNear Local Light Shadows: Opt-in controls keep the original sun-only path unchanged at zero.
+	static int CV_r_DrawNearShadowsLocalLights;
+	static int CV_r_DrawNearShadowsLocalLightsMax;
+	static float CV_r_DrawNearShadowsLocalLightsResolutionScale;
+	// End of Code Modification - DrawNear Local Light Shadows
 	static int CV_r_UseZPass;
 	static int CV_r_VegetationSpritesTexRes;
 	static int CV_r_ShowVideoMemoryStats;

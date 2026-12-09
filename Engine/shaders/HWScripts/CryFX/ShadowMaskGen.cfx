@@ -208,7 +208,9 @@ pixout_cl_void_depth ReprojectShadowMap(vtxOut IN)
 	return OUT;
 }
 
-float4 CalcShadowSpace(float4 HPos)
+// Code Modification - DrawNear Local Light Shadows: The nearest permutation also serves the targeted local-light map, whose
+// perspective depth is either linear (divided by the far distance) or ordinary perspective depth, selected by fOneDivFarDist.z.
+float4 CalcShadowSpace(float4 HPos, const bool bLocalNearestShadow)
 {
   float4 P0 = HPos;
 	P0.xy /= P0.w;
@@ -216,10 +218,19 @@ float4 CalcShadowSpace(float4 HPos)
 	#if !%_RT_NEAREST
 		//TOFIX: concatenate this operations to the projection matrix
 		P0.z *= c_ShadowMaskConstants.fOneDivFarDist.x;
+	#else
+		if (bLocalNearestShadow)
+		{
+			if (c_ShadowMaskConstants.fOneDivFarDist.z > 0.5f)
+				P0.z /= P0.w;
+			else
+				P0.z *= c_ShadowMaskConstants.fOneDivFarDist.x;
+		}
 	#endif
 	
   return P0;
 }
+// End of Code Modification - DrawNear Local Light Shadows
 
 
 half CalcShadow(float4 vShPos, float2 vNoisePos, const bool bContactHardening)
@@ -285,10 +296,45 @@ pixout_cl DeferredShadowPS(float4 WPos : SV_POSITION)
   
   float2 NoiseP = mul(c_ShadowMaskConstants.NoiseProjection, P0).xy;
   
+  // Code Modification - DrawNear Local Light Shadows: A local nearest primitive is fullscreen at the first-person depth boundary,
+  // so explicitly reject pixels behind its light. lightPos.w is 0 for the sun, 1 for local and 2 for the local diagnostic mode.
+  // The branch exists only in the nearest permutation, leaving every cascade permutation unchanged.
+#if %_RT_NEAREST
+  const bool bLocalNearestShadow = c_ShadowMaskConstants.lightPos.w > 0.5f;
+  const bool bDebugLocalNearestShadow = c_ShadowMaskConstants.lightPos.w > 1.5f;
+  if (bLocalNearestShadow && P0.w <= 0.0f)
+  {
+    OUT.Color = 0;
+    return OUT;
+  }
+#else
+  const bool bLocalNearestShadow = false;
+#endif
+  // End of Code Modification - DrawNear Local Light Shadows
+
   float4 pOutBlend = float4(P0.xy / P0.w, P0.zw);
   pOutBlend.xy = pOutBlend.xy * c_ShadowMaskConstants.BlendTcNormalize.xy + c_ShadowMaskConstants.BlendTcNormalize.zw;
   
-  P0 = CalcShadowSpace(P0);
+  // Code Modification - DrawNear Local Light Shadows: pass the local-map flag so CalcShadowSpace picks that map's depth mapping.
+  P0 = CalcShadowSpace(P0, bLocalNearestShadow);
+
+  // Code Modification - DrawNear Local Light Shadows: Prevent the comparison sampler border from projecting the local map across
+  // unrelated first-person pixels, and offer a single-tap comparison that bypasses PCF for diagnosis.
+#if %_RT_NEAREST
+  if (bLocalNearestShadow && (any(P0.xyz < 0.0f) || any(P0.xyz > 1.0f)))
+  {
+    OUT.Color = 0;
+    return OUT;
+  }
+
+  if (bDebugLocalNearestShadow)
+  {
+    const float nearestLocalStoredDepth = shadowDepthTex.SampleLevel(ssShadowPointClamp, P0.xy, 0).x;
+    OUT.Color = P0.z - c_ShadowMaskConstants.fDepthTestBias.x > nearestLocalStoredDepth ? 1 : 0;
+    return OUT;
+  }
+#endif
+  // End of Code Modification - DrawNear Local Light Shadows
 	
 	// Apply bias
 #if %_RT_SAMPLE4
@@ -322,7 +368,11 @@ pixout_cl DeferredShadowPS(float4 WPos : SV_POSITION)
 
 	// Apply POM self-shadowing
 	uint2 pixelCoord = int2(WPos.xy);
-	OUT.Color = 1 - fInShadow * (1 - DecodeSunSelfShadowing(sceneGBufferA[pixelCoord], sceneGBufferB[pixelCoord], sceneGBufferC[pixelCoord]));
+	// Code Modification - DrawNear Local Light Shadows: Local lights must not inherit the sun-only material self-shadow term.
+	OUT.Color = bLocalNearestShadow
+	  ? 1 - fInShadow
+	  : 1 - fInShadow * (1 - DecodeSunSelfShadowing(sceneGBufferA[pixelCoord], sceneGBufferB[pixelCoord], sceneGBufferC[pixelCoord]));
+	// End of Code Modification - DrawNear Local Light Shadows
 	
 	OUT.Color *= saturate(fFadeF);
 
