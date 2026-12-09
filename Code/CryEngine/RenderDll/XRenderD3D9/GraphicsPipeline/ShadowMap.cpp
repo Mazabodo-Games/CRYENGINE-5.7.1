@@ -318,12 +318,37 @@ void CShadowMapStage::OnCVarsChanged(const CCVarUpdateRecorder& cvarUpdater)
 		m_shadowsLocalLightsLinearizeDepth = cvarUpdater.GetCVar("r_ShadowsLocalLightsLinearizeDepth")->intValue;
 	}
 
+	if (cvarUpdater.GetCVar("e_ShadowsMaxTexRes"))
+	{
+		for (int lightType = ePass_DirectionalLight; lightType <= ePass_DirectionalLightCached; ++lightType)
+		{
+			for (auto& cachedPass : m_ShadowMapPasses[lightType])
+			{
+				const bool isRuntimeResizableSunFrustum =
+					cachedPass.m_eFrustumType == EFrustumType::e_GsmDynamic ||
+					cachedPass.m_eFrustumType == EFrustumType::e_GsmDynamicDistance ||
+					cachedPass.m_eFrustumType == EFrustumType::e_Nearest;
+
+				if (isRuntimeResizableSunFrustum && cachedPass.m_pDepthTarget && CTexture::IsTextureExist(cachedPass.m_pDepthTarget))
+				{
+					// Code Modification - Runtime Sun Shadow Resolution: The cascade-debug pass depends on
+					// the same frustum texture metadata as normal sun sampling. Releasing the old directional
+					// targets here prevents stale 1024-sized resources from surviving the frame where
+					// e_ShadowsMaxTexRes changes, while leaving local-light pool allocations untouched.
+					cachedPass.m_pDepthTarget->ReleaseDeviceTexture(false);
+					// End of Code Modification - Runtime Sun Shadow Resolution
+				}
+			}
+		}
+	}
+
 	if (cvarUpdater.GetCVar("r_ShadowTexFormat") ||
 		cvarUpdater.GetCVar("e_ShadowsPoolSize") ||
 		cvarUpdater.GetCVar("r_ShadowsCacheFormat") ||
 		cvarUpdater.GetCVar("r_ShadowsCache") ||
 		cvarUpdater.GetCVar("r_ShadowsCacheResolutions") ||
-		cvarUpdater.GetCVar("e_GsmLodsNum"))
+		cvarUpdater.GetCVar("e_GsmLodsNum") ||
+		cvarUpdater.GetCVar("e_ShadowsMaxTexRes"))
 	{
 		int nShadowTexFormat = CRendererCVars::CV_r_shadowtexformat;
 		if (cvarUpdater.GetCVar("r_ShadowTexFormat"))
@@ -744,6 +769,27 @@ bool CShadowMapStage::PrepareOutputsForPass(const SShadowFrustumToRender& frustu
 		    frustum.m_eFrustumType == ShadowMapFrustum::e_PerObject ||
 		    frustum.m_eFrustumType == ShadowMapFrustum::e_Nearest)
 		{
+			// Code Modification - Runtime Sun Shadow Resolution: Dynamic sun cascades receive the current
+			// e_ShadowsMaxTexRes through nTexSize every frame. Use it instead of the previous device texture
+			// dimensions so normal sampling and e_ShadowsCascadesDebug agree after runtime resolution changes.
+			// Code Modification - DrawNear Shadow Resolution: The 5.5 renderer used a dedicated nearest-shadow
+			// texture sized from r_ShadowsNearestMapResolution. Preserve that behavior while retaining the 5.7
+			// temporary-target system, because the nearest frustum otherwise inherits the first GSM cascade size.
+			const bool isDynamicSunCascade = frustum.m_eFrustumType == ShadowMapFrustum::e_GsmDynamic && frustum.IsDynamicGsmCascade();
+			int targetWidth = isDynamicSunCascade && frustum.nTexSize > 0 ? frustum.nTexSize : frustum.nTextureWidth;
+			int targetHeight = isDynamicSunCascade && frustum.nTexSize > 0 ? frustum.nTexSize : frustum.nTextureHeight;
+			ETEX_Type targetType = frustum.m_eReqTT;
+			ETEX_Format targetFormat = frustum.m_eReqTF;
+
+			if (frustum.m_eFrustumType == ShadowMapFrustum::e_Nearest)
+			{
+				const int nearestResolution = max(CRendererCVars::CV_r_ShadowsNearestMapResolution, 32);
+				targetWidth = nearestResolution;
+				targetHeight = nearestResolution;
+				targetType = eTT_2D;
+				targetFormat = CRendererCVars::CV_r_shadowtexformat == 1 ? eTF_D16 : eTF_D32F;
+			}
+
 			// Only look for a (possibly) existing CTexture object (without re-creating the device-resource)
 			pDepthTarget = CTexture::GetOrCreateTextureObjectPtr(pName, targetWidth, targetHeight, 1, targetType, FT_USAGE_TEMPORARY | FT_NOMIPS | FT_STATE_CLAMP, targetFormat);
 
@@ -860,12 +906,18 @@ _smart_ptr<CTexture> CShadowMapStage::PrepareOutputsForFrustumWithCaching(const 
 				pClearDepthMapProvider = &cachedPass;
 				clearMode = CShadowMapPass::eClearMode_CopyDepthMap;
 
-				// Only look for a (possibly) existing CTexture object (without re-creating the device-resource)
-				pDepthTarget = CTexture::GetOrCreateTextureObjectPtr(pName, frustum.nTextureWidth, frustum.nTextureHeight, 1, frustum.m_eReqTT, FT_USAGE_TEMPORARY | FT_NOMIPS | FT_STATE_CLAMP, frustum.m_eReqTF);
+				// Code Modification - Runtime Sun Shadow Resolution: The distance cascade reuses a named
+				// temporary target. Recreate it from the current nTexSize so shadowCascade crop data and
+				// e_ShadowsCascadesDebug do not keep the previous 1024-sized target alive.
+				const int targetSize = frustum.nTexSize > 0 ? frustum.nTexSize : frustum.nTextureWidth;
+				pDepthTarget = CTexture::GetOrCreateTextureObjectPtr(pName, targetSize, targetSize, 1, frustum.m_eReqTT, FT_USAGE_TEMPORARY | FT_NOMIPS | FT_STATE_CLAMP, frustum.m_eReqTF);
 
-				// Check if the embedded device-resource exist, and only create a new one when this is the first request
+				pDepthTarget->Invalidate(targetSize, targetSize, frustum.m_eReqTF);
+
+				// Check if the embedded device-resource exists, and only create a new one when this is the first request or its size changed.
 				if (!CTexture::IsTextureExist(pDepthTarget))
 					pDepthTarget->CreateDepthStencil(frustum.m_eReqTF, frustum.clearValue);
+				// End of Code Modification - Runtime Sun Shadow Resolution
 
 				break;
 			}

@@ -72,6 +72,16 @@ void OnDynamicDistanceShadowsVarChange(ICVar* pArgs)
 	Cry3DEngineBase::Get3DEngine()->SetRecomputeCachedShadows(ShadowMapFrustum::ShadowCacheData::eFullUpdate);
 }
 
+// Code Modification - Runtime Sun Shadow Resolution: The cached sun cascades size their caster box from
+// e_ShadowsMaxTexRes (ShadowCache.cpp) only on a full cache update. Without this, a runtime change resizes the dynamic
+// cascades while the cached ones keep the old coverage, so the cascade hand-off breaks until the level is reloaded.
+// Runs only when the CVar changes, so it adds no per-frame cost.
+void OnShadowsMaxTexResChange(ICVar* pArgs)
+{
+	Cry3DEngineBase::Get3DEngine()->SetRecomputeCachedShadows(ShadowMapFrustum::ShadowCacheData::eFullUpdate);
+}
+// End of Code Modification - Runtime Sun Shadow Resolution
+
 void OnVegetationVisibleChange(ICVar* pArgs)
 {
 	COctreeNode* pObjectsTree = Cry3DEngineBase::Get3DEngine()->m_pObjectsTree;
@@ -448,8 +458,9 @@ void CVars::Init()
 	              "NOTE: individual texture resolution is rounded to next power of two ");
 	REGISTER_CVAR(e_ShadowsClouds, 1, VF_NULL,
 	              "Cloud shadows"); // no cheat var because this feature shouldn't be strong enough to affect gameplay a lot
-	REGISTER_CVAR(e_ShadowsMaxTexRes, 1024, VF_NULL,
-	              "Set maximum resolution of shadow map\n256(faster), 512(medium), 1024(better quality)");
+	// Code Modification - Runtime Sun Shadow Resolution: Refresh the cached sun cascades when the value changes at runtime.
+	REGISTER_CVAR_CB(e_ShadowsMaxTexRes, 1024, VF_NULL,
+	                 "Set maximum resolution of shadow map\n256(faster), 512(medium), 1024(better quality)", OnShadowsMaxTexResChange);
 	REGISTER_CVAR(e_ShadowsResScale, 2.8f, VF_NULL,
 	              "Shadows slope bias for shadowgen");
 	REGISTER_CVAR(e_ShadowsAdaptScale, 2.72f, VF_NULL,
