@@ -249,6 +249,15 @@ int CRendererCVars::CV_r_ShadowsCache;
 int CRendererCVars::CV_r_ShadowsCacheFormat;
 int CRendererCVars::CV_r_ShadowsScreenSpace;
 float CRendererCVars::CV_r_ShadowsScreenSpaceLength;
+// Code Modification - Sun Shadow Mode: Storage of the sun shadow mode CVars.
+int CRendererCVars::CV_r_ShadowsSunMode;
+int CRendererCVars::CV_r_ShadowsSunModeActiveState;
+// End of Code Modification - Sun Shadow Mode
+// Code Modification - RT Sun Shadows: Storage of the r_ShadowsSunMode 2 settings.
+int CRendererCVars::CV_r_RTShadows_Quality;
+int CRendererCVars::CV_r_RTShadows_FarFilter;
+float CRendererCVars::CV_r_RTShadows_MaxDistance;
+// End of Code Modification - RT Sun Shadows
 int CRendererCVars::CV_r_ShadowsNearestMapResolution;
 int CRendererCVars::CV_r_HeightMapAO;
 float CRendererCVars::CV_r_HeightMapAOAmount;
@@ -1699,6 +1708,42 @@ void CRendererCVars::InitCVars()
 
 	REGISTER_CVAR3("r_ShadowsScreenSpaceLength", CV_r_ShadowsScreenSpaceLength, 0.03f, VF_NULL,
 	               "Controls the tracing length of Screen Space Shadows");
+
+	// Code Modification - Sun Shadow Mode: 0 by default so the original cascade filter stays unchanged.
+	REGISTER_CVAR3("r_ShadowsSunMode", CV_r_ShadowsSunMode, 0, VF_NULL,
+	               "Sun shadow mode\n"
+	               "0 - Original filter (default)\n"
+	               "1 - Soft shadows: sharp at contact,\n"
+	               "    wider with distance to the occluder\n"
+	               "2 - Ray traced near the camera (DX12),\n"
+	               "    soft or original filter beyond\n"
+	               "    (DX11 and while loading: runs as 1)\n"
+	               "Softness follows the Time of Day\n"
+	               "Shadow jittering value");
+	REGISTER_CVAR3("r_ShadowsSunModeActiveState", CV_r_ShadowsSunModeActiveState, -1, VF_READONLY,
+	               "Sun shadow mode used last frame (read-only)\n"
+	               "0 - Original, 1 - Soft, 2 - Ray traced\n"
+	               "3 - Ray tracing preparing, soft shown\n"
+	               "4 - Ray tracing unavailable, soft shown");
+	// End of Code Modification - Sun Shadow Mode
+	// Code Modification - RT Sun Shadows: Only read in r_ShadowsSunMode 2.
+	REGISTER_CVAR3("r_RTShadows_Quality", CV_r_RTShadows_Quality, 0, VF_NULL,
+	               "Ray traced sun shadow resolution\n"
+	               "(r_ShadowsSunMode 2)\n"
+	               "0 - Half resolution, edges refined (default)\n"
+	               "1 - Full resolution");
+	REGISTER_CVAR3("r_RTShadows_FarFilter", CV_r_RTShadows_FarFilter, 1, VF_NULL,
+	               "Sun shadow filter beyond the ray traced range\n"
+	               "(r_ShadowsSunMode 2)\n"
+	               "0 - Original filter\n"
+	               "1 - Soft shadows (default)");
+	REGISTER_CVAR3("r_RTShadows_MaxDistance", CV_r_RTShadows_MaxDistance, 0.0f, VF_NULL,
+	               "Ray traced sun shadow range in metres\n"
+	               "(r_ShadowsSunMode 2)\n"
+	               "0 - Same as the ray traced reflections (default)\n"
+	               "Longer ranges add instances to the\n"
+	               "ray tracing scene (CPU and memory)");
+	// End of Code Modification - RT Sun Shadows
 
 	DefineConstIntCVar3("r_ShadowTexFormat", CV_r_shadowtexformat, 0, VF_NULL,
 	                    "0=use D32 texture format for depth map\n"

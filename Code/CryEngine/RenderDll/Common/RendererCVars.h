@@ -283,6 +283,15 @@ public:
 	// End of Code Modification - DrawNear Shadow Bias
 	static int   CV_r_ShadowsScreenSpace;
 	static float CV_r_ShadowsScreenSpaceLength;
+	// Code Modification - Sun Shadow Mode: One switch selects the sun shadow mask technique; 0 keeps the original permutations.
+	static int CV_r_ShadowsSunMode;
+	static int CV_r_ShadowsSunModeActiveState; // read-only: what really ran last frame
+	// End of Code Modification - Sun Shadow Mode
+	// Code Modification - RT Sun Shadows: Settings of r_ShadowsSunMode 2.
+	static int   CV_r_RTShadows_Quality;
+	static int   CV_r_RTShadows_FarFilter;
+	static float CV_r_RTShadows_MaxDistance;
+	// End of Code Modification - RT Sun Shadows
 	DeclareStaticConstIntCVar(CV_r_debuglights, 0);
 	static int CV_r_sunshafts;
 	DeclareStaticConstIntCVar(CV_r_SonarVision, 1);

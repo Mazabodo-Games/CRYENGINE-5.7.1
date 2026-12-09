@@ -134,8 +134,12 @@ public:
 
 	void InitPrimitives();
 	void ResetPrimitives();
+	// Code Modification - Sun Shadow Mode: The mode and quality are stored here because PrepareConstantBuffers is const.
 	int  PreparePrimitives(CPrimitiveRenderPass& sliceGenPass, int& firstUnusedStencilValue, bool renderCloudShadows, bool renderScreenSpaceShadows, bool renderSvoShadows,
-	                       bool texelRelativeBias, bool extendLastCachedCascade, CPrimitiveRenderPass* pDebugCascadesPass, CRenderView* pRenderView, uint64 qualityFlags);
+	                       bool texelRelativeBias, bool extendLastCachedCascade, CPrimitiveRenderPass* pDebugCascadesPass, CRenderView* pRenderView, uint64 qualityFlags,
+	                       int sunShadowMode, EShaderQuality shaderQuality,
+	                       CTexture* pRayTracedSun); // Code Modification - RT Sun Shadows: traced mask of this frame or null
+	// End of Code Modification - Sun Shadow Mode
 
 	void OnCVarsChanged(const CCVarUpdateRecorder& cvarUpdater);
 
@@ -165,6 +169,13 @@ private:
 
 	buffer_handle_t         m_nearestFullscreenTri;
 	float                   m_nearestZ;
+
+	// Code Modification - Sun Shadow Mode: Read by the const constant-buffer preparation of this frame.
+	int                     m_sunShadowMode = 0;
+	EShaderQuality          m_shaderQuality = eSQ_Low;
+	// End of Code Modification - Sun Shadow Mode
+	CTexture*               m_pRayTracedSun = nullptr; // Code Modification - RT Sun Shadows: bound at t7 of the cascade primitives when set
+	bool                    m_bRayTracedSunBound = false; // Code Modification - RT Sun Shadows: t7 was set on the cascade primitives once
 
 	const CShadowMaskStage& shadowMaskStage;
 };
@@ -354,6 +365,48 @@ void CShadowMaskStage::Prepare()
 	const EShaderQuality shaderQuality = rd->m_cEF.m_ShaderProfiles[eST_Shadow].GetShaderQuality();
 	int firstUnusedStencilValue = m_graphicsPipeline.m_nStencilMaskRef;
 
+	// Code Modification - Sun Shadow Mode: Effective mode of this frame. Mode 2 shows mode 1 whenever this frame has no traced
+	// mask (DX11, passes still loading, no ray tracing scene, multi-res projection), so the original hard filter never comes back.
+	const int requestedSunShadowMode = clamp_tpl(CRendererCVars::CV_r_ShadowsSunMode, 0, 2);
+	CTexture* pRayTracedSun = nullptr;
+	int rayTracedState = 4;
+	// Code Modification - RT Sun Shadows: The rays run before the mask primitives are built, so the cascades know whether a
+	// traced mask exists this frame. Modes 0 and 1 never enter this block and allocate nothing. Multi-res and lens-matched
+	// projections are skipped: WPos.xy is not linear there, so the full-screen traced mask would be read at wrong pixels.
+#if defined(FEATURE_SVO_GI)
+	if (pSR)
+		pSR->UpdateRayTracedSunShadowRelease();
+	if (requestedSunShadowMode == 2 && pSR && !m_graphicsPipeline.GetVrProjectionManager()->IsMultiResEnabled()
+	    && CTexture::IsTextureExist(m_graphicsPipelineResources.m_pTexLinearDepth) && m_viewInfoCount > 0)
+	{
+		CTexture* pLinearDepth = m_graphicsPipelineResources.m_pTexLinearDepth;
+		CSvoRenderer::SRayTracedShadowFrame frame;
+		frame.pLinearDepth = pLinearDepth;
+		frame.pNormals = m_graphicsPipelineResources.m_pTexSceneNormalsMap;
+		frame.cameraPos = m_viewInfo[0].cameraOrigin;
+		frame.farClip = m_viewInfo[0].farClipPlane;
+		frame.sunDirection = pRenderView->GetShaderConstants().pSunDirection;  // toward the sun
+		const float sunAngleDegrees = 0.53f * max(rd->GetShadowJittering(), 0.0f) / 2.5f; // same angle as the soft filter
+		frame.tanHalfSunAngle = tan_tpl(DEG2RAD(clamp_tpl(sunAngleDegrees, 0.0f, 5.0f)) * 0.5f);
+		frame.pixelsPerRadian = float(pLinearDepth->GetHeight()) / (2.0f * tan_tpl(m_viewInfo[0].pCamera->GetFov() * 0.5f));
+		frame.frameId = pRenderView->GetFrameId();
+		Vec4r basisX, basisY, basisZ, camPos;
+		CShadowUtils::ProjectScreenToWorldExpansionBasis(Matrix44(IDENTITY), *m_viewInfo[0].pCamera, pRenderView->m_vProjMatrixSubPixoffset,
+		                                                 float(pLinearDepth->GetWidth()), float(pLinearDepth->GetHeight()),
+		                                                 basisX, basisY, basisZ, camPos, true);
+		frame.screenToWorld.SetColumn(0, Vec3(float(basisX.x), float(basisX.y), float(basisX.z)));
+		frame.screenToWorld.SetColumn(1, Vec3(float(basisY.x), float(basisY.y), float(basisY.z)));
+		frame.screenToWorld.SetColumn(2, Vec3(float(basisZ.x), float(basisZ.y), float(basisZ.z)));
+		frame.screenToWorld.SetColumn(3, m_viewInfo[0].cameraOrigin);
+		pRayTracedSun = pSR->RenderRayTracedSunShadows(frame);
+		rayTracedState = pSR->GetRayTracedSunShadowState();
+	}
+#endif
+	// End of Code Modification - RT Sun Shadows
+	const int sunShadowMode = (requestedSunShadowMode == 2 && !pRayTracedSun) ? 1 : requestedSunShadowMode;
+	CRendererCVars::CV_r_ShadowsSunModeActiveState = (requestedSunShadowMode == 2 && !pRayTracedSun) ? rayTracedState : sunShadowMode;
+	// End of Code Modification - Sun Shadow Mode
+
 	if (CRendererCVars::CV_r_ShadowsMask == 1 || CRendererCVars::CV_r_ShadowsMask == 2)
 	{
 		m_sunShadowPrimitives = m_pSunShadows->PreparePrimitives(
@@ -366,7 +419,11 @@ void CShadowMaskStage::Prepare()
 			extendLastCachedCascade,
 			debugCascades ? &m_debugCascadesPass : nullptr,
 			pRenderView,
-			rtFlagsByQuality[shaderQuality]);
+			rtFlagsByQuality[shaderQuality],
+			// Code Modification - Sun Shadow Mode: Mode and quality for the search radius table.
+			sunShadowMode, shaderQuality,
+			pRayTracedSun); // Code Modification - RT Sun Shadows
+			// End of Code Modification - Sun Shadow Mode
 	}
 
 	if (CRendererCVars::CV_r_ShadowsMask == 1 || CRendererCVars::CV_r_ShadowsMask == 3)
@@ -486,7 +543,8 @@ CSunShadows::~CSunShadows()
 }
 
 int CSunShadows::PreparePrimitives(CPrimitiveRenderPass& sliceGenPass, int& firstUnusedStencilValue, bool renderCloudShadows, bool renderScreenSpaceShadows, bool renderSvoShadows,
-                                   bool useTexelRelativeBias, bool extendLastCachedCascade, CPrimitiveRenderPass* pDebugCascadesPass, CRenderView* pRenderView, uint64 qualityFlags)
+                                   bool useTexelRelativeBias, bool extendLastCachedCascade, CPrimitiveRenderPass* pDebugCascadesPass, CRenderView* pRenderView, uint64 qualityFlags,
+                                   int sunShadowMode, EShaderQuality shaderQuality, CTexture* pRayTracedSun) // Code Modification - Sun Shadow Mode / RT Sun Shadows
 {
 	const bool bPrepareCustomPrimitives  = !pRenderView->GetShadowFrustumsByType(CRenderView::eShadowFrustumRenderType_Custom).empty();
 	const bool bPrepareCascadePrimitives = !pRenderView->GetShadowFrustumsByType(CRenderView::eShadowFrustumRenderType_SunDynamic).empty() ||
@@ -496,6 +554,30 @@ int CSunShadows::PreparePrimitives(CPrimitiveRenderPass& sliceGenPass, int& firs
 	uint64 rtFlags = qualityFlags;
 	rtFlags |= gcpRendD3D->GetShadowJittering() > 0.0f ? g_HWSR_MaskBit[HWSR_SHADOW_JITTERING] : 0;
 	rtFlags |= g_HWSR_MaskBit[HWSR_SAMPLE0]; // TODO: can be removed once legacy pipeline is gone
+
+	// Code Modification - Sun Shadow Mode: The soft filter replaces the VeryHigh contact hardening (it has its own blocker
+	// search). SAMPLE5 is valid for ShadowMaskGenPS in RunTime.ext and unread by every original permutation. Mode 0 leaves
+	// rtFlags as before.
+	m_sunShadowMode = sunShadowMode;
+	m_shaderQuality = shaderQuality;
+	const uint64 rtFlagsBeforeSunMode = rtFlags; // Code Modification - RT Sun Shadows Far Range: restores SAMPLE1 for the original far filter
+	if (sunShadowMode >= 1)
+		rtFlags = (rtFlags & ~g_HWSR_MaskBit[HWSR_SAMPLE1]) | g_HWSR_MaskBit[HWSR_SAMPLE5];
+	// Code Modification - RT Sun Shadows: SAMPLE2 on cascade primitives selects the composition with the traced mask; it is free
+	// there because the cascade context below is always built with renderScreenspaceShadows = false.
+	m_pRayTracedSun = sunShadowMode == 2 ? pRayTracedSun : nullptr;
+	if (m_pRayTracedSun)
+	{
+		rtFlags |= g_HWSR_MaskBit[HWSR_SAMPLE2];
+		m_bRayTracedSunBound = true;
+	}
+	// End of Code Modification - RT Sun Shadows
+	// Code Modification - RT Sun Shadows Far Range: Original filter beyond the traced range: SAMPLE2 without SAMPLE5, and SAMPLE1
+	// (VeryHigh contact hardening) comes back exactly as in mode 0.
+	if (m_pRayTracedSun && CRendererCVars::CV_r_RTShadows_FarFilter == 0)
+		rtFlags = (rtFlags & ~g_HWSR_MaskBit[HWSR_SAMPLE5]) | (rtFlagsBeforeSunMode & g_HWSR_MaskBit[HWSR_SAMPLE1]);
+	// End of Code Modification - RT Sun Shadows Far Range
+	// End of Code Modification - Sun Shadow Mode
 
 	if (bPrepareCascadePrimitives)
 	{
@@ -643,6 +725,11 @@ void CSunShadows::PrepareCascadePrimitivesWithPrepass(CPrimitiveRenderPass& slic
 		primSampling.SetTexture(0, pFrustum->pDepthTex ? pFrustum->pDepthTex : CRendererResources::s_ptexFarPlane);
 		primSampling.SetTexture(1, CRendererResources::s_ptexShadowJitterMap);
 		primSampling.SetTexture(2, pipelineResource.m_pTexLinearDepth);
+		// Code Modification - RT Sun Shadows: t7 is read only by the SAMPLE2 permutation. Once a traced mask was bound, frames
+		// without one bind black instead, so the cached primitive never keeps a released target.
+		if (m_pRayTracedSun || m_bRayTracedSunBound)
+			primSampling.SetTexture(7, m_pRayTracedSun ? m_pRayTracedSun : CRendererResources::s_ptexBlack);
+		// End of Code Modification - RT Sun Shadows
 		primSampling.SetTexture(3, CRendererResources::s_ptexFarPlane);
 		primSampling.SetTexture(4, pipelineResource.m_pTexSceneNormalsMap);
 		primSampling.SetTexture(5, pipelineResource.m_pTexSceneDiffuse);
@@ -706,6 +793,11 @@ void CSunShadows::PrepareCascadePrimitivesNoBlending(CPrimitiveRenderPass& slice
 		primSampling.SetTexture(0, pFrustum->pDepthTex ? pFrustum->pDepthTex : CRendererResources::s_ptexFarPlane);
 		primSampling.SetTexture(1, CRendererResources::s_ptexShadowJitterMap);
 		primSampling.SetTexture(2, pipelineResource.m_pTexLinearDepth);
+		// Code Modification - RT Sun Shadows: t7 is read only by the SAMPLE2 permutation. Once a traced mask was bound, frames
+		// without one bind black instead, so the cached primitive never keeps a released target.
+		if (m_pRayTracedSun || m_bRayTracedSunBound)
+			primSampling.SetTexture(7, m_pRayTracedSun ? m_pRayTracedSun : CRendererResources::s_ptexBlack);
+		// End of Code Modification - RT Sun Shadows
 		primSampling.SetTexture(3, CRendererResources::s_ptexFarPlane);
 		primSampling.SetTexture(4, pipelineResource.m_pTexSceneNormalsMap);
 		primSampling.SetTexture(5, pipelineResource.m_pTexSceneDiffuse);
@@ -761,6 +853,11 @@ void CSunShadows::PrepareCascadePrimitivesWithBlending(CPrimitiveRenderPass& sli
 			primSampling.SetTexture(0, pFrustum->pDepthTex ? pFrustum->pDepthTex : CRendererResources::s_ptexFarPlane);
 			primSampling.SetTexture(1, CRendererResources::s_ptexShadowJitterMap);
 			primSampling.SetTexture(2, pipelineResource.m_pTexLinearDepth);
+			// Code Modification - RT Sun Shadows: t7 is read only by the SAMPLE2 permutation. Once a traced mask was bound, frames
+			// without one bind black instead, so the cached primitive never keeps a released target.
+			if (m_pRayTracedSun || m_bRayTracedSunBound)
+				primSampling.SetTexture(7, m_pRayTracedSun ? m_pRayTracedSun : CRendererResources::s_ptexBlack);
+			// End of Code Modification - RT Sun Shadows
 			primSampling.SetTexture(3, CRendererResources::s_ptexFarPlane);
 			primSampling.SetTexture(4, pipelineResource.m_pTexSceneNormalsMap);
 			primSampling.SetTexture(5, pipelineResource.m_pTexSceneDiffuse);
@@ -790,6 +887,11 @@ void CSunShadows::PrepareCascadePrimitivesWithBlending(CPrimitiveRenderPass& sli
 			primSampling.SetTexture(0, pFrustum->pDepthTex ? pFrustum->pDepthTex : CRendererResources::s_ptexFarPlane);
 			primSampling.SetTexture(1, CRendererResources::s_ptexShadowJitterMap);
 			primSampling.SetTexture(2, pipelineResource.m_pTexLinearDepth);
+			// Code Modification - RT Sun Shadows: t7 is read only by the SAMPLE2 permutation. Once a traced mask was bound, frames
+			// without one bind black instead, so the cached primitive never keeps a released target.
+			if (m_pRayTracedSun || m_bRayTracedSunBound)
+				primSampling.SetTexture(7, m_pRayTracedSun ? m_pRayTracedSun : CRendererResources::s_ptexBlack);
+			// End of Code Modification - RT Sun Shadows
 			primSampling.SetTexture(3, CRendererResources::s_ptexFarPlane);
 			primSampling.SetTexture(4, pipelineResource.m_pTexSceneNormalsMap);
 			primSampling.SetTexture(5, pipelineResource.m_pTexSceneDiffuse);
@@ -823,6 +925,11 @@ void CSunShadows::PrepareCascadePrimitivesWithBlending(CPrimitiveRenderPass& sli
 			primSampling.SetTexture(0, pNextFrustum->pDepthTex ? pNextFrustum->pDepthTex : CRendererResources::s_ptexFarPlane);
 			primSampling.SetTexture(1, CRendererResources::s_ptexShadowJitterMap);
 			primSampling.SetTexture(2, pipelineResource.m_pTexLinearDepth);
+			// Code Modification - RT Sun Shadows: t7 is read only by the SAMPLE2 permutation. Once a traced mask was bound, frames
+			// without one bind black instead, so the cached primitive never keeps a released target.
+			if (m_pRayTracedSun || m_bRayTracedSunBound)
+				primSampling.SetTexture(7, m_pRayTracedSun ? m_pRayTracedSun : CRendererResources::s_ptexBlack);
+			// End of Code Modification - RT Sun Shadows
 			primSampling.SetTexture(3, CRendererResources::s_ptexFarPlane);
 			primSampling.SetTexture(4, pipelineResource.m_pTexSceneNormalsMap);
 			primSampling.SetTexture(5, pipelineResource.m_pTexSceneDiffuse);
@@ -1013,6 +1120,56 @@ void CSunShadows::PrepareConstantBuffers(CRenderPrimitive& primitive, ShadowMapF
 			CRendererCVars::CV_r_ShadowsAdaptionRangeClamp,
 			CRendererCVars::CV_r_ShadowsAdaptionSize * 250.f,
 			CRendererCVars::CV_r_ShadowsAdaptionMin, 0);
+		// Code Modification - Sun Shadow Mode Soft Constants: Penumbra radius = depth gap * (far - near) * tan(angle/2), in metres,
+		// divided by the metres the whole map covers (2*tan(fov/2)*distance to the virtual sun apex, times the atlas crop of
+		// dynamic-distance cascades), so it has the same world size on every cascade. The search radius is a fixed table per
+		// shadow quality so the cost is bounded. These slots are never read by the sun permutations of mode 0.
+		if (m_sunShadowMode >= 1 && pFrustum->m_eFrustumType != ShadowMapFrustum::e_Nearest && pFrustum->m_eFrustumType != ShadowMapFrustum::e_PerObject)
+		{
+			static const float kMaxRadiusTexels[] = { 4.0f, 8.0f, 16.0f, 24.0f };       // Low, Medium, High, VeryHigh
+			const float tanHalfFov   = tan_tpl(DEG2RAD(pFrustum->fFOV) * 0.5f);
+			const float apexDistance = max(pFrustum->vLightSrcRelPos.GetLength(), 1.0f);
+			const float footprint    = max(2.0f * tanHalfFov * apexDistance, 0.001f);   // metres covered by the whole map
+			float cropScale = 1.0f;
+			if (pFrustum->m_eFrustumType == ShadowMapFrustum::e_GsmDynamicDistance && pFrustum->pDepthTex && pFrustum->shadowCascade.GetDim().x > 0.0f)
+				cropScale = float(pFrustum->pDepthTex->GetWidth()) / pFrustum->shadowCascade.GetDim().x;
+			// The Time of Day "Shadow jittering" value drives the angle (0.53 degrees, the real sun, at its default 2.5).
+			const float sunAngleDegrees = 0.53f * max(gcpRendD3D->GetShadowJittering(), 0.0f) / 2.5f;
+			const float tanHalfAngle = tan_tpl(DEG2RAD(clamp_tpl(sunAngleDegrees, 0.0f, 5.0f)) * 0.5f);
+			const float depthRange   = pFrustum->fFarDist - pFrustum->fNearDist;
+			const float texel        = shadowSamplingInfo.invShadowMapSize;
+			constants->oneDivFarDist.z = depthRange * tanHalfAngle / (footprint * cropScale); // UV radius per unit of depth gap
+			constants->oneDivFarDist.w = kMaxRadiusTexels[clamp_tpl(int(m_shaderQuality), 0, 3)] * texel; // search radius
+			constants->adaption.w      = 0.75f * texel;                                       // keeps contact edges anti-aliased
+			// Code Modification - RT Sun Shadows Far Range: Metres per depth unit for the fusion with the traced mask. With the soft far
+			// filter it goes in adaption.x (contact hardening is off); with the original far filter contact hardening reads adaption.x
+			// and the soft slots are unused, so it goes in oneDivFarDist.w instead.
+			if (m_pRayTracedSun && !(pFrustum->m_eFrustumType == ShadowMapFrustum::e_Nearest || pFrustum->m_eFrustumType == ShadowMapFrustum::e_PerObject))
+			{
+				if (CRendererCVars::CV_r_RTShadows_FarFilter == 0)
+					constants->oneDivFarDist.w = depthRange;
+				else
+					constants->adaption.x = depthRange;
+			}
+			// End of Code Modification - RT Sun Shadows Far Range
+		}
+		// End of Code Modification - Sun Shadow Mode Soft Constants
+		// Code Modification - DrawNear Soft Shadows: The sun nearest map is an orthographic fit around the first-person casters
+		// (CShadowUtils::GetShadowMatrixForObject): width 1.11 R and depth range 2 R for the same radius R, so the UV penumbra per
+		// unit of stored depth is 2 / 1.11 * tan(angle / 2) whatever the weapon size. Same sun angle and search radius table as the
+		// cascades, so the softness matches the world without blurring the close contact. Local-light nearest maps are prepared
+		// elsewhere and lightPos.w stays 0 here, so the fOneDivFarDist.z selector of the local path is never read for this map.
+		if (m_sunShadowMode >= 1 && pFrustum->m_eFrustumType == ShadowMapFrustum::e_Nearest)
+		{
+			static const float kMaxRadiusTexels[] = { 4.0f, 8.0f, 16.0f, 24.0f };       // Low, Medium, High, VeryHigh
+			const float sunAngleDegrees = 0.53f * max(gcpRendD3D->GetShadowJittering(), 0.0f) / 2.5f;
+			const float tanHalfAngle = tan_tpl(DEG2RAD(clamp_tpl(sunAngleDegrees, 0.0f, 5.0f)) * 0.5f);
+			const float texel = shadowSamplingInfo.invShadowMapSize;
+			constants->oneDivFarDist.z = (2.0f / 1.11f) * tanHalfAngle;
+			constants->oneDivFarDist.w = kMaxRadiusTexels[clamp_tpl(int(m_shaderQuality), 0, 3)] * texel;
+			constants->adaption.w      = 0.75f * texel;
+		}
+		// End of Code Modification - DrawNear Soft Shadows
 		constants->invShadowMapSize = Vec4(shadowSamplingInfo.invShadowMapSize);
 		constants->shadowFadingDist = Vec4(shadowSamplingInfo.shadowFadingDist);
 		constants->blendTexGen.SetZero();

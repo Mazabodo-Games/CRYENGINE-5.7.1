@@ -109,7 +109,75 @@ public:
 
 	void                 BeginFrame(CGraphicsPipeline* pGraphicsPipeline)
 	{
-		if (!m_pPasses || m_pPasses->currentKey != pGraphicsPipeline->GetKey())
+		CTexture* pLinearDepth;   // full resolution linear depth / far
+		CTexture* pNormals;       // GBuffer A
+		CTexture* pDiffuse;       // GBuffer B
+		CTexture* pScreenAO;      // holds the GT-SSDO result of this frame unless bScreenAOValid is false; receives the result
+		Matrix44  viewProj;       // transposed like CV_ViewProjMatr
+		Matrix44  prevViewProj;   // transposed like CV_PrevViewProjMatr
+		Matrix34  screenToWorld;  // like CV_ScreenToWorldBasis
+		Vec3      cameraPos;
+		float     farClip;
+		bool      bScreenAOValid; // false when the stage skipped GT-SSDO because CanSkipScreenAO() allowed it
+		int       frameId;        // frame of the render view: consecutive frames differ by one (the render thread frame ID does not)
+		float     radius;         // ray length: r_RTAO_Radius, or the radius of the GI AO profile of this view
+	};
+	// True when the rays alone can produce this frame: the passes, the BVH and the history of the last frame are there.
+	// GT-SSDO then only costs time (it seeds new history and fills the band beyond the BVH), so the stage skips it.
+	bool                 CanSkipScreenAO(int frameId) const;
+	// True when the occlusion of this frame was written into frame.pScreenAO. False keeps the GT-SSDO result there, which is
+	// the case until the passes are ready, on DX11 and while no backend can trace.
+	bool                 RenderRayTracedAO(const SRayTracedAOFrame& frame);
+	// Frees the targets and the history; the pipelines stay, so enabling it again is still instant.
+	void                 ReleaseRayTracedAO();
+	// The main view selects r_ssdoMethod 4, so the triangle scene has to exist even without ray traced reflections or GI.
+	static bool          IsRayTracedAORequested();
+	// Code Modification - RT Sun Shadows: Ray traced sun visibility for the shadow mask (r_ShadowsSunMode 2), host in
+	// RayTracing/RayTracedShadows.inl. Everything the passes read for one view.
+	struct SRayTracedShadowFrame
+	{
+		CTexture* pLinearDepth = nullptr;   // full resolution linear depth / far
+		CTexture* pNormals = nullptr;       // GBuffer A
+		Matrix34  screenToWorld;            // like CV_ScreenToWorldBasis, column 3 the camera
+		Vec3      cameraPos;
+		float     farClip = 0.0f;
+		Vec3      sunDirection;             // toward the sun
+		float     tanHalfSunAngle = 0.0f;   // same angle as the soft filter
+		float     pixelsPerRadian = 1.0f;
+		int       frameId = 0;
+	};
+	// Full resolution mask for t7 of the cascade primitives, or null when this view shows mode 1 (DX11, passes loading, no scene).
+	CTexture*            RenderRayTracedSunShadows(const SRayTracedShadowFrame& frame);
+	// 2 traced this frame, 3 preparing, 4 unavailable (r_ShadowsSunModeActiveState).
+	int                  GetRayTracedSunShadowState() const { return m_rtShadowState; }
+	void                 ReleaseRayTracedSunShadows();
+	// Frees the targets once when r_ShadowsSunMode leaves 2.
+	void                 UpdateRayTracedSunShadowRelease();
+	static bool          IsRayTracedSunShadowRequested();
+	int                  m_rtShadowState = 4;
+	// End of Code Modification - RT Sun Shadows
+	// Code Modification - Water Reflections: Ray Trace mode of the ocean and water volume reflections. The rays start on the flat water plane, use
+	// the triangle scene and the hit lighting of the ray traced reflections, and keep their own passes and targets, so
+	// the history and denoiser of the opaque reflections are never touched. The water stage reads the result.
+	enum EWaterReflectionFamily
+	{
+		eWaterReflection_Ocean       = 0,
+		eWaterReflection_WaterVolume = 1,
+		eWaterReflection_Count
+	};
+	CTexture*            GetWaterReflectionTrace(int family, const CRenderView* pRenderView) const;
+	// End of Code Modification - Water Reflections
+	// End of Code Modification - RTAO
+
+
+	// Code Modification - SVOGI Passes Per Pipeline: Another window drawing (the Material Editor preview redraws on every
+	// edit, asset thumbnails) used to destroy the passes, targets and history of the level viewport, which made its
+	// reflection vanish and rebuild. Each pipeline keeps its own set; a pipeline that no longer exists drops its set.
+	void                 BeginFrame(const std::shared_ptr<CGraphicsPipeline>& pGraphicsPipeline)
+	{
+		if (m_pPasses && m_pPasses->currentKey == pGraphicsPipeline->GetKey() && m_pPassesPipeline.lock() == pGraphicsPipeline)
+			return;
+		for (size_t i = 0; i < m_inactivePasses.size(); )
 		{
 			m_pPasses = stl::make_unique<SSvoPrimitivePasses>(pGraphicsPipeline);
 		}

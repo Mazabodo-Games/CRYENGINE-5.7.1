@@ -325,6 +325,52 @@ void irregular_filter(Texture2D depthMap, float2 invShadowMapSize, ShadowSamplin
 	irregular_filter_impl(depthMap, samplingContext, filterKernel, p, rotMatr, kernelRadius, shadowTest, bContactHardening);
 }
 
+// Code Modification - Sun Shadow Mode Soft Filter: Contact-hardening sun filter. A blocker search on raw depth (Gather reads
+// 4 texels per tap, plus the centre texel so a thin occluder over this pixel is never missed) finds the mean occluder depth
+// inside the widest penumbra; the original rotated Poisson comparison taps are then spread over a radius proportional to the
+// occluder-receiver gap. Lit pixels return early; umbra pixels are filtered too, because sparse search taps can miss a lit
+// gap inside the smaller filter disc. Returns the lit fraction (1 = lit), like irregular_filter.
+float SunSoftShadowFilter(Texture2D depthMap, ShadowSamplingContext samplingContext, IrregularFilterKernel filterKernel, float4 p,
+                          float penumbraPerDepth, float searchRadius, float minRadius)
+{
+	// SampleLevel: no implicit gradients, so the filter can also run inside dynamic branches.
+	const float2 rotation = samplingContext.noiseTex.SampleLevel(samplingContext.pointSamplerWrap, filterKernel.noiseLookupPos, 0).xy;
+	const float4 rotationMatrix = float4(rotation.x, -rotation.y, rotation.y, rotation.x);
+
+	// Taps lie in a disc of radius 0.5, two per float4, so the rotation is scaled by the diameter.
+	const float4 searchRotation = rotationMatrix * (2.0f * searchRadius);
+	const float4 centreDepths = depthMap.GatherRed(samplingContext.pointSamplerClamp, p.xy);
+	const float4 centreInFront = centreDepths < p.zzzz;
+	float blockerDepthSum = dot(centreDepths, centreInFront);
+	float blockerCount = dot(centreInFront, 1.0f);
+	const int searchEntries = max(GetShadowSamplesNum() / 4, 1);   // float4 entries: N/2 taps
+	[unroll]
+	for (int i = 0; i < searchEntries; ++i)
+	{
+		const float4 taps = filterKernel.taps[i];
+		const float4 offsets = searchRotation.xyzw * taps.xxww + searchRotation.zwxy * taps.yyzz; // same as DoubleSampleRotated
+		const float4 depthsA = depthMap.GatherRed(samplingContext.pointSamplerClamp, p.xy + offsets.xy);
+		const float4 depthsB = depthMap.GatherRed(samplingContext.pointSamplerClamp, p.xy + offsets.zw);
+		const float4 inFrontA = depthsA < p.zzzz;
+		const float4 inFrontB = depthsB < p.zzzz;
+		blockerDepthSum += dot(depthsA, inFrontA) + dot(depthsB, inFrontB);
+		blockerCount    += dot(inFrontA, 1.0f) + dot(inFrontB, 1.0f);
+	}
+
+	[branch] if (blockerCount < 0.5f)
+		return 1.0f;                       // nothing in front within the widest penumbra
+
+	// Depth is normalized over the cascade depth range, so the gap is proportional to metres; C++ folds in the scale.
+	const float averageBlockerDepth = blockerDepthSum / max(blockerCount, 1.0f);
+	const float filterRadius = clamp((p.z - averageBlockerDepth) * penumbraPerDepth, minRadius, searchRadius);
+
+	const float4 filterRotation = rotationMatrix * (2.0f * filterRadius);
+	float shadowTest;
+	irregular_filter_impl(depthMap, samplingContext, filterKernel, p, filterRotation, (2.0f * filterRadius).xx, shadowTest, false);
+	return shadowTest;
+}
+// End of Code Modification - Sun Shadow Mode Soft Filter
+
 float GetVolumetricCloudShadow(Texture3D volCloudShadowTex, SamplerState volCloudSState, float3 worldPos, float3 sunDir, float4 params, float4 animParams)
 {
 	const float cloudBottomAltitude = params.x;
