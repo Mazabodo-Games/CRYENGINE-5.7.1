@@ -52,7 +52,11 @@ void CConsoleBatchFile::ExecuteFileCmdFunc(IConsoleCmdArgs* args)
 		while (str < strLast && *str != '\n' && *str != '\r')
 			str++;
 		// clear it to handle the line as one string
-		*str = '\0';
+		// Code Modification - Console Batch File Overrun: The last line ends at the terminator added after the file, and
+		// the scan stops one past it; writing there corrupted the heap (intermittent crash on exec of some files).
+		if (str < strLast)
+			*str = '\0';
+		// End of Code Modification - Console Batch File Overrun
 		str++;
 		// and skip any remaining line break chars
 		while (str < strLast && (*str == '\n' || *str == '\r'))

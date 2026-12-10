@@ -66,6 +66,11 @@ public:
 	CCrySignal<void()>                             signalAssetClosed;
 	// Code Modification - Independent Indirect Lighting: A new level can reuse the already open preset.
 	CCrySignal<void()>                             signalLevelLoaded;
+	// Code Modification - Property Reset: Discard Changes must also revert the level values the panel edits, and a level save
+	// moves the point those values revert to.
+	CCrySignal<void()>                             signalChangesDiscarded;
+	CCrySignal<void()>                             signalLevelSaved;
+	// End of Code Modification - Property Reset
 
 	CCrySignal<void()>                             signalNewVariableSelected;
 	CCrySignal<void()>                             signalVariableTreeChanged;

@@ -7,6 +7,7 @@
 #include <CrySerialization/yasli/Config.h>
 #include <CrySerialization/yasli/Archive.h>
 #include <CrySerialization/yasli/Pointers.h>
+#include <functional> // Code Modification - Property Reset
 #include <memory>
 #include <vector>
 
@@ -186,6 +187,15 @@ public:
 
 	Point                           treeSize() const;
 
+	// Code Modification - Property Reset: An editor registers reference states (for example the defaults or the last saved values).
+	// For each one the context menu of a row offers an action that restores that row, or every row of a group, from the reference.
+	// The source serializes the reference like the attached object, with the same archive context. The sources are kept outside the
+	// object so modules built against the previous layout of this class stay compatible.
+	typedef std::function<void (yasli::Archive& ar)> ResetSource;
+	void                            addResetSource(const char* actionLabel, const ResetSource& source);
+	void                            clearResetSources();
+	// End of Code Modification - Property Reset
+
 	virtual void                    YASLI_SERIALIZE_METHOD(yasli::Archive& ar);
 
 protected:
@@ -294,6 +304,7 @@ protected:
 	void         jumpToNextHiddenValidatorIssue(bool isError, PropertyRow* start);
 
 	bool         onContextMenu(PropertyRow* row, property_tree::IMenu& menu);
+	void         appendResetActions(PropertyRow* row, property_tree::IMenu& menu); // Code Modification - Property Reset
 
 	bool         onRowKeyDown(PropertyRow* row, const KeyEvent* ev);
 	// points here are specified in root-row space

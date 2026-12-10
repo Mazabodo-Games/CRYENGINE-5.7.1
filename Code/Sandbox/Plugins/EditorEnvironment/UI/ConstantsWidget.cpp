@@ -6,6 +6,7 @@
 
 #include <Serialization/QPropertyTreeLegacy/QPropertyTreeLegacy.h>
 #include <IUndoObject.h>
+#include <AssetSystem/Asset.h> // Code Modification - Property Reset
 
 #include <CrySerialization/IArchiveHost.h>
 #include <CryRenderer/IRenderer.h> // Code Modification - Independent Indirect Lighting
@@ -146,6 +147,13 @@ CConstantsWidget::CConstantsWidget(CController& controller)
 		}
 		else if (RefreshReflectionStatus())
 			m_pPropertyTree->revertNoninterrupting();
+		// Code Modification - GI Selector: A console selection of the GI changes which controls apply, so redraw the panel.
+		else if (m_controller.GetEditor().GetTimeOfDay()->GetSessionGISelection() != m_sessionGISelection)
+		{
+			m_sessionGISelection = m_controller.GetEditor().GetTimeOfDay()->GetSessionGISelection();
+			m_pPropertyTree->revertNoninterrupting();
+		}
+		// End of Code Modification - GI Selector
 	});
 	pStatusTimer->start(250);
 	// End of Code Modification - Independent Indirect Lighting
@@ -154,6 +162,14 @@ CConstantsWidget::CConstantsWidget(CController& controller)
 	m_controller.signalAssetClosed.Connect(this, &CConstantsWidget::OnAssetClosed);
 	m_controller.signalLevelLoaded.Connect(this, &CConstantsWidget::OnLevelLoaded); // Code Modification - Independent Indirect Lighting
 	m_controller.signalPlaybackModeChanged.Connect(this, &CConstantsWidget::OnPlaybackModeChanged);
+
+	// Code Modification - Property Reset: Right-clicking a property label or value offers to restore that value, or every value of a
+	// group, to its default or to the value last saved.
+	m_controller.signalChangesDiscarded.Connect(this, &CConstantsWidget::OnChangesDiscarded);
+	m_controller.signalLevelSaved.Connect(this, &CConstantsWidget::CaptureLevelSavedState);
+	m_pPropertyTree->addResetSource("Reset to Default", [this](Serialization::IArchive& ar) { SerializeReference(ar, true); });
+	m_pPropertyTree->addResetSource("Revert to Saved Value", [this](Serialization::IArchive& ar) { SerializeReference(ar, false); });
+	// End of Code Modification - Property Reset
 
 	if (m_controller.GetEditor().GetPreset())
 	{
@@ -167,22 +183,198 @@ void CConstantsWidget::OnAssetOpened()
 	auto& editor = m_controller.GetEditor();
 	// Code Modification - Independent Indirect Lighting: Establish independent level and asset snapshots.
 	RefreshLevelSettings();
+	m_levelGISignature = editor.GetTimeOfDay()->GetLevelGIValuesSignature(); // Code Modification - GI Mode Persistence
 	m_presetState.clear();
 	gEnv->pSystem->GetArchiveHost()->SaveBinaryBuffer(m_presetState, Serialization::SStruct(editor.GetPreset()->GetConstants()));
 	// End of Code Modification - Independent Indirect Lighting
 	m_pPropertyTree->attach(Serialization::SStruct(editor.GetPreset()->GetConstants()));
 	RestoreTreeState(editor, m_pPropertyTree, "ConstantsTree");
+
+	// Code Modification - Property Reset: An opened preset (also after Discard Changes) matches its file. The level part is kept
+	// across preset switches, because switching presets does not save the level.
+	CapturePresetSavedState();
+	if (!m_savedState.levelValid)
+		CaptureLevelSavedState();
+	ObserveAsset(editor.GetAssetBeingEdited());
+	// End of Code Modification - Property Reset
 }
+
+// Code Modification - Property Reset: Reference states for the row context menu and Discard Changes.
+std::vector<ICVar*> CConstantsWidget::GetPanelConsoleVariables()
+{
+	// The panel's GI tuning controls edit these console variables, which the level saves with its GI mode.
+	std::vector<ICVar*> variables;
+	if (!gEnv->pConsole)
+		return variables;
+	static const char* const s_prefixes[] = { "e_ti_ProbeGI_", "e_ti_SRC_", "e_ti_SurfelGI_" };
+	const char* names[512];
+	for (const char* szPrefix : s_prefixes)
+	{
+		const size_t count = gEnv->pConsole->GetSortedVars(names, CRY_ARRAY_COUNT(names), szPrefix, 1);
+		for (size_t i = 0; i < count; ++i)
+		{
+			if (ICVar* const pCVar = gEnv->pConsole->GetCVar(names[i]))
+				variables.push_back(pCVar);
+		}
+	}
+	return variables;
+}
+
+void CConstantsWidget::CapturePresetSavedState()
+{
+	const auto* pPreset = m_controller.GetEditor().GetPreset();
+	m_savedState.presetValid = pPreset != nullptr;
+	m_savedState.preset.clear();
+	if (pPreset)
+		gEnv->pSystem->GetArchiveHost()->SaveBinaryBuffer(m_savedState.preset, Serialization::SStruct(const_cast<ITimeOfDay::IPreset*>(pPreset)->GetConstants()));
+}
+
+void CConstantsWidget::CaptureLevelSavedState()
+{
+	ITimeOfDay* const pTimeOfDay = m_controller.GetEditor().GetTimeOfDay();
+	const auto* pLevel = pTimeOfDay->GetLevelIndirectLighting();
+	m_savedState.hasLevel = pLevel != nullptr;
+	m_savedState.level = pLevel ? *pLevel : ITimeOfDay::SLevelIndirectLighting();
+	m_savedState.console.clear();
+	for (ICVar* pCVar : GetPanelConsoleVariables())
+		m_savedState.console[pCVar->GetName()] = pCVar->GetString();
+	m_savedState.levelValid = true;
+}
+
+void CConstantsWidget::ObserveAsset(CAsset* pAsset)
+{
+	if (m_pObservedAsset == pAsset)
+		return;
+	if (m_pObservedAsset)
+		m_pObservedAsset->signalChanged.DisconnectObject(this);
+	m_pObservedAsset = pAsset;
+	if (m_pObservedAsset)
+		m_pObservedAsset->signalChanged.Connect(this, &CConstantsWidget::OnObservedAssetChanged);
+}
+
+void CConstantsWidget::OnObservedAssetChanged(CAsset& asset, int changeFlags)
+{
+	// The asset leaves the modified state when its file is written (or reloaded), so the preset matches the file again.
+	if ((changeFlags & eAssetChangeFlags_Modified) && !asset.IsModified())
+		CapturePresetSavedState();
+}
+
+void CConstantsWidget::OnChangesDiscarded()
+{
+	if (!m_savedState.levelValid)
+		return;
+	ITimeOfDay* const pTimeOfDay = m_controller.GetEditor().GetTimeOfDay();
+	const auto* pCurrent = pTimeOfDay->GetLevelIndirectLighting();
+	const bool levelChanged = (pCurrent != nullptr) != m_savedState.hasLevel
+		|| (pCurrent && m_savedState.hasLevel && !(*pCurrent == m_savedState.level));
+	if (levelChanged)
+		pTimeOfDay->SetLevelIndirectLighting(m_savedState.hasLevel ? &m_savedState.level : nullptr);
+	for (const auto& saved : m_savedState.console)
+	{
+		ICVar* const pCVar = gEnv->pConsole ? gEnv->pConsole->GetCVar(saved.first.c_str()) : nullptr;
+		if (pCVar && strcmp(pCVar->GetString(), saved.second.c_str()) != 0)
+			pCVar->Set(saved.second.c_str());
+	}
+	// Code Modification - Engine Default Values: Rows that opted in end on their engine default, not on the saved value. Console rows
+	// are set by name; other rows write their default into the level settings, which are applied here.
+	RefreshLevelSettings();
+	if (pTimeOfDay->ApplyEngineDefaultRows(&m_levelEdit) && m_levelEdit.available)
+		pTimeOfDay->SetLevelIndirectLighting(&m_levelEdit.settings);
+	// End of Code Modification - Engine Default Values
+	// The values now match the saved level, so they are not new edits.
+	m_levelGISignature = pTimeOfDay->GetLevelGIValuesSignature();
+	pTimeOfDay->ConstantsChanged();
+	RefreshLevelSettings();
+}
+
+void CConstantsWidget::SerializeReference(Serialization::IArchive& ar, bool defaults)
+{
+	auto& editor = m_controller.GetEditor();
+	ITimeOfDay::IPreset* const pPreset = editor.GetPreset();
+	if (!pPreset || (!defaults && !m_savedState.presetValid))
+		return;
+
+	// The reference is written into the live objects only for the duration of this output pass and restored right after it.
+	// Nothing reads them in between: the engine applies constants only on ConstantsChanged, and console values are supplied
+	// through consoleValueSource instead of being set.
+	ITimeOfDay* const pTimeOfDay = editor.GetTimeOfDay();
+	auto* const pArchiveHost = gEnv->pSystem->GetArchiveHost();
+	ITimeOfDay::IConstants& constants = pPreset->GetConstants();
+	DynArray<char> liveConstants;
+	pArchiveHost->SaveBinaryBuffer(liveConstants, Serialization::SStruct(constants));
+	const ITimeOfDay::SLevelIndirectLightingEdit liveEdit = m_levelEdit;
+
+	if (defaults)
+	{
+		constants.Reset();
+		m_levelEdit.settings = pTimeOfDay->GetInheritedLevelIndirectLighting();
+		m_levelEdit.consoleValueSource = [pTimeOfDay](const char* szName, string& value)
+		{
+			if (const char* szDefault = pTimeOfDay->GetLevelGIDefaultValue(szName))
+			{
+				value = szDefault;
+				return true;
+			}
+			// Debug views are not saved with the level, and their registered default is off.
+			const size_t length = strlen(szName);
+			if (length > 6 && stricmp(szName + length - 6, "_Debug") == 0)
+			{
+				value = "0";
+				return true;
+			}
+			return false;
+		};
+	}
+	else
+	{
+		pArchiveHost->LoadBinaryBuffer(Serialization::SStruct(constants), m_savedState.preset.data(), m_savedState.preset.size());
+		if (m_savedState.levelValid)
+		{
+			m_levelEdit.settings = m_savedState.hasLevel ? m_savedState.level : pTimeOfDay->GetInheritedLevelIndirectLighting();
+			m_levelEdit.consoleValueSource = [this](const char* szName, string& value)
+			{
+				const auto it = m_savedState.console.find(szName);
+				if (it == m_savedState.console.end())
+					return false;
+				value = it->second;
+				return true;
+			};
+		}
+		else
+		{
+			// Without a level snapshot only the preset values can be compared.
+			m_levelEdit.consoleValueSource = [](const char*, string&) { return false; };
+		}
+	}
+	m_levelEdit.inheritedVoxelCloudShadows = constants.GetTotalIlluminationAdvParams().volumetricCloudShadows;
+
+	const Serialization::SStruct referenceSerializer(constants);
+	referenceSerializer(ar);
+
+	pArchiveHost->LoadBinaryBuffer(Serialization::SStruct(constants), liveConstants.data(), liveConstants.size());
+	m_levelEdit = liveEdit;
+}
+// End of Code Modification - Property Reset
 
 // Code Modification - Independent Indirect Lighting: Detach the archive before the widget-owned context is destroyed.
 CConstantsWidget::~CConstantsWidget()
 {
 	m_controller.signalLevelLoaded.DisconnectObject(this);
+	// Code Modification - Property Reset: The reset sources call back into this widget.
+	m_controller.signalChangesDiscarded.DisconnectObject(this);
+	m_controller.signalLevelSaved.DisconnectObject(this);
+	m_pPropertyTree->clearResetSources();
+	ObserveAsset(nullptr);
+	// End of Code Modification - Property Reset
 	m_pPropertyTree->setArchiveContext(nullptr);
 }
 
 void CConstantsWidget::OnAssetClosed()
 {
+	// Code Modification - Property Reset: The closed asset may be removed, and its saved preset no longer applies.
+	ObserveAsset(nullptr);
+	m_savedState.presetValid = false;
+	// End of Code Modification - Property Reset
 	m_levelEdit.available = false; // Code Modification - Independent Indirect Lighting
 	SaveTreeState(m_controller.GetEditor(), m_pPropertyTree, "ConstantsTree");
 	m_pPropertyTree->detach();
@@ -192,6 +384,8 @@ void CConstantsWidget::OnAssetClosed()
 void CConstantsWidget::OnLevelLoaded()
 {
 	RefreshLevelSettings();
+	m_levelGISignature = m_controller.GetEditor().GetTimeOfDay()->GetLevelGIValuesSignature(); // Code Modification - GI Mode Persistence: Values just loaded are not edits.
+	CaptureLevelSavedState(); // Code Modification - Property Reset: A loaded level is its own saved state.
 	m_pPropertyTree->revert();
 }
 // End of Code Modification - Independent Indirect Lighting
@@ -239,8 +433,26 @@ void CConstantsWidget::OnChanged()
 			{
 				changed = true;
 				GetIEditor()->SetModifiedFlag();
+				// Code Modification - Property Reset: Flag the open preset too, so its Discard Changes is offered for these values.
+				if (auto* pAsset = editor.GetAssetBeingEdited())
+					pAsset->SetModified(true);
+				// End of Code Modification - Property Reset
 			}
 		}
+		// Code Modification - GI Mode Persistence: GI mode controls edit console values that the level saves, so a change to them
+		// must mark the level as modified even when the indirect lighting settings themselves are unchanged.
+		const uint32 giSignature = pTimeOfDay->GetLevelGIValuesSignature();
+		if (giSignature != m_levelGISignature)
+		{
+			m_levelGISignature = giSignature;
+			if (pTimeOfDay->GetLevelIndirectLighting())
+				GetIEditor()->SetModifiedFlag();
+			// Code Modification - Property Reset: Same as above for the GI tuning console values.
+			if (auto* pAsset = editor.GetAssetBeingEdited())
+				pAsset->SetModified(true);
+			// End of Code Modification - Property Reset
+		}
+		// End of Code Modification - GI Mode Persistence
 	}
 	if (editor.GetPreset() == &pTimeOfDay->GetCurrentPreset())
 	{
@@ -368,4 +580,8 @@ void CConstantsWidget::closeEvent(QCloseEvent* pEvent)
 	m_controller.signalAssetClosed.DisconnectObject(this);
 	m_controller.signalLevelLoaded.DisconnectObject(this); // Code Modification - Independent Indirect Lighting
 	m_controller.signalPlaybackModeChanged.DisconnectObject(this);
+	// Code Modification - Property Reset
+	m_controller.signalChangesDiscarded.DisconnectObject(this);
+	m_controller.signalLevelSaved.DisconnectObject(this);
+	// End of Code Modification - Property Reset
 }

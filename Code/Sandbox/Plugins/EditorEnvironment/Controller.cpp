@@ -508,6 +508,10 @@ void CController::OnEditorNotifyEvent(EEditorNotifyEvent event)
 	// Code Modification - Independent Indirect Lighting: Publish the loaded level even if its preset did not change.
 	if (event == eNotify_OnEndLoad)
 		signalLevelLoaded();
+	// Code Modification - Property Reset: The saved level becomes the state that Discard Changes and Revert to Saved Value return to.
+	if (event == eNotify_OnEndSceneSave)
+		signalLevelSaved();
+	// End of Code Modification - Property Reset
 
 	if (event == eNotify_OnIdleUpdate)
 	{
