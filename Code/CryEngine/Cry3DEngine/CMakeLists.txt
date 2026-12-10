@@ -180,6 +180,15 @@ add_sources("Cry3DEngine_main_3_uber.cpp"
 		"SVO/SceneTreeManager.h"
 		"SVO/VoxelSegment.h"
 		"SVO/SceneTreeCVars.inl"
+	# Code Modification - Ray Tracing File Layout: The triangle scene and its console variables live under RayTracing,
+	# kept in the same uber file and order as before.
+	SOURCE_GROUP "RayTracing"
+		"RayTracing/BvhBuilder.h"
+		"RayTracing/BvhPacking.h"
+		"RayTracing/BvhScene.cpp"
+		"RayTracing/BvhScene.h"
+		"RayTracing/RayTracingCVars.inl"
+	# End of Code Modification - Ray Tracing File Layout
 )
 
 add_sources("Cry3DEngine_objects_uber.cpp"

@@ -1,0 +1,2781 @@
+// Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
+// Anyone interested is welcome to use and improve it.
+
+// Ray traced reflection shader code: hit caches, materials, hit shading, ray setup, trace, hardware shade, water and lightweight path.
+// Code Modification - Ray Tracing File Layout: Kept out of Total_Illumination.cfx so ray tracing shader code lives in its own file.
+// Included by Total_Illumination.cfx at the exact position the code had there, so the expanded text order is unchanged.
+// End of Code Modification - Ray Tracing File Layout
+/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// Code Modification - SVOGI Triangle Reflections Passes: Integration mode 3 keeps the voxel traced diffuse and specular
+// of mode 2 and replaces the specular of smooth pixels with a reflection ray traced against the triangles of the scene.
+// Four pixel shaders live here:
+//   BvhReflectionTracePS         finds the triangle with the software hierarchy (CommonSVOBvh.cfi) and shades the hit.
+//   BvhReflectionRayGenPS        writes the rays for the hardware ray tracing pass (Direct3D 12 only).
+//   BvhReflectionShadeHardwarePS shades the hits that pass found.
+//   BvhReflectionComposePS       lays the result over the voxel specular into the target the lighting passes read.
+// A ray that finds no triangle leaves the pixel to the voxel specular, so a mesh that is not in the hierarchy yet
+// (streaming, budget) shows the mode 2 reflection instead of a hole.
+
+float4 SVO_BvhParams0;   // x = longest ray (m), y = farthest traced pixel from the camera (m), z = minimum smoothness
+float4 SVO_BvhParams1;   // x = debug view, y = sun shadow ray on, z = scale of the voxel GI gathered at a hit, w = resolution divider of the trace target
+float4 SVO_BvhParams2;   // xy = size of the trace target, zw = its reciprocal
+float4 SVO_BvhParams3;   // x = angle one pixel covers (radians), y = edge of a material atlas slice (texels), z = rays per pixel
+                         // Code Modification - RT Reflections Receiver Key: reconstruction and compose: w = 1 reads the receiver key
+float4 SVO_BvhParams4;   // x = reflected surface specular scale, y = sun specular scale, z = temporal sample phase (zero for the fixed sequence)
+// Code Modification - BVH Mirror Ray Density: Zero retains full density; one and two select opposite checkerboard parities.
+float4 SVO_BvhMirrorSampling; // z = extra rough-surface coverage; w = 1 for fixed glossy rays, 2 for progressive glossy rays.
+// End of Code Modification - BVH Mirror Ray Density
+// Code Modification - BVH Reflection Contact Blur: Use the trace-resolution projection for the hit footprint.
+// Code Modification - BVH Traversal Bounds: Only the published portion of the GPU buffers is valid.
+float4 SVO_BvhSceneCounts; // xy = TLAS node and instance counts, z = 1 when the hit lighting reuses the ray generation (Code Modification - RT Reflections Hit Reuse Rays), w = raster diffuse ready
+Texture2D<float4> svoBvhRasterDiffuse : register(t41); // Code Modification - BVH Raster Diffuse
+// Terrain base colour in the terrain colour pool: tc = world.yx * z + xy; w = texture multiplier, 0 = not loaded.
+float4 SVO_BvhTerrainParams;
+// Code Modification - RT Reflections Distant Terrain: The host already binds the whole-level height atlas (BindDistantTerrain)
+// for rays that leave the triangle range; without SVOGI voxels behind them those rays showed the sky where terrain is.
+// tc = world.yx * z + xy; w = level size in metres, 0 = not bound (r_RT_Reflections_Terrain 0 or no atlas).
+float4 SVO_DistantTerrainHeight;
+float4 SVO_DistantTerrainCeiling; // Code Modification - RT Reflection Distant Terrain Ceiling: x = highest terrain point, y = 1 when known
+Texture2D<float> svoBvhDistantTerrainHeight : register(t49); // Heights in metres; the slot of LTCTex_2, which this shader never samples
+// End of Code Modification - RT Reflections Distant Terrain
+// Code Modification - RT Hit Environment: Use the tiled specular atlas with world-space hit positions.
+// Code Modification - BVH Hit Indirect Cache: World-space hash grid of the voxel indirect light at reflected hits.
+// Four words per cell: key (0 = free), red and green as half floats, blue as half float and the sample count, last
+// update frame. No %_RT_ guard around these declarations: the effect parser keeps a guarded global block in unrelated
+// techniques (where u4 may already be in use) while stripping what it needs. Unreferenced declarations are stripped
+// normally, and only the %_RT_DEBUG1 branch of the hit indirect gather references them.
+RWStructuredBuffer<uint> svoBvhIrradianceCache : register(u4);
+float4 SVO_BvhIrradianceCache; // x = cell edge within 8 m (meters), y = frame index, z = longest reuse age in frames, w = 1 shows cache use
+
+
+uint SvoBvhCacheHash(uint x)
+{
+	x ^= x >> 16; x *= 0x7feb352du;
+	x ^= x >> 15; x *= 0x846ca68bu;
+	x ^= x >> 16;
+	return x;
+}
+
+// Finds or claims the cell of a hit. Returns true with the stored light when the cell can be reused this frame; the slot
+// (or 0xFFFFFFFF when every probed cell belongs to another key) receives the traced light otherwise.
+// About one hit in sixteen still traces and updates a trusted cell, so changes of the lighting reach the cache.
+// Code Modification - BVH Hit Indirect Cache Key: geomNormal and instanceKey separate cells that the position alone merged.
+bool SvoBvhIrradianceCacheLookup(float3 hitPos, float3 normal, float3 geomNormal, uint instanceKey, float pathLength, bool reducedGather, float4 cacheParams, out uint slot, out float3 irradiance)
+// End of Code Modification - BVH Hit Indirect Cache Key
+{
+	irradiance = 0.0f;
+	slot = 0xFFFFFFFFu;
+	// The cells double in size each time the distance from the camera doubles beyond 8 m, keeping their screen size bounded.
+	const float level = min(floor(log2(max(pathLength * 0.125f, 1.0f))), 15.0f);
+	const float cellSize = cacheParams.x * exp2(level);
+	// Code Modification - BVH Hit Indirect Cache Key: Three causes of the visible error on curved reflectors, where one
+	// reflected texel spans a large area of the scene and every cell boundary shows up as a seam:
+	// - Walls lie on round coordinates, so floor(hitPos / cellSize) of a wall flips between the cells on either side of the
+	//   plane from texel to texel. The lookup point moves half a cell off the surface along the geometric normal, which puts
+	//   it in the middle of the cell layer in front of the surface.
+	// - The six-axis normal tag merged texels whose normals differ by up to 54 degrees, and the cone weights (vN * vN) differ a
+	//   lot over that range. The tag now holds the normal in octahedral form at 9 x 9 bins (about 11 degrees). The bins are
+	//   centred on the axis directions, so the normal of an axis-aligned wall, which jitters around an exact axis value,
+	//   stays inside one bin instead of flipping across a bin edge.
+	// - A cell shared by two meshes (a box against a wall) averaged light from both. The instance id is part of the key.
+	// Code Modification - BVH Hit Indirect Cache Jitter: A fixed grid shows every cell as a flat block on a curved mirror,
+	// where neighbouring reflected texels land in neighbouring cells. Each lookup moves by up to half a cell inside the
+	// surface plane, with a new offset per hit and frame, so reads and writes blend the two nearest cells and the reflection
+	// temporal pass averages the steps into a smooth gradient.
+	const uint jitterHash = SvoBvhCacheHash(asuint(hitPos.x) ^ SvoBvhCacheHash(asuint(hitPos.y) ^ SvoBvhCacheHash(asuint(hitPos.z) ^ (uint)cacheParams.y)));
+	float3 jitter = (float3(jitterHash & 1023u, (jitterHash >> 10) & 1023u, (jitterHash >> 20) & 1023u) * (1.0f / 1023.0f) - 0.5f) * cellSize;
+	jitter -= geomNormal * dot(jitter, geomNormal);
+	const int3 cell = (int3)floor((hitPos + jitter + geomNormal * (0.5f * cellSize)) / cellSize);
+	// End of Code Modification - BVH Hit Indirect Cache Jitter
+	float2 octahedral = normal.xy / max(abs(normal.x) + abs(normal.y) + abs(normal.z), 1e-6f);
+	if (normal.z < 0.0f)
+		octahedral = (1.0f - abs(octahedral.yx)) * float2(octahedral.x >= 0.0f ? 1.0f : -1.0f, octahedral.y >= 0.0f ? 1.0f : -1.0f);
+	const uint2 normalBin = (uint2)clamp(floor((octahedral * 0.5f + 0.5f) * 8.0f + 0.5f), 0.0f, 8.0f);
+	const uint tag = normalBin.x | (normalBin.y << 4) | ((uint)level << 8) | (reducedGather ? 0x1000u : 0u);
+	const uint bucket = SvoBvhCacheHash(asuint(cell.x) ^ SvoBvhCacheHash(asuint(cell.y) ^ SvoBvhCacheHash(asuint(cell.z)
+		^ SvoBvhCacheHash(tag ^ SvoBvhCacheHash(instanceKey)))));
+	// End of Code Modification - BVH Hit Indirect Cache Key
+	// A second hash verifies the cell; zero is reserved for a free cell.
+	const uint key = max(SvoBvhCacheHash(bucket ^ 0x9e3779b9u), 1u);
+	const uint frame = (uint)cacheParams.y;
+
+	[loop]
+	for (uint i = 0; i < SVO_BVH_IRRADIANCE_CACHE_PROBES; ++i)
+	{
+		const uint index = (bucket + i) & (SVO_BVH_IRRADIANCE_CACHE_SIZE - 1u);
+		const uint base = index * 4u;
+		uint previous;
+		InterlockedCompareExchange(svoBvhIrradianceCache[base], 0u, key, previous);
+		if (previous == key)
+		{
+			slot = index;
+			const uint redGreen = svoBvhIrradianceCache[base + 1u];
+			const uint blueCount = svoBvhIrradianceCache[base + 2u];
+			const uint age = (frame - svoBvhIrradianceCache[base + 3u]) & 0xFFFFFFu;
+			irradiance = float3(f16tof32(redGreen), f16tof32(redGreen >> 16), f16tof32(blueCount));
+			const bool refresh = (SvoBvhCacheHash(asuint(hitPos.x) ^ SvoBvhCacheHash(asuint(hitPos.y) ^ asuint(hitPos.z) ^ frame)) & 15u) == 0u;
+			return (blueCount >> 16) >= SVO_BVH_IRRADIANCE_CACHE_MIN_SAMPLES && age <= (uint)cacheParams.z && !refresh;
+		}
+		if (previous == 0u)
+		{
+			// Claimed a free cell: it starts with no samples.
+			slot = index;
+			svoBvhIrradianceCache[base + 2u] = 0u;
+			svoBvhIrradianceCache[base + 3u] = frame;
+			return false;
+		}
+		// A cell nobody updated for a long time goes to the first other key that needs it.
+		if (((frame - svoBvhIrradianceCache[base + 3u]) & 0xFFFFFFu) > SVO_BVH_IRRADIANCE_CACHE_STALE)
+		{
+			uint taken;
+			InterlockedCompareExchange(svoBvhIrradianceCache[base], previous, key, taken);
+			if (taken == previous)
+			{
+				slot = index;
+				svoBvhIrradianceCache[base + 2u] = 0u;
+				svoBvhIrradianceCache[base + 3u] = frame;
+				return false;
+			}
+		}
+	}
+	return false;
+}
+
+// Blends a traced value into its cell. Concurrent writers to one cell may drop each other's sample; every writer
+// stores a complete value, so the cell stays a valid average.
+void SvoBvhIrradianceCacheStore(uint slot, float3 irradiance, float4 cacheParams)
+{
+	[branch]
+	if (slot == 0xFFFFFFFFu)
+		return;
+	const uint base = slot * 4u;
+	const uint redGreen = svoBvhIrradianceCache[base + 1u];
+	const uint blueCount = svoBvhIrradianceCache[base + 2u];
+	const uint count = blueCount >> 16;
+	const float3 previous = float3(f16tof32(redGreen), f16tof32(redGreen >> 16), f16tof32(blueCount));
+	const uint samples = min(count + 1u, SVO_BVH_IRRADIANCE_CACHE_MAX_SAMPLES);
+	const float3 blended = clamp(count == 0u ? irradiance : lerp(previous, irradiance, rcp((float)samples)), 0.0f, 65000.0f);
+	svoBvhIrradianceCache[base + 1u] = f32tof16(blended.r) | (f32tof16(blended.g) << 16);
+	svoBvhIrradianceCache[base + 2u] = f32tof16(blended.b) | (samples << 16);
+	svoBvhIrradianceCache[base + 3u] = (uint)cacheParams.y;
+}
+// End of Code Modification - BVH Hit Indirect Cache
+// Code Modification - BVH Hit Lighting Cache: With r_RT_Reflections_HitLightingCache the same cells hold all the diffuse
+// light of a hit (sun with its shadow, local lights, indirect light, before the albedo) and the sun visibility, which sits
+// in the top byte of the frame word. Every age test masks that word to 24 bits, and the frame index is below 2^24.
+// Function wholly new.
+float SvoBvhHitLightingCacheSunVisibility(uint slot)
+{
+	return slot == 0xFFFFFFFFu ? 0.0f : (float)(svoBvhIrradianceCache[slot * 4u + 3u] >> 24) / 255.0f;
+}
+
+void SvoBvhHitLightingCacheStore(uint slot, float3 irradiance, float sunVisibility, float4 cacheParams)
+{
+	[branch]
+	if (slot == 0xFFFFFFFFu)
+		return;
+	const uint base = slot * 4u;
+	const uint count = svoBvhIrradianceCache[base + 2u] >> 16;
+	const float weight = count == 0u ? 1.0f : rcp((float)min(count + 1u, SVO_BVH_IRRADIANCE_CACHE_MAX_SAMPLES));
+	const float previousVisibility = (float)(svoBvhIrradianceCache[base + 3u] >> 24) / 255.0f;
+	const uint visibility = (uint)(saturate(lerp(previousVisibility, sunVisibility, weight)) * 255.0f + 0.5f);
+	SvoBvhIrradianceCacheStore(slot, irradiance, cacheParams);
+	svoBvhIrradianceCache[base + 3u] = ((uint)cacheParams.y & 0xFFFFFFu) | (visibility << 24);
+}
+// End of Code Modification - BVH Hit Lighting Cache
+float4 SVO_BvhHitEnvironment; // enabled, tiled light count, inverse light-buffer exposure, flags (1: live sky, 2: outdoor only, 4: diffuse probes)
+                              // Code Modification - SRC Reflection Field: flag 32 = split cascades bounce cache at triangle-only hits
+                              // Code Modification - SRC Reflection Environment Fallback: flag 64 = environment probes for SRC cache misses
+// Code Modification - SRC Reflection Field: placement of the split cascades bounce cache keys. Declared here with the other
+// per-pass constants: declared in SRCReflection.cfi, the FX parser left them out of the per-batch buffer of the hardware shade
+// pass, so they landed in an unbound $Globals buffer (b4) and the DX12 pipeline state of that pass could not be created.
+// SRCReflectionPlacement: xyz = camera position the cache keys used, w = cascade 0 spacing.
+// SRCReflectionLod: x = LOD distance, y = LOD blend (unused by the lookup), z = max LOD, w = ray bias.
+float4 SRCReflectionPlacement;
+float4 SRCReflectionLod;
+// End of Code Modification - SRC Reflection Field
+// Code Modification - BVH Mirror Path Falloff: x = physical termination at the bounce limit, y = roughness added per meter of
+// reflected path to the environment lookup, z = maximum added roughness, w = distance falloff length in meters (0 = off).
+// SVO_BvhMirrorPathEnergy.x = extra energy factor per bounce (1 = material reflectance only). The defaults (0, 0, *, 0) and
+// 1 keep the original mirror path.
+float4 SVO_BvhMirrorPath;
+float4 SVO_BvhMirrorPathEnergy;
+// End of Code Modification - BVH Mirror Path Falloff
+TextureCubeArray svoBvhHitProbeAtlas : register(t28);
+TextureCubeArray svoBvhHitDiffuseProbeAtlas : register(t29); // Code Modification - BVH Hit Diffuse Probes
+TextureCube svoBvhHitSky : register(t42);
+// End of Code Modification - RT Hit Environment
+float4 SVO_BvhAppendParams;   // x = first destination element, y = element count, z = elements per dispatch row
+
+Texture2D svoBvhTraceRT          : register(t59);   // compose: rgb = radiance leaving the hit, a = weight over the voxel specular
+Texture2D svoBvhVoxelSpecularRT  : register(t60);   // compose: this frame's voxel traced specular (rgb) and receiver depth (a)
+Texture2D svoBvhHardwareHitRT    : register(t61);   // hardware: x = distance (negative = miss), yz = barycentrics, w = sun visibility
+Texture2D svoBvhHardwareIdRT     : register(t62);   // hardware: x = instance index, y = triangle slot, as whole numbers
+Texture2D svoBvhTerrainColor     : register(t63);   // terrain colour pool; its first item holds the whole level
+// Code Modification - RT Reflections Hit Reuse Rays: The object hit lighting reads the ray generation's origin target
+// (w = weight, 0 = no ray, below 0 = hole of that weight). The compose slot t60 is free in the hit techniques.
+Texture2D svoBvhRayOriginRT      : register(t60);
+// End of Code Modification - RT Reflections Hit Reuse Rays
+// Code Modification - BVH Reflection Denoiser: Distinguish omitted rays from traced misses.
+Texture2D svoBvhTraceMetadataRT  : register(t57);
+Texture2D svoBvhPreviousHistory  : register(t58);
+// The temporal pass does not access the hardware hit texture in this slot.
+Texture2D svoBvhPreviousGuide    : register(t61);
+// Code Modification - RT Reflections Receiver Key: Copies of the full resolution depth and G-buffer under each trace pixel
+// centre, written by the object ray generation. Only the reconstruction and compose read them, and those techniques bind
+// neither the hardware hit targets nor the history guide in these slots. SVO_BvhParams3.w = 1 there when they are valid.
+Texture2D<float>  svoBvhReceiverDepthRT   : register(t61); // linear depth, the value SampleLinearDepth returns
+Texture2D<float4> svoBvhReceiverGBufferRT : register(t62); // rgb = G-buffer 0 normal bytes, a = G-buffer 2 smoothness byte
+
+// Depth, normal and smoothness of the receiver under trace pixel 'texel', read from the key. Bit for bit the values a tap at
+// uv = (texel + 0.5) * SVO_BvhParams2.zw reads from the full resolution targets: the ray generation copied them at that uv.
+void SvoBvhLoadReceiverKey(int2 texel, out float depth, out float3 normal, out float smoothness)
+{
+	depth = svoBvhReceiverDepthRT.Load(int3(texel, 0));
+	const float4 gbuffer = svoBvhReceiverGBufferRT.Load(int3(texel, 0));
+	normal = DecodeGBufferNormal(gbuffer);
+	smoothness = gbuffer.w;
+}
+// End of Code Modification - RT Reflections Receiver Key
+static const float SVO_BVH_META_HOLE = 1.0f;
+static const float SVO_BVH_META_TRACED = 2.0f;
+static const float SVO_BVH_META_INCOMPLETE = 3.0f;
+
+// Code Modification - BVH Reflection Temporal History: Identify the hit independently of table order.
+// Code Modification - RT Reflection NRD Moving Hit History: Tags of animated meshes (characters, cloth) live in 1025-2048 and all others in 1-1024,
+// so the NRD prepare pass can drop the history where a reflection shows them. Matches eSvoBvhInstance_Dynamic.
+#define SVO_BVH_INSTANCE_DYNAMIC 16u
+// End of Code Modification - RT Reflection NRD Moving Hit History
+float SvoBvhTemporalHitTag(SSvoBvhHit hit)
+{
+	// Code Modification - RT Reflection NRD Moving Hit History
+	const SSvoBvhInstance instance = svoBvhInstances[hit.instanceIndex];
+	const uint dynamicTagBit = (instance.flags & SVO_BVH_INSTANCE_DYNAMIC) != 0u ? 1024u : 0u;
+	if (SVO_BvhParams4.w <= 0.0f)
+		return float(dynamicTagBit + 1u);
+	// End of Code Modification - RT Reflection NRD Moving Hit History
+
+	const uint subset = asuint(svoBvhTriangles[hit.triangleSlot * 3u].w);
+	const SSvoBvhMaterial material = svoBvhMaterials[instance.materialOffset + subset];
+	const uint4 diffuse = asuint(material.diffuseAndAlphaRef);
+	const uint4 specular = asuint(material.specularAndSmoothness);
+	const uint4 emission = asuint(material.emissiveAndSlice);
+	uint tag = instance.instanceId * 0x9e3779b1u + subset;
+	tag ^= diffuse.x + diffuse.y * 31u + diffuse.z * 127u + diffuse.w * 257u;
+	tag ^= specular.x * 17u + specular.y * 61u + specular.z * 139u + specular.w * 271u;
+	tag ^= emission.x * 23u + emission.y * 67u + emission.z * 113u + emission.w * 283u;
+	// Code Modification - BVH Reflection Temporal History: A moving hit must not retain radiance from its old pose.
+	const float4 poseScale = float4(512.0f, 512.0f, 512.0f, 128.0f);
+	const uint4 pose = uint4(int4(round(instance.objectToWorld0 * poseScale))) * uint4(17u, 31u, 47u, 67u)
+		+ uint4(int4(round(instance.objectToWorld1 * poseScale))) * uint4(53u, 71u, 97u, 107u)
+		+ uint4(int4(round(instance.objectToWorld2 * poseScale))) * uint4(131u, 161u, 197u, 223u);
+	tag ^= pose.x ^ pose.y ^ pose.z ^ pose.w;
+	// End of Code Modification - BVH Reflection Temporal History
+	tag = (tag ^ (tag >> 16u)) * 0x7feb352du;
+	return float((((tag ^ (tag >> 15u)) & 1023u) | dynamicTagBit) + 1u); // Code Modification - RT Reflection NRD Moving Hit History
+}
+// End of Code Modification - BVH Reflection Temporal History
+// End of Code Modification - BVH Reflection Denoiser
+
+// Code Modification - BVH Hit Materials: Evaluate the same material channels used by the Illum raster shader.
+struct SSvoBvhHitMaterialMaps
+{
+	int4 slices;
+	int detailSlice;
+	uint modulateDetailByAlpha;
+	float2 detailTiling;
+	float4 detailAndEmission;
+	float4 transmittance; // Code Modification - RT Reflections Vegetation Translucency: rgb = Transmittance Color x Multiplier, 0 = none
+	// Code Modification - RT Reflections Blend Layer: Illum BLENDLAYER second layer (112 byte stride of SSvoBvhHitMaterialMaps).
+	int4 blendSlices;   // diffuse2, normal2, smoothness2, mask atlas slices; -1 = none (w < 0 disables the blend)
+	float4 blendParams; // BlendFactor, BlendFalloff, BlendLayer2Specular, unused
+	float4 blendTiling; // BlendLayer2Tiling, BlendMaskTiling, unused, unused
+	// End of Code Modification - RT Reflections Blend Layer
+};
+StructuredBuffer<SSvoBvhHitMaterialMaps> svoBvhHitMaterialMaps : register(t58);
+
+// Code Modification - RT Reflections Vegetation Translucency: The ray query writes 2 + visibility for a back-lit alpha-tested card
+// whose shadow ray started on the sun side. The front of that card keeps its self-shadow (0); the transmitted light reads the
+// back visibility. Values below 2 (and -1, unknown) are the original visibility for both.
+void SvoBvhDecodeSunVisibility(float encoded, out float front, out float back)
+{
+	front = encoded >= 1.5f ? 0.0f : encoded;
+	back = encoded >= 1.5f ? saturate(encoded - 2.0f) : encoded;
+}
+// End of Code Modification - RT Reflections Vegetation Translucency
+
+// Code Modification - RT Reflections Vegetation Translucency: The back half of ThinTranslucencyBRDF (shadeLib.cfi), the light the
+// Vegetation shader lets through leaves and grass lit from behind. The front half stays the regular cosine of the hit.
+float3 SvoBvhHitTransmittedLight(float3 normal, float3 lightDirection, float3 transmittanceColor)
+{
+	const float w = 0.5f * GetLuminance(transmittanceColor);
+	const float wn = rcp((1.0f + w) * (1.0f + w));
+	return transmittanceColor * saturate((-dot(normal, lightDirection) + w) * wn);
+}
+// End of Code Modification - RT Reflections Vegetation Translucency
+
+// Code Modification - BVH Skinned Hit Tangents: Interpolate the same skinned tangent basis as the primary raster view.
+void SvoBvhDecodeHitTangent(uint normalBits, uint angleBits, out float3 tangent, out float3 bitangent)
+{
+	const float3 n = SvoBvhDecodeNormal(normalBits);
+	const float3 axis = abs(n.z) < 0.9f ? float3(0, 0, 1) : float3(0, 1, 0);
+	const float3 u = normalize(cross(axis, n));
+	const float3 v = cross(n, u);
+	float s, c;
+	sincos(float(angleBits & 511u) * (6.28318530718f / 512.0f), s, c);
+	tangent = u * c + v * s;
+	bitangent = v * c - u * s;
+}
+// End of Code Modification - BVH Skinned Hit Tangents
+
+// Code Modification - BVH Hit Geometry Load: Read the triangle words, attributes and world edges the caller already fetched.
+bool SvoBvhGetHitTangentBasis(SSvoBvhHit hit, SSvoBvhInstance instance, SSvoBvhHitGeometry geometry, float3 shadingNormal, out float3 tangent, out float3 bitangent)
+// End of Code Modification - BVH Hit Geometry Load
+{
+	const float3x3 objectToWorld = float3x3(instance.objectToWorld0.xyz, instance.objectToWorld1.xyz, instance.objectToWorld2.xyz);
+	float3 referenceBitangent;
+	tangent = bitangent = 0.0f;
+	// Code Modification - BVH Skinned Hit Tangents: UV derivatives remain the fallback for meshes without a vertex basis.
+	const uint frame = geometry.frame; // Code Modification - BVH Hit Geometry Load
+	[branch]
+	if (frame & 0x10000000u)
+	{
+		float3 t0, t1, t2, b0, b1, b2;
+		// Code Modification - BVH Hit Geometry Load: Same attribute words, loaded once per hit.
+		SvoBvhDecodeHitTangent(geometry.attributes0.y, frame, t0, b0);
+		SvoBvhDecodeHitTangent(geometry.attributes1.y, frame >> 9, t1, b1);
+		SvoBvhDecodeHitTangent(geometry.attributes2.y, frame >> 18, t2, b2);
+		// End of Code Modification - BVH Hit Geometry Load
+		const float2 uv = hit.barycentrics;
+		const float firstWeight = 1.0f - uv.x - uv.y;
+		tangent = mul(objectToWorld, t0 * firstWeight + t1 * uv.x + t2 * uv.y);
+		referenceBitangent = mul(objectToWorld, b0 * firstWeight + b1 * uv.x + b2 * uv.y);
+		referenceBitangent *= (frame & 0x08000000u) ? -1.0f : 1.0f;
+	}
+	else
+	{
+		// Code Modification - BVH Hit Geometry Load: Same UV words and the same world edges, computed once per hit.
+		const float2 uv0 = SvoBvhUnpackUV(geometry.attributes0.x);
+		const float2 uv1 = SvoBvhUnpackUV(geometry.attributes1.x) - uv0;
+		const float2 uv2 = SvoBvhUnpackUV(geometry.attributes2.x) - uv0;
+		const float determinant = uv1.x * uv2.y - uv1.y * uv2.x;
+		if (abs(determinant) < 1e-8f)
+			return false;
+
+		const float3 edge1 = geometry.worldEdge1;
+		const float3 edge2 = geometry.worldEdge2;
+		// End of Code Modification - BVH Hit Geometry Load
+		tangent = (edge1 * uv2.y - edge2 * uv1.y) * sign(determinant);
+		referenceBitangent = (edge2 * uv1.x - edge1 * uv2.x) * sign(determinant);
+	}
+	// End of Code Modification - BVH Skinned Hit Tangents
+	tangent -= shadingNormal * dot(shadingNormal, tangent);
+	const float lengthSquared = dot(tangent, tangent);
+	if (lengthSquared < 1e-12f)
+		return false;
+
+	tangent *= rsqrt(lengthSquared);
+	bitangent = cross(shadingNormal, tangent);
+	bitangent *= dot(bitangent, referenceBitangent) < 0.0f ? -1.0f : 1.0f;
+	return true;
+}
+
+float3 SvoBvhHitMappedNormal(float3 tangent, float3 bitangent, float3 shadingNormal, float3 geometricNormal, float3 mappedNormal)
+{
+	const float3 mapped = mappedNormal.x * tangent + mappedNormal.y * bitangent + mappedNormal.z * shadingNormal;
+	if (dot(mapped, geometricNormal) <= 0.0f)
+		return shadingNormal;
+	return normalize(mapped);
+}
+// End of Code Modification - BVH Hit Materials
+
+// Weight of the triangle reflection for a pixel: 0 below the smoothness threshold, 1 a tenth above it, fading out
+// over the last fifth of the traced distance so the hand over to the voxel specular has no visible line.
+float SvoBvhGetPixelWeight(float fSmoothness, float fDistM)
+{
+	float fWeight = saturate((fSmoothness - SVO_BvhParams0.z) * 10.0f);
+	fWeight *= saturate((SVO_BvhParams0.y - fDistM) / max(SVO_BvhParams0.y * 0.2f, 0.01f));
+	return fWeight;
+}
+
+float3 SvoBvhHashColor(uint nValue)
+{
+	uint nHash = nValue * 0x9E3779B1u;
+	nHash = (nHash ^ (nHash >> 15)) * 0x85EBCA77u;
+	nHash ^= nHash >> 13;
+	return float3(nHash & 0xFF, (nHash >> 8) & 0xFF, (nHash >> 16) & 0xFF) / 255.0f * 0.8f + 0.2f;
+}
+
+// Radiance leaving a hit toward the ray origin, in the units of the specular target (specular amplifier applied).
+// The hit is lit where it is, with its own material, the same way the voxels were lit when the lighting was injected:
+// that keeps a mesh in the reflection as bright as its voxels were in mode 2, only sharp.
+// Code Modification - BVH Raster Diffuse: Match current raster depth and normal before borrowing filtered irradiance.
+float4 SvoBvhReadRasterDiffuse(float3 hitPosition, float3 shadingNormal)
+{
+	const float4 clip = mul(SVO_ViewProj, float4(hitPosition, 1));
+	const float2 uv = clip.xy / max(clip.w, 1e-4f) * float2(0.5f, -0.5f) + 0.5f;
+	if (clip.w <= 0.0f || clip.z < 0.0f || clip.z > clip.w || any(uv <= 0.0f) || any(uv >= 1.0f))
+		return 0.0f;
+
+	const float depth = SampleLinearDepth(sceneDepth, uv);
+	const float depthError = abs(clip.w - depth * PS_NearFarClipDist.y);
+	const float depthLimit = clamp(clip.w * 0.0025f, 0.015f, 0.06f);
+	if (depth <= 0.0f || depth >= 1.0f || depthError >= depthLimit)
+		return 0.0f;
+
+	const float3 rasterNormal = DecodeGBufferNormal(tex2DlodPC(sceneGBuffer0, uv));
+	const float normalConfidence = smoothstep(0.88f, 0.98f, dot(rasterNormal, shadingNormal));
+	const float edgeConfidence = saturate(18.0f * (1.0f - 2.0f * max(abs(uv.x - 0.5f), abs(uv.y - 0.5f))));
+	// Raster and world-space irradiance can differ. Ease out the reuse before the camera loses the surface at its silhouette.
+	const float3 cameraDirection = normalize(PS_WorldViewPos.xyz - hitPosition);
+	const float silhouetteConfidence = smoothstep(0.15f, 0.80f, dot(rasterNormal, cameraDirection));
+	const float confidence = normalConfidence * edgeConfidence * silhouetteConfidence
+		* (1.0f - smoothstep(depthLimit * 0.35f, depthLimit, depthError));
+	if (confidence <= 0.0f)
+		return 0.0f;
+	const float3 irradiance = svoBvhRasterDiffuse.SampleLevel(ssSvoPointClamp, uv, 0).rgb;
+	return float4(irradiance, confidence);
+}
+// End of Code Modification - BVH Raster Diffuse
+
+// Code Modification - BVH Hit Diffuse Probes: Share world-space probe selection with specular fallback.
+// A reflected hit has no clip stencil, so accept probes that also light the unclassified outdoor area.
+float SvoBvhHitProbeWeight(STiledLightShadeInfo probe, float3 toProbe, uint environmentFlags)
+{
+	const uint stencil0 = probe.stencilID & 0xFFFFu;
+	const uint stencil1 = probe.stencilID >> 16;
+	const bool affectsOutdoor = (environmentFlags & 2u) != 0 && (stencil0 == 0u || stencil1 == 0u);
+	if (stencil0 != AFFECTS_EVERYTHING_STENCILREF && !affectsOutdoor)
+		return 0.0f;
+	const float3 local = float3(dot(probe.projectorMatrix[0].xyz, toProbe),
+		dot(probe.projectorMatrix[1].xyz, toProbe), dot(probe.projectorMatrix[2].xyz, toProbe));
+	if (any(abs(local) >= 1.0f))
+		return 0.0f;
+	return saturate(GetAttenuation(MapCubeToSphere(local), 1.0f, true, probe.attenuationParams.y)
+		* probe.attenuationParams.x);
+}
+
+float4 SvoBvhSampleHitDiffuseProbes(float3 position, float3 normal)
+{
+	float3 irradiance = 0.0f;
+	float remaining = 1.0f;
+	const uint environmentFlags = (uint)SVO_BvhHitEnvironment.w;
+	[loop]
+	for (uint i = 0; i < (uint)SVO_BvhHitEnvironment.y && remaining > 0.001f; ++i)
+	{
+		const STiledLightShadeInfo probe = SVO_TiledLightsShadeInfo[i];
+		if (probe.lightType != LIGHT_TYPE_PROBE)
+			break;
+		const uint4 indexAndMips = GetResourceIndexAndMipClamps(probe.resIndex);
+		if (indexAndMips.y != 0u)
+			continue; // The diffuse atlas stores one mip.
+		const float weight = remaining * SvoBvhHitProbeWeight(probe, probe.posRad.xyz - position, environmentFlags);
+		if (weight <= 0.0f)
+			continue;
+		const float4 sampleColor = svoBvhHitDiffuseProbeAtlas.SampleLevel(ssSvoLinearClamp, float4(normal, indexAndMips.x), 0.0f);
+		irradiance += DecodeHDRCubemap(sampleColor) * probe.color.rgb * weight;
+		remaining -= weight;
+	}
+	return float4(irradiance * SVO_BvhHitEnvironment.z, 1.0f - remaining);
+}
+// End of Code Modification - BVH Hit Diffuse Probes
+
+// fSunVisibility below 0 means "not known yet": the sun shadow ray is traced here through the software hierarchy.
+// Diffuse light and emission of one hit. Also hands out what the caller needs to add the reflection the surface shows
+// itself: its specular colour and smoothness, and the position of the hit.
+float3 SvoBvhShadeHitDiffuse(SSvoBvhHit hit, float3 vOrigin, float3 vDir, float fReceiverDist, float fSunVisibility, bool secondaryHit, out float3 vOutAlbedo, out float3 vOutNormal, out float2 vOutUV, out float4 vOutSpecular, out float3 vOutHitPos, out bool isHair, out float coverage)
+{
+	float fBackSunVisibility;
+	SvoBvhDecodeSunVisibility(fSunVisibility, fSunVisibility, fBackSunVisibility); // Code Modification - RT Reflections Vegetation Translucency
+	SSvoBvhInstance instance = svoBvhInstances[hit.instanceIndex];
+	float3 vHitPos = vOrigin + vDir * hit.t;
+	// Code Modification - BVH Hit Geometry Load: One fetch of the triangle and attributes feeds every value below.
+	const SSvoBvhHitGeometry geometry = SvoBvhLoadHitGeometry(hit, instance);
+	// End of Code Modification - BVH Hit Geometry Load
+
+	// Triangles are two sided for the ray: the side the ray arrived on is the one that gets lit.
+	float3 vGeomN = SvoBvhGetHitGeometricNormalFromGeometry(geometry); // Code Modification - BVH Hit Geometry Load
+	vGeomN = dot(vGeomN, vDir) > 0.0f ? -vGeomN : vGeomN;
+	// Code Modification - RT Reflection Shadow Terminator: Preserve the mesh normal before applying the normal map.
+	const float3 vMeshN = SvoBvhGetHitShadingNormalFromGeometry(hit, instance, geometry, vGeomN); // Code Modification - BVH Hit Geometry Load
+	float3 vN = vMeshN;
+	// End of Code Modification - RT Reflection Shadow Terminator
+
+	uint nSubset;
+	float2 vUV = SvoBvhGetHitUVFromGeometry(geometry, hit.barycentrics, nSubset); // Code Modification - BVH Hit Geometry Load
+	SSvoBvhMaterial material = svoBvhMaterials[instance.materialOffset + nSubset];
+	// Code Modification - BVH Hair Texture Coordinates: HairVS shares the diffuse UV between shading inputs and coverage.
+	vUV = vUV * material.diffuseUvScaleOffset.xy + material.diffuseUvScaleOffset.zw;
+
+	// Code Modification - BVH Hit Texture LOD: The atlas uses one texel footprint for the base material maps.
+	bool needsTextureLod = material.emissiveAndSlice.a >= 0.0f;
+#if %_RT_DECAL_TEXGEN_2D && %_PS
+	const SSvoBvhHitMaterialMaps maps = svoBvhHitMaterialMaps[instance.materialOffset + nSubset];
+	const int4 slices = maps.slices;
+	needsTextureLod = needsTextureLod || any(slices >= 0) || maps.detailSlice >= 0;
+	// Code Modification - RT Reflections Blend Layer: The blend mask (slice w, -1 when off) samples with the same footprint.
+	needsTextureLod = needsTextureLod || maps.blendSlices.w >= 0;
+	// End of Code Modification - RT Reflections Blend Layer
+#endif
+	float mapLod = 0.0f;
+	[branch]
+	if (needsTextureLod)
+	{
+		// Code Modification - BVH Hair Texture Coordinates: Include extra texels covered when the texture repeats.
+		const float2 uvScale = abs(material.diffuseUvScaleOffset.xy);
+		const float textureSize = SVO_BvhParams3.y * max(max(uvScale.x, uvScale.y), 1e-4f);
+		mapLod = SvoBvhGetHitTextureLodFromGeometry(geometry, vDir, fReceiverDist + hit.t, SVO_BvhParams3.x, textureSize); // Code Modification - BVH Hit Geometry Load
+	}
+	// End of Code Modification - BVH Hit Texture LOD
+
+	// Code Modification - BVH Hair Lighting: Keep the clipping decision in both tracers and decode coverage for shading.
+	const bool isHairMaterial = material.specularAndSmoothness.a < 0.0f;
+	const uint hairParams = isHairMaterial ? (uint)(-material.specularAndSmoothness.a) - 1u : 0u;
+	// Code Modification - RT Reflections Hair Without Maps: Hair coverage and its highlight need only the diffuse alpha and the mesh tangents, which the
+	// path without material maps has as well; without them every card was opaque and the hair turned thick and dark.
+	isHair = isHairMaterial;
+	// End of Code Modification - RT Reflections Hair Without Maps
+	coverage = 1.0f;
+	// End of Code Modification - BVH Hair Lighting
+	float3 vAlbedo = material.diffuseAndAlphaRef.rgb;
+	// Code Modification - BVH Hit Material Detail: Keep the diffuse alpha for legacy masked detail layers.
+	float diffuseAlpha = 1.0f;
+	// Code Modification - SVOGI Triangle Reflections Terrain: Terrain tiles take their colour from the terrain colour pool,
+	// addressed by world position the same way the heightmap shadows of the voxel GI address the height pool.
+	// The base colour of the level at the hit, as Terrain.cfx computes it: linear colour (sRGB view) times the terrain
+	// texture multiplier, then square root into the gamma-like space the terrain blends in. Zero when not loaded yet.
+	// Code Modification - SVOGI Terrain Reflection Color: Preserve macro albedo while detail is absent or has not entered the atlas.
+	float3 vTerrainBase = sqrt(0.5f);
+	const bool bTerrainDetail = material.diffuseAndAlphaRef.a < -0.5f;
+	const bool bTerrainDetailParameters = material.diffuseAndAlphaRef.a < -1.5f;
+	const bool bTerrain = material.emissiveAndSlice.a < -1.5f || bTerrainDetail;
+	[branch]
+	if (bTerrain && SVO_BvhTerrainParams.w > 0.0f)
+	{
+		const float2 vBaseTC = vHitPos.yx * SVO_BvhTerrainParams.z + SVO_BvhTerrainParams.xy;
+		vTerrainBase = sqrt(max(svoBvhTerrainColor.SampleLevel(ssSvoLinearClamp, vBaseTC, 0).rgb * SVO_BvhTerrainParams.w, 0.0f));
+	}
+	[branch]
+	if (material.emissiveAndSlice.a < -1.5f)
+	{
+		// No layer material here: the base colour alone.
+		vAlbedo = vTerrainBase * vTerrainBase;
+	}
+	else if (bTerrainDetail && material.emissiveAndSlice.a < 0.0f)
+		vAlbedo *= vTerrainBase * vTerrainBase;
+	// End of Code Modification - SVOGI Terrain Reflection Color
+	// End of Code Modification - SVOGI Triangle Reflections Terrain
+	[branch]
+	if (material.emissiveAndSlice.a >= 0.0f)
+	{
+		// The atlas holds linear colour: a texture is converted from sRGB when it is drawn into its slice, so decoding
+		// it again here would darken the reflection and push its contrast and saturation up.
+		const float4 diffuseSample = SvoBvhSampleMaterialAtlas(vUV, material.emissiveAndSlice.a, mapLod);
+		diffuseAlpha = diffuseSample.a;
+		const float3 vTexel = diffuseSample.rgb;
+		vAlbedo *= max(vTexel, 0.0f);
+		// Code Modification - BVH Hair Coverage: Both raster hair variants blend after the depth test.
+		if (isHair)
+			coverage = saturate(diffuseSample.a * (float)((hairParams >> 8) & 4095u) / 256.0f);
+		// End of Code Modification - BVH Hair Coverage
+
+		// A terrain layer: like the terrain shader, add the high frequencies of the layer texture (its value minus a
+		// much blurrier mip of it, detail strength 1, the material default) to the base colour, then square back to
+		// linear. Without this the layer texture shows at full brightness and the reflected terrain is too light.
+		[branch]
+		if (bTerrainDetail && SVO_BvhTerrainParams.w > 0.0f)
+		{
+			// Code Modification - SVOGI Terrain Reflection Color: Apply the same authored high-pass and strength as Terrain.cfx.
+			const float3 detailParameters = bTerrainDetailParameters ? material.emissiveAndSlice.rgb : float3(1.0f, 1.0f, 4.0f);
+			const float3 vTexelBlurred = SvoBvhSampleMaterialAtlas(vUV, material.emissiveAndSlice.a, mapLod + detailParameters.z).rgb;
+			const float3 strength = lerp(detailParameters.x * detailParameters.y, detailParameters.x, vTerrainBase);
+			const float3 vGamma = saturate(vTerrainBase + (vTexel - vTexelBlurred) * strength);
+			// End of Code Modification - SVOGI Terrain Reflection Color
+			// The material diffuse colour multiplies the blend, as "attribs.Albedo *= MatDifColor" in Terrain.cfx.
+			vAlbedo = vGamma * vGamma * material.diffuseAndAlphaRef.rgb;
+		}
+	}
+#if %_RT_DECAL_TEXGEN_2D && %_PS
+	// Code Modification - RT Reflections Blend Layer: Illum BLENDLAYER, as GetLayerBlendingValue in shadeLib.cfi:
+	// saturate(pow(vertex alpha x mask.r x (1 + BlendFactor), BlendFalloff)). Raster computes lerp(tex1, tex2, f) x MatDifColor,
+	// which equals lerp(MatDif x tex1, MatDif x tex2, f), so the base albedo above stays as it is. Detail still applies after.
+	float blendFac = 0.0f;
+	const bool hasBlend = maps.blendSlices.w >= 0 && !bTerrain && !isHairMaterial;
+	[branch]
+	if (hasBlend)
+	{
+		const float maskLod = mapLod + log2(max(abs(maps.blendTiling.y), 1e-4f));
+		const float blendMask = SvoBvhSampleMaterialAtlas(vUV * maps.blendTiling.y, float(maps.blendSlices.w), maskLod).r;
+		const float hitVertexAlpha = SvoBvhGetHitVertexAlpha(geometry, hit.barycentrics);
+		blendFac = saturate(pow(max(hitVertexAlpha * blendMask * (1.0f + maps.blendParams.x), 0.0f), maps.blendParams.y));
+		if (maps.blendSlices.x >= 0)
+		{
+			const float layer2Lod = mapLod + log2(max(abs(maps.blendTiling.x), 1e-4f));
+			const float3 diffuse2 = max(SvoBvhSampleMaterialAtlas(vUV * maps.blendTiling.x, float(maps.blendSlices.x), layer2Lod).rgb, 0.0f);
+			vAlbedo = lerp(vAlbedo, material.diffuseAndAlphaRef.rgb * diffuse2, blendFac);
+		}
+	}
+	// End of Code Modification - RT Reflections Blend Layer
+	// Code Modification - RT Reflections Vertex Colors: Illum multiplies the blended albedo by the vertex colour (CommonZPass.cfi);
+	// the flag (blendTiling.z) is set only for Illum materials with %VERTCOLORS.
+	[branch]
+	if (maps.blendTiling.z > 0.0f && !bTerrain)
+		vAlbedo *= SvoBvhGetHitVertexGrey(geometry, hit.barycentrics);
+	// End of Code Modification - RT Reflections Vertex Colors
+#endif
+
+	const float fOffset = VOX_MIN_VOX_SIZE;
+	// Code Modification - BVH Hit Materials: Use the maps at the triangle hit and preserve constants for unloaded slices.
+	float4 specularAndSmoothness = material.specularAndSmoothness;
+	// Code Modification - BVH Emittance: Use the same kilonit conversion as the Illum raster pass.
+	// Code Modification - SVOGI Terrain Reflection Color: Terrain blend parameters share the non-emissive layer's channels.
+	float3 emittance = bTerrainDetailParameters ? float3(0, 0, 0) : material.emissiveAndSlice.rgb * (1000.0f / 10000.0f);
+	if (isHairMaterial)
+		specularAndSmoothness.a = (float)(hairParams & 255u) / 255.0f;
+	float3 hairTangent = 0;
+	float3 tangent = 0, bitangent = 0;
+	if (isHair)
+	{
+		SvoBvhGetHitTangentBasis(hit, instance, geometry, vN, tangent, bitangent) /* Code Modification - BVH Hit Geometry Load */;
+		hairTangent = bitangent;
+	}
+	// Code Modification - BVH Hair Reflectance: HairShading attenuates the highlight on low-coverage texels.
+	// Code Modification - RT Reflections Hair Without Maps: Outside the map permutation, so the hair highlight fades the same way without maps.
+	if (isHair)
+		specularAndSmoothness.rgb *= saturate(diffuseAlpha * 4.0f);
+	// End of Code Modification - RT Reflections Hair Without Maps
+#if %_RT_DECAL_TEXGEN_2D && %_PS
+	if (slices.y >= 0)
+		specularAndSmoothness.rgb *= SvoBvhSampleMaterialAtlas(vUV, float(slices.y), mapLod).rgb;
+	if (slices.z >= 0)
+		specularAndSmoothness.a *= SvoBvhSampleMaterialAtlas(vUV, float(slices.z), mapLod).r;
+	// Code Modification - BVH Hit Material Detail: Apply the same signed normal, diffuse and gloss channels as Illum.
+	float2 tangentXY = 0.0f;
+	if (slices.x >= 0)
+		tangentXY = SvoBvhSampleMaterialAtlas(vUV, float(slices.x), mapLod).yx * 2.0f - 1.0f;
+	float3 tangentNormal = float3(tangentXY, sqrt(saturate(1.0f - dot(tangentXY, tangentXY))));
+	// Code Modification - RT Reflections Blend Layer: Layer 2 reflectance, gloss and normal, lerped before the detail layer as in
+	// Illum. The layer-2 gloss (Decal Overlay slot, Bump2's alpha) is not scaled by the material gloss, like the raster pass;
+	// without that slot the base gloss is kept.
+	[branch]
+	if (hasBlend)
+	{
+		specularAndSmoothness.rgb = lerp(specularAndSmoothness.rgb, maps.blendParams.zzz, blendFac);
+		const float2 layer2UV = vUV * maps.blendTiling.x;
+		const float layer2Lod = mapLod + log2(max(abs(maps.blendTiling.x), 1e-4f));
+		if (maps.blendSlices.z >= 0)
+			specularAndSmoothness.a = lerp(specularAndSmoothness.a, SvoBvhSampleMaterialAtlas(layer2UV, float(maps.blendSlices.z), layer2Lod).r, blendFac);
+		if (maps.blendSlices.y >= 0)
+		{
+			const float2 normal2XY = SvoBvhSampleMaterialAtlas(layer2UV, float(maps.blendSlices.y), layer2Lod).yx * 2.0f - 1.0f;
+			tangentNormal = lerp(tangentNormal, float3(normal2XY, sqrt(saturate(1.0f - dot(normal2XY, normal2XY)))), blendFac);
+		}
+	}
+	// End of Code Modification - RT Reflections Blend Layer
+	[branch]
+	if (maps.detailSlice >= 0)
+	{
+		const float tiledLod = mapLod + log2(max(max(abs(maps.detailTiling.x), abs(maps.detailTiling.y)), 1e-4f));
+		float4 detail = SvoBvhSampleMaterialAtlas(vUV * maps.detailTiling, float(maps.detailSlice), tiledLod).garb * 2.0f - 1.0f;
+		detail *= maps.detailAndEmission.xxyz;
+		if (maps.modulateDetailByAlpha != 0)
+			detail *= diffuseAlpha;
+		tangentNormal.xy += detail.xy;
+		specularAndSmoothness.a = saturate(specularAndSmoothness.a * (1.0f + detail.w));
+		vAlbedo *= 1.0f + detail.z;
+	}
+	// Code Modification - RT Reflections Blend Layer: A material whose only normal map is Bump2 must still apply the blended normal.
+	if (slices.x >= 0 || maps.detailSlice >= 0 || (hasBlend && maps.blendSlices.y >= 0))
+	{
+		if (isHair ? any(bitangent != 0.0f) : SvoBvhGetHitTangentBasis(hit, instance, geometry, vN, tangent, bitangent) /* Code Modification - BVH Hit Geometry Load */)
+			vN = SvoBvhHitMappedNormal(tangent, bitangent, vN, vGeomN, tangentNormal);
+	}
+	// End of Code Modification - BVH Hit Material Detail
+	if (slices.w >= 0)
+	{
+		// The legacy glow channel is the texture's alpha even when the map is shared with diffuse.
+		const float4 emissionSample = SvoBvhSampleMaterialAtlas(vUV, float(slices.w), mapLod);
+		const float gamma = maps.detailAndEmission.w;
+		const float range = gamma == 1.0f ? 1.0f : pow(max(GetLuminance(emissionSample.rgb), 1e-6f), gamma - 1.0f);
+		emittance *= max(emissionSample.rgb * emissionSample.a * range, 0.0f);
+	}
+	else if (slices.w == -2)
+		emittance = 0.0f;
+#endif
+	// End of Code Modification - BVH Hit Materials
+	// Code Modification - BVH Hit Material Parity: Match Illum's diffuse energy budget after sampling the material maps.
+	const float3 lightingAlbedo = isHair ? vAlbedo : vAlbedo * saturate(1.0f - GetLuminance(specularAndSmoothness.rgb));
+	// Code Modification - Probe GI Reflections: Evaluate direct lighting without voxel resources.
+#if %_RT_DEBUG3 && %_PS
+	const bool triangleOnly = true;
+#else
+	const bool triangleOnly = false;
+#endif
+	const uint2 triangleShadowScene = triangleOnly ? (uint2)SVO_BvhSceneCounts.xy : uint2(0, 0);
+	const bool bSunRay = triangleOnly || SVO_BvhParams1.y > 0.0f;
+	// End of Code Modification - Probe GI Reflections
+
+		// Code Modification - BVH Hit Lighting Cache: A trusted cell replaces the light loop, the sun shadow and the indirect
+	// gather of the hit; only the material above and the sun highlight (with the cached sun visibility) are evaluated.
+	// hitLightingCached is a constant false outside the cache permutation, so the original path compiles unchanged.
+	bool hitLightingCached = false;
+	float3 hitDirectIrradiance = 0.0f;
+	float3 hitIndirectIrradiance = 0.0f;
+	float hitSunVisibility = 0.0f;
+#if %_RT_DEBUG1 && %_PS
+	const float4 hitLightingCacheParams = SVO_BvhIrradianceCache;
+	// Mirror bounces past the first hit stay uncached: their call site passes a literal true, so the compiler drops this
+	// whole block from that inlined copy and the register budget of the shader stays near the indirect cache's.
+	const bool hitLightingCache = hitLightingCacheParams.w >= 2.0f && !secondaryHit;
+	uint hitLightingSlot = 0xFFFFFFFFu;
+	float3 cachedHitIrradiance = 0.0f;
+	float cachedSunVisibility = 0.0f;
+	[branch]
+	if (hitLightingCache)
+	{
+		const bool hitReducedGather = SVO_BvhParams0.w == 1.0f || (secondaryHit && SVO_BvhParams0.w == 2.0f);
+		hitLightingCached = SvoBvhIrradianceCacheLookup(vHitPos, vN, vGeomN, instance.instanceId, fReceiverDist + hit.t, hitReducedGather,
+			hitLightingCacheParams, hitLightingSlot, cachedHitIrradiance);
+		cachedSunVisibility = SvoBvhHitLightingCacheSunVisibility(hitLightingSlot);
+	}
+#endif
+	// End of Code Modification - BVH Hit Lighting Cache
+	// Every light the voxel lighting uses, with voxel cone shadows. The sun is left out when it gets a triangle shadow ray.
+	float4 vALD = 0;
+	float4 vLight = 0;
+	float3 vSunSpecular = 0;
+		// Code Modification - BVH Hit Lighting Cache: A cached hit skips the local lights.
+	[branch]
+	if (!hitLightingCached)
+	{
+	// End of Code Modification - BVH Hit Lighting Cache
+	// Code Modification - BVH Hit Lighting: Use the existing light iteration and voxel visibility at the hit point.
+#if %_RT_DECAL_TEXGEN_2D && %_PS
+	// Code Modification - Probe GI Reflections: Local lights use the triangle scene when the voxel producer is absent.
+	ProcessLights(vALD, vLight, vHitPos, vN, fOffset * 2.0f, false, 0, 0, 0.0f, false, !triangleOnly, 4000, bSunRay,
+		true, -vDir, vMeshN, lightingAlbedo, specularAndSmoothness, SVO_BvhParams4.y, hairTangent, triangleShadowScene);
+#else
+	ProcessLights(vALD, vLight, vHitPos, vN * 0.75f, fOffset * 2.0f, false, 0, 0, 1.0f, false, !triangleOnly, 4000, bSunRay,
+				false, 0, 0, 0, 0, 1, 0, triangleShadowScene);
+		// End of Code Modification - Probe GI Reflections
+#endif
+	// End of Code Modification - BVH Hit Lighting
+	// Code Modification - BVH Hit Lighting Cache: The textured path folds the albedo into vLight; vALD holds the light before it.
+#if %_RT_DECAL_TEXGEN_2D && %_PS
+	hitDirectIrradiance = vALD.xyz;
+#else
+	hitDirectIrradiance = vLight.xyz;
+#endif
+	}
+	// End of Code Modification - BVH Hit Lighting Cache
+
+	[branch]
+	if (bSunRay)
+	{
+		float4 vPosR = 0, vDirF = 0, vCol = 0;
+		if (GetLightTI(0, vPosR, vDirF, vCol) && vPosR.w > 2000.0f)
+		{
+			float3 vToLight = vPosR.xyz - vHitPos;
+			float fDist = length(vToLight);
+			float3 vL = vToLight / max(fDist, 0.001f);
+			// Code Modification - RT Reflection Shadow Terminator: Preserve the smooth cosine across both sun visibility paths.
+			const float fNdotL = SvoBvhHitLightCosine(vMeshN, vN, vL);
+			float fFrontTriangleShadow = -1.0f; // Code Modification - RT Reflections Vegetation Translucency: reused by the transmitted light
+
+			[branch]
+			if (fNdotL > 0.0f && fDist < vPosR.w)
+			// End of Code Modification - RT Reflection Shadow Terminator
+			{
+								float fShadow = fSunVisibility;
+				// Code Modification - BVH Hit Lighting Cache: A cached hit keeps the sun visibility of its cell for the highlight.
+#if %_RT_DEBUG1 && %_PS
+				if (hitLightingCached)
+					fShadow = cachedSunVisibility;
+#endif
+				// End of Code Modification - BVH Hit Lighting Cache
+				[branch]
+				if (fShadow < 0.0f)
+				{
+					// A triangle shadow ray gives the reflected object the same crisp sun shadow it has on screen.
+					float3 vShadowOrigin = vHitPos + vGeomN * (0.01f + 0.002f * hit.t);
+					fShadow = SvoBvhTraceReflectionShadow(vShadowOrigin, vL, SVO_BvhParams0.x, (uint2)SVO_BvhSceneCounts.xy) ? 0.0f : 1.0f; // Code Modification - BVH Wide Nodes Selection
+					// Code Modification - SVOGI Volumetric Cloud Shadows: The clouds between the reflected surface and
+					// the sun, as on screen.
+					fShadow *= SvoVolumetricCloudShadow(vHitPos);
+					// End of Code Modification - SVOGI Volumetric Cloud Shadows
+					fFrontTriangleShadow = fShadow; // Code Modification - RT Reflections Vegetation Translucency
+				}
+				// Code Modification - RT Reflection Cloud Shadows: A sun visibility that arrived from the hardware trace skipped the
+				// branch above, so its hits stayed lit under the volumetric clouds. A cached hit already holds the cloud term.
+				else if (!hitLightingCached)
+					fShadow *= SvoVolumetricCloudShadow(vHitPos);
+				// End of Code Modification - RT Reflection Cloud Shadows
+
+				// Occluders the hierarchy does not hold (terrain, meshes beyond its radius) still shadow through the voxels.
+				[branch]
+				if (!triangleOnly && fShadow > 0.0f && vCol.a > 0.0f && !hitLightingCached) // Code Modification - Probe GI Reflections, BVH Hit Lighting Cache
+				{
+					Ray rShadow;
+					rShadow.direction = vL;
+					rShadow.startpoint = vHitPos + vN * (fOffset * 2.0f / 3.0f) + vL * (fOffset * 2.0f);
+					float4 vPos1 = 0, vNor1 = 0;
+					fShadow *= saturate(1.0f - ConeTraceTree(rShadow, SvoParamsCommon.x, vPos1, vNor1, 0, min(fDist * 0.9f, 4000.0f)).a);
+				}
+
+				// Code Modification - BVH Hit Lighting: The textured path accumulates outgoing radiance, including albedo.
+				const float3 sunIrradiance = fNdotL * fShadow * vCol.xyz * saturate(1.0f - fDist / vPosR.w);
+				// Code Modification - BVH Hit Lighting Cache: The cell already holds the sun light of a cached hit.
+				hitSunVisibility = fShadow;
+				hitDirectIrradiance += sunIrradiance;
+				if (!hitLightingCached)
+				{
+#if %_RT_DECAL_TEXGEN_2D && %_PS
+				vLight.xyz += lightingAlbedo * sunIrradiance;
+#else
+				vLight.xyz += sunIrradiance;
+#endif
+				}
+				// End of Code Modification - BVH Hit Lighting Cache
+				// End of Code Modification - BVH Hit Lighting
+
+				// The sun's highlight on the reflected surface, from the smoothness and specular colour of its material and
+				// the multiplier the lighting of the scene uses. Without it the Sun specular multiplier of the level
+				// changed the objects and left their reflections as they were.
+				// Code Modification - BVH Hit Materials: Share the raster specular BRDF for textured ray hits.
+#if %_RT_DECAL_TEXGEN_2D && %_PS
+				vSunSpecular = SvoBvhDirectSpecular(vN, -vDir, vL, specularAndSmoothness, hairTangent)
+					* vCol.xyz * (fNdotL * fShadow * SVO_BvhParams4.y * saturate(1.0f - fDist / vPosR.w));
+#else
+				// Code Modification - RT Reflections Hair Without Maps: Hair keeps its strand highlight model without maps.
+				[branch]
+				if (isHair)
+				{
+					vSunSpecular = SvoBvhDirectSpecular(vN, -vDir, vL, specularAndSmoothness, hairTangent)
+						* vCol.xyz * (fNdotL * fShadow * SVO_BvhParams4.y * saturate(1.0f - fDist / vPosR.w));
+				}
+				else
+				{
+				// End of Code Modification - RT Reflections Hair Without Maps
+				const float fRoughness = max(1.0f - specularAndSmoothness.a, 0.04f);
+				const float fAlphaSq = fRoughness * fRoughness * fRoughness * fRoughness;
+				const float3 vH = normalize(vL - vDir);
+				const float fNdotH = saturate(dot(vN, vH));
+				const float fDenominator = fNdotH * fNdotH * (fAlphaSq - 1.0f) + 1.0f;
+				// Light colours here already carry the factor a diffuse surface needs, so the distribution is used without
+				// its 1 / pi; a quarter stands in for the visibility term.
+				const float fDistribution = fAlphaSq / max(fDenominator * fDenominator, 1e-6f);
+				const float3 vSpecularColor = specularAndSmoothness.rgb;
+				const float3 vFresnelSun = vSpecularColor + (1.0f - vSpecularColor) * pow(1.0f - saturate(dot(-vDir, vH)), 5.0f);
+				vSunSpecular = vFresnelSun * vCol.xyz * (0.25f * fDistribution * fNdotL * fShadow * SVO_BvhParams4.y * saturate(1.0f - fDist / vPosR.w));
+				} // Code Modification - RT Reflections Hair Without Maps
+#endif
+				// End of Code Modification - BVH Hit Materials
+			}
+			// Code Modification - RT Reflections Vegetation Translucency: Leaves and grass lit from behind were dark in the reflection,
+			// while on screen the sun shines through them with their Transmittance Color. The shadow is taken from the sun side of
+			// the card: from the ray side a back-lit leaf always shadows itself.
+#if %_RT_DECAL_TEXGEN_2D && %_PS
+			[branch]
+			if (any(maps.transmittance.rgb > 0.0f) && fDist < vPosR.w && !hitLightingCached)
+			{
+				const float3 transmitted = SvoBvhHitTransmittedLight(vN, vL, maps.transmittance.rgb);
+				[branch]
+				if (any(transmitted > 0.0f))
+				{
+					const float3 vSunSideN = dot(vGeomN, vL) > 0.0f ? vGeomN : -vGeomN;
+					float fBackShadow = fBackSunVisibility;
+					// A front-lit grazing hit already traced this ray from the same side for its direct light.
+					if (fBackShadow < 0.0f && dot(vGeomN, vL) > 0.0f && fFrontTriangleShadow >= 0.0f)
+						fBackShadow = fFrontTriangleShadow;
+					[branch]
+					if (fBackShadow < 0.0f)
+					{
+						fBackShadow = SvoBvhTraceReflectionShadow(vHitPos + vSunSideN * (0.01f + 0.002f * hit.t), vL, SVO_BvhParams0.x,
+							(uint2)SVO_BvhSceneCounts.xy) ? 0.0f : 1.0f;
+						fBackShadow *= SvoVolumetricCloudShadow(vHitPos);
+					}
+					// Occluders the triangle scene does not hold (terrain, far meshes) shadow through the voxels, as for the front light.
+					[branch]
+					if (!triangleOnly && fBackShadow > 0.0f && vCol.a > 0.0f)
+					{
+						Ray rBackShadow;
+						rBackShadow.direction = vL;
+						rBackShadow.startpoint = vHitPos + vSunSideN * (fOffset * 2.0f / 3.0f) + vL * (fOffset * 2.0f);
+						float4 vBackPos = 0, vBackNor = 0;
+						fBackShadow *= saturate(1.0f - ConeTraceTree(rBackShadow, SvoParamsCommon.x, vBackPos, vBackNor, 0, min(fDist * 0.9f, 4000.0f)).a);
+					}
+					const float3 transmittedIrradiance = transmitted * saturate(fBackShadow) * vCol.xyz * saturate(1.0f - fDist / vPosR.w);
+					hitDirectIrradiance += transmittedIrradiance;
+					vLight.xyz += lightingAlbedo * transmittedIrradiance;
+				}
+			}
+#endif
+			// End of Code Modification - RT Reflections Vegetation Translucency
+		}
+	}
+
+	// The direct light of a reflected surface is not scaled by the injection multiplier. That control sets how much
+	// light the voxels bounce; the objects in the world do not get brighter with it, so their reflections must not
+	// either. Only the bias of the voxel lighting is kept.
+	// Code Modification - BVH Hit Lighting: The textured path already integrates the BRDF for each local light.
+	// Code Modification - Probe GI Reflections: The field supplies indirect diffuse when selected.
+	const float skyBias = triangleOnly ? 0.0f : max(0.0f, SvoParamsCommon.z * vSkyColorTop.z);
+#if %_RT_DECAL_TEXGEN_2D && %_PS
+	float3 vRadiance = (emittance + vLight.xyz + lightingAlbedo * skyBias + vSunSpecular) * SvoParamsSpecular.w;
+#else
+	float3 vRadiance = (emittance + lightingAlbedo * (vLight.xyz + skyBias) + vSunSpecular) * SvoParamsSpecular.w;
+#endif
+	// Code Modification - BVH Hit Lighting Cache: The cached light replaces the direct and indirect light computed below.
+#if %_RT_DEBUG1 && %_PS
+	[branch]
+	if (hitLightingCached)
+		vRadiance += lightingAlbedo * cachedHitIrradiance * SvoParamsSpecular.w;
+#endif
+	// End of Code Modification - BVH Hit Lighting Cache
+	// End of Code Modification - BVH Emittance
+	// End of Code Modification - BVH Hit Lighting
+
+#if %_RT_ALPHABLEND && %_PS
+    // Code Modification - Probe GI: Evaluate actual hit-space diffuse radiance, including off-screen surfaces.
+    [branch]
+    // Code Modification - RT Reflection Probe Permutation Fallback: Mirror bounces past the first hit skip the field lookup.
+    // Every SvoBvhShadeHitDiffuse call site inlines its own copy of the clipmap sampling. The copies inside the mirror
+    // bounce loop and the hair layer loop make this permutation very slow to compile, and the Sandbox did not activate it.
+    // Secondary mirror hits see the field only through their reflectance, which keeps the visual difference small.
+    if (SVO_BvhParams1.z > 0.0f && !secondaryHit)
+    // End of Code Modification - RT Reflection Probe Permutation Fallback
+    {
+        const PGFieldSample field = PGSampleField(vHitPos, vN, -vDir, false, true); // Code Modification - Probe Distance Transition
+        // Code Modification - Probe Local Lighting Groups: Reflections see the same combined diffuse history as the main view.
+        vRadiance += lightingAlbedo * (field.irradiance + field.localIrradiance + field.secondaryLocalIrradiance) * (field.confidence * SVO_BvhParams1.z * SvoParamsSpecular.w);
+    }
+    // End of Code Modification - Probe GI
+#elif !%_RT_DEBUG3
+		[branch]
+	if (SVO_BvhParams1.z > 0.0f && any(lightingAlbedo != 0.0f) && !hitLightingCached) // Code Modification - BVH Hit Lighting Cache
+	{
+		// Code Modification - BVH Hit Indirect: Sample the hemisphere without frame-dependent noise.
+		// Code Modification - BVH Hit Indirect Cost: Retain azimuthal balance in the three-cone option.
+		// Code Modification - BVH Secondary Hit Indirect: The secondary-only setting leaves the first reflected hit at its configured quality.
+		const bool reducedGather = SVO_BvhParams0.w == 1.0f || (secondaryHit && SVO_BvhParams0.w == 2.0f);
+		// End of Code Modification - BVH Secondary Hit Indirect
+		const int coneCount = 3;
+		// End of Code Modification - BVH Hit Indirect Cost
+		// Code Modification - BVH Raster Diffuse: Keep world-space lighting for occluded or off-screen hits.
+		float4 rasterDiffuse = 0.0f;
+		[branch]
+		if (SVO_BvhSceneCounts.w > 0.0f && !reducedGather)
+			rasterDiffuse = SvoBvhReadRasterDiffuse(vHitPos, vN);
+		// Code Modification - BVH Hit Diffuse Probes: Preserve raster irradiance wherever the hit matches.
+		float4 probeDiffuse = 0.0f;
+		[branch]
+		if (rasterDiffuse.a < 0.999f && !reducedGather && ((uint)SVO_BvhHitEnvironment.w & 4u) != 0u)
+			probeDiffuse = SvoBvhSampleHitDiffuseProbes(vHitPos, vN);
+		float3 fallbackIrradiance = probeDiffuse.rgb;
+		[branch]
+		if (rasterDiffuse.a < 0.999f && probeDiffuse.a < 0.999f)
+		// End of Code Modification - BVH Hit Diffuse Probes
+		{
+			// End of Code Modification - BVH Raster Diffuse
+			float3 coneIrradiance; // Code Modification - BVH Hit Indirect Cache
+			// Code Modification - BVH Hit Indirect Cache: A trusted cell replaces the three cones.
+#if %_RT_DEBUG1 && %_PS
+			const float4 irradianceCacheParams = SVO_BvhIrradianceCache;
+						// Code Modification - BVH Hit Lighting Cache: The cells hold the whole hit light while that cache is on.
+			uint irradianceCacheSlot = 0xFFFFFFFFu;
+			bool irradianceCached = false;
+			coneIrradiance = 0.0f;
+			[branch]
+			if (irradianceCacheParams.w < 2.0f)
+				irradianceCached = SvoBvhIrradianceCacheLookup(vHitPos, vN, vGeomN, instance.instanceId, fReceiverDist + hit.t, reducedGather,
+					irradianceCacheParams, irradianceCacheSlot, coneIrradiance); // Code Modification - BVH Hit Indirect Cache Key
+			// End of Code Modification - BVH Hit Lighting Cache
+			[branch]
+			if (!irradianceCached)
+			{
+#endif
+			// End of Code Modification - BVH Hit Indirect Cache
+			const float3 vAxis = abs(vN.z) < 0.99f ? float3(0, 0, 1) : float3(0, 1, 0);
+			const float3 vTangent = normalize(cross(vAxis, vN));
+			const float3 vBitangent = cross(vN, vTangent);
+			// Code Modification - BVH Diffuse Irradiance: Interpolate broad world-space lobes instead of rotating a narrow
+			// sampling pattern across the surface. The squared normal components sum to one and fade across each axis sign change.
+			const float3 ringA = -0.5f * vTangent + 0.8660254f * vBitangent;
+			const float3 ringB = -0.5f * vTangent - 0.8660254f * vBitangent;
+			const float3 coneDirections[3] = {
+				reducedGather ? (vN + vTangent) * 0.70710678f : float3(sign(vN.x), 0, 0),
+				reducedGather ? (vN + ringA) * 0.70710678f : float3(0, sign(vN.y), 0),
+				reducedGather ? (vN + ringB) * 0.70710678f : float3(0, 0, sign(vN.z))
+			};
+			const float3 coneWeights = reducedGather ? float3(1, 1, 1) : vN * vN;
+			const float diffuseGatherLod = SvoParamsDiffuse.x * (reducedGather ? 1.0f : 0.25f);
+			// End of Code Modification - BVH Diffuse Irradiance
+
+			Ray rGather;
+			rGather.startpoint = vHitPos + vGeomN * (VOX_MIN_VOX_SIZE * 1.5f);
+			// Code Modification - BVH Hit Indirect Cost: Share the normal bias and the starting voxel across all indirect cones.
+			SNodeInfo hitConeStart;
+			const float hitConeOffset = SvoPrepareHitConeStart(rGather.startpoint, vN, diffuseGatherLod, hitConeStart);
+			// End of Code Modification - BVH Hit Indirect Cost
+			float3 vIndirect = 0;
+			float fWeightSum = 0;
+			[loop]
+			// Code Modification - BVH Hit Indirect Cost: Bound the work at each lit hit.
+			for (int sampleIndex = 0; sampleIndex < coneCount; ++sampleIndex)
+			{
+				rGather.direction = coneDirections[sampleIndex];
+				// A smooth vertex normal can point the lobe into the hit triangle near geometric edges.
+				// Fade those directions at the geometric horizon to keep the irradiance continuous.
+				const float fWeight = coneWeights[sampleIndex] * saturate(dot(vGeomN, rGather.direction) * 8.0f);
+				[branch]
+				if (fWeight > 0.0f)
+				{
+					float4 vGatherNormal;
+					vIndirect += ConeTraceTreeAndSkyEx(VOX_CONE_MAX_LEN, rGather, diffuseGatherLod, vGatherNormal,
+						SvoParamsInject.z, 0, false, false, true, vN, false, true, hitConeOffset, hitConeStart).xyz * fWeight;
+					fWeightSum += fWeight;
+				}
+			}
+			// Code Modification - BVH Hit Indirect Cache: The traced light also updates the hit's cell.
+			coneIrradiance = vIndirect / max(fWeightSum, 0.001f);
+#if %_RT_DEBUG1 && %_PS
+			SvoBvhIrradianceCacheStore(irradianceCacheSlot, coneIrradiance, irradianceCacheParams);
+			}
+			[flatten]
+						if (irradianceCacheParams.w == 1.0f) // Code Modification - BVH Hit Lighting Cache: w = 3 is the hit lighting view.
+				coneIrradiance = irradianceCached ? float3(0.0f, 1.0f, 0.0f) : float3(1.0f, 0.0f, 0.0f);
+#endif
+			// End of Code Modification - BVH Hit Indirect Cache
+			fallbackIrradiance += coneIrradiance * (1.0f - probeDiffuse.a); // Code Modification - BVH Hit Diffuse Probes
+		}
+		const float3 irradiance = rasterDiffuse.a >= 0.999f ? rasterDiffuse.rgb
+			: lerp(fallbackIrradiance, rasterDiffuse.rgb, rasterDiffuse.a); // Code Modification - BVH Hit Diffuse Probes
+		// Apply reflection gain to outgoing radiance after evaluating the hit's diffuse lighting.
+		vRadiance += lightingAlbedo * irradiance * (SVO_BvhParams1.z * SvoParamsSpecular.w);
+		hitIndirectIrradiance = irradiance * SVO_BvhParams1.z; // Code Modification - BVH Hit Lighting Cache
+		// End of Code Modification - BVH Hit Indirect
+	}
+#endif
+	// Code Modification - RT Reflections GI Off: With diffuse GI off the main view is lit by the sun plus the environment probes.
+	// The triangle-only hit had only the sun, so every side facing away from it was black in the reflection. It now reads the
+	// same environment probes at the hit; no GI resource is involved. Bit 8 is set only in that mode.
+#if %_RT_DEBUG3 && !%_RT_ALPHABLEND && %_PS
+	[branch]
+	if (((uint)SVO_BvhHitEnvironment.w & 8u) != 0u && any(lightingAlbedo != 0.0f))
+		vRadiance += lightingAlbedo * SvoBvhSampleHitDiffuseProbes(vHitPos, vN).rgb * SvoParamsSpecular.w;
+#endif
+	// Code Modification - Surfel Reflection Field: indirect diffuse from the Surfel summary, scaled like the probe field path.
+	// The grid constant is read under a test without negation: the FX parser collects a pass's constants with every runtime
+	// flag set, so a constant read only under !%_RT_ALPHABLEND was left out of the pass and the shader did not compile.
+#if %_RT_DEBUG3 && %_PS
+	const float4 surfelReflectionGrid = SurfelReflectionGrid;
+#if !%_RT_ALPHABLEND
+	[branch]
+	if (((uint)SVO_BvhHitEnvironment.w & 16u) != 0u && SVO_BvhParams1.z > 0.0f && any(lightingAlbedo != 0.0f))
+		vRadiance += lightingAlbedo * SurfelReflectionIrradiance(vHitPos, vN, surfelReflectionGrid) * (SVO_BvhParams1.z * SvoParamsSpecular.w);
+#endif
+#endif
+	// End of Code Modification - Surfel Reflection Field
+	// Code Modification - SRC Reflection Field: indirect diffuse from the split cascades bounce cache, scaled like the probe
+	// field path. The constants are read under a test without negation, for the reason given in the Surfel block above.
+#if %_RT_DEBUG3 && %_PS
+	const float4 srcReflectionPlacement = SRCReflectionPlacement;
+	const float4 srcReflectionLod = SRCReflectionLod;
+#if !%_RT_ALPHABLEND
+	[branch]
+	if (((uint)SVO_BvhHitEnvironment.w & 32u) != 0u && SVO_BvhParams1.z > 0.0f && any(lightingAlbedo != 0.0f))
+	{
+		// Code Modification - SRC Reflection Environment Fallback: the cache only holds surfaces SRC saw on screen, so walls
+		// behind the camera came back black. Where the lookup finds no entry (or only part of its footprint), the hit
+		// blends in the environment probes, the ambient the triangle-only hit uses with GI off. Flag 64 says the probe
+		// atlas is bound; the probes are read only on a miss. The blend is scaled by the probes' own coverage: where no probe
+		// volume holds the hit, the cached value stays as it was instead of being pulled toward black.
+		const float4 srcCached = SRCReflectionIrradiance(vHitPos, vN, srcReflectionPlacement, srcReflectionLod);
+		float3 srcIrradiance = srcCached.rgb;
+		[branch]
+		if (srcCached.a < 1.0f && ((uint)SVO_BvhHitEnvironment.w & 64u) != 0u)
+		{
+			const float4 probeAmbient = SvoBvhSampleHitDiffuseProbes(vHitPos, vN);
+			if (probeAmbient.a > 0.001f)
+				srcIrradiance = lerp(srcCached.rgb, probeAmbient.rgb / probeAmbient.a, (1.0f - srcCached.a) * probeAmbient.a);
+		}
+		vRadiance += lightingAlbedo * srcIrradiance * (SVO_BvhParams1.z * SvoParamsSpecular.w);
+		// End of Code Modification - SRC Reflection Environment Fallback
+	}
+#endif
+#endif
+		// Code Modification - BVH Hit Lighting Cache: A hit with no diffuse albedo has no indirect light to record; it would
+	// darken the cell for the other materials of the object.
+#if %_RT_DEBUG1 && %_PS
+	[branch]
+	if (hitLightingCache && !hitLightingCached && any(lightingAlbedo != 0.0f))
+		SvoBvhHitLightingCacheStore(hitLightingSlot, hitDirectIrradiance + hitIndirectIrradiance, hitSunVisibility, hitLightingCacheParams);
+	[flatten]
+	if (hitLightingCacheParams.w == 3.0f)
+		vRadiance = hitLightingCached ? float3(0.0f, 1.0f, 0.0f) : float3(1.0f, 0.0f, 0.0f);
+#endif
+	// End of Code Modification - BVH Hit Lighting Cache
+// End of Code Modification - SRC Reflection Field
+	// End of Code Modification - RT Reflections GI Off
+
+	vOutAlbedo = vAlbedo;
+	vOutNormal = vN;
+	vOutUV = vUV;
+	vOutSpecular = specularAndSmoothness;
+	vOutHitPos = vHitPos;
+	return vRadiance;
+}
+
+// Code Modification - RT Hit Environment: Blend probes in their existing priority order at the reflected surface.
+float3 SvoBvhSampleHitEnvironment(float3 position, float3 direction, float smoothness)
+{
+	float3 radiance = 0.0f;
+	float remaining = 1.0f;
+	float probeMip = (1.0f - saturate(smoothness)) * TILED_SHADING_SPECPROBE_MAXMIP;
+	const uint environmentFlags = (uint)SVO_BvhHitEnvironment.w;
+	[loop]
+	for (uint i = 0; i < (uint)SVO_BvhHitEnvironment.y && remaining > 0.001f; ++i)
+	{
+		const STiledLightShadeInfo probe = SVO_TiledLightsShadeInfo[i];
+		if (probe.lightType != LIGHT_TYPE_PROBE)
+			break;
+		const uint4 indexAndMips = GetResourceIndexAndMipClamps(probe.resIndex);
+		if (indexAndMips.z > TILED_SHADING_SPECPROBE_MAXMIP)
+			continue; // The probe atlas has not received a usable mip yet.
+		const float3 toProbe = probe.posRad.xyz - position;
+		const float weight = remaining * SvoBvhHitProbeWeight(probe, toProbe, environmentFlags);
+		if (weight <= 0.0f)
+			continue;
+		float3 sampleDirection = direction;
+		float gloss = smoothness;
+		CubemapBoxParallaxCorrection(sampleDirection, toProbe, probe.shadowMatrix[0].xyz, probe.shadowMatrix[1].xyz, gloss);
+		const float4 sampleColor = svoBvhHitProbeAtlas.SampleLevel(ssSvoLinearClamp,
+			float4(sampleDirection, indexAndMips.x), max(probeMip, (float)indexAndMips.z));
+		radiance += DecodeHDRCubemap(sampleColor) * probe.color.rgb * (weight * probe.color.a);
+		remaining -= weight;
+	}
+	[branch]
+	if (remaining > 0.001f)
+	{
+		float3 sky;
+		if ((environmentFlags & 1u) != 0)
+		{
+			// Code Modification - RT Hit Environment Material Response: The live sky has one mip, so rough hits use its low-frequency level color.
+			const float3 directionalSky = DecodeHDRCubemap(svoBvhHitSky.SampleLevel(ssSvoLinearClamp, direction, 0.0f));
+			sky = lerp(vSkyColorTop, directionalSky, smoothstep(0.35f, 0.9f, smoothness))
+				* (abs(SvoParamsSkyColor.w) * SvoParamsSpecular.w);
+			// End of Code Modification - RT Hit Environment Material Response
+		}
+		else
+			sky = GetSkyColor(direction, smoothness);
+		return radiance * (SVO_BvhHitEnvironment.z * SvoParamsSpecular.w) + sky * remaining;
+	}
+	return radiance * (SVO_BvhHitEnvironment.z * SvoParamsSpecular.w);
+}
+// End of Code Modification - RT Hit Environment
+
+// Code Modification - BVH Hit Material Parity: Fill only the specular lobe coverage left by the outgoing ray.
+float3 SvoBvhResolveHitEnvironment(float3 position, float3 direction, float4 specular, float facing, float tracedWeight)
+{
+	const float peakReflectance = max(specular.r, max(specular.g, specular.b));
+	// Fade broad and weak reflections before sampling the probe list. Diffuse color does not control the specular lobe.
+	const float weight = (1.0f - tracedWeight) * smoothstep(0.08f, 0.24f, peakReflectance)
+		* smoothstep(0.35f, 0.60f, specular.a);
+	[branch]
+	if (weight <= 0.0f)
+		return 0.0f;
+
+	const float3 fresnel = GetEnvmapFresnel(saturate(specular.rgb), saturate(specular.a), facing);
+	return fresnel * min(SvoBvhSampleHitEnvironment(position, direction, specular.a), 8.0f) * weight;
+}
+// End of Code Modification - BVH Hit Material Parity
+
+// Code Modification - BVH Mirror Path Falloff: Same coverage rule, with a rougher environment lookup for longer mirror paths.
+// The weight keeps the surface's own smoothness so the blur does not change the fallback's energy.
+float3 SvoBvhResolveHitEnvironmentBlurred(float3 position, float3 direction, float4 specular, float facing, float tracedWeight, float lookupSmoothness)
+{
+	const float peakReflectance = max(specular.r, max(specular.g, specular.b));
+	const float weight = (1.0f - tracedWeight) * smoothstep(0.08f, 0.24f, peakReflectance)
+		* smoothstep(0.35f, 0.60f, specular.a);
+	[branch]
+	if (weight <= 0.0f)
+		return 0.0f;
+
+	const float3 fresnel = GetEnvmapFresnel(saturate(specular.rgb), saturate(specular.a), facing);
+	return fresnel * min(SvoBvhSampleHitEnvironment(position, direction, saturate(lookupSmoothness)), 8.0f) * weight;
+}
+// End of Code Modification - BVH Mirror Path Falloff
+
+// A hit with the reflection its own surface shows. Without that second part a mirror or a metal, whose diffuse colour
+// is nearly black, is a black shape inside every reflection.
+float3 SvoBvhShadeHitLayer(SSvoBvhHit hit, float3 vOrigin, float3 vDir, float fReceiverDist, float fSunVisibility, out float3 vOutAlbedo, out float3 vOutNormal, out float2 vOutUV, out float4 vSpecular, out float coverage)
+{
+	float3 vHitPos;
+	bool isHair;
+	float3 vRadiance = SvoBvhShadeHitDiffuse(hit, vOrigin, vDir, fReceiverDist, fSunVisibility, false, vOutAlbedo, vOutNormal, vOutUV, vSpecular, vHitPos, isHair, coverage);
+
+	// How much the surface reflects towards the ray: its specular colour, rising towards white at grazing angles the
+	// smoother it is.
+	const float3 vN = vOutNormal;
+	const float fNdotV = saturate(dot(vN, -vDir));
+	const float3 vFresnel = vSpecular.rgb + (max(vSpecular.a, vSpecular.rgb) - vSpecular.rgb) * pow(1.0f - fNdotV, 5.0f);
+
+	// Code Modification - BVH Secondary Hit Specular: This bounce is a single sharp ray. Fade it out on
+	// rough materials, which retain their direct BRDF and indirect lighting without an extra traversal.
+	const float fMirrorWeight = smoothstep(0.7f, 0.95f, saturate(vSpecular.a));
+	const float fVisibleSpecular = smoothstep(0.04f, 0.08f, max(vFresnel.r, max(vFresnel.g, vFresnel.b)));
+	// Code Modification - BVH Mirror Bounces: Preserve the first secondary ray's gain from 0 to 1.
+	// Higher values extend the path while keeping the gain of each bounce bounded by its material.
+	const float rayBlend = saturate(SVO_BvhParams4.x);
+	const float fSecondaryWeight = fMirrorWeight * fVisibleSpecular * rayBlend;
+	// Code Modification - BVH Hit Material Parity: Use actual ray coverage so glossy hits keep an environment contribution below the trace cutoff.
+	const bool useEnvironment = SVO_BvhHitEnvironment.x > 0.0f;
+	const float3 mirrorDirection = reflect(vDir, vN);
+	[branch]
+	if (useEnvironment && !isHair && fSecondaryWeight < 1.0f)
+		vRadiance += SvoBvhResolveHitEnvironment(vHitPos, mirrorDirection, vSpecular, fNdotV, fSecondaryWeight);
+	// End of Code Modification - BVH Hit Material Parity
+	[branch]
+	// Code Modification - BVH Hair Lighting: Hair uses its strand highlight and does not behave like a second mirror.
+	if (!isHair && fSecondaryWeight > 0.0f)
+	// End of Code Modification - BVH Hair Lighting
+	{
+		// Code Modification - BVH Mirror Bounces: Reuse the same traversal and shading for every secondary ray.
+		// Code Modification - BVH Mirror Bounce Limit: Allow up to 12 bounces for facing mirrors; the loop still stops early
+		// on misses, rough hits and exhausted throughput, so values up to the old limit of 5 cost the same as before.
+		const int bounceLimit = max(1, (int)min(SVO_BvhParams4.x, 12.0f));
+		// End of Code Modification - BVH Mirror Bounce Limit
+		float3 direction = mirrorDirection;
+		float3 origin = vHitPos + vN * (0.01f + 0.002f * hit.t) + direction * (0.005f + 0.001f * hit.t);
+		float receiverDist = fReceiverDist + hit.t;
+		float3 vMirror = 0;
+		float3 throughput = 1.0f;
+		[loop]
+		for (int bounce = 0; bounce < bounceLimit; ++bounce)
+		{
+			const SSvoBvhHit current = SvoBvhTraceReflection(origin, direction, SVO_BvhParams0.x, (uint2)SVO_BvhSceneCounts.xy); // Code Modification - BVH Wide Nodes Selection
+			float3 hitRadiance;
+			float3 hitNormal, hitPosition;
+			float4 hitSpecular;
+			bool hitHair = false;
+			float3 continuationThroughput = 0.0f;
+			[branch]
+			if (current.bHit)
+			{
+				float3 hitAlbedo;
+				float2 hitUV;
+				float hitCoverage;
+				hitRadiance = SvoBvhShadeHitDiffuse(current, origin, direction, receiverDist, -1.0f, true,
+					hitAlbedo, hitNormal, hitUV, hitSpecular, hitPosition, hitHair, hitCoverage);
+				// Code Modification - BVH Hit Material Parity: Intermediate and terminal surfaces share the same coverage rule.
+				const float facing = saturate(dot(hitNormal, -direction));
+				const float3 fresnel = saturate(hitSpecular.rgb + (max(hitSpecular.a, hitSpecular.rgb) - hitSpecular.rgb) * pow(1.0f - facing, 5.0f));
+				const float smoothMirror = smoothstep(0.7f, 0.95f, saturate(hitSpecular.a));
+				const float visibleReflectance = smoothstep(0.04f, 0.08f, max(fresnel.r, max(fresnel.g, fresnel.b)));
+				const float continuationWeight = !hitHair && bounce + 1 < bounceLimit ? smoothMirror * visibleReflectance : 0.0f;
+				continuationThroughput = fresnel * continuationWeight;
+				// Code Modification - BVH Mirror Path Falloff: With physical termination, the mirror share of the last hit ends
+				// the path instead of reading the environment, so a long mirror tunnel fades out like a path tracer's.
+				const float terminalMirrorShare = SVO_BvhMirrorPath.x > 0.0f && !hitHair && bounce + 1 >= bounceLimit
+					? smoothMirror * visibleReflectance : 0.0f;
+				const float environmentTracedWeight = max(continuationWeight, terminalMirrorShare);
+				// A glossy lobe spreads with distance, so the blur grows with the reflected path length, up to a limit.
+				const float pathLength = receiverDist - fReceiverDist + current.t;
+				const float lookupSmoothness = hitSpecular.a - min(SVO_BvhMirrorPath.y * pathLength, SVO_BvhMirrorPath.z);
+				[branch]
+				if (useEnvironment && !hitHair && environmentTracedWeight < 1.0f)
+					hitRadiance += SvoBvhResolveHitEnvironmentBlurred(hitPosition, reflect(direction, hitNormal), hitSpecular, facing,
+						environmentTracedWeight, lookupSmoothness);
+				// End of Code Modification - BVH Mirror Path Falloff
+				// End of Code Modification - BVH Hit Material Parity
+			}
+			else
+			{
+				// Code Modification - RT Terminal Hit Environment: An escaped ray already established visibility to the sky.
+				hitRadiance = GetSkyColor(direction, 1.0f);
+			}
+
+			// Code Modification - BVH Mirror Path Falloff: A real mirror keeps only its reflectance (Fresnel) of the light on
+			// each bounce, so n bounces carry reflectance^n. The energy factor scales that loss further for materials whose
+			// authored specular is close to one. The distance falloff is an artistic control: physically, light does not
+			// darken with distance along a mirror path except through participating media such as fog.
+			throughput *= SVO_BvhMirrorPathEnergy.x;
+			[branch]
+			if (SVO_BvhMirrorPath.w > 0.0f && current.bHit)
+				throughput *= exp(-current.t / SVO_BvhMirrorPath.w);
+			// End of Code Modification - BVH Mirror Path Falloff
+
+#if %_RT_FOG && %_PS
+			const float4 fog = SvoReflectionFog(origin, direction, current.bHit ? current.t : -1.0f);
+			vMirror += throughput * (min(hitRadiance, 8.0f) * fog.a + fog.rgb);
+			throughput *= fog.a;
+#else
+			vMirror += throughput * min(hitRadiance, 8.0f);
+#endif
+			[branch]
+			if (!current.bHit)
+				break;
+
+			throughput *= continuationThroughput;
+			if (!any(throughput > 0.0f))
+				break;
+
+			direction = reflect(direction, hitNormal);
+			origin = hitPosition + hitNormal * (0.01f + 0.002f * current.t) + direction * (0.005f + 0.001f * current.t);
+			receiverDist += current.t;
+		}
+		// End of Code Modification - BVH Mirror Bounces
+
+		vRadiance += vFresnel * min(vMirror, 8.0f) * fSecondaryWeight;
+	}
+	// End of Code Modification - BVH Secondary Hit Specular
+
+	return vRadiance;
+}
+
+// Code Modification - BVH Hair Coverage: Composite admitted hair cards front to back along the same reflection ray.
+float3 SvoBvhShadeHit(SSvoBvhHit hit, float3 origin, float3 direction, float receiverDistance, float sunVisibility, bool allowTransmission, out float3 albedo, out float3 normal, out float2 uv, out float4 specular)
+{
+	// Code Modification - RT Reflections Hair Without Maps: Layers composite with or without the material maps (the single-layer return is gone).
+	// End of Code Modification - RT Reflections Hair Without Maps
+	albedo = normal = 0.0f;
+	uv = 0.0f;
+	specular = 0.0f;
+	float3 radiance = 0.0f;
+	float remainingCoverage = 1.0f;
+	float travelled = 0.0f;
+
+	[loop]
+	for (int layer = 0; layer < 4; ++layer)
+	{
+		if (!hit.bHit)
+			break;
+
+		float3 layerAlbedo, layerNormal;
+		float2 layerUV;
+		float4 layerSpecular;
+		float layerCoverage;
+		const float3 light = SvoBvhShadeHitLayer(hit, origin, direction, receiverDistance + travelled, sunVisibility,
+			layerAlbedo, layerNormal, layerUV, layerSpecular, layerCoverage);
+		if (layer == 0)
+		{
+			albedo = layerAlbedo;
+			normal = layerNormal;
+			uv = layerUV;
+			specular = layerSpecular;
+		}
+		if (!allowTransmission || layerCoverage >= 0.995f)
+			return radiance + remainingCoverage * light;
+
+		radiance += remainingCoverage * layerCoverage * light;
+		remainingCoverage *= 1.0f - layerCoverage;
+		if (remainingCoverage < 0.005f)
+			return radiance;
+		if (layer == 3)
+			break;
+
+		const float advance = hit.t + 0.0005f;
+		travelled += advance;
+		origin += direction * advance;
+		if (travelled >= SVO_BvhParams0.x)
+			break;
+		hit = SvoBvhTraceReflection(origin, direction, SVO_BvhParams0.x - travelled, (uint2)SVO_BvhSceneCounts.xy); // Code Modification - BVH Wide Nodes Selection
+		sunVisibility = -1.0f;
+	}
+
+	return radiance + remainingCoverage * GetSkyColor(direction, 1.0f);
+}
+// End of Code Modification - BVH Hair Coverage
+
+// Code Modification - SVOGI Triangle Reflection Roughness: Use the receiver's
+// roughness to choose an angular reflection lobe and a sparser trace grid.
+float SvoBvhReceiverRoughness(float smoothness)
+{
+	// Code Modification - RT Reflection Glossy Blur: SvoTreeSettings1.y (0 = off) is the smoothness every receiver traces at
+	// least; the real roughness returns as blur after the denoiser (GlossyBlurCombinePS).
+	return 1.0f - saturate(max(smoothness, SvoTreeSettings1.y));
+	// End of Code Modification - RT Reflection Glossy Blur
+}
+
+// Code Modification - SVOGI Reflection Sampling Continuity: Thin a stable 8x8 pattern a rank at a time.
+float SvoBvhSampleRank(uint2 pixel)
+{
+	uint rank = 0u;
+	[unroll]
+	for (uint bit = 0u; bit < 3u; ++bit)
+	{
+		const uint2 quadrant = (pixel >> bit) & 1u;
+		rank = (rank << 2u) | (((quadrant.x ^ quadrant.y) << 1u) | quadrant.y);
+	}
+	return (float(rank) + 0.5f) / 64.0f;
+}
+
+// Code Modification - BVH Reflection Denoiser: Share the sampling density with spatial reconstruction.
+float SvoBvhTraceDensity(float roughness)
+{
+	// Code Modification - BVH Roughness Ray Density: Restore coverage without changing the angular lobe.
+	const float legacyDensity = 1.0f - 0.75f * smoothstep(0.25f, 0.47f, roughness)
+	                                - 0.125f * smoothstep(0.49f, 0.77f, roughness);
+	return lerp(legacyDensity, 1.0f, SVO_BvhMirrorSampling.z);
+	// End of Code Modification - BVH Roughness Ray Density
+}
+// End of Code Modification - BVH Reflection Denoiser
+
+// Code Modification - BVH Mirror Ray Density: Fade checkerboard coverage before the rough-surface sampling begins.
+bool SvoBvhIsMirrorHole(float2 pixel, float roughness)
+{
+	if (SVO_BvhMirrorSampling.x <= 0.0f || roughness >= 0.20f)
+		return false;
+
+	const uint2 texel = uint2(pixel);
+	const bool skipParity = ((texel.x + texel.y) & 1u) == (uint(SVO_BvhMirrorSampling.x) - 1u);
+	return skipParity && SvoBvhSampleRank(texel >> 1u) < 1.0f - smoothstep(0.05f, 0.20f, roughness);
+}
+// End of Code Modification - BVH Mirror Ray Density
+
+bool SvoBvhIsSparseHole(float2 pixel, float roughness)
+{
+	// Code Modification - BVH Mirror Ray Density: The ray generator and hit shader must agree on missing samples.
+	return SvoBvhIsMirrorHole(pixel, roughness) || SvoBvhSampleRank(uint2(pixel)) >= SvoBvhTraceDensity(roughness);
+	// End of Code Modification - BVH Mirror Ray Density
+}
+// End of Code Modification - SVOGI Reflection Sampling Continuity
+
+float3 SvoBvhSampleRoughDirection(float3 mirrorDir, float3 normal, float2 uv, float roughness)
+{
+	// A bounded GGX-shaped lobe avoids distant outliers with one sample per anchor.
+	const uint2 texel = uint2(uv * SVO_BvhParams2.xy);
+	uint seed = (texel.x * 1597334677u) ^ (texel.y * 3812015801u);
+	seed = (seed ^ (seed >> 16)) * 2246822519u;
+	seed ^= seed >> 13;
+	float radiusSample = min(float(seed & 65535u) / 65536.0f, 0.90f);
+	// Code Modification - BVH Reflection Temporal Sampling: Preserve each anchor's radial stratum.
+	// Bound angular motion per anchor so the temporal filter can retain hits near the voxel-to-triangle transition.
+	const float phase = max(SVO_BvhParams4.z - 1.0f, 0.0f) * (1.0f / 64.0f);
+	const float cycle = 1.0f - abs(4.0f * frac(phase + 0.25f) - 2.0f);
+	const float amplitude = lerp(0.015625f, 0.25f, smoothstep(0.43f, 0.75f, roughness));
+	const float rotation = ((seed & 4u) ? cycle : -cycle) * amplitude;
+	float azimuth = float(seed >> 16) / 65536.0f + rotation;
+	// End of Code Modification - BVH Reflection Temporal Sampling
+	// Code Modification - BVH Glossy Convergence: Keep glossy anchors fixed while history gathers to avoid visible cyclic motion.
+	if (SVO_BvhMirrorSampling.w > 0.0f && roughness >= SVO_BVH_STABLE_MIN_ROUGHNESS)
+		azimuth = float(seed >> 16) / 65536.0f;
+	// End of Code Modification - BVH Glossy Convergence
+	// Code Modification - BVH Progressive Glossy Sampling: Scramble a 2D Sobol sequence per texel so the lobe develops without a rotating pattern.
+	if (SVO_BvhMirrorSampling.w > 1.0f)
+	{
+		const uint frame = (uint)SVO_BvhParams4.z - 1u;
+		const uint gray = frame ^ (frame >> 1u);
+		uint azimuthBits = seed & 65535u;
+		uint direction = 32768u;
+		[unroll]
+		for (uint bit = 0u; bit < 6u; ++bit)
+		{
+			azimuthBits ^= ((gray >> bit) & 1u) != 0u ? direction : 0u;
+			direction ^= direction >> 1u;
+		}
+		const uint radiusBits = (seed >> 16u) ^ (reversebits(gray) >> 16u);
+		radiusSample = min((float(radiusBits) + 0.5f) / 65536.0f, 0.90f);
+		azimuth = (float(azimuthBits) + 0.5f) / 65536.0f;
+	}
+	// End of Code Modification - BVH Progressive Glossy Sampling
+	const float angle = azimuth * 6.2831853f;
+	const float spread = 0.40f * roughness * roughness * sqrt(radiusSample / (1.0f - radiusSample));
+	const float3 axis = abs(mirrorDir.z) < 0.95f ? float3(0, 0, 1) : float3(0, 1, 0);
+	const float3 tangent = normalize(cross(axis, mirrorDir));
+	const float3 bitangent = cross(mirrorDir, tangent);
+	const float3 offset = spread * (cos(angle) * tangent + sin(angle) * bitangent);
+	const float3 ray = normalize(mirrorDir + offset);
+	return dot(ray, normal) > 0.001f ? ray : mirrorDir;
+}
+// End of Code Modification - SVOGI Triangle Reflection Roughness
+
+// Receiver side of a traced pixel: position, mirror direction and the weight of the triangle reflection.
+// Returns false for pixels that do not trace (sky, too rough, too far).
+// Code Modification - RT Reflections Raygen Single Decode: Also returns the decoded smoothness, so the ray generation reuses it
+// for the sparse hole test instead of decoding the same G-buffer texel a second time (same function, same input).
+bool SvoBvhSetupRayWithSmoothness(float2 vTC, float3 vCamVec, out float3 vOrigin, out float3 vDir, out float fWeight, out float fReceiverDist, out float fSmoothness)
+// End of Code Modification - RT Reflections Raygen Single Decode
+{
+	vOrigin = 0;
+	vDir = 0;
+	fWeight = 0;
+	fReceiverDist = 0;
+	fSmoothness = 0; // Code Modification - RT Reflections Raygen Single Decode: defined on every return path
+
+	float fDepth = SampleLinearDepth(sceneDepth, vTC);
+	if (fDepth >= 1.0f)
+	{
+		return false;
+	}
+
+	MaterialAttribsCommon gbuffer = DecodeGBufferChannels(vTC);
+	fSmoothness = gbuffer.Smoothness; // Code Modification - RT Reflections Raygen Single Decode: the value the hole test decoded again
+	float3 vPos0 = GetWorldPos(fDepth, vCamVec);
+	float fDistM = length(vPos0 - PS_WorldViewPos.xyz);
+	fReceiverDist = fDistM;
+
+	fWeight = SVO_BvhParams1.x > 0.0f ? 1.0f : SvoBvhGetPixelWeight(gbuffer.Smoothness, fDistM);
+	if (fWeight <= 0.0f)
+	{
+		return false;
+	}
+
+	float3 vView = normalize(vCamVec);
+	float fTransmittanceY = 0;
+	float3 vNor0 = normalize(GetWorldSpaceNormals(vTC, fTransmittanceY, vView));
+	vDir = reflect(vView, vNor0);
+	if (dot(vDir, vNor0) <= 0.001f)
+	{
+		// A normal map can tilt the mirror direction into the surface; such a ray would start inside the mesh.
+		fWeight = 0;
+		return false;
+	}
+
+	// Off the surface along the normal and along the ray, growing with distance because depth precision shrinks with
+	// it. Without this the ray hits the triangle it starts on.
+	// Code Modification - SVOGI Triangle Reflection Roughness: Keep the mirror
+	// ray for polished receivers and diagnostic views.
+	const float roughness = SvoBvhReceiverRoughness(gbuffer.Smoothness);
+	// Code Modification - BVH Progressive Range: The roughness-squared lobe already converges to a sharp mirror.
+	if (SVO_BvhParams1.x <= 0.0f && roughness > (SVO_BvhMirrorSampling.w > 1.0f ? 0.0f : 0.02f))
+		vDir = SvoBvhSampleRoughDirection(vDir, vNor0, vTC, roughness);
+	// End of Code Modification - SVOGI Triangle Reflection Roughness
+	vOrigin = vPos0 + vNor0 * (0.01f + 0.002f * fDistM) + vDir * (0.005f + 0.001f * fDistM);
+	return true;
+}
+
+// Code Modification - RT Reflections Raygen Single Decode: The original entry point for the callers that do not need the smoothness.
+bool SvoBvhSetupRay(float2 vTC, float3 vCamVec, out float3 vOrigin, out float3 vDir, out float fWeight, out float fReceiverDist)
+{
+	float fUnusedSmoothness;
+	return SvoBvhSetupRayWithSmoothness(vTC, vCamVec, vOrigin, vDir, fWeight, fReceiverDist, fUnusedSmoothness);
+}
+// End of Code Modification - RT Reflections Raygen Single Decode
+
+// Code Modification - Water Reflections RT Shared: Water rays in the object ray buffers. A pixel belongs to the water when the nearest shared water plane
+// is in front of its opaque surface; the ray generation writes the water ray there and the object shading skips it, so
+// the surface under the water gets no reflection ray of its own (it is seen through the water surface only).
+float4 SVO_WaterShared;           // x = 1 when shared, y = ocean plane shared, z = water volume plane shared, w = family of a water shading pass (-1 object passes)
+float4 SVO_WaterSharedPlane0;     // ocean: xyz = plane normal on the camera side, w = plane offset (dot(n, p) = w)
+float4 SVO_WaterSharedPlane1;     // water volume, same layout
+
+// Ray from a water plane, the same for the own water pass and the shared one, so the search and the shading agree.
+bool WaterReflectionSetupRayForPlane(float2 vTC, float3 vCamVec, float4 vPlane, out float3 vOrigin, out float3 vDir, out float fReceiverDist)
+{
+	vOrigin = 0;
+	vDir = 0;
+	fReceiverDist = 0;
+
+	const float3 vNormal = vPlane.xyz;
+	const float fCameraHeight = dot(vNormal, PS_WorldViewPos.xyz) - vPlane.w;
+	const float3 vView = normalize(vCamVec);
+	const float fFacing = dot(vNormal, vView);
+	// A camera under the plane or a view ray that never reaches it has nothing to reflect.
+	[branch] if (fCameraHeight <= 0.0f || fFacing >= -1e-4f)
+		return false;
+
+	const float fWaterDist = fCameraHeight / -fFacing;
+	// Opaque geometry in front of the water hides it.
+	const float fDepth = SampleLinearDepth(sceneDepth, vTC);
+	[branch] if (fDepth < 1.0f)
+	{
+		const float fOpaqueDist = length(GetWorldPos(fDepth, vCamVec) - PS_WorldViewPos.xyz);
+		if (fOpaqueDist <= fWaterDist)
+			return false;
+	}
+
+	vDir = reflect(vView, vNormal);
+	// Off the plane, growing with distance like the offset of the opaque rays, so waves of small height do not cut the ray.
+	vOrigin = PS_WorldViewPos.xyz + vView * fWaterDist + vNormal * (0.02f + 0.002f * fWaterDist);
+	fReceiverDist = fWaterDist;
+	return true;
+}
+
+// Family (0 ocean, 1 water volume) of the nearest shared water plane that this pixel sees, or -1.
+int WaterReflectionSharedSelect(float2 vTC, float3 vCamVec)
+{
+	int family = -1;
+	float fNearest = 1e30f;
+	[unroll] for (int i = 0; i < 2; ++i)
+	{
+		const bool bShared = i == 0 ? SVO_WaterShared.y > 0.5f : SVO_WaterShared.z > 0.5f;
+		// Nested, so a plane that is not shared costs no depth read.
+		[branch] if (bShared)
+		{
+			float3 vOrigin, vDir;
+			float fDist;
+			if (WaterReflectionSetupRayForPlane(vTC, vCamVec, i == 0 ? SVO_WaterSharedPlane0 : SVO_WaterSharedPlane1, vOrigin, vDir, fDist) && fDist < fNearest)
+			{
+				fNearest = fDist;
+				family = i;
+			}
+		}
+	}
+	return family;
+}
+// End of Code Modification - Water Reflections RT Shared
+
+bool SvoBvhSetupPixel(vtxOutWPOS IN, out float3 vOrigin, out float3 vDir, out float fWeight, out float fReceiverDist)
+{
+	// Code Modification - Water Reflections RT Shared: a water pixel carries the water ray, not a ray of the surface under it.
+	[branch] if (SVO_WaterShared.x > 0.5f && SVO_WaterShared.w < -0.5f && WaterReflectionSharedSelect(IN.baseTC.xy, IN.CamVec.xyz) >= 0)
+	{
+		vOrigin = 0;
+		vDir = 0;
+		fWeight = 0;
+		fReceiverDist = 0;
+		return false;
+	}
+	// End of Code Modification - Water Reflections RT Shared
+	return SvoBvhSetupRay(IN.baseTC.xy, IN.CamVec.xyz, vOrigin, vDir, fWeight, fReceiverDist);
+}
+
+// Code Modification - RT Reflections Distant Terrain: March the coarse whole-level heightfield past the triangle range.
+// The march starts where the triangle trace gave up (the terrain tiles of the hierarchy cover the range before it), so the
+// coarse heights cannot hit in front of the reflecting surface. Steps grow with distance like the height texels seen.
+float SvoBvhSampleDistantTerrainHeight(float2 worldXY)
+{
+	return svoBvhDistantTerrainHeight.SampleLevel(ssSvoLinearClamp, worldXY.yx * SVO_DistantTerrainHeight.z + SVO_DistantTerrainHeight.xy, 0);
+}
+
+bool SvoBvhTraceDistantTerrain(float3 vOrigin, float3 vDir, out float fHitT, out float3 vRadiance, out float3 vAlbedo)
+{
+	fHitT = 0.0f;
+	vRadiance = 0.0f;
+	vAlbedo = 0.0f;
+	const float worldSize = SVO_DistantTerrainHeight.w;
+	if (worldSize <= 0.0f || SVO_BvhTerrainParams.w <= 0.0f)
+		return false;
+
+	const float startT = max(SVO_BvhParams0.x, 1.0f);
+	const float endT = 2.0f * worldSize;
+	float3 vPos = vOrigin + vDir * startT;
+	// Code Modification - RT Reflections Distant Terrain Early Out: A ray that already starts above the highest terrain point
+	// and does not descend never crosses the heightfield; the loop below would break on its first step anyway, after two
+	// height fetches. Most sky misses take this exit.
+	if (SVO_DistantTerrainCeiling.y > 0.0f && vDir.z >= 0.0f && vPos.z > SVO_DistantTerrainCeiling.x)
+		return false;
+	// End of Code Modification - RT Reflections Distant Terrain Early Out
+	// A ray that starts under the coarse surface (a cave, a tunnel, a pit the heightfield smooths over) has no valid answer.
+	if (vPos.z <= SvoBvhSampleDistantTerrainHeight(vPos.xy))
+		return false;
+
+	const int stepCount = 48;
+	const float growth = pow(endT / startT, 1.0f / float(stepCount));
+	float prevT = startT;
+	float prevAbove = vPos.z - SvoBvhSampleDistantTerrainHeight(vPos.xy);
+	bool bHit = false;
+	// Code Modification - RT Reflections Distant Terrain Early Out: The step distances form a geometric series, so each one is
+	// the previous times the growth instead of a pow per step (an exp and a log on every step of every miss ray).
+	float t = startT;
+	[loop]
+	for (int i = 1; i <= stepCount; ++i)
+	{
+		t *= growth;
+	// End of Code Modification - RT Reflections Distant Terrain Early Out
+		vPos = vOrigin + vDir * t;
+		if (any(vPos.xy < 0.0f) || any(vPos.xy > worldSize))
+			break;
+		// Code Modification - RT Reflection Distant Terrain Ceiling: Climbing above the highest terrain point, the ray can only
+		// get further from the heightfield, so no later step can cross it.
+		if (SVO_DistantTerrainCeiling.y > 0.0f && vDir.z >= 0.0f && vPos.z > SVO_DistantTerrainCeiling.x)
+			break;
+		// End of Code Modification - RT Reflection Distant Terrain Ceiling
+		const float above = vPos.z - SvoBvhSampleDistantTerrainHeight(vPos.xy);
+		if (above <= 0.0f)
+		{
+			// The crossing between the last two samples, assuming the surface is straight across the step.
+			fHitT = lerp(prevT, t, saturate(prevAbove / max(prevAbove - above, 1e-4f)));
+			bHit = true;
+			break;
+		}
+		prevT = t;
+		prevAbove = above;
+	}
+	if (!bHit)
+		return false;
+
+	const float3 vHitPos = vOrigin + vDir * fHitT;
+	uint width, height;
+	svoBvhDistantTerrainHeight.GetDimensions(width, height);
+	const float texel = 1.0f / max(SVO_DistantTerrainHeight.z * float(max(width, 1u)), 1e-6f); // one height texel in metres
+	const float3 vNormal = normalize(float3(
+		SvoBvhSampleDistantTerrainHeight(vHitPos.xy - float2(texel, 0.0f)) - SvoBvhSampleDistantTerrainHeight(vHitPos.xy + float2(texel, 0.0f)),
+		SvoBvhSampleDistantTerrainHeight(vHitPos.xy - float2(0.0f, texel)) - SvoBvhSampleDistantTerrainHeight(vHitPos.xy + float2(0.0f, texel)),
+		2.0f * texel));
+
+	// The same base colour mapping as the terrain tiles of the hierarchy (SvoBvhShadeHitDiffuse).
+	const float2 vBaseTC = vHitPos.yx * SVO_BvhTerrainParams.z + SVO_BvhTerrainParams.xy;
+	vAlbedo = max(svoBvhTerrainColor.SampleLevel(ssSvoLinearClamp, vBaseTC, 0).rgb * SVO_BvhTerrainParams.w, 0.0f);
+
+	// Sun without a shadow ray (nothing at this range is in the hierarchy) plus the sky over the surface as ambient.
+	float3 vIrradiance = GetSkyColor(vNormal, 0.0f, true);
+	float4 vPosR = 0, vDirF = 0, vCol = 0;
+	if (GetLightTI(0, vPosR, vDirF, vCol) && vPosR.w > 2000.0f)
+	{
+		const float3 vL = normalize(vPosR.xyz - vHitPos);
+		vIrradiance += saturate(dot(vNormal, vL)) * vCol.xyz * SvoVolumetricCloudShadow(vHitPos);
+	}
+	vRadiance = vAlbedo * vIrradiance;
+	return true;
+}
+// End of Code Modification - RT Reflections Distant Terrain
+
+float4 SvoBvhResolveHit(SSvoBvhHit hit, float3 vOrigin, float3 vDir, float fWeight, float fReceiverDist, float fSunVisibility, out bool usedScreenTrace)
+{
+	usedScreenTrace = false;
+	const int nDebug = (int)SVO_BvhParams1.x;
+
+	if (nDebug == 5)
+	{
+		// Cost view: nodes visited by the ray, blue = few, red = 256 or more.
+		float fHeat = saturate(float(hit.nodeVisits) / 256.0f);
+		return float4(saturate(float3(fHeat * 3.0f - 1.0f, 1.0f - abs(fHeat * 3.0f - 1.5f), 1.0f - fHeat * 3.0f)), 1.0f);
+	}
+
+	// Code Modification - BVH Screen Depth Trace Overlay: Shade a screen hit only when it can be the first surface.
+#if %_PS && %_RT_BLEND_WITH_TERRAIN_COLOR
+	float4 screen = 0.0f;
+	[branch]
+	if (nDebug == 0)
+	{
+		// Code Modification - BVH Screen Hit Projection: Verify the triangle against raster depth in one lookup.
+		const float distanceLimit = min(14.0f, SVO_BvhParams0.x);
+		bool hitSeenOnScreen = false; // Code Modification - RT Reflections Screen Depth Over Hits
+		[branch]
+		if (hit.bHit)
+		{
+#if %_RT_SAMPLE5
+			if (hit.t < distanceLimit)
+			{
+				const float3 hitPosition = vOrigin + vDir * hit.t;
+				const float4 hitClip = mul(SVO_ViewProj, float4(hitPosition, 1));
+				const float2 hitUV = hitClip.xy / max(hitClip.w, 1e-4f) * float2(0.5f, -0.5f) + 0.5f;
+				if (hitClip.w > 0.0f && hitClip.z >= 0.0f && hitClip.z <= hitClip.w
+					&& all(hitUV > 0.0f) && all(hitUV < 1.0f))
+				{
+					const float depth = SampleLinearDepth(sceneDepth, hitUV);
+					const float sceneDistance = depth * PS_NearFarClipDist.y;
+					const float thickness = clamp(0.35f / max(SvoParamsDiffuse.z, 0.01f), 0.03f, 1.0f);
+					const float error = abs(hitClip.w - sceneDistance);
+					if (depth > 0.0f && depth < 1.0f && error < min(0.08f, thickness))
+					{
+						// Code Modification - RT Reflections Screen Depth Over Hits: This hit is the raster surface; whatever the coverage
+						// or motion test below decides, the march must not take it from the screen again.
+						hitSeenOnScreen = true;
+						// End of Code Modification - RT Reflections Screen Depth Over Hits
+						const float3 hitNormal = DecodeGBufferNormal(tex2DlodPC(sceneGBuffer0, hitUV));
+						const float facing = smoothstep(0.08f, 0.32f, -dot(vDir, hitNormal));
+						const float4 material = tex2DlodPC(sceneGBuffer2, hitUV);
+						const float feedback = smoothstep(0.75f, 0.94f, material.x) * smoothstep(0.05f, 0.35f, material.y);
+						const float edge = saturate(18.0f * (1.0f - 2.0f * max(abs(hitUV.x - 0.5f), abs(hitUV.y - 0.5f))));
+						const float coverage = facing * (1.0f - feedback) * edge;
+						if (coverage > 0.0f)
+						{
+							const float3 surface = PS_WorldViewPos.xyz
+								+ (hitPosition - PS_WorldViewPos.xyz) * (sceneDistance / hitClip.w);
+							const float4 previousClip = mul(SVO_ViewProjPrev, float4(surface, 1));
+							const float2 previousUV = previousClip.xy / max(previousClip.w, 1e-4f) * float2(0.5f, -0.5f) + 0.5f;
+							if (previousClip.w > 0.0f && previousClip.z >= 0.0f && previousClip.z <= previousClip.w
+								&& all(previousUV > 0.0f) && all(previousUV < 1.0f))
+							{
+								// Code Modification - BVH Screen Depth Trace Motion: Use triangle lighting when object motion makes camera-only history unreliable.
+#if %_RT_SAMPLE6
+								float screenCoverage = coverage;
+								const float2 velocity = tex2DlodPC(sceneVelocity, hitUV).xy;
+								if (velocity.x != 0.0f)
+								{
+									uint width, height;
+									sceneVelocity.GetDimensions(width, height);
+									const float2 objectPreviousUV = hitUV + DecodeMotionVector(velocity);
+									const float motionPixels = length((objectPreviousUV - previousUV) * float2(width, height));
+									screenCoverage *= 1.0f - smoothstep(0.75f, 2.5f, motionPixels);
+								}
+								if (screenCoverage > 0.0f)
+								{
+									const float3 radiance = clamp(tex2DlodPC(sceneTargetPrev, previousUV).rgb, 0.0f, 8.0f);
+									screen = float4(radiance * screenCoverage, screenCoverage);
+								}
+#else
+								const float3 radiance = clamp(tex2DlodPC(sceneTargetPrev, previousUV).rgb, 0.0f, 8.0f);
+								screen = float4(radiance * coverage, coverage);
+#endif
+								// End of Code Modification - BVH Screen Depth Trace Motion
+							}
+						}
+					}
+				}
+			}
+#endif
+			// Code Modification - RT Reflections Screen Depth Over Hits: The screen trace ran only on misses, so it showed in the
+			// sky and clouds but never in front of a triangle hit. Surfaces the triangle scene lacks or simplifies (characters,
+			// cut skinned parts, anything not in the BVH) stayed missing in the reflection. When the hit itself is not on screen,
+			// march the screen up to the hit; a screen surface found first covers the triangle hit. The limit allows only the
+			// refinement tolerance past the hit, so a wall behind a thin object never shows through it.
+			[branch]
+			if (screen.a <= 0.0f && !hitSeenOnScreen && ((uint)SVO_BvhHitEnvironment.w & 128u) != 0u)
+			{
+				const float hitThickness = clamp(0.35f / max(SvoParamsDiffuse.z, 0.01f), 0.03f, 1.0f);
+				Ray hitScreenRay;
+				hitScreenRay.startpoint = vOrigin;
+				hitScreenRay.direction = vDir;
+				float4 hitScreenPoints[BEST_POINTS_NUM];
+				float hitScreenDistance;
+				ConeTraceBrick_SSR(vOrigin, hitScreenRay, 0.0f, hitScreenDistance, min(distanceLimit, hit.t + min(0.08f, hitThickness)),
+					0.0f, 0.0f, 0.0f, screen, VOX_MAX_ALPHA, 0.0f, 0.0f, 1.0f, 0, 0.0f,
+					false, false, true, false, hitScreenPoints);
+			}
+			// End of Code Modification - RT Reflections Screen Depth Over Hits
+		}
+		else
+		{
+			Ray screenRay;
+			screenRay.startpoint = vOrigin;
+			screenRay.direction = vDir;
+			float4 hitPoints[BEST_POINTS_NUM];
+			float distance;
+			ConeTraceBrick_SSR(vOrigin, screenRay, 0.0f, distance, distanceLimit,
+				0.0f, 0.0f, 0.0f, screen, VOX_MAX_ALPHA, 0.0f, 0.0f, 1.0f, 0, 0.0f,
+				false, false, true, false, hitPoints);
+		}
+		// End of Code Modification - BVH Screen Hit Projection
+		usedScreenTrace = screen.a > 0.0f;
+		[branch]
+		if (screen.a >= 1.0f)
+			return float4(screen.rgb, fWeight);
+	}
+#endif
+	// End of Code Modification - BVH Screen Depth Trace Overlay
+
+	if (!hit.bHit)
+	{
+		// Code Modification - RT Reflections Distant Terrain: Terrain past the triangle range before the sky.
+		{
+			float distantT;
+			float3 distantRadiance, distantAlbedo;
+			// Where the voxel specular owns the misses (SVO_BvhParams3.w = 1), it already holds the terrain, so it stays.
+			const float distantWeight = fWeight * (1.0f - saturate(SVO_BvhParams3.w));
+			[branch]
+			if (distantWeight > 0.0f && SvoBvhTraceDistantTerrain(vOrigin, vDir, distantT, distantRadiance, distantAlbedo))
+			{
+				if (nDebug == 1) return float4(1, 1, 1, 1);
+				if (nDebug == 3) return float4(saturate(distantT / SVO_BvhParams0.x).xxx, 1.0f);
+				if (nDebug == 6) return float4(distantAlbedo, 1.0f);
+				if (nDebug == 0)
+				{
+#if %_RT_FOG && %_PS
+					distantRadiance = SvoApplyReflectionFog(distantRadiance, vOrigin, vDir, distantT);
+#endif
+					distantRadiance = (asuint(distantRadiance.x + distantRadiance.y + distantRadiance.z) & 0x7F800000u) == 0x7F800000u
+						? 0.0f : clamp(distantRadiance, 0.0f, 8.0f);
+#if %_PS && %_RT_BLEND_WITH_TERRAIN_COLOR
+					distantRadiance = screen.rgb + distantRadiance * (1.0f - screen.a);
+#endif
+					return float4(distantRadiance, distantWeight);
+				}
+			}
+		}
+		// End of Code Modification - RT Reflections Distant Terrain
+		// The debug views paint misses dark blue.
+		if (nDebug > 0)
+			return float4(0.02f, 0.03f, 0.08f, 1.0f);
+
+		// No triangle within reach. SVO_BvhParams3.w says how much of the voxel reflection survives here: at 1 the pixel
+		// is handed back to the voxel specular (weight 0). At 0 it shows the sky along the mirror direction instead:
+		// voxels are fatter and softer than the meshes they stand for, so their reflection would otherwise show as a
+		// blurred shape around every sharp triangle reflection.
+		const float fVoxelFallback = saturate(SVO_BvhParams3.w);
+		// Code Modification - SVOGI Reflection Fog: The sky seen in the mirror is fogged as the sky is on screen.
+		float3 vSkyRadiance = min(GetSkyColor(vDir, 1.0f), 8.0f);
+#if %_RT_FOG && %_PS
+		vSkyRadiance = min(SvoApplyReflectionFog(vSkyRadiance, vOrigin, vDir, -1.0f), 8.0f);
+#endif
+		// Code Modification - BVH Screen Depth Trace: Blend the valid screen hit into the fallback.
+#if %_PS && %_RT_BLEND_WITH_TERRAIN_COLOR
+		const float skyWeight = (1.0f - screen.a) * (1.0f - fVoxelFallback);
+		const float coverage = screen.a + skyWeight;
+		return float4((screen.rgb + vSkyRadiance * skyWeight) / max(coverage, 1e-4f), fWeight * coverage);
+#else
+		return float4(vSkyRadiance, fWeight * (1.0f - fVoxelFallback));
+#endif
+		// End of Code Modification - BVH Screen Depth Trace
+		// End of Code Modification - SVOGI Reflection Fog
+	}
+
+	float3 vAlbedo, vNormal;
+	float2 vUV;
+	float4 vSpecular;
+	// Code Modification - BVH Hit Materials Debug: Sample the hit inputs without launching the secondary reflection.
+	if (nDebug == 9 || nDebug == 10)
+	{
+		float3 vHitPos;
+		bool isHair;
+		float coverage;
+		SvoBvhShadeHitDiffuse(hit, vOrigin, vDir, fReceiverDist, fSunVisibility, false, vAlbedo, vNormal, vUV, vSpecular, vHitPos, isHair, coverage);
+		return float4(nDebug == 9 ? vSpecular.rgb : vSpecular.aaa, 1.0f);
+	}
+	// End of Code Modification - BVH Hit Materials Debug
+	float3 vRadiance = SvoBvhShadeHit(hit, vOrigin, vDir, fReceiverDist, fSunVisibility, nDebug == 0, vAlbedo, vNormal, vUV, vSpecular);
+
+	if (nDebug == 1) return float4(1, 1, 1, 1);
+	if (nDebug == 2) return float4(SvoBvhHashColor(svoBvhInstances[hit.instanceIndex].instanceId), 1.0f);
+	if (nDebug == 3) return float4(saturate(hit.t / SVO_BvhParams0.x).xxx, 1.0f);
+	if (nDebug == 4) return float4(vNormal * 0.5f + 0.5f, 1.0f);
+	if (nDebug == 6) return float4(vAlbedo, 1.0f);
+	if (nDebug == 7) return float4(frac(vUV), 0.0f, 1.0f);
+
+	// Code Modification - SVOGI Reflection Fog: Fog between the reflecting surface and the hit.
+#if %_RT_FOG && %_PS
+	vRadiance = SvoApplyReflectionFog(vRadiance, vOrigin, vDir, hit.t);
+#endif
+	// End of Code Modification - SVOGI Reflection Fog
+
+	// The specular target is clamped to 8 by the voxel upscale; a hit must not exceed what its neighbours can hold,
+	// and a non finite value would spread through the later filters.
+	vRadiance = (asuint(vRadiance.x + vRadiance.y + vRadiance.z) & 0x7F800000u) == 0x7F800000u ? 0.0f : clamp(vRadiance, 0.0f, 8.0f);
+	// Code Modification - BVH Screen Depth Trace Overlay: The screen result is already premultiplied by coverage.
+#if %_PS && %_RT_BLEND_WITH_TERRAIN_COLOR
+	vRadiance = screen.rgb + vRadiance * (1.0f - screen.a);
+#endif
+	// End of Code Modification - BVH Screen Depth Trace Overlay
+	return float4(vRadiance, fWeight);
+}
+
+// Code Modification - BVH Reflection Denoiser: Allow the legacy permutation to compile out metadata.
+pixout BvhReflectionTrace(vtxOutWPOS IN, bool writeMetadata, out float4 metadata)
+{
+	pixout OUT = (pixout)0;
+	metadata = float4(0, -1, 0, 0);
+
+	// How the receiver changes across one pixel. Taken here, outside any branch, where derivatives are defined.
+	const float2 vTCdx = ddx(IN.baseTC.xy);
+	const float2 vTCdy = ddy(IN.baseTC.xy);
+	const float3 vCamVecDx = ddx(IN.CamVec.xyz);
+	const float3 vCamVecDy = ddy(IN.CamVec.xyz);
+
+	// With more than one ray per pixel the rays start from points spread inside the pixel (a rotated grid), so the edge
+	// of a reflected object is averaged instead of stepping from pixel to pixel. The debug views use one centred ray.
+	static const float2 vSamplePositions[4] = { float2(-0.125f, -0.375f), float2(0.375f, -0.125f), float2(-0.375f, 0.125f), float2(0.125f, 0.375f) };
+	// Code Modification - SVOGI Triangle Reflection Roughness: Broad reflections
+	// use spatial reconstruction, so they need fewer per-pixel edge samples.
+	int nSamples = 1;
+	if (SVO_BvhParams1.x <= 0.0f)
+	{
+		const float roughness = SvoBvhReceiverRoughness(DecodeGBufferChannels(IN.baseTC.xy).Smoothness);
+		if (SvoBvhIsSparseHole(IN.HPosition.xy, roughness))
+		{
+			float3 origin, direction;
+			float coverage, distance;
+			// Negative alpha marks a skipped receiver. Zero still means a real miss.
+			if (SvoBvhSetupPixel(IN, origin, direction, coverage, distance))
+			{
+				OUT.Color.a = -coverage;
+				if (writeMetadata)
+					metadata = float4(coverage, -1, 0, SVO_BVH_META_HOLE);
+			}
+			return OUT;
+		}
+		const int nMaxSamples = clamp((int)SVO_BvhParams3.z, 1, 4);
+		// Code Modification - SVOGI Reflection Sampling Continuity: Change fractional ray budgets across pixels.
+		const float extraSamples = (nMaxSamples - 1) * (1.0f - saturate(roughness * 5.0f));
+		nSamples = 1 + (int)floor(extraSamples) + (SvoBvhSampleRank(uint2(IN.HPosition.xy)) < frac(extraSamples) ? 1 : 0);
+		// End of Code Modification - SVOGI Reflection Sampling Continuity
+	}
+	// End of Code Modification - SVOGI Triangle Reflection Roughness
+
+	float4 vSum = 0;
+	float receiverWeight = 0;
+	float hitDistanceSum = 0;
+	int hitCount = 0;
+	bool incomplete = false;
+	bool usedScreenTrace = false;
+	// Code Modification - BVH Screen Depth Trace History: A screen-only sample has no triangle identity to validate.
+	bool usedScreenOnlyTrace = false;
+	// Code Modification - BVH Temporal Metadata: Keep material identity reads outside the software traversal loop.
+	SSvoBvhHit firstHit = (SSvoBvhHit)0;
+
+	[loop]
+	for (int i = 0; i < nSamples; ++i)
+	{
+		// Code Modification - SVOGI Reflection Sampling Continuity: Keep the centre ray as edge samples are added.
+		const float2 vOffset = i > 0 ? vSamplePositions[i] : float2(0.0f, 0.0f);
+		const float2 vTC = IN.baseTC.xy + vTCdx * vOffset.x + vTCdy * vOffset.y;
+		const float3 vCamVec = IN.CamVec.xyz + vCamVecDx * vOffset.x + vCamVecDy * vOffset.y;
+
+		float3 vOrigin, vDir;
+		float fWeight, fReceiverDist;
+		[branch]
+		if (SvoBvhSetupRay(vTC, vCamVec, vOrigin, vDir, fWeight, fReceiverDist))
+		{
+			SSvoBvhHit hit = SvoBvhTraceReflection(vOrigin, vDir, SVO_BvhParams0.x, (uint2)SVO_BvhSceneCounts.xy); // Code Modification - BVH Wide Nodes Selection
+			if (writeMetadata)
+			{
+				receiverWeight += fWeight;
+				incomplete = incomplete || hit.bIncomplete;
+				if (hit.bHit)
+				{
+					if (hitCount == 0)
+						firstHit = hit;
+					hitDistanceSum += hit.t;
+					++hitCount;
+				}
+			}
+			// Code Modification - BVH Screen Depth Trace Overlay: Reject stale screen colour in the temporal pass.
+			bool sampleUsedScreenTrace;
+			float4 vSample = SvoBvhResolveHit(hit, vOrigin, vDir, fWeight, fReceiverDist, -1.0f, sampleUsedScreenTrace);
+			usedScreenTrace = usedScreenTrace || sampleUsedScreenTrace;
+			usedScreenOnlyTrace = usedScreenOnlyTrace || (sampleUsedScreenTrace && !hit.bHit);
+			// End of Code Modification - BVH Screen Depth Trace Overlay
+			// Premultiplied: a ray that found nothing adds no colour, only lowers the weight.
+			vSum += float4(vSample.rgb * vSample.a, vSample.a);
+		}
+	}
+
+	if (vSum.a > 0.0f)
+	{
+		OUT.Color = float4(vSum.rgb / vSum.a, vSum.a / float(nSamples));
+	}
+
+	if (writeMetadata && receiverWeight > 0.0f)
+	{
+		// Code Modification - BVH Screen Depth Trace History: Keep triangle-backed screen color separate from shading history.
+		const float hitTag = hitCount > 0 && !usedScreenOnlyTrace
+			? SvoBvhTemporalHitTag(firstHit) * (usedScreenTrace ? -1.0f : 1.0f)
+			: 0.0f;
+		metadata = float4(receiverWeight / nSamples, hitCount ? hitDistanceSum / hitCount : -1.0f,
+			hitTag, incomplete ? SVO_BVH_META_INCOMPLETE : SVO_BVH_META_TRACED);
+	}
+	return OUT;
+}
+
+pixout BvhReflectionTracePS(vtxOutWPOS IN)
+{
+	float4 unused;
+	return BvhReflectionTrace(IN, false, unused);
+}
+
+pixoutMRTTrace BvhReflectionTraceMetaPS(vtxOutWPOS IN)
+{
+	float4 metadata;
+	pixout radiance = BvhReflectionTrace(IN, true, metadata);
+	pixoutMRTTrace OUT;
+	OUT.Diffuse = radiance.Color;
+	OUT.Specular = metadata;
+	return OUT;
+}
+// End of Code Modification - BVH Reflection Denoiser
+
+// Hardware path only: writes the reflection ray of every traced pixel, so the ray tracing pass and the shading pass
+// below work on exactly the same rays without the hardware shader having to decode the G-buffer itself.
+pixoutMRTTrace BvhReflectionRayGen(vtxOutWPOS IN) // Code Modification - RT Reflections Receiver Key: body of the former BvhReflectionRayGenPS
+{
+	pixoutMRTTrace OUT = (pixoutMRTTrace)0;
+
+	// Code Modification - Water Reflections RT Shared: the water ray of the nearest shared plane, searched with the object rays.
+	[branch] if (SVO_WaterShared.x > 0.5f)
+	{
+		const int waterFamily = WaterReflectionSharedSelect(IN.baseTC.xy, IN.CamVec.xyz);
+		[branch] if (waterFamily >= 0)
+		{
+			float3 vWaterOrigin, vWaterDir;
+			float fWaterDist;
+			if (WaterReflectionSetupRayForPlane(IN.baseTC.xy, IN.CamVec.xyz, waterFamily == 0 ? SVO_WaterSharedPlane0 : SVO_WaterSharedPlane1, vWaterOrigin, vWaterDir, fWaterDist))
+			{
+				OUT.Diffuse = float4(vWaterOrigin, 1.0f);
+				OUT.Specular = float4(vWaterDir, SVO_BvhParams0.x);
+			}
+			return OUT;
+		}
+	}
+	// End of Code Modification - Water Reflections RT Shared
+
+	float3 vOrigin, vDir;
+	float fWeight, fReceiverDist;
+	// Code Modification - RT Reflections Raygen Single Decode: The water block above already returned for every pixel whose
+	// shared water select finds a plane, so the select inside SvoBvhSetupPixel always misses here and the setup reduces to
+	// SvoBvhSetupRay. Calling it directly skips the second select, and its decoded smoothness feeds the hole test below.
+	float fSmoothness;
+	if (SvoBvhSetupRayWithSmoothness(IN.baseTC.xy, IN.CamVec.xyz, vOrigin, vDir, fWeight, fReceiverDist, fSmoothness))
+	// End of Code Modification - RT Reflections Raygen Single Decode
+	{
+		// Code Modification - SVOGI Triangle Reflection Roughness: Do not dispatch a ray for a spatially reconstructed pixel.
+		if (SVO_BvhParams1.x <= 0.0f && SvoBvhIsSparseHole(IN.HPosition.xy,
+			SvoBvhReceiverRoughness(fSmoothness))) // Code Modification - RT Reflections Raygen Single Decode: same value as DecodeGBufferChannels(IN.baseTC.xy).Smoothness
+		{
+			// Code Modification - RT Reflections Hit Reuse Rays: Keep the hole weight (always above 0 here) as a negative w, so
+			// the hit lighting writes the hole without its own setup. Both searches trace only w above 0, so they still skip it.
+			if (SVO_BvhSceneCounts.z > 0.5f)
+				OUT.Diffuse.w = -fWeight;
+			// End of Code Modification - RT Reflections Hit Reuse Rays
+			return OUT;
+		}
+		// End of Code Modification - SVOGI Triangle Reflection Roughness
+		OUT.Diffuse = float4(vOrigin, fWeight);              // w = 0 tells the ray tracing pass to skip the pixel
+		OUT.Specular = float4(vDir, SVO_BvhParams0.x);
+	}
+
+	return OUT;
+}
+
+// Code Modification - RT Reflections Receiver Key: The ray generation outputs plus the receiver key. The key is written for
+// every pixel before the ray setup, whose early returns would otherwise leave water and hole pixels without one. The
+// copy reads at the exact uv the reconstruction and compose taps compute for this trace pixel, (texel + 0.5) * size
+// reciprocal, so it selects the same full resolution texel even where that uv lies on a texel edge (trace scale 0.5).
+// SVO_BvhMirrorSampling.y = 0 (key off, targets 2 and 3 unbound) skips the three reads.
+struct pixoutRayGenReceiverKey
+{
+	half4 Diffuse        : SV_Target0;
+	half4 Specular       : SV_Target1;
+	float ReceiverDepth  : SV_Target2;
+	float4 ReceiverGBuffer : SV_Target3;
+};
+
+pixoutRayGenReceiverKey BvhReflectionRayGenPS(vtxOutWPOS IN)
+{
+	pixoutRayGenReceiverKey OUT = (pixoutRayGenReceiverKey)0;
+	[branch]
+	if (SVO_BvhMirrorSampling.y > 0.0f)
+	{
+		const float2 keyUV = (floor(IN.HPosition.xy) + 0.5f) * SVO_BvhParams2.zw;
+		OUT.ReceiverDepth = SampleLinearDepth(sceneDepth, keyUV);
+		OUT.ReceiverGBuffer = float4(tex2DlodPC(sceneGBuffer0, keyUV).xyz, tex2DlodPC(sceneGBuffer2, keyUV).x);
+	}
+	const pixoutMRTTrace rays = BvhReflectionRayGen(IN);
+	OUT.Diffuse = rays.Diffuse;
+	OUT.Specular = rays.Specular;
+	return OUT;
+}
+// End of Code Modification - RT Reflections Receiver Key
+
+// Code Modification - BVH Split Trace: Software search of the rays BvhReflectionRayGenPS wrote, without any lighting code,
+// so the traversal runs at the occupancy of a small shader. The rays arrive through the two hardware hit slots (origin in
+// t61, direction in t62). Output in the layout of the hardware search: distance (negative = miss), barycentrics and a sun
+// visibility of -1 (traced by the lighting pass) or -2 (incomplete search); instance index and triangle slot.
+pixoutMRTTrace BvhReflectionTraceRaysPS(vtxOutWPOS IN)
+{
+	pixoutMRTTrace OUT;
+	OUT.Diffuse = float4(-1.0f, 0.0f, 0.0f, -1.0f);
+	OUT.Specular = 0.0f;
+	const int3 vPixel = int3(IN.HPosition.xy, 0);
+	const float4 vOrigin = svoBvhHardwareHitRT.Load(vPixel);
+	const float4 vDirection = svoBvhHardwareIdRT.Load(vPixel);
+	[branch]
+	if (vOrigin.w > 0.0f)
+	{
+		const SSvoBvhHit hit = SvoBvhTraceReflection(vOrigin.xyz, vDirection.xyz, vDirection.w, (uint2)SVO_BvhSceneCounts.xy); // Code Modification - BVH Wide Nodes Selection
+		if (hit.bHit)
+		{
+			OUT.Diffuse.xyz = float3(hit.t, hit.barycentrics);
+			OUT.Specular.xy = float2(hit.instanceIndex, hit.triangleSlot);
+		}
+		OUT.Diffuse.w = hit.bIncomplete ? -2.0f : -1.0f;
+	}
+	return OUT;
+}
+// End of Code Modification - BVH Split Trace
+
+// Code Modification - BVH Reflection Denoiser: DXR emits the same reconstruction inputs as the software backend.
+pixout BvhReflectionShadeHardware(vtxOutWPOS IN, bool writeMetadata, out float4 metadata)
+{
+	pixout OUT = (pixout)0;
+	metadata = float4(0, -1, 0, 0);
+
+	// Code Modification - RT Reflections Hit Reuse Rays: The ray generation ran the same setup on the same inputs and
+	// constants just before. w = 0: no ray (the setup below would return false: sky, too rough, too far, water pixel), so
+	// the defaults above are the output. w below 0: a hole of weight -w, written exactly as below. w above 0 is traced (or
+	// a water ray, which the setup below rejects as before), so only those pixels run the setup.
+	[branch]
+	if (SVO_BvhSceneCounts.z > 0.5f)
+	{
+		const float fRayWeight = svoBvhRayOriginRT.Load(int3(IN.HPosition.xy, 0)).w;
+		[branch]
+		if (fRayWeight == 0.0f)
+			return OUT;
+		[branch]
+		if (fRayWeight < 0.0f)
+		{
+			OUT.Color.a = fRayWeight;
+			if (writeMetadata)
+				metadata = float4(-fRayWeight, -1, 0, SVO_BVH_META_HOLE);
+			return OUT;
+		}
+	}
+	// End of Code Modification - RT Reflections Hit Reuse Rays
+
+	float3 vOrigin, vDir;
+	float fWeight, fReceiverDist;
+	[branch]
+	if (SvoBvhSetupPixel(IN, vOrigin, vDir, fWeight, fReceiverDist))
+	{
+		// Code Modification - SVOGI Triangle Reflection Roughness: Mark the same holes as software.
+		// Code Modification - RT Reflections Hit Reuse Rays: With the reuse on, the holes already returned above (w below 0), so skip the second G-buffer decode.
+		if (SVO_BvhSceneCounts.z <= 0.5f && SVO_BvhParams1.x <= 0.0f && SvoBvhIsSparseHole(IN.HPosition.xy,
+			SvoBvhReceiverRoughness(DecodeGBufferChannels(IN.baseTC.xy).Smoothness)))
+		{
+			OUT.Color.a = -fWeight;
+			if (writeMetadata)
+				metadata = float4(fWeight, -1, 0, SVO_BVH_META_HOLE);
+			return OUT;
+		}
+		// End of Code Modification - SVOGI Triangle Reflection Roughness
+		// The hardware pass ran over the same pixels with the same origin and direction; only the search differs.
+		int3 vPixel = int3(IN.HPosition.xy, 0);
+		float4 vHit = svoBvhHardwareHitRT.Load(vPixel);
+		uint2 vIds = uint2(svoBvhHardwareIdRT.Load(vPixel).xy + 0.5f);
+
+		SSvoBvhHit hit;
+		hit.bHit = vHit.x >= 0.0f;
+		hit.t = hit.bHit ? vHit.x : SVO_BvhParams0.x;
+		hit.barycentrics = vHit.yz;
+		hit.instanceIndex = vIds.x;
+		hit.triangleSlot = vIds.y;
+		hit.nodeVisits = 0;
+		hit.bIncomplete = false;
+
+		// Code Modification - BVH Screen Depth Trace Overlay: Reject stale screen colour in the temporal pass.
+		bool usedScreenTrace;
+		// Code Modification - BVH Split Trace: The software search leaves the sun shadow ray to this pass (w below 0), as
+		// the fused software pass traces it; the hardware search always writes a visibility in [0, 1].
+		OUT.Color = SvoBvhResolveHit(hit, vOrigin, vDir, fWeight, fReceiverDist, vHit.w < 0.0f ? -1.0f : min(vHit.w, 3.0f), usedScreenTrace); // Code Modification - RT Reflections Vegetation Translucency: keep 2 + back visibility
+		// End of Code Modification - BVH Split Trace
+		// End of Code Modification - BVH Screen Depth Trace Overlay
+		if (writeMetadata)
+			// Code Modification - BVH Screen Depth Trace History: Preserve the hit identity for guarded temporal blending.
+			metadata = float4(fWeight, hit.bHit ? hit.t : -1.0f, hit.bHit ? SvoBvhTemporalHitTag(hit) * (usedScreenTrace ? -1.0f : 1.0f) : 0.0f,
+				vHit.w < -1.5f ? SVO_BVH_META_INCOMPLETE : SVO_BVH_META_TRACED); // Code Modification - BVH Split Trace: -2 marks a search that ran out of stack or visits
+	}
+
+	return OUT;
+}
+
+pixout BvhReflectionShadeHardwarePS(vtxOutWPOS IN)
+{
+	float4 unused;
+	return BvhReflectionShadeHardware(IN, false, unused);
+}
+
+pixoutMRTTrace BvhReflectionShadeHardwareMetaPS(vtxOutWPOS IN)
+{
+	float4 metadata;
+	pixout radiance = BvhReflectionShadeHardware(IN, true, metadata);
+	pixoutMRTTrace OUT;
+	OUT.Diffuse = radiance.Color;
+	OUT.Specular = metadata;
+	return OUT;
+}
+// End of Code Modification - BVH Reflection Denoiser
+
+// Code Modification - Water Reflections: Ray Trace mode of the ocean and water volume reflections. The rays start on the flat water plane
+// (the ocean level or the plane of the selected water volume), so no water G-buffer is needed: the ray generation and the
+// shading pass rebuild the same ray from the opaque depth and the plane, and only the search between them depends on the
+// backend (the hardware ray query or BvhReflectionTraceRaysPS). The hit is lit by the same code as the opaque reflections.
+float4 SVO_WaterReflectionPlane;    // xyz = plane normal on the camera side, w = plane offset (dot(n, p) = w)
+float4 SVO_WaterReflectionSettings; // x = geometry (0 sky only, 1 without vegetation and moving objects, 2 all), y = 1 when hits were searched
+
+bool WaterReflectionSetupRay(vtxOutWPOS IN, out float3 vOrigin, out float3 vDir, out float fReceiverDist)
+{
+	// Code Modification - Water Reflections RT Shared: the body moved to WaterReflectionSetupRayForPlane, shared with the object ray generation.
+	return WaterReflectionSetupRayForPlane(IN.baseTC.xy, IN.CamVec.xyz, SVO_WaterReflectionPlane, vOrigin, vDir, fReceiverDist);
+	// End of Code Modification - Water Reflections RT Shared
+}
+
+pixoutMRTTrace WaterReflectionRayGenPS(vtxOutWPOS IN)
+{
+	pixoutMRTTrace OUT = (pixoutMRTTrace)0;
+
+	float3 vOrigin, vDir;
+	float fReceiverDist;
+	if (WaterReflectionSetupRay(IN, vOrigin, vDir, fReceiverDist))
+	{
+		OUT.Diffuse = float4(vOrigin, 1.0f);             // w = 0 tells the search to skip the pixel
+		OUT.Specular = float4(vDir, SVO_BvhParams0.x);
+	}
+
+	return OUT;
+}
+
+pixout WaterReflectionShadePS(vtxOutWPOS IN)
+{
+	pixout OUT = (pixout)0;
+
+	// Code Modification - Water Reflections RT Shared: in the shared search this pixel may hold the ray of the other water plane or an object ray.
+	[branch] if (SVO_WaterShared.x > 0.5f && WaterReflectionSharedSelect(IN.baseTC.xy, IN.CamVec.xyz) != int(SVO_WaterShared.w))
+		return OUT;
+	// End of Code Modification - Water Reflections RT Shared
+
+	float3 vOrigin, vDir;
+	float fReceiverDist;
+	[branch]
+	if (WaterReflectionSetupRay(IN, vOrigin, vDir, fReceiverDist))
+	{
+		SSvoBvhHit hit;
+		hit.bHit = false;
+		hit.t = SVO_BvhParams0.x;
+		hit.barycentrics = 0.0f;
+		hit.instanceIndex = 0;
+		hit.triangleSlot = 0;
+		hit.nodeVisits = 0;
+		hit.bIncomplete = false;
+		float fSunVisibility = -1.0f;
+
+		[branch]
+		if (SVO_WaterReflectionSettings.y > 0.5f)
+		{
+			const int3 vPixel = int3(IN.HPosition.xy, 0);
+			const float4 vHit = svoBvhHardwareHitRT.Load(vPixel);
+			const uint2 vIds = uint2(svoBvhHardwareIdRT.Load(vPixel).xy + 0.5f);
+			hit.bHit = vHit.x >= 0.0f;
+			hit.t = hit.bHit ? vHit.x : SVO_BvhParams0.x;
+			hit.barycentrics = vHit.yz;
+			hit.instanceIndex = vIds.x;
+			hit.triangleSlot = vIds.y;
+			// Geometry 1 leaves out vegetation (8) and moving objects (16) by showing what lies past them as a miss; the
+			// search itself is shared with the opaque reflections and has no instance mask of its own.
+			if (hit.bHit && SVO_WaterReflectionSettings.x < 1.5f && (svoBvhInstances[hit.instanceIndex].flags & 24u) != 0)
+			{
+				hit.bHit = false;
+				hit.t = SVO_BvhParams0.x;
+			}
+			// Below zero the software search left the sun shadow ray to this pass, as for the opaque reflections.
+			fSunVisibility = vHit.w < 0.0f ? -1.0f : min(vHit.w, 3.0f); // Code Modification - RT Reflections Vegetation Translucency: keep 2 + back visibility
+		}
+
+		bool usedScreenTrace;
+		OUT.Color = SvoBvhResolveHit(hit, vOrigin, vDir, 1.0f, fReceiverDist, fSunVisibility, usedScreenTrace);
+		OUT.Color.a = saturate(OUT.Color.a);
+	}
+
+	return OUT;
+}
+// End of Code Modification - Water Reflections
+
+// Code Modification - RT Reflections Lightweight Path: Compact lighting of a hardware hit, used with GI off, one bounce and
+// no debug view. The material is evaluated exactly as in SvoBvhShadeHitDiffuse (albedo, terrain colour, normal, specular,
+// smoothness, detail and emission maps). The light is the sun with the shadow the ray query already traced, the local
+// lights without shadow rays, the environment probes as ambient and the probe reflection of the hit surface. Leaving out
+// the voxel, field, cache, hair layer and mirror bounce code keeps the shader small enough for a much higher occupancy.
+// Code Modification - RT Reflections Lightweight Hair Layers: fCoverage returns the share of the hit a hair card covers (1 for everything else).
+float3 SvoBvhShadeHitLight(SSvoBvhHit hit, float3 vOrigin, float3 vDir, float fReceiverDist, float fSunVisibility, out float fCoverage)
+// End of Code Modification - RT Reflections Lightweight Hair Layers
+{
+	float fBackSunVisibility;
+	SvoBvhDecodeSunVisibility(fSunVisibility, fSunVisibility, fBackSunVisibility); // Code Modification - RT Reflections Vegetation Translucency
+	SSvoBvhInstance instance = svoBvhInstances[hit.instanceIndex];
+	const float3 vHitPos = vOrigin + vDir * hit.t;
+	// Code Modification - BVH Hit Geometry Load: One fetch of the triangle and attributes feeds every value below.
+	const SSvoBvhHitGeometry geometry = SvoBvhLoadHitGeometry(hit, instance);
+	float3 vGeomN = SvoBvhGetHitGeometricNormalFromGeometry(geometry);
+	vGeomN = dot(vGeomN, vDir) > 0.0f ? -vGeomN : vGeomN;
+	const float3 vMeshN = SvoBvhGetHitShadingNormalFromGeometry(hit, instance, geometry, vGeomN);
+	float3 vN = vMeshN;
+
+	uint nSubset;
+	float2 vUV = SvoBvhGetHitUVFromGeometry(geometry, hit.barycentrics, nSubset);
+	// End of Code Modification - BVH Hit Geometry Load
+	SSvoBvhMaterial material = svoBvhMaterials[instance.materialOffset + nSubset];
+	vUV = vUV * material.diffuseUvScaleOffset.xy + material.diffuseUvScaleOffset.zw;
+
+	bool needsTextureLod = material.emissiveAndSlice.a >= 0.0f;
+#if %_RT_DECAL_TEXGEN_2D && %_PS
+	const SSvoBvhHitMaterialMaps maps = svoBvhHitMaterialMaps[instance.materialOffset + nSubset];
+	const int4 slices = maps.slices;
+	needsTextureLod = needsTextureLod || any(slices >= 0) || maps.detailSlice >= 0;
+	// Code Modification - RT Reflections Blend Layer: The blend mask (slice w, -1 when off) samples with the same footprint.
+	needsTextureLod = needsTextureLod || maps.blendSlices.w >= 0;
+	// End of Code Modification - RT Reflections Blend Layer
+#endif
+	float mapLod = 0.0f;
+	[branch]
+	if (needsTextureLod)
+	{
+		const float2 uvScale = abs(material.diffuseUvScaleOffset.xy);
+		mapLod = SvoBvhGetHitTextureLodFromGeometry(geometry, vDir, fReceiverDist + hit.t, SVO_BvhParams3.x, SVO_BvhParams3.y * max(max(uvScale.x, uvScale.y), 1e-4f)); // Code Modification - BVH Hit Geometry Load
+	}
+
+	const bool isHairMaterial = material.specularAndSmoothness.a < 0.0f;
+	const uint hairParams = isHairMaterial ? (uint)(-material.specularAndSmoothness.a) - 1u : 0u;
+	float3 vAlbedo = material.diffuseAndAlphaRef.rgb;
+	float diffuseAlpha = 1.0f;
+	fCoverage = 1.0f; // Code Modification - RT Reflections Lightweight Hair Layers
+	float3 vTerrainBase = sqrt(0.5f);
+	const bool bTerrainDetail = material.diffuseAndAlphaRef.a < -0.5f;
+	const bool bTerrainDetailParameters = material.diffuseAndAlphaRef.a < -1.5f;
+	const bool bTerrain = material.emissiveAndSlice.a < -1.5f || bTerrainDetail;
+	[branch]
+	if (bTerrain && SVO_BvhTerrainParams.w > 0.0f)
+	{
+		const float2 vBaseTC = vHitPos.yx * SVO_BvhTerrainParams.z + SVO_BvhTerrainParams.xy;
+		vTerrainBase = sqrt(max(svoBvhTerrainColor.SampleLevel(ssSvoLinearClamp, vBaseTC, 0).rgb * SVO_BvhTerrainParams.w, 0.0f));
+	}
+	[branch]
+	if (material.emissiveAndSlice.a < -1.5f)
+		vAlbedo = vTerrainBase * vTerrainBase;
+	else if (bTerrainDetail && material.emissiveAndSlice.a < 0.0f)
+		vAlbedo *= vTerrainBase * vTerrainBase;
+	[branch]
+	if (material.emissiveAndSlice.a >= 0.0f)
+	{
+		const float4 diffuseSample = SvoBvhSampleMaterialAtlas(vUV, material.emissiveAndSlice.a, mapLod);
+		diffuseAlpha = diffuseSample.a;
+		// Code Modification - RT Reflections Lightweight Hair Layers: Same coverage as SvoBvhShadeHitDiffuse. The trace admits hair texels down to about
+		// 5% alpha, so taking them as opaque turned the whole alpha card into thick, dark, solid hair.
+		if (isHairMaterial)
+			fCoverage = saturate(diffuseAlpha * (float)((hairParams >> 8) & 4095u) / 256.0f);
+		// End of Code Modification - RT Reflections Lightweight Hair Layers
+		const float3 vTexel = diffuseSample.rgb;
+		vAlbedo *= max(vTexel, 0.0f);
+		[branch]
+		if (bTerrainDetail && SVO_BvhTerrainParams.w > 0.0f)
+		{
+			const float3 detailParameters = bTerrainDetailParameters ? material.emissiveAndSlice.rgb : float3(1.0f, 1.0f, 4.0f);
+			const float3 vTexelBlurred = SvoBvhSampleMaterialAtlas(vUV, material.emissiveAndSlice.a, mapLod + detailParameters.z).rgb;
+			const float3 strength = lerp(detailParameters.x * detailParameters.y, detailParameters.x, vTerrainBase);
+			const float3 vGamma = saturate(vTerrainBase + (vTexel - vTexelBlurred) * strength);
+			vAlbedo = vGamma * vGamma * material.diffuseAndAlphaRef.rgb;
+		}
+	}
+#if %_RT_DECAL_TEXGEN_2D && %_PS
+	// Code Modification - RT Reflections Blend Layer: Same Illum BLENDLAYER factor and layer-2 albedo as SvoBvhShadeHitDiffuse.
+	float blendFac = 0.0f;
+	const bool hasBlend = maps.blendSlices.w >= 0 && !bTerrain && !isHairMaterial;
+	[branch]
+	if (hasBlend)
+	{
+		const float maskLod = mapLod + log2(max(abs(maps.blendTiling.y), 1e-4f));
+		const float blendMask = SvoBvhSampleMaterialAtlas(vUV * maps.blendTiling.y, float(maps.blendSlices.w), maskLod).r;
+		const float hitVertexAlpha = SvoBvhGetHitVertexAlpha(geometry, hit.barycentrics);
+		blendFac = saturate(pow(max(hitVertexAlpha * blendMask * (1.0f + maps.blendParams.x), 0.0f), maps.blendParams.y));
+		if (maps.blendSlices.x >= 0)
+		{
+			const float layer2Lod = mapLod + log2(max(abs(maps.blendTiling.x), 1e-4f));
+			const float3 diffuse2 = max(SvoBvhSampleMaterialAtlas(vUV * maps.blendTiling.x, float(maps.blendSlices.x), layer2Lod).rgb, 0.0f);
+			vAlbedo = lerp(vAlbedo, material.diffuseAndAlphaRef.rgb * diffuse2, blendFac);
+		}
+	}
+	// End of Code Modification - RT Reflections Blend Layer
+	// Code Modification - RT Reflections Vertex Colors: Illum multiplies the blended albedo by the vertex colour (CommonZPass.cfi);
+	// the flag (blendTiling.z) is set only for Illum materials with %VERTCOLORS.
+	[branch]
+	if (maps.blendTiling.z > 0.0f && !bTerrain)
+		vAlbedo *= SvoBvhGetHitVertexGrey(geometry, hit.barycentrics);
+	// End of Code Modification - RT Reflections Vertex Colors
+#endif
+
+	float4 specularAndSmoothness = material.specularAndSmoothness;
+	float3 emittance = bTerrainDetailParameters ? float3(0, 0, 0) : material.emissiveAndSlice.rgb * (1000.0f / 10000.0f);
+	if (isHairMaterial)
+		specularAndSmoothness.a = (float)(hairParams & 255u) / 255.0f;
+	float3 hairTangent = 0;
+	float3 tangent = 0, bitangent = 0;
+	if (isHairMaterial)
+	{
+		SvoBvhGetHitTangentBasis(hit, instance, geometry, vN, tangent, bitangent) /* Code Modification - BVH Hit Geometry Load */;
+		hairTangent = bitangent;
+	}
+	// Code Modification - RT Reflections Hair Without Maps: Outside the map permutation, as in SvoBvhShadeHitDiffuse.
+	if (isHairMaterial)
+		specularAndSmoothness.rgb *= saturate(diffuseAlpha * 4.0f);
+	// End of Code Modification - RT Reflections Hair Without Maps
+#if %_RT_DECAL_TEXGEN_2D && %_PS
+	if (slices.y >= 0)
+		specularAndSmoothness.rgb *= SvoBvhSampleMaterialAtlas(vUV, float(slices.y), mapLod).rgb;
+	if (slices.z >= 0)
+		specularAndSmoothness.a *= SvoBvhSampleMaterialAtlas(vUV, float(slices.z), mapLod).r;
+	float2 tangentXY = 0.0f;
+	if (slices.x >= 0)
+		tangentXY = SvoBvhSampleMaterialAtlas(vUV, float(slices.x), mapLod).yx * 2.0f - 1.0f;
+	float3 tangentNormal = float3(tangentXY, sqrt(saturate(1.0f - dot(tangentXY, tangentXY))));
+	// Code Modification - RT Reflections Blend Layer: Layer 2 reflectance, gloss and normal, lerped before the detail layer as in
+	// Illum. The layer-2 gloss (Decal Overlay slot, Bump2's alpha) is not scaled by the material gloss, like the raster pass;
+	// without that slot the base gloss is kept.
+	[branch]
+	if (hasBlend)
+	{
+		specularAndSmoothness.rgb = lerp(specularAndSmoothness.rgb, maps.blendParams.zzz, blendFac);
+		const float2 layer2UV = vUV * maps.blendTiling.x;
+		const float layer2Lod = mapLod + log2(max(abs(maps.blendTiling.x), 1e-4f));
+		if (maps.blendSlices.z >= 0)
+			specularAndSmoothness.a = lerp(specularAndSmoothness.a, SvoBvhSampleMaterialAtlas(layer2UV, float(maps.blendSlices.z), layer2Lod).r, blendFac);
+		if (maps.blendSlices.y >= 0)
+		{
+			const float2 normal2XY = SvoBvhSampleMaterialAtlas(layer2UV, float(maps.blendSlices.y), layer2Lod).yx * 2.0f - 1.0f;
+			tangentNormal = lerp(tangentNormal, float3(normal2XY, sqrt(saturate(1.0f - dot(normal2XY, normal2XY)))), blendFac);
+		}
+	}
+	// End of Code Modification - RT Reflections Blend Layer
+	[branch]
+	if (maps.detailSlice >= 0)
+	{
+		const float tiledLod = mapLod + log2(max(max(abs(maps.detailTiling.x), abs(maps.detailTiling.y)), 1e-4f));
+		float4 detail = SvoBvhSampleMaterialAtlas(vUV * maps.detailTiling, float(maps.detailSlice), tiledLod).garb * 2.0f - 1.0f;
+		detail *= maps.detailAndEmission.xxyz;
+		if (maps.modulateDetailByAlpha != 0)
+			detail *= diffuseAlpha;
+		tangentNormal.xy += detail.xy;
+		specularAndSmoothness.a = saturate(specularAndSmoothness.a * (1.0f + detail.w));
+		vAlbedo *= 1.0f + detail.z;
+	}
+	// Code Modification - RT Reflections Blend Layer: A material whose only normal map is Bump2 must still apply the blended normal.
+	if (slices.x >= 0 || maps.detailSlice >= 0 || (hasBlend && maps.blendSlices.y >= 0))
+	{
+		if (isHairMaterial ? any(bitangent != 0.0f) : SvoBvhGetHitTangentBasis(hit, instance, geometry, vN, tangent, bitangent) /* Code Modification - BVH Hit Geometry Load */)
+			vN = SvoBvhHitMappedNormal(tangent, bitangent, vN, vGeomN, tangentNormal);
+	}
+	if (slices.w >= 0)
+	{
+		const float4 emissionSample = SvoBvhSampleMaterialAtlas(vUV, float(slices.w), mapLod);
+		const float gamma = maps.detailAndEmission.w;
+		const float range = gamma == 1.0f ? 1.0f : pow(max(GetLuminance(emissionSample.rgb), 1e-6f), gamma - 1.0f);
+		emittance *= max(emissionSample.rgb * emissionSample.a * range, 0.0f);
+	}
+	else if (slices.w == -2)
+		emittance = 0.0f;
+#endif
+	const float3 lightingAlbedo = isHairMaterial ? vAlbedo : vAlbedo * saturate(1.0f - GetLuminance(specularAndSmoothness.rgb));
+
+	float3 vLight = 0.0f;
+	[loop]
+	for (int nLightId = 0; nLightId < 32; ++nLightId)
+	{
+		float4 vPosR = 0, vDirF = 0, vCol = 0;
+		if (!GetLightTI(nLightId, vPosR, vDirF, vCol))
+			break;
+		const float3 vToLight = vPosR.xyz - vHitPos;
+		const float fDist = length(vToLight);
+		if (fDist > vPosR.w || dot(vCol.xyz, vCol.xyz) < 1e-4f)
+			continue;
+		const float3 vL = vToLight / max(fDist, 0.001f);
+		// Code Modification - RT Reflections Vegetation Translucency: Sun light through leaves and grass lit from behind, as in the
+		// full shading. The ray query starts the shadow ray of such a hit on the sun side of the card (g_padding.y).
+#if %_RT_DECAL_TEXGEN_2D && %_PS
+		[branch]
+		if (nLightId == 0 && vPosR.w > 2000.0f && any(maps.transmittance.rgb > 0.0f))
+			vLight += lightingAlbedo * SvoBvhHitTransmittedLight(vN, vL, maps.transmittance.rgb) * vCol.xyz
+				* (saturate(fBackSunVisibility) * saturate(1.0f - fDist / vPosR.w))
+				* SvoVolumetricCloudShadow(vHitPos); // Code Modification - RT Reflection Cloud Shadows Lightweight
+#endif
+		// End of Code Modification - RT Reflections Vegetation Translucency
+		const float fNdotL = SvoBvhHitLightCosine(vMeshN, vN, vL);
+		if (fNdotL <= 0.0f)
+			continue;
+		const bool isSun = nLightId == 0 && vPosR.w > 2000.0f;
+		float fAttenuation = saturate(1.0f - fDist / vPosR.w);
+		if (isSun)
+		{
+			// The ray query traced the sun shadow of this hit; local lights stay unshadowed in this path.
+			fAttenuation *= saturate(fSunVisibility);
+			// Code Modification - RT Reflection Cloud Shadows Lightweight: The lightweight hit lighting (the default chain) used only
+			// the traced sun visibility, so reflected surfaces stayed sunlit under volumetric clouds; the full shading already
+			// scaled it by the cloud shadow at the hit. Without a bound cloud volume the function returns 1 without sampling.
+			fAttenuation *= SvoVolumetricCloudShadow(vHitPos);
+			// End of Code Modification - RT Reflection Cloud Shadows Lightweight
+		}
+		else
+		{
+			if (vDirF.w)
+				fAttenuation *= saturate((vDirF.w / 180.f * 3.14f / 2.f - acos(dot(vDirF.xyz, -vL))) * 8.f);
+			if (vPosR.w < 5000)
+				fAttenuation *= SvoParamsMisc2.x;
+		}
+		const float3 irradiance = fNdotL * fAttenuation * vCol.xyz;
+		// Code Modification - RT Reflections Specular Without Maps: The highlight was compiled only with the material maps, while
+		// lightingAlbedo already removes the specular energy in both, so without maps every surface lost its sheen and came out
+		// darker. Without maps it uses the constant specular colour and the per-material gloss average.
+		vLight += irradiance * (lightingAlbedo + SvoBvhDirectSpecular(vN, -vDir, vL, specularAndSmoothness, hairTangent) * SVO_BvhParams4.y);
+		// End of Code Modification - RT Reflections Specular Without Maps
+	}
+	float3 vRadiance = (emittance + vLight) * SvoParamsSpecular.w;
+	// Ambient of the GI-off mode: the environment probes at the hit (same flag as the full path).
+	[branch]
+	if (((uint)SVO_BvhHitEnvironment.w & 8u) != 0u && any(lightingAlbedo != 0.0f))
+		vRadiance += lightingAlbedo * SvoBvhSampleHitDiffuseProbes(vHitPos, vN).rgb * SvoParamsSpecular.w;
+	// The reflection the hit surface itself shows, from the probes (metals and polished surfaces are not black).
+	[branch]
+	if (SVO_BvhHitEnvironment.x > 0.0f && !isHairMaterial)
+	{
+		const float fNdotV = saturate(dot(vN, -vDir));
+		vRadiance += SvoBvhResolveHitEnvironment(vHitPos, reflect(vDir, vN), specularAndSmoothness, fNdotV, 0.0f);
+	}
+	return vRadiance;
+}
+
+float4 SvoBvhResolveHitLight(SSvoBvhHit hit, float3 vOrigin, float3 vDir, float fWeight, float fReceiverDist, float fSunVisibility)
+{
+	if (!hit.bHit)
+	{
+		float distantT;
+		float3 distantRadiance, distantAlbedo;
+		const float distantWeight = fWeight * (1.0f - saturate(SVO_BvhParams3.w));
+		[branch]
+		if (distantWeight > 0.0f && SvoBvhTraceDistantTerrain(vOrigin, vDir, distantT, distantRadiance, distantAlbedo))
+		{
+#if %_RT_FOG && %_PS
+			distantRadiance = SvoApplyReflectionFog(distantRadiance, vOrigin, vDir, distantT);
+#endif
+			distantRadiance = (asuint(distantRadiance.x + distantRadiance.y + distantRadiance.z) & 0x7F800000u) == 0x7F800000u
+				? 0.0f : clamp(distantRadiance, 0.0f, 8.0f);
+			return float4(distantRadiance, distantWeight);
+		}
+		float3 vSkyRadiance = min(GetSkyColor(vDir, 1.0f), 8.0f);
+#if %_RT_FOG && %_PS
+		vSkyRadiance = min(SvoApplyReflectionFog(vSkyRadiance, vOrigin, vDir, -1.0f), 8.0f);
+#endif
+		return float4(vSkyRadiance, fWeight * (1.0f - saturate(SVO_BvhParams3.w)));
+	}
+	// Code Modification - RT Reflections Lightweight Hair Layers: Composite thin hair front to back along the same ray, as SvoBvhShadeHit does in the
+	// full shading (denoiser 0). Without it, modes 1-3 returned every hair hit as opaque dark hair and the filters spread it
+	// into a thick dark shape. Only rays whose first hit is partly covered hair pay for the extra traces (at most 3).
+	float fCoverage;
+	float3 vRadiance = SvoBvhShadeHitLight(hit, vOrigin, vDir, fReceiverDist, fSunVisibility, fCoverage);
+	// Code Modification - RT Reflections Hair Without Maps: The layers run with or without the material maps.
+	// End of Code Modification - RT Reflections Hair Without Maps
+	[branch]
+	if (fCoverage < 0.995f)
+	{
+		float3 vLayered = fCoverage * vRadiance;
+		float fRemaining = 1.0f - fCoverage;
+		float3 vLayerOrigin = vOrigin;
+		float fTravelled = 0.0f;
+		SSvoBvhHit layerHit = hit;
+		bool bClosed = false;
+		[loop]
+		for (int layer = 1; layer < 4; ++layer)
+		{
+			const float fAdvance = layerHit.t + 0.0005f;
+			fTravelled += fAdvance;
+			vLayerOrigin += vDir * fAdvance;
+			if (fTravelled >= SVO_BvhParams0.x)
+				break;
+			layerHit = SvoBvhTraceReflection(vLayerOrigin, vDir, SVO_BvhParams0.x - fTravelled, (uint2)SVO_BvhSceneCounts.xy);
+			if (!layerHit.bHit)
+				break;
+			// The layers behind the first hit have no sun shadow ray in this path; they keep the first hit's visibility.
+			float fLayerCoverage;
+			const float3 vLayer = SvoBvhShadeHitLight(layerHit, vLayerOrigin, vDir, fReceiverDist + fTravelled, fSunVisibility, fLayerCoverage);
+			if (fLayerCoverage >= 0.995f)
+			{
+				vLayered += fRemaining * vLayer;
+				bClosed = true;
+				break;
+			}
+			vLayered += fRemaining * fLayerCoverage * vLayer;
+			fRemaining *= 1.0f - fLayerCoverage;
+			if (fRemaining < 0.005f)
+			{
+				bClosed = true;
+				break;
+			}
+		}
+		vRadiance = bClosed ? vLayered : vLayered + fRemaining * GetSkyColor(vDir, 1.0f);
+	}
+	// End of Code Modification - RT Reflections Lightweight Hair Layers
+#if %_RT_FOG && %_PS
+	vRadiance = SvoApplyReflectionFog(vRadiance, vOrigin, vDir, hit.t);
+#endif
+	vRadiance = (asuint(vRadiance.x + vRadiance.y + vRadiance.z) & 0x7F800000u) == 0x7F800000u ? 0.0f : clamp(vRadiance, 0.0f, 8.0f);
+	return float4(vRadiance, fWeight);
+}
+
+pixoutMRTTrace BvhReflectionShadeLightMetaPS(vtxOutWPOS IN)
+{
+	pixoutMRTTrace OUT;
+	OUT.Diffuse = 0.0f;
+	OUT.Specular = float4(0, -1, 0, 0);
+	// Code Modification - RT Reflections Hit Reuse Rays: Same reuse as BvhReflectionShadeHardware: w = 0 keeps the defaults
+	// above, w below 0 is a hole of weight -w with the same outputs as the hole branch below, w above 0 runs the setup.
+	[branch]
+	if (SVO_BvhSceneCounts.z > 0.5f)
+	{
+		const float fRayWeight = svoBvhRayOriginRT.Load(int3(IN.HPosition.xy, 0)).w;
+		[branch]
+		if (fRayWeight == 0.0f)
+			return OUT;
+		[branch]
+		if (fRayWeight < 0.0f)
+		{
+			OUT.Diffuse.a = fRayWeight;
+			OUT.Specular = float4(-fRayWeight, -1, 0, SVO_BVH_META_HOLE);
+			return OUT;
+		}
+	}
+	// End of Code Modification - RT Reflections Hit Reuse Rays
+	float3 vOrigin, vDir;
+	float fWeight, fReceiverDist;
+	[branch]
+	if (SvoBvhSetupPixel(IN, vOrigin, vDir, fWeight, fReceiverDist))
+	{
+		// Code Modification - RT Reflections Hit Reuse Rays: With the reuse on, the holes already returned above (w below 0), so skip the second G-buffer decode.
+		if (SVO_BvhSceneCounts.z <= 0.5f && SVO_BvhParams1.x <= 0.0f && SvoBvhIsSparseHole(IN.HPosition.xy, SvoBvhReceiverRoughness(DecodeGBufferChannels(IN.baseTC.xy).Smoothness)))
+		{
+			OUT.Diffuse.a = -fWeight;
+			OUT.Specular = float4(fWeight, -1, 0, SVO_BVH_META_HOLE);
+			return OUT;
+		}
+		const int3 vPixel = int3(IN.HPosition.xy, 0);
+		const float4 vHit = svoBvhHardwareHitRT.Load(vPixel);
+		const uint2 vIds = uint2(svoBvhHardwareIdRT.Load(vPixel).xy + 0.5f);
+		SSvoBvhHit hit;
+		hit.bHit = vHit.x >= 0.0f;
+		hit.t = hit.bHit ? vHit.x : SVO_BvhParams0.x;
+		hit.barycentrics = vHit.yz;
+		hit.instanceIndex = vIds.x;
+		hit.triangleSlot = vIds.y;
+		hit.nodeVisits = 0;
+		hit.bIncomplete = false;
+		// Code Modification - RT Reflections Screen First: The march below needs only the hit distance, so it runs before the
+		// triangle shading. Where it covers the pixel fully (alpha 1) the composition is screen.rgb + shaded * 0, and the shaded
+		// color is always finite and clamped, so skipping the material, light, probe and hair work gives the same value.
+		// The alpha is the one SvoBvhResolveHitLight returns on each branch (hit: fWeight; sky and distant terrain: the miss weight).
+		// Flag 256 off (r_RT_Reflections_ScreenFirst 0) shades every pixel as the original path did.
+		const float fShadeAlpha = hit.bHit ? fWeight : fWeight * (1.0f - saturate(SVO_BvhParams3.w));
+		float4 screen = 0.0f;
+		bool screenMarched = false;
+		// End of Code Modification - RT Reflections Screen First
+		// Code Modification - RT Reflections Screen Depth Over Hits: The lightweight shading (denoisers 1-3) had no screen trace,
+		// so e_svoTI_SSDepthTrace changed nothing there. March the screen up to the triangle hit (or the screen range on a miss);
+		// a screen surface found first covers the triangle or sky result, as in the full shading.
+		bool usedScreen = false;
+#if %_PS && %_RT_BLEND_WITH_TERRAIN_COLOR
+		[branch]
+		if (fShadeAlpha > 0.0f && ((uint)SVO_BvhHitEnvironment.w & 128u) != 0u) // Code Modification - RT Reflections Screen First: same value as the shaded alpha
+		{
+			const float screenLimit = min(14.0f, SVO_BvhParams0.x);
+			const float screenThickness = clamp(0.35f / max(SvoParamsDiffuse.z, 0.01f), 0.03f, 1.0f);
+			Ray screenRay;
+			screenRay.startpoint = vOrigin;
+			screenRay.direction = vDir;
+			float4 screenPoints[BEST_POINTS_NUM];
+			float screenDistance;
+			ConeTraceBrick_SSR(vOrigin, screenRay, 0.0f, screenDistance, hit.bHit ? min(screenLimit, hit.t + min(0.08f, screenThickness)) : screenLimit,
+				0.0f, 0.0f, 0.0f, screen, VOX_MAX_ALPHA, 0.0f, 0.0f, 1.0f, 0, 0.0f,
+				false, false, true, false, screenPoints);
+			screen.a = saturate(screen.a);
+			// Code Modification - RT Reflections Screen First: The composition moved below the shading.
+			screenMarched = true;
+			// End of Code Modification - RT Reflections Screen First
+		}
+#endif
+		// End of Code Modification - RT Reflections Screen Depth Over Hits
+		// Code Modification - RT Reflections Screen First: Shade only where the screen leaves part of the pixel uncovered
+		// (always with flag 256 off), then compose exactly as before.
+		OUT.Diffuse = float4(0.0f, 0.0f, 0.0f, fShadeAlpha);
+		[branch]
+		if (!screenMarched || screen.a < 1.0f || ((uint)SVO_BvhHitEnvironment.w & 256u) == 0u)
+			OUT.Diffuse = SvoBvhResolveHitLight(hit, vOrigin, vDir, fWeight, fReceiverDist, clamp(vHit.w, 0.0f, 3.0f)); // Code Modification - RT Reflections Vegetation Translucency: keep 2 + back visibility
+		[branch]
+		if (screenMarched)
+		{
+			OUT.Diffuse.rgb = screen.rgb + OUT.Diffuse.rgb * (1.0f - screen.a);
+			usedScreen = screen.a > 0.0f;
+		}
+		// End of Code Modification - RT Reflections Screen First
+		// Code Modification - RT Reflections Screen Depth Over Hits: A negative tag marks screen-backed pixels for the history and
+		// the denoiser, as the full shading does.
+		OUT.Specular = float4(fWeight, hit.bHit ? hit.t : -1.0f, hit.bHit ? SvoBvhTemporalHitTag(hit) * (usedScreen ? -1.0f : 1.0f) : 0.0f,
+			vHit.w < -1.5f ? SVO_BVH_META_INCOMPLETE : SVO_BVH_META_TRACED);
+		// End of Code Modification - RT Reflections Screen Depth Over Hits
+	}
+	return OUT;
+}
+// End of Code Modification - RT Reflections Lightweight Path

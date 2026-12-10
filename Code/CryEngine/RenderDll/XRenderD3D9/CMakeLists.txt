@@ -58,6 +58,11 @@ add_sources("CryRenderer_uber_5_dx12_dx12.cpp"
 
 add_sources("NoUberFile"
 	PROJECTS CryRenderD3D12
+	# Code Modification - Ray Tracing File Layout: The hardware ray tracing scene lives under RayTracing/DX12.
+	SOURCE_GROUP "RayTracing\\\\DX12"
+		"RayTracing/DX12/HardwareRayTracing.cpp"
+		"RayTracing/DX12/HardwareRayTracing.h"
+	# End of Code Modification - Ray Tracing File Layout
 	SOURCE_GROUP "DX12"
 		"DX12/CCryDX12Object.cpp"
 		"DX12/CCryDX12Object.hpp"
@@ -860,6 +865,26 @@ add_sources("NoUberFile"
 		"ResourceCompilerHelpers.cpp"
 )
 
+add_sources("NoUberFile"
+    PROJECTS CryRenderD3D11 CryRenderD3D12
+    SOURCE_GROUP "Probe GI"
+        # Code Modification - Ray Tracing File Layout: The GI host files live under GI/.
+        "GI/ProbeGIHostModule.cpp"
+        "GI/ProbeGIHost.h"
+        # Code Modification - GI File Layout: The Probe and Surfel GI hosts are their own translation units now.
+        "GI/ProbeGI.cpp"
+        "GI/SurfelGI.cpp"
+        "GI/SurfelGIHost.h"
+        "GI/GIHostShared.h"
+        "GI/ProbeGIDebug.inl"
+        # End of Code Modification - GI File Layout
+        # End of Code Modification - Ray Tracing File Layout
+        "ProbeGI/ProbeGI.h"
+        "ProbeGI/ProbeGIMath.h"
+        "ProbeGI/ProbeGILighting.h"
+        "ProbeGI/DX11/ProbeGIDX11.h"
+)
+
 end_sources()
 #END-FILE-LIST
 
@@ -923,6 +948,11 @@ if (RENDERER_DX12)
 	target_compile_definitions(${THIS_PROJECT} PRIVATE -DCRY_RENDERER_DIRECT3D=120 -DDO_RENDERSTATS -D_RENDERER -DTEMPORARY_RENDERER_EXPORTS ${extra_defines})
 	target_include_directories(${THIS_PROJECT} PRIVATE .. "${SDK_DIR}" "${SDK_DIR}/squish-ccr" "${CRYENGINE_DIR}/Code/Tools/LibTIFF" "${CRYENGINE_DIR}/Code/CryEngine/RenderDll/XRenderD3D9/DX12/Includes")
 	target_link_libraries(${THIS_PROJECT} PRIVATE lzma lzss lz4 zlib)
+	# Code Modification - RT Reflections NRD Denoiser
+	if (WINDOWS)
+		add_reflection_nrd(${THIS_PROJECT})
+	endif()
+	# End of Code Modification - RT Reflections NRD Denoiser
 
 	if (WINDOWS)
 		set_property(TARGET ${THIS_PROJECT} APPEND_STRING PROPERTY LINK_FLAGS " /NODEFAULTLIB:libcmt.lib")

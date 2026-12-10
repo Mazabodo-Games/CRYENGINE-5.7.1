@@ -35,7 +35,11 @@ private:
 
 	void  ExecuteComputeDensityAndShadow(const struct VCCloudRenderContext& context);
 	void  ExecuteRenderClouds(const struct VCCloudRenderContext& context);
-	void  GenerateCloudShaderParam(struct VCCloudRenderContext& context);
+	// Code Modification - RT Reflections Sky Cube Skip Unchanged: The sky cube compares the view 0 constants it reads
+	// with the last ones it was written with; null keeps the original call. The buffer receives one
+	// SVolumetricCloudsShaderParam, which lives in the .cpp's anonymous namespace and cannot be named here.
+	void  GenerateCloudShaderParam(struct VCCloudRenderContext& context, void* pOutViewParams = nullptr);
+	// End of Code Modification - RT Reflections Sky Cube Skip Unchanged
 
 	int32 GetBufferIndex(const int32 gpuCount, bool bStereoMultiGPURendering) const;
 	int32 GetCurrentFrameIndex() const;

@@ -27,6 +27,7 @@ CDeviceGraphicsPSO::EInitResult CDeviceGraphicsPSO_DX12::Init(const CDeviceGraph
 {
 	m_isValid = false;
 	m_updateCount++;
+	m_hasPendingShaders = false; // Code Modification - Ray Tracing Warmup: Retry updates the status of the cached PSO.
 
 	if (psoDesc.m_pResourceLayout == NULL)
 		return EInitResult::Failure;
@@ -37,7 +38,7 @@ CDeviceGraphicsPSO::EInitResult CDeviceGraphicsPSO_DX12::Init(const CDeviceGraph
 
 	SDeviceObjectHelpers::THwShaderInfo hwShaders;
 	::EShaderStage validShaderStages = SDeviceObjectHelpers::GetShaderInstanceInfo(hwShaders, psoDesc.m_pShader, psoDesc.m_technique, 
-		psoDesc.m_ShaderFlags_RT, psoDesc.m_ShaderFlags_MD, psoDesc.m_ShaderFlags_MDV, nullptr, psoDesc.m_bAllowTesselation);
+		psoDesc.m_ShaderFlags_RT, psoDesc.m_ShaderFlags_MD, psoDesc.m_ShaderFlags_MDV, nullptr, psoDesc.m_bAllowTesselation, &m_hasPendingShaders); // Code Modification - Ray Tracing Warmup
 
 	if (validShaderStages == EShaderStage_None)
 		return CDeviceGraphicsPSO::EInitResult::Failure;

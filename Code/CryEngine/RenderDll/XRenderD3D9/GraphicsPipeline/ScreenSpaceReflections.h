@@ -23,10 +23,10 @@ public:
 		, m_passBlur1(&graphicsPipeline)
 		, m_passBlur2(&graphicsPipeline) {}
 
-	bool IsStageActive(EShaderRenderingFlags flags) const final
-	{
-		return CRendererCVars::CV_r_SSReflections > 0;
-	}
+	// Code Modification - RT Reflections Replace SSR: Off while ray traced reflections are active (see ScreenSpaceReflections.cpp).
+	bool IsStageActive(EShaderRenderingFlags flags) const final;
+	static bool IsRequested();
+	// End of Code Modification - RT Reflections Replace SSR
 
 	void Init() final;
 	void Update() final;

@@ -135,6 +135,9 @@ bool CRenderPrimitive::IsDirty() const
 
 CRenderPrimitive::EDirtyFlags CRenderPrimitive::Compile(const CPrimitiveRenderPass& targetPass)
 {
+#if (CRY_RENDERER_DIRECT3D >= 120)
+	m_hasPendingShaders = false; // Code Modification - Ray Tracing Warmup: Earlier resource failures must not inherit a stale PSO status.
+#endif
 	CRY_ASSERT(targetPass.GetRenderPass() && targetPass.GetRenderPass()->IsValid(),
 	                   "Target pass needs to have a valid renderpass for compilation. Call CPrimitiveRenderPass::BeginAddingPrimitives first");
 
@@ -152,6 +155,41 @@ CRenderPrimitive::EDirtyFlags CRenderPrimitive::Compile(const CPrimitiveRenderPa
 	{
 		EDirtyFlags revertMask = dirtyMask;
 		m_constantManager.EnableConstantUpdate(false);
+
+#if CRY_RENDERER_DIRECT3D == 110
+		// Code Modification - BVH Reflection Diagnostics: Distinguish rejected bindings from a rejected shader permutation.
+		const auto logBvhFailure = [&](const char* stage)
+		{
+			static const CCryNameTSCRC trace("BvhReflectionTracePass");
+			static const CCryNameTSCRC traceMeta("BvhReflectionTraceMetaPass");
+			static const bool enabled = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Pre, "bvhreflectionbackendlog") != nullptr;
+			if (enabled && (m_techniqueName == trace || m_techniqueName == traceMeta) && gcpRendD3D->GetFrameID(false) % 120 == 0)
+				CryLogAlways("DX11 BVH reflection compile failed at %s, dirty mask=0x%x, runtime mask=0x%llx",
+					stage, unsigned(dirtyMask), static_cast<unsigned long long>(m_rtMask));
+		};
+		// End of Code Modification - BVH Reflection Diagnostics
+#endif
+
+#if (CRY_RENDERER_DIRECT3D >= 120)
+		// Code Modification - BVH DXR Ray Generation Diagnostics: Report the first failed compile stage.
+		static const CCryNameTSCRC bvhRayGenTechnique("BvhReflectionRayGenPass");
+		const auto logRayGenFailure = [&](const char* stage)
+		{
+			if (m_techniqueName != bvhRayGenTechnique)
+				return;
+			static bool logged = false;
+			if (logged)
+				return;
+			logged = true;
+			CryLogAlways("DXR BVH ray generation compile failed at %s, dirty mask=0x%x", stage, unsigned(dirtyMask));
+			for (const auto& binding : m_resourceDesc.GetResources())
+			{
+				if (!binding.second.IsValid())
+					CryLogAlways("DXR BVH ray generation invalid resource: slot=%u type=%u", unsigned(binding.first.slotNumber), unsigned(binding.first.slotType));
+			}
+		};
+		// End of Code Modification - BVH DXR Ray Generation Diagnostics
+#endif
 
 		if (dirtyMask & eDirty_Geometry)
 		{
@@ -183,7 +221,14 @@ CRenderPrimitive::EDirtyFlags CRenderPrimitive::Compile(const CPrimitiveRenderPa
 		if (dirtyMask & eDirty_Resources)
 		{
 			if (!CDeviceResourceSet::UpdateWithReevaluation(m_pResources, m_resourceDesc))
+			{
+#if (CRY_RENDERER_DIRECT3D >= 120)
+				logRayGenFailure("resource set");
+#elif CRY_RENDERER_DIRECT3D == 110
+				logBvhFailure("resource set"); // Code Modification - BVH Reflection Diagnostics
+#endif
 				return (EDirtyFlags)(m_dirtyMask |= revertMask);
+			}
 		}
 
 		if (dirtyMask & (eDirty_Technique | eDirty_ResourceLayout))
@@ -218,7 +263,14 @@ CRenderPrimitive::EDirtyFlags CRenderPrimitive::Compile(const CPrimitiveRenderPa
 			m_pResourceLayout = GetDeviceObjectFactory().CreateResourceLayout(resourceLayoutDesc);
 
 			if (!m_pResourceLayout)
+			{
+#if (CRY_RENDERER_DIRECT3D >= 120)
+				logRayGenFailure("resource layout");
+#elif CRY_RENDERER_DIRECT3D == 110
+				logBvhFailure("resource layout"); // Code Modification - BVH Reflection Diagnostics
+#endif
 				return (EDirtyFlags)(m_dirtyMask |= revertMask);
+			}
 		}
 
 		if (dirtyMask & (eDirty_Technique | eDirty_RenderState | eDirty_ResourceLayout | eDirty_RenderPass | eDirty_Topology))
@@ -243,7 +295,18 @@ CRenderPrimitive::EDirtyFlags CRenderPrimitive::Compile(const CPrimitiveRenderPa
 
 			m_pPipelineState = GetDeviceObjectFactory().CreateGraphicsPSO(psoDesc);
 			if (!m_pPipelineState || !m_pPipelineState->IsValid())
+			{
+#if (CRY_RENDERER_DIRECT3D >= 120)
+				// Code Modification - Ray Tracing Warmup: Pending compilation is an expected transient state.
+				m_hasPendingShaders = m_pPipelineState && m_pPipelineState->HasPendingShaders();
+				if (!m_hasPendingShaders)
+					logRayGenFailure("pipeline state");
+				// End of Code Modification - Ray Tracing Warmup
+#elif CRY_RENDERER_DIRECT3D == 110
+				logBvhFailure("pipeline state"); // Code Modification - BVH Reflection Diagnostics
+#endif
 				return (EDirtyFlags)(m_dirtyMask |= revertMask);
+			}
 
 			m_currentPsoUpdateCount = m_pPipelineState->GetUpdateCount();
 

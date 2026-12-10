@@ -1634,6 +1634,43 @@ bool CSvoEnv::GetSvoStaticTextures(I3DEngine::SSvoStaticTexInfo& svoInfo, PodArr
 	svoInfo.pTexTriA = GetRenderer()->EF_GetTextureByID(gSvoEnv->m_arrRTPoolTris.m_textureId);
 	svoInfo.pTexTexA = GetRenderer()->EF_GetTextureByID(gSvoEnv->m_arrRTPoolTexs.m_textureId);
 	svoInfo.pTexIndA = GetRenderer()->EF_GetTextureByID(gSvoEnv->m_arrRTPoolInds.m_textureId);
+	// Code Modification - SVOGI Triangle Reflections Scene: Hand the current snapshots to the renderer.
+	// Code Modification - RT Scene Ownership: The scene lock (also held by Update, FinishUpdate and Reset) keeps the pair consistent.
+	{
+		AUTO_LOCK(CSvoManager::GetRTSceneLock());
+		CSvoBvhScene& rtScene = CSvoManager::GetRTScene();
+		svoInfo.pBvhGeometry = rtScene.GetGeometry();
+		svoInfo.pBvhInstances = rtScene.GetInstances();
+	}
+	// End of Code Modification - RT Scene Ownership
+	// End of Code Modification - SVOGI Triangle Reflections Scene
+
+	// Code Modification - SVOGI Distant Terrain: Use each root atlas slot directly, since streamed sectors can occupy different slots.
+	svoInfo.terrainReflectionColor = Vec4(ZERO);
+	svoInfo.terrainReflectionHeight = Vec4(ZERO);
+	if (CTerrain* pTerrain = GetTerrain())
+	{
+		CTerrainNode* pRoot = pTerrain->GetParentNode();
+		if (pRoot && pRoot->m_nNodeTexSet.nSlot0 != 0xffff)
+		{
+			float x, y, scale;
+			pRoot->CalculateTexGen(pRoot, x, y, scale);
+			svoInfo.terrainReflectionColor = Vec4(x, y, scale, pTerrain->GetTerrainTextureMultiplier());
+
+			svoInfo.terrainReflectionHeight = pTerrain->GetReflectionHeightAtlasParams();
+		}
+	}
+	// Code Modification - RT Reflection Distant Terrain Ceiling: The root node bounds every height sample of the heightfield.
+	svoInfo.terrainReflectionMaxHeight = 0.0f;
+	svoInfo.bTerrainReflectionMaxHeightValid = false;
+	if (CTerrain* pTerrain = GetTerrain())
+		if (CTerrainNode* pRoot = pTerrain->GetParentNode())
+		{
+			svoInfo.terrainReflectionMaxHeight = pRoot->GetBBox().max.z;
+			svoInfo.bTerrainReflectionMaxHeightValid = true;
+		}
+	// End of Code Modification - RT Reflection Distant Terrain Ceiling
+	// End of Code Modification - SVOGI Distant Terrain
 
 	GetGlobalEnvProbeProperties(svoInfo.pGlobalSpecCM, svoInfo.fGlobalSpecCM_Mult);
 

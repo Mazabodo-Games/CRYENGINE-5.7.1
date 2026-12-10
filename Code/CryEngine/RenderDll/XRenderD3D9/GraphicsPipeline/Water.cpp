@@ -10,6 +10,9 @@
 #include "GraphicsPipeline/TiledLightVolumes.h"
 #include "GraphicsPipeline/TiledShading.h"
 #include "GraphicsPipeline/Fog.h"
+#include "GraphicsPipeline/ScreenSpaceReflections.h" // Code Modification - RT Reflections Replace SSR
+#include "D3D_SVO.h" // Code Modification - Water Reflections: ray traced water reflection
+#include "GraphicsPipeline/PlanarReflections/OceanPlanarReflections/OceanPlanarReflectionBlur.h" // Code Modification - Ocean Trace Reflection Blur
 
 //////////////////////////////////////////////////////////////////////////
 

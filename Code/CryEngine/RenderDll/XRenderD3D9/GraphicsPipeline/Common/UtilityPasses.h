@@ -256,7 +256,8 @@ public:
 		}
 	}
 
-	void           Execute(CTexture* pScrDestRT, int mipCount = 0);
+	// Code Modification - BVH Material Atlas: A source can supply its authored filtering at every destination mip.
+	void           Execute(CTexture* pScrDestRT, int mipCount = 0, CTexture* pAuthoredSource = nullptr);
 
 	static EPassId GetPassId() { return EPassId::MipmapGenPass; }
 
@@ -317,6 +318,8 @@ public:
 		}
 	}
 	void           Execute(CTexture* pTex, int nAmount, float fScale, float fDistribution, bool bAlphaOnly);
+
+	void ExecutePlanarReflection(CTexture* pTex, CTexture* pDepthTex, float scale, const Vec2& direction, bool preserveUndilutedBase);
 
 	static EPassId GetPassId() { return EPassId::AnisotropicVerticalBlurPass; }
 

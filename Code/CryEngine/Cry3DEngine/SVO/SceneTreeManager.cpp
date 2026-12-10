@@ -21,6 +21,31 @@
 
 extern CSvoEnv* gSvoEnv;
 
+// Code Modification - RT Scene Ownership: Created on first use and deleted on level unload (Release), so it never outlives
+// the renderer the way a function-local static would.
+static CSvoBvhScene* s_pRTScene = nullptr;
+
+CryCriticalSection& CSvoManager::GetRTSceneLock()
+{
+	static CryCriticalSection s_rtSceneLock;
+	return s_rtSceneLock;
+}
+
+CSvoBvhScene& CSvoManager::GetRTScene()
+{
+	AUTO_LOCK(GetRTSceneLock());
+	if (!s_pRTScene)
+		s_pRTScene = new CSvoBvhScene();
+	return *s_pRTScene;
+}
+
+void CSvoManager::ReleaseRTScene()
+{
+	AUTO_LOCK(GetRTSceneLock());
+	SAFE_DELETE(s_pRTScene); // the destructor resets the scene and waits for its build jobs
+}
+// End of Code Modification - RT Scene Ownership
+
 void CSvoManager::CheckAllocateGlobalCloud()
 {
 	CRY_PROFILE_FUNCTION(PROFILE_LOADING_ONLY);
@@ -169,9 +194,22 @@ void CSvoManager::OnFrameComplete()
 void CSvoManager::Release()
 {
 	SAFE_DELETE(gSvoEnv);
+	ReleaseRTScene(); // Code Modification - RT Scene Ownership: level unload drops the triangle scene, as deleting the environment did
 }
 
-void CSvoManager::Render(bool bSyncUpdate)
+// Code Modification - BVH Offscreen Cloth: Carry the main view to BVH character gathering.
+// Code Modification - BVH Deferred Finish: Called by the main thread after it submitted the frame's render jobs.
+void CSvoManager::FinishBvhUpdate()
+{
+	// Code Modification - RT Scene Ownership: The scene has its own lock and exists without a voxel environment.
+	AUTO_LOCK(GetRTSceneLock());
+	if (s_pRTScene)
+		s_pRTScene->FinishUpdate();
+	// End of Code Modification - RT Scene Ownership
+}
+// End of Code Modification - BVH Deferred Finish
+
+void CSvoManager::Render(bool bSyncUpdate, const SRenderingPassInfo* pPassInfo)
 {
 	CRY_PROFILE_FUNCTION(PROFILE_LOADING_ONLY);
 	MEMSTAT_CONTEXT(EMemStatContextType::Other, "CSvoManager::Render");
@@ -194,6 +232,11 @@ void CSvoManager::Render(bool bSyncUpdate)
 	{
 		CRY_PROFILE_SECTION(PROFILE_LOADING_ONLY, "SVO Load Tree");
 		SAFE_DELETE(gSvoEnv);
+		// Code Modification - RT Scene Ownership: With r_RT_KeepSceneOnGISwitch 0 the rebuild drops the triangle scene too, the
+		// original behavior, kept for comparison.
+		if (!GetCVars()->r_RT_KeepSceneOnGISwitch)
+			ReleaseRTScene(); // a fresh object, as before: Reset keeps the terrain tiles and gather caches
+		// End of Code Modification - RT Scene Ownership
 
 		GetCVars()->e_svoEnabled = 1;
 
@@ -241,7 +284,8 @@ void CSvoManager::Render(bool bSyncUpdate)
 			}
 			else
 			{
-				gSvoEnv->Render();
+				// Code Modification - BVH Offscreen Cloth: Schedule at most once per frame, outside the loading update loop.
+				gSvoEnv->Render(pPassInfo);
 			}
 		}
 	}

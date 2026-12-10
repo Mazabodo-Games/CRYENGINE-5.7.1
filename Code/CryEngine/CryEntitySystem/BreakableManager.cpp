@@ -979,6 +979,30 @@ IEntity* CBreakableManager::CreateObjectAsEntity(IStatObj* pStatObj, IPhysicalEn
 		pPhysEnt->SetParams(&pfd);
 	}
 
+	// Code Modification - Broken Vegetation Origin: A piece keeps the mark of the vegetation it came from, directly or through
+	// an earlier piece, so vegetation settings (reflections) also apply to it. Set before the geometry creates the render node.
+	if (pSrcPhysEnt)
+	{
+		bool bFromVegetation = false;
+		if (pSrcPhysEnt->GetiForeignData() == PHYS_FOREIGN_ID_STATIC)
+		{
+			const IRenderNode* pSource = static_cast<IRenderNode*>(pSrcPhysEnt->GetForeignData(PHYS_FOREIGN_ID_STATIC));
+			bFromVegetation = pSource && pSource->GetRenderNodeType() == eERType_Vegetation;
+		}
+		else if (CEntity* pSource = static_cast<CEntity*>(pSrcPhysEnt->GetForeignData(PHYS_FOREIGN_ID_ENTITY)))
+		{
+			bFromVegetation = (pSource->GetEntityRender()->GetRenderNodeParams().additionalRenderNodeFlags & ERF_FROM_VEGETATION) != 0;
+			if (auto* pSubstitution = static_cast<IEntitySubstitutionComponent*>(pSource->GetProxy(ENTITY_PROXY_SUBSTITUTION)))
+			{
+				const IRenderNode* pReplaced = pSubstitution->GetSubstitute();
+				bFromVegetation = bFromVegetation || (pReplaced && pReplaced->GetRenderNodeType() == eERType_Vegetation);
+			}
+		}
+		if (bFromVegetation)
+			pIEntityRender->GetRenderNodeParams().additionalRenderNodeFlags |= ERF_FROM_VEGETATION;
+	}
+	// End of Code Modification - Broken Vegetation Origin
+
 	//pCreateEvent->partidNew
 	pIEntityRender->SetSlotGeometry(createParams.nSlotIndex, pStatObj);
 	if (createParams.pCustomMtl && createParams.pCustomMtl != pStatObj->GetMaterial())

@@ -20,6 +20,8 @@ public:
 	virtual IPhysicalEntity* GetBranchPhysics(int iBranch) { return (unsigned int)iBranch < (unsigned int)m_nRopes ? m_pRopes[iBranch] : 0; }
 
 	virtual SSkinningData*   GetSkinningData(const Matrix34& RenderMat34, const SRenderingPassInfo& passInfo);
+	// Code Modification - BVH Foliage Physics: Build a local pose without allocating from a raster render view.
+	bool                     GetReflectionSkinningPose(const Matrix34& objectToWorld, std::vector<DualQuat>& pose);
 
 	uint32                   ComputeSkinningTransformationsCount();
 	void                     ComputeSkinningTransformations(uint32 nList);

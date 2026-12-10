@@ -695,7 +695,8 @@ void CGaussianBlurPass::Execute(CTexture* pScrDestRT, CTexture* pTempRT, float s
 // CMipmapGenPass
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void CMipmapGenPass::Execute(CTexture* pScrDestRT, int mipCount)
+// Code Modification - BVH Material Atlas: Optionally resample the original texture for each target mip.
+void CMipmapGenPass::Execute(CTexture* pScrDestRT, int mipCount, CTexture* pAuthoredSource)
 {
 
 #if CRY_RENDERER_VULKAN
@@ -709,16 +710,25 @@ void CMipmapGenPass::Execute(CTexture* pScrDestRT, int mipCount)
 	{
 		auto& curPass = m_downsamplePasses[i];
 
-		if (curPass.IsDirty(pScrDestRT->GetID()))
+		const int sourceId = pAuthoredSource ? pAuthoredSource->GetID() : 0;
+		if (curPass.IsDirty(pScrDestRT->GetID(), sourceId))
 		{
 			auto rtv = SResourceView::RenderTargetView(DeviceFormats::ConvertFromTexFormat(pScrDestRT->GetDstFormat()), 0, -1, i + 1);
-			auto srv = SResourceView::ShaderResourceView(DeviceFormats::ConvertFromTexFormat(pScrDestRT->GetDstFormat()), 0, -1, i, 1);
 			curPass.SetPrimitiveFlags(CRenderPrimitive::eFlags_None);
 			curPass.SetPrimitiveType(CRenderPrimitive::EPrimitiveType::ePrim_ProceduralTriangle);
 			curPass.SetRenderTarget(0, pScrDestRT, pScrDestRT->GetDevTexture()->GetOrCreateResourceViewHandle(rtv));
 			curPass.SetTechnique(CShaderMan::s_shPostEffects, techDownsample, 0);
 			curPass.SetState(GS_NODEPTHTEST);
-			curPass.SetTextureSamplerPair(0, pScrDestRT, EDefaultSamplerStates::LinearClamp, pScrDestRT->GetDevTexture()->GetOrCreateResourceViewHandle(srv));
+			if (pAuthoredSource)
+			{
+				// The rasterizer selects the source LOD from the dimensions of this target mip.
+				curPass.SetTextureSamplerPair(0, pAuthoredSource, EDefaultSamplerStates::TrilinearClamp);
+			}
+			else
+			{
+				auto srv = SResourceView::ShaderResourceView(DeviceFormats::ConvertFromTexFormat(pScrDestRT->GetDstFormat()), 0, -1, i, 1);
+				curPass.SetTextureSamplerPair(0, pScrDestRT, EDefaultSamplerStates::LinearClamp, pScrDestRT->GetDevTexture()->GetOrCreateResourceViewHandle(srv));
+			}
 		}
 		curPass.BeginConstantUpdate();
 		curPass.Execute();
@@ -734,6 +744,7 @@ void CMipmapGenPass::Execute(CTexture* pScrDestRT, int mipCount)
 	DX12cmd->SetResourceState(DX12res, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
 #endif
 }
+// End of Code Modification - BVH Material Atlas
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // CClearSurfacePass

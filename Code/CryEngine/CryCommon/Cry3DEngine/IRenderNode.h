@@ -223,6 +223,7 @@ enum ERenderNodeFlags : uint64
 	ERF_FOB_ALLOW_DECAL_BLEND           = BIT64(44), //!< Set FOB_ALLOW_DECAL_BLEND on the the CRenderObject flags
 	ERF_HIDDEN_FROM_RECURSION           = BIT64(45), //!< Don't render object in recursive passes (currently only supported by CBrush and CCharacterRenderNode)
 	ERF_HIDDEN_FROM_CAMERA              = BIT64(46), //!< Don't render object in camera passes (currently only supported by CBrush and CCharacterRenderNode)
+	ERF_FROM_VEGETATION                 = BIT64(47), //!< Code Modification - Broken Vegetation Origin: entity piece broken off a vegetation instance
 };
 
 #define ERF_SPEC_BITS_MASK    (ERF_SPEC_BIT0 | ERF_SPEC_BIT1 | ERF_SPEC_BIT2)

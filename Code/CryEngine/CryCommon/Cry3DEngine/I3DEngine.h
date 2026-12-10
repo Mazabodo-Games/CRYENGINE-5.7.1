@@ -2253,6 +2253,144 @@ struct I3DEngine : public IProcess
 		float type;
 	};
 
+	// Code Modification - SVOGI Triangle Reflections Snapshots: The 3D engine builds the reflected triangle set on the
+	// main thread; the renderer uploads it on the render thread. Each publish is a new immutable object held by
+	// reference count, so the renderer can read one while the next is being built and no lock spans an upload.
+	struct SSvoBvhBuffer
+	{
+		std::vector<uint8> data;
+		uint32             stride = 0;
+
+		uint32 Count() const { return stride ? uint32(data.size() / stride) : 0; }
+	};
+
+	// The GPU data of one mesh. Immutable once published; every geometry snapshot that contains the mesh refers to the
+	// same object, so appending a mesh to the set never copies the others.
+	struct SSvoBvhMeshData : public CMultiThreadRefCount
+	{
+		SSvoBvhBuffer nodes;        // SSvoBvhNode, 64 bytes
+		SSvoBvhBuffer triangles;    // float4, three per triangle
+		SSvoBvhBuffer attributes;   // uint2, three per triangle
+		// Code Modification - SVOGI Deformable Reflections: DXR must opt into refits at the initial BLAS build.
+		bool          bDeformable = false;
+		// Code Modification - BVH Sway Positions Only: A swaying vegetation pose moves positions only; its attributes stay
+		// those of the bind mesh. The pose then refers to the bind data instead of holding a copy, and the renderer can
+		// tell that the attributes already on the GPU for that mesh are still current. Null = the mesh owns its attributes.
+		_smart_ptr<SSvoBvhMeshData> pAttributeSource;
+
+		const SSvoBvhBuffer&   GetAttributes() const      { return pAttributeSource ? pAttributeSource->attributes : attributes; }
+		const SSvoBvhMeshData* GetAttributeSource() const { return pAttributeSource ? pAttributeSource.get() : this; }
+		// End of Code Modification - BVH Sway Positions Only
+	};
+
+	// Where one mesh sits in the GPU buffers.
+	struct SSvoBvhMeshRange
+	{
+		_smart_ptr<SSvoBvhMeshData> pData;
+		uint32                      nodeOffset = 0;
+		uint32                      triOffset = 0;
+		uint32                      numNodes = 0;
+		uint32                      numTriangles = 0;
+	};
+
+	// The set of meshes and their places. Within one layout the list only grows at the end and no offset changes, which
+	// lets the renderer upload just the new meshes; a new layout (compaction) means everything is uploaded again.
+	struct SSvoBvhGeometry : public CMultiThreadRefCount
+	{
+		std::vector<SSvoBvhMeshRange> meshes;
+		uint32                        numNodes = 0;
+		uint32                        numTriangles = 0;
+		uint32                        layoutGeneration = 0;
+		uint32                        generation = 0;
+	};
+
+	// Code Modification - BVH Hair Texture Coordinates: Traversal and shading share this per-material transform.
+	struct SSvoBvhMaterial
+	{
+		float diffuseAndAlphaRef[4];
+		float emissiveAndSlice[4];
+		float specularAndSmoothness[4];
+		float diffuseUvScaleOffset[4] = { 1.0f, 1.0f, 0.0f, 0.0f };
+	};
+	static_assert(sizeof(SSvoBvhMaterial) == 64, "Match the software and DXR BVH material layouts");
+	// End of Code Modification - BVH Hair Texture Coordinates
+
+	// Code Modification - BVH Hit Material Detail: The atlas resolves texture IDs into slices without changing the DXR geometry ABI.
+	struct SSvoBvhHitMaterialMaps
+	{
+		Vec4i maps = Vec4i(0, 0, 0, 0); // normal, specular, smoothness, emittance
+		int32 detailMap = 0;
+		uint32 modulateDetailByAlpha = 0;
+		Vec2 detailTiling = Vec2(1.0f, 1.0f);
+		Vec4 detailAndEmission = Vec4(0.0f, 0.0f, 0.0f, 1.0f); // detail normal, albedo, gloss, emittance gamma
+		// Code Modification - RT Reflections Vegetation Translucency: rgb = Transmittance Color x Transmittance Multiplier of the
+		// leaves and grass Vegetation shader (what the raster passes as its transmittance), zero for every other material.
+		Vec4 transmittance = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
+		// End of Code Modification - RT Reflections Vegetation Translucency
+		// Code Modification - RT Reflections Blend Layer: The Illum BLENDLAYER second layer, so reflected hits blend it like the
+		// raster pass. Kept apart from transmittance, whose Vec4 the renderer zeroes when translucency is off.
+		Vec4i blendMaps = Vec4i(0, 0, 0, 0);                    // diffuse2, normal2, smoothness2, mask: texture IDs in the 3D engine, slice codes after the renderer resolve (-1 = none)
+		Vec4 blendParams = Vec4(8.0f, 32.0f, 0.04f, 0.0f);      // BlendFactor, BlendFalloff, BlendLayer2Specular, unused
+		Vec4 blendTiling = Vec4(1.0f, 1.0f, 0.0f, 0.0f);        // BlendLayer2Tiling, BlendMaskTiling, unused, unused
+		// End of Code Modification - RT Reflections Blend Layer
+	};
+	// Code Modification - RT Reflections Blend Layer: 64 -> 112 bytes; the four HLSL copies and the three one-element GI dummy buffers follow this stride.
+	static_assert(sizeof(SSvoBvhHitMaterialMaps) == 112, "Match the BVH hit shader's material map stride"); // Code Modification - RT Reflections Vegetation Translucency
+	// End of Code Modification - RT Reflections Blend Layer
+	// End of Code Modification - BVH Hit Material Detail
+
+	// Changes whenever an instance moves, appears, leaves, or a material changes.
+	struct SSvoBvhInstances : public CMultiThreadRefCount
+	{
+		SSvoBvhBuffer     tlasNodes;               // SSvoBvhNode
+		SSvoBvhBuffer     instances;               // SSvoBvhInstance, in leaf order
+		SSvoBvhBuffer     materials;               // SSvoBvhMaterial; the renderer fills in the atlas slice
+		std::vector<int>  materialTextureIds;      // diffuse texture of each material record, 0 = none
+		std::vector<Vec3> materialFallbackTints;   // average colour of that texture, used when it has no atlas slice
+		uint32            generation = 0;
+		uint32            geometryGeneration = 0;  // the geometry these instances index into
+		Vec4              probeCoverage = Vec4(0, 0, 0, 0);
+		uint32            probePendingBuilds = 0;
+		// Code Modification - SVOGI Triangle Reflections Terrain: Where the level's terrain base colour sits in the
+		// terrain colour pool: x, y = offset, z = scale (applied to world y, x as the terrain shader does),
+		// w = terrain texture multiplier. w = 0 when the root terrain texture is not loaded.
+		Vec4              terrainBaseTexGen = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
+		// End of Code Modification - SVOGI Triangle Reflections Terrain
+		// Code Modification - BVH Hit Materials: Keep texture IDs outside the DXR material ABI.
+		std::vector<SSvoBvhHitMaterialMaps> hitMaterialMaps;
+	};
+	// End of Code Modification - SVOGI Triangle Reflections Snapshots
+	// Separate CPU snapshot: these lights never enter the legacy voxel lists.
+	struct SProbeGILight
+	{
+		uint64 id = 0;
+		Vec4 positionRadius = Vec4(0, 0, 0, 0);
+		Vec4 directionFov = Vec4(0, 0, 0, 0);
+		Vec4 colorShadow = Vec4(0, 0, 0, 0);
+		float attenuationBulbSize = 0.0f; // Code Modification - Probe Light Attenuation: Match regular point and projector lights.
+	};
+	// Code Modification - Probe GI Sphere Debug: Probe spheres the render thread publishes for the 3D engine to draw as real
+	// geometry in the next frame's main view, so they receive the deferred lighting, GI and reflections without casting
+	// shadows or entering the traced scene. Written by the renderer and read by the main thread under the lock.
+	struct SProbeGIDebugSpheres : public CMultiThreadRefCount
+	{
+		CryCriticalSectionNonRecursive lock;
+		std::vector<Vec4> spheres; // xyz center, w radius
+		std::vector<ColorB> colors; // rgb: emitted gradient colour; a: 0 lit material, 1 unlit gradient
+		int frameId = -1;
+	};
+	// End of Code Modification - Probe GI Sphere Debug
+	struct SProbeGILights : public CMultiThreadRefCount
+	{
+		std::vector<SProbeGILight> lights;
+		_smart_ptr<SProbeGIDebugSpheres> debugSpheres; // Code Modification - Probe GI Sphere Debug: set only while the sphere view is on.
+		bool surfaceRadiosity = false; // Code Modification - Surface Radiosity: Publish the level's diffuse choice with the render snapshot.
+		bool screenProbeGather = false; // Code Modification - Screen Probe Gather: Preserve the diffuse method per view.
+		// Code Modification - Probe GI Method Routing: Separate diffuse producers; when set, the surface and screen probe paths are off.
+		bool splitRadianceCascades = false;
+		bool surfelGI = false;
+		// End of Code Modification - Probe GI Method Routing
+	};
 	struct SSvoStaticTexInfo
 	{
 		SSvoStaticTexInfo()
@@ -2277,6 +2415,11 @@ struct I3DEngine : public IProcess
 		_smart_ptr<ITexture> pTexTriA;
 		_smart_ptr<ITexture> pTexTexA;
 		_smart_ptr<ITexture> pTexIndA;
+		// Code Modification - SVOGI Triangle Reflections Snapshots: Null unless integration mode 3 is active.
+		_smart_ptr<SSvoBvhGeometry>  pBvhGeometry;
+		_smart_ptr<SSvoBvhInstances> pBvhInstances;
+		_smart_ptr<SProbeGILights> pProbeGILights;
+		// End of Code Modification - SVOGI Triangle Reflections Snapshots
 
 		_smart_ptr<ITexture> pGlobalSpecCM;
 

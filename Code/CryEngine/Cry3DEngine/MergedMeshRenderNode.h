@@ -478,6 +478,10 @@ public:
 	void UpdateStreamingPriority(const SUpdateStreamingPriorityContext& streamingContext) override;
 
 	Vec3 GetSamplePos(size_t, size_t) const;
+	// Code Modification - BVH Auto-Merged Vegetation: Share the placement used by the merged mesh renderer.
+	bool GetSampleTransform(size_t group, size_t sample, Matrix34& transform) const;
+	// Code Modification - BVH Auto Merge Physics: Read only completed spine simulation state.
+	bool GetSampleSpinePose(size_t group, size_t sample, const Matrix34& transform, std::vector<DualQuat>& pose) const;
 	AABB GetSampleAABB(size_t, size_t) const;
 
 	bool PostRender(const SRenderingPassInfo& passInfo);

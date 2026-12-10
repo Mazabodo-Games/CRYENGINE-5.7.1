@@ -108,6 +108,10 @@ public:
 	virtual void              GetRandomPoints(Array<PosNorm> points, CRndGen& seed, EGeomForm eForm) const override;
 	virtual SMeshLodInfo      ComputeGeometricMean() const override;
 
+	// Code Modification - SVOGI Deformable Reflections: Expose the selected LOD's bind mesh and attachment mapping.
+	IRenderMesh* GetBindSkinningSource(uint32 lod, DynArray<uint16>& jointRemap, Vec3& meshOffset, bool& linearSkinning) const override;
+	// End of Code Modification - SVOGI Deformable Reflections
+
 	int                       GetGuid() const;
 
 	//---------------------------------------------------------

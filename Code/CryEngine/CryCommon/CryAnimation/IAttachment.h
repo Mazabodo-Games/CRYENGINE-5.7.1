@@ -547,6 +547,16 @@ struct IAttachmentSkin
 	virtual void TriggerMeshStreaming(uint32 nDesiredRenderLOD, const SRenderingPassInfo& passInfo) = 0;
 	virtual void DrawWireframeStatic(const Matrix34& m34, int nLOD, uint32 color) = 0;
 #endif
+
+	// Code Modification - SVOGI Deformable Reflections: Off-screen consumers need the same skin-to-skeleton mapping as rasterization.
+	// The mesh is borrowed on the main thread. The remap is copied so it survives streaming and attachment changes.
+	virtual IRenderMesh* GetBindSkinningSource(uint32 lod, DynArray<uint16>& jointRemap, Vec3& meshOffset, bool& linearSkinning) const { return nullptr; }
+	// The completed simulation mesh and its stable topology are borrowed for the current main-thread update.
+	virtual IRenderMesh* GetCompletedSimulationMesh(IRenderMesh*& pTopology, uint32& lod, int& frameId) const { return nullptr; }
+	// Code Modification - BVH Offscreen Cloth: Reuse the native simulation when the main view culls a reflected character.
+	virtual void RequestReflectionCloth(const Matrix34& worldTM, const SRenderingPassInfo& passInfo) {}
+	// End of Code Modification - BVH Offscreen Cloth
+	// End of Code Modification - SVOGI Deformable Reflections
 };
 
 //! Represents an instance of an attachment on a character, managing the updating of the contained object (for example an IStatObj).
