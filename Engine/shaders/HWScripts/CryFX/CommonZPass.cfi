@@ -46,6 +46,11 @@ vert2fragZ Common_ZPassVS(app2vertGBuffer IN_common)
 	vPos += g_VS_WorldViewPos.xyz;
 #endif
 	
+	// Code Modification - Planar Reflection Clip Plane Depth: Camera-relative world position
+	// for the per-fragment water-plane rejection in the pixel shader.
+	OUT.worldPos = vPos.xyz - g_VS_WorldViewPos.xyz;
+	// End of Code Modification - Planar Reflection Clip Plane Depth
+
 	float3 worldTangentS = mul((const float3x3)vertPassPos.InstMatrix, vertPassPos.ObjToTangentSpace[0]);
 	float3 worldTangentT = mul((const float3x3)vertPassPos.InstMatrix, vertPassPos.ObjToTangentSpace[1]);
 	float3 worldTangentN = mul((const float3x3)vertPassPos.InstMatrix, vertPassPos.ObjToTangentSpace[2]);
@@ -193,6 +198,35 @@ void ApplyDirtAndBlendLayer(vert2fragZ IN, half blendFac, inout half3 diffCol, i
 #endif
 }
 
+// Code Modification - Local Light Material Self Shadows: Share the same height samples
+// between Sun and local-light directions so every source follows identical POM/OBM quality.
+half ComputeBlendedHeightSelfShadow(float2 uv, float2 lightDelta, half blendFac,
+	float blendLayer2Tiling, int mdQuality, half selfShadowStrength)
+{
+	const float h0 = GetBlendedHeight(uv, blendFac, blendLayer2Tiling);
+	float h = h0;
+
+	if (mdQuality == MICRO_DETAIL_QUALITY_SPM || mdQuality == MICRO_DETAIL_QUALITY_POM)
+	{
+		h = max(0, GetBlendedHeight(uv + 1.000 * lightDelta, blendFac, blendLayer2Tiling));
+		h = max(h, GetBlendedHeight(uv + 0.875 * lightDelta, blendFac, blendLayer2Tiling));
+		h = max(h, GetBlendedHeight(uv + 0.750 * lightDelta, blendFac, blendLayer2Tiling));
+		h = max(h, GetBlendedHeight(uv + 0.625 * lightDelta, blendFac, blendLayer2Tiling));
+		h = max(h, GetBlendedHeight(uv + 0.500 * lightDelta, blendFac, blendLayer2Tiling));
+		h = max(h, GetBlendedHeight(uv + 0.375 * lightDelta, blendFac, blendLayer2Tiling));
+		h = max(h, GetBlendedHeight(uv + 0.250 * lightDelta, blendFac, blendLayer2Tiling));
+		h = max(h, GetBlendedHeight(uv + 0.125 * lightDelta, blendFac, blendLayer2Tiling));
+	}
+	else
+	{
+		h = max(h, GetBlendedHeight(uv + 1.000 * lightDelta, blendFac, blendLayer2Tiling));
+		h = max(h, GetBlendedHeight(uv + 0.666 * lightDelta, blendFac, blendLayer2Tiling));
+		h = max(h, GetBlendedHeight(uv + 0.333 * lightDelta, blendFac, blendLayer2Tiling));
+	}
+
+	return saturate((h - h0) * selfShadowStrength);
+}
+// End of Code Modification - Local Light Material Self Shadows
 void ApplyVegetationTerrainColor(vert2fragZ IN, inout MaterialAttribsCommon attribs)
 {
 #if %BLENDTERRAIN
@@ -226,7 +260,23 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
 #endif
 
 	pixout_gbuffer OUT = (pixout_gbuffer) 0;
-	
+
+	// Code Modification - Planar Reflection Geometry Clipping: Discard fragments on the far side
+	// of the reflecting water surface, in world space. The oblique projection only skews the near
+	// plane, so geometry crossing the water line keeps part of itself and still writes depth,
+	// normals and albedo into the reflection GBuffer. Voxel GI and ambient occlusion then trace
+	// from that GBuffer, which is why a clipped object could still shade the objects behind it.
+	// The plane is zero in every ordinary pass, so this is one uniform comparison elsewhere.
+	// Code Modification - Planar Reflection Clip Plane Depth: Reject fragments on the far side
+	// of the reflecting water surface in world space. The plane is zero for ordinary cameras,
+	// so main-view behaviour is unchanged and this costs one uniform comparison there.
+	if (dot(CP_PlanarReflectionClipPlane.xyz, CP_PlanarReflectionClipPlane.xyz) > 0.000001f)
+	{
+		clip(dot(CP_PlanarReflectionClipPlane.xyz, IN.worldPos + GetWorldViewPos()) - CP_PlanarReflectionClipPlane.w + 0.001f);
+	}
+	// End of Code Modification - Planar Reflection Clip Plane Depth
+	// End of Code Modification - Planar Reflection Geometry Clipping
+
 	////////////////////////////////////////////////////////////////////////////////////////////////
 	// Setup tangent to world basis
 
@@ -279,9 +329,15 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
   {
 #if %PARALLAX_OCCLUSION_MAPPING // still needed to compile as we refer to IN.viewTS
   #if !%TEMP_VEGETATION
-    const float lod = ComputeTextureLOD(IN.baseTC.xy, normalTexRes.xy);
+    // Code Modification - DLSS Detail Recovery: Explicit material LOD follows the DLSS mip bias.
+    const float lod = ComputeMaterialTextureLOD(IN.baseTC.xy, normalTexRes.xy);
+    // End of Code Modification - DLSS Detail Recovery
 
-    const float3 offsetBest = ParallaxOcclusionMap(IN.baseTC.xy, lod, vViewTS, 15, mdDisplacement, mdHeightBias, blendFac, blendLayer2Tiling);
+    // Code Modification - POM Step Control: Roads and regular geometry share the same
+    // material-controlled, view-dependent ray-march budget.
+    const int pomStepCount = CV_TerrainInfo.z > 0.5f ? GetPomStepCount(vViewTS.z, PomSteps) : 15;
+    const float3 offsetBest = ParallaxOcclusionMap(IN.baseTC.xy, lod, vViewTS, pomStepCount, mdDisplacement, mdHeightBias, blendFac, blendLayer2Tiling);
+    // End of Code Modification - POM Step Control
     IN.baseTC.xy = offsetBest.xy;
   #endif
 #endif
@@ -290,7 +346,9 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
   {
 #if %SILHOUETTE_PARALLAX_OCCLUSION_MAPPING // still needed to compile as we refer to IN.viewTS
 	#if !%TEMP_VEGETATION
-		const float lod = ComputeTextureLOD(IN.baseTC.xy, normalTexRes.xy);
+		// Code Modification - DLSS Detail Recovery: Explicit material LOD follows the DLSS mip bias.
+		const float lod = ComputeMaterialTextureLOD(IN.baseTC.xy, normalTexRes.xy);
+		// End of Code Modification - DLSS Detail Recovery
 
 		const float numStepsScale = 1 - pow(abs(vViewTS.z), SilPomStepSizeViewDep);
 		const float numSteps = numStepsScale * SilPomNumSteps + 1.0;
@@ -340,7 +398,7 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
 	////////////////////////////////////////////////////////////////////////////////////////////////
   // Output normals
 
-  MaterialAttribsCommon attribs;
+  MaterialAttribsCommon attribs = MaterialAttribsDefault();
 	
   half3 vNormalTS = half3(0,0,1);
 	#if !%GRASS
@@ -378,16 +436,68 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
 		vNormalTS.xy += vDetail.xy;
 	#endif
 
+	// Code Modification - POM Relief Normal: Derive the lighting normal from the displaced
+	// height field for regular Illum geometry, using the same combined slope as deferred decals.
+#if %PARALLAX_OCCLUSION_MAPPING
+	// Code Modification - POM Normal Fast Path: The strength is uniform for the draw, so zero
+	// skips texture dimensions, LOD work, and every height-gradient sample.
+	[branch]
+	if (CV_TerrainInfo.z > 0.5f && (mdDisplacement != 0) && mdQuality == MICRO_DETAIL_QUALITY_POM && PomNormalStrength > 0.0)
+	{
+		float2 pomHeightTexRes;
+		heightTex.GetDimensions(pomHeightTexRes.x, pomHeightTexRes.y);
+		const float maxPomHeightLod = log2(max(pomHeightTexRes.x, pomHeightTexRes.y));
+		// Code Modification - DLSS Detail Recovery: Explicit material LOD follows the DLSS mip bias.
+		const float pomHeightLod = clamp(ComputeMaterialTextureLOD(IN.baseTC.xy, pomHeightTexRes), 0, maxPomHeightLod);
+		// End of Code Modification - DLSS Detail Recovery
+		const float2 pomHeightTexelSize = rcp(pomHeightTexRes) * exp2(pomHeightLod);
+
+		float heightLeft = GetHeightTexLod(heightTex, float4(
+			IN.baseTC.xy - float2(pomHeightTexelSize.x, 0), 0, pomHeightLod));
+		float heightRight = GetHeightTexLod(heightTex, float4(
+			IN.baseTC.xy + float2(pomHeightTexelSize.x, 0), 0, pomHeightLod));
+		float heightDown = GetHeightTexLod(heightTex, float4(
+			IN.baseTC.xy - float2(0, pomHeightTexelSize.y), 0, pomHeightLod));
+		float heightUp = GetHeightTexLod(heightTex, float4(
+			IN.baseTC.xy + float2(0, pomHeightTexelSize.y), 0, pomHeightLod));
+
+	#if %BLENDLAYER
+		const float2 layer2TC = IN.baseTC.xy * blendLayer2Tiling;
+		const float2 layer2TexelSize = pomHeightTexelSize * blendLayer2Tiling;
+		const float height2Left = GetHeight2TexLod(Height2Tex, float4(
+			layer2TC - float2(layer2TexelSize.x, 0), 0, pomHeightLod));
+		const float height2Right = GetHeight2TexLod(Height2Tex, float4(
+			layer2TC + float2(layer2TexelSize.x, 0), 0, pomHeightLod));
+		const float height2Down = GetHeight2TexLod(Height2Tex, float4(
+			layer2TC - float2(0, layer2TexelSize.y), 0, pomHeightLod));
+		const float height2Up = GetHeight2TexLod(Height2Tex, float4(
+			layer2TC + float2(0, layer2TexelSize.y), 0, pomHeightLod));
+		heightLeft = lerp(heightLeft, height2Left, blendFac);
+		heightRight = lerp(heightRight, height2Right, blendFac);
+		heightDown = lerp(heightDown, height2Down, blendFac);
+		heightUp = lerp(heightUp, height2Up, blendFac);
+	#endif
+
+		const float2 heightGradient = float2(
+			(heightRight - heightLeft) / max(2.0 * pomHeightTexelSize.x, 1e-5),
+			(heightUp - heightDown) / max(2.0 * pomHeightTexelSize.y, 1e-5));
+		const float2 authoredNormalSlope = vNormalTS.xy / max(vNormalTS.z, 0.1h);
+		const float2 reliefSlope = -heightGradient * mdDisplacement * PomNormalStrength;
+		vNormalTS = normalize(half3(authoredNormalSlope + reliefSlope, 1.0));
+	}
+	// End of Code Modification - POM Normal Fast Path
+#endif
 #if %BILLBOARD
 		vNormalTS.xyz = GetNormalMap(normalsTex, IN.baseTC.xy).zyx;
 #endif
 
 	#if !%GRASS
 		attribs.NormalWorld = normalize(mTangentToWS[2]);
-		#if %NORMAL_MAP || %BLENDLAYER || %DETAIL_MAPPING
+		#if %NORMAL_MAP || %BLENDLAYER || %DETAIL_MAPPING || %PARALLAX_OCCLUSION_MAPPING
 			attribs.NormalWorld = normalize(mul(vNormalTS, mTangentToWS));
 		#endif
 	#endif
+	// End of Code Modification - POM Relief Normal
 	
 	#if %LEAVES || %GRASS
 		// Orient normal of vegetation planes towards viewer to reduce Fresnel gain and mimic some forward scattering 
@@ -478,8 +588,19 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
 	
 	half fSelfShadowing = 0;
 
-#if !%DECAL	
-	if (mdQuality == MICRO_DETAIL_QUALITY_SPM || mdQuality == MICRO_DETAIL_QUALITY_POM || mdQuality == MICRO_DETAIL_QUALITY_OBM)
+	// Code Modification - Decal Self Shadows: Removed original #if !%DECAL guard so that decals
+	// with POM/OBM can compute self-shadows. Safe because the Dedicated Self-Shadow RT safeguard
+	// below redirects the SS data to a separate render target for alpha-blended surfaces,
+	// preventing GBuffer corruption of bufferA.w (LightingModel encoding).
+	// Code Modification - POM Self-Shadow Fast Path: Skip every height-ray sample when the
+	// material explicitly disables self-shadow strength while preserving enabled behavior.
+	[branch]
+	if ((
+#if %DECAL
+		CV_TerrainInfo.z > 0.5f &&
+#endif
+		mdDisplacement != 0) && mdSelfShadowStrength > 0 &&
+		(mdQuality == MICRO_DETAIL_QUALITY_SPM || mdQuality == MICRO_DETAIL_QUALITY_POM || mdQuality == MICRO_DETAIL_QUALITY_OBM))
 	{
 	#if %SILHOUETTE_PARALLAX_OCCLUSION_MAPPING
 		const float2 DetailTiling = CM_SilPomDetailParams.xy;
@@ -488,37 +609,35 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
 		const float2 DetailTiling = float2(1, 1);
 	#endif
 
-		const float3 light = normalize(mul((float3x3)mTangentToWS, g_PS_SunLightDir.xyz) * pomAdjustRayForNonSquareTexres);
-		const float2 lightDelta = float2(light.x, light.y) * mdDisplacement * DetailTiling;
-
 		const float2 uv = IN.baseTC.xy * DetailTiling;
-		const float h0 = GetBlendedHeight(uv, blendFac, blendLayer2Tiling);
-		float h = h0;
+		const float3 sunLightTS = normalize(mul((float3x3)mTangentToWS, g_PS_SunLightDir.xyz) * pomAdjustRayForNonSquareTexres);
+		fSelfShadowing = ComputeBlendedHeightSelfShadow(uv, sunLightTS.xy * mdDisplacement * DetailTiling,
+			blendFac, blendLayer2Tiling, mdQuality, mdSelfShadowStrength);
 
-		if (mdQuality == MICRO_DETAIL_QUALITY_SPM || mdQuality == MICRO_DETAIL_QUALITY_POM)
+		// Code Modification - Overlay POM: Only overlay passes have a target for these local-light rays.
+#if %_RT_ALPHABLEND && !%_RT_SAMPLE0 && !%_RT_MOTION_BLUR
+		// A zero radius disables the corresponding local-light ray.
+		if (CV_SelfShadowLocalLightPos0.w > 0.0f)
 		{
-			h = max(0, GetBlendedHeight(uv + 1.000 * lightDelta, blendFac, blendLayer2Tiling));
-			h = max(h, GetBlendedHeight(uv + 0.875 * lightDelta, blendFac, blendLayer2Tiling));
-			h = max(h, GetBlendedHeight(uv + 0.750 * lightDelta, blendFac, blendLayer2Tiling));
-			h = max(h, GetBlendedHeight(uv + 0.625 * lightDelta, blendFac, blendLayer2Tiling));
-			h = max(h, GetBlendedHeight(uv + 0.500 * lightDelta, blendFac, blendLayer2Tiling));
-			h = max(h, GetBlendedHeight(uv + 0.375 * lightDelta, blendFac, blendLayer2Tiling));
-			h = max(h, GetBlendedHeight(uv + 0.250 * lightDelta, blendFac, blendLayer2Tiling));
-			h = max(h, GetBlendedHeight(uv + 0.125 * lightDelta, blendFac, blendLayer2Tiling));
+			const float3 localLightDir = GetMaterialSelfShadowLightDirection(IN.worldPos, CV_SelfShadowLocalLightPos0);
+			const float3 localLightTS = normalize(mul((float3x3)mTangentToWS, localLightDir) * pomAdjustRayForNonSquareTexres);
+			attribs.SelfShadowingLocal.x = ComputeBlendedHeightSelfShadow(uv, localLightTS.xy * mdDisplacement * DetailTiling,
+				blendFac, blendLayer2Tiling, mdQuality, mdSelfShadowStrength);
 		}
-		else
+		if (CV_SelfShadowLocalLightPos1.w > 0.0f)
 		{
-			h = max(h, GetBlendedHeight(uv + 1.000 * lightDelta, blendFac, blendLayer2Tiling));
-			h = max(h, GetBlendedHeight(uv + 0.666 * lightDelta, blendFac, blendLayer2Tiling));
-			h = max(h, GetBlendedHeight(uv + 0.333 * lightDelta, blendFac, blendLayer2Tiling));
+			const float3 localLightDir = GetMaterialSelfShadowLightDirection(IN.worldPos, CV_SelfShadowLocalLightPos1);
+			const float3 localLightTS = normalize(mul((float3x3)mTangentToWS, localLightDir) * pomAdjustRayForNonSquareTexres);
+			attribs.SelfShadowingLocal.y = ComputeBlendedHeightSelfShadow(uv, localLightTS.xy * mdDisplacement * DetailTiling,
+				blendFac, blendLayer2Tiling, mdQuality, mdSelfShadowStrength);
 		}
-
-		fSelfShadowing = saturate((h - h0) * mdSelfShadowStrength);
 		
-		if (mdSelfShadowStrength > 0)
-			attribs.LightingModel = LIGHTINGMODEL_POM_SS;
-	}
 #endif
+		// End of Code Modification - Overlay POM
+		attribs.LightingModel = LIGHTINGMODEL_POM_SS;
+	}
+	// End of Code Modification - POM Self-Shadow Fast Path
+	// End of Code Modification - Decal Self Shadows
 
 	attribs.SelfShadowingSun = fSelfShadowing;
 	
@@ -536,6 +655,12 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
 #if %_RT_SAMPLE0
 	EncodeMicroGBuffer( attribs, OUT.GBufferA, IN.WPos.xy );
 #else
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+#if %_RT_ALPHABLEND && !%_RT_MOTION_BLUR
+	OUT.SelfShadowRT = half4(attribs.SelfShadowingSun, attribs.SelfShadowingLocal, 0);
+	if (CV_TerrainInfo.z > 0.5f && attribs.LightingModel == LIGHTINGMODEL_POM_SS) attribs.LightingModel = LIGHTINGMODEL_STANDARD;
+#endif
+// End of Code Modification - Overlay POM
 	EncodeGBuffer( attribs, OUT.GBufferA, OUT.GBufferB, OUT.GBufferC );
 #endif
 
@@ -589,6 +714,11 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
 			OUT.GBufferA.w = fAlpha;
 		#else
 			SetGBufferBlending( OUT.GBufferA, OUT.GBufferB, OUT.GBufferC, fAlphaNormal, fAlphaDiffuse, fAlphaSpecular);
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+#if !%_RT_MOTION_BLUR && %_RT_ALPHABLEND
+			OUT.SelfShadowRT.w = fAlpha;
+#endif
+// End of Code Modification - Overlay POM
 		#endif
   #endif
 

@@ -20,6 +20,17 @@ public:
 		Vec4 CloudShadingColorSky;
 	};
 
+	// Code Modification - Planar Reflection Forward Policy: Explicit per-view flags distinguish ocean and water-volume captures from unrelated secondary views and route their lighting CVars into shaders.
+	struct SPlanarReflectionParams
+	{
+		Vec4 Params;
+		Vec4 Params2;
+		Vec4 Params3;
+		Vec4 Params4;
+		Vec4 ClipPlane;
+	};
+	// End of Code Modification - Planar Reflection Forward Policy
+
 	enum EPerPassTexture
 	{
 		ePerPassTexture_PerlinNoiseMap   = CSceneGBufferStage::ePerPassTexture_PerlinNoiseMap,
@@ -144,4 +155,15 @@ private:
 	CFullscreenPass           m_depthFixupPass;
 	CFullscreenPass           m_depthCopyPass;
 	CNearestDepthUpsamplePass m_depthUpscalePass;
+
+	// Code Modification - Planar Reflection Shadows: See SetPlanarSunShadowCascades().
+	bool                      m_bPlanarSunShadowCascades = false;
+	// One slice per sun cascade, owned by this stage so each planar pipeline (ocean, water volume) keeps its own copy.
+	// Created on the first capture with shadows and recreated only when the cascade size or format changes.
+	_smart_ptr<CTexture>      m_pPlanarSunShadowCascades;
+	// Bound at t59 whenever the capture's array is not. It has the same texture type (depth 2D array) so the
+	// descriptor dimension never changes, and it is created once and never recreated.
+	_smart_ptr<CTexture>      m_pPlanarSunShadowPlaceholder;
+	CTexture*                 GetPlanarSunShadowPlaceholder();
+	// End of Code Modification - Planar Reflection Shadows
 };

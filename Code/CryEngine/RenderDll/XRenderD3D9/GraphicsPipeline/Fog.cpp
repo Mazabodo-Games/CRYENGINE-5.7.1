@@ -99,9 +99,32 @@ void CFogStage::OnCVarsChanged(const CCVarUpdateRecorder& cvarUpdater)
 #endif
 }
 
-void CFogStage::Execute()
+void CFogStage::Execute(CTexture* pColorTargetOverride)
 {
 	FUNCTION_PROFILER_RENDERER();
+	// Code Modification - Planar Reflection Fog Target: Keep standard rendering unchanged while allowing the dedicated recursive view to receive fullscreen fog directly.
+	CTexture* pColorTarget = pColorTargetOverride ? pColorTargetOverride : m_graphicsPipelineResources.m_pTexHDRTarget;
+	if (!pColorTarget)
+		return;
+	// End of Code Modification - Planar Reflection Fog Target
+
+	// Code Modification - Ocean Planar Reflection Depth Bridge: Linearize the mode-2 regular-projection depth without replacing the clipped depth used by reflected geometry.
+	CTexture* pFogLinearDepth = m_graphicsPipelineResources.m_pTexLinearDepth;
+	if (m_pOceanPlanarDepthOverride && m_pOceanPlanarLinearDepth)
+	{
+		const int width = max(1, m_pOceanPlanarDepthOverride->GetWidth());
+		const int height = max(1, m_pOceanPlanarDepthOverride->GetHeight());
+		const ETEX_Format format = m_graphicsPipelineResources.m_pTexLinearDepth->GetDstFormat();
+		if (m_pOceanPlanarLinearDepth->Invalidate(width, height, format) || !CTexture::IsTextureExist(m_pOceanPlanarLinearDepth))
+			m_pOceanPlanarLinearDepth->CreateRenderTarget(format, Clr_Unused);
+
+		if (CTexture::IsTextureExist(m_pOceanPlanarLinearDepth))
+		{
+			m_oceanPlanarDepthLinearizationPass.Execute(m_pOceanPlanarDepthOverride, m_pOceanPlanarLinearDepth);
+			pFogLinearDepth = m_pOceanPlanarLinearDepth;
+		}
+	}
+	// End of Code Modification - Ocean Planar Reflection Depth Bridge
 
 	bool bFogEnabled = RenderView()->IsGlobalFogEnabled();
 
@@ -166,7 +189,7 @@ void CFogStage::Execute()
 		inputFlag |= bFogDepthTest ? BIT(3) : 0;
 		inputFlag |= bReverseDepth ? BIT(4) : 0;
 
-		if (m_passFog.IsDirty(inputFlag, nSvoGiTexId, RenderView()->GetDepthTarget()->GetTextureID()))
+		if (m_passFog.IsDirty(inputFlag, nSvoGiTexId, pFogLinearDepth->GetTextureID(), RenderView()->GetDepthTarget()->GetTextureID(), pColorTarget->GetTextureID()))
 		{
 			uint64 rtMask = 0;
 			rtMask |= bVolFogShadow ? g_HWSR_MaskBit[HWSR_SAMPLE0] : 0;
@@ -176,7 +199,7 @@ void CFogStage::Execute()
 			static CCryNameTSCRC techName("FogPass");
 			m_passFog.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_PS);
 			m_passFog.SetTechnique(pShader, techName, rtMask);
-			m_passFog.SetRenderTarget(0, m_graphicsPipelineResources.m_pTexHDRTarget);
+			m_passFog.SetRenderTarget(0, pColorTarget);
 
 			m_passFog.SetFlags(CPrimitiveRenderPass::ePassFlags_VrProjectionPass);
 
@@ -185,7 +208,7 @@ void CFogStage::Execute()
 			nRS = bReverseDepth ? ReverseDepthHelper::ConvertDepthFunc(nRS) : nRS;
 			m_passFog.SetState(nRS);
 
-			m_passFog.SetTexture(0, m_graphicsPipelineResources.m_pTexLinearDepth);
+			m_passFog.SetTexture(0, pFogLinearDepth);
 			m_passFog.SetSampler(0, EDefaultSamplerStates::PointClamp);
 
 			m_passFog.SetDepthTarget(RenderView()->GetDepthTarget());
@@ -300,17 +323,17 @@ void CFogStage::Execute()
 	// render fog with lightning
 	if (bLightning)
 	{
-		if (m_passLightning.IsDirty())
+		if (m_passLightning.IsDirty(pColorTarget->GetTextureID(), pFogLinearDepth->GetTextureID()))
 		{
 			uint64 rtMask = 0;
 
 			static CCryNameTSCRC techName("FogPassWithLightning");
 			m_passLightning.SetTechnique(pShader, techName, rtMask);
-			m_passLightning.SetRenderTarget(0, m_graphicsPipelineResources.m_pTexHDRTarget);
+			m_passLightning.SetRenderTarget(0, pColorTarget);
 
 			m_passLightning.SetState(GS_NODEPTHTEST | GS_BLSRC_ONE | GS_BLDST_ONE);
 
-			m_passLightning.SetTexture(0, m_graphicsPipelineResources.m_pTexLinearDepth);
+			m_passLightning.SetTexture(0, pFogLinearDepth);
 
 			m_passLightning.SetRequireWorldPos(true);
 

@@ -781,6 +781,19 @@ bool CShadowMapStage::PrepareOutputsForPass(const SShadowFrustumToRender& frustu
 	{
 		char pName[256];
 		cry_sprintf(pName, "$%s", targetPass.m_ProfileLabel);
+		// Code Modification - Planar Reflection Shadow Targets: A planar capture's sun cascades get their own depth targets.
+		// Sharing the main camera's names let the main view sample the reflected camera's depth on frames where it skips
+		// re-rendering a cascade, which drew misplaced black shadow patches across the scene.
+		if (RenderView()->IsRecursive())
+		{
+			// Code Modification - Planar Reflection Shadows: Ocean and water-volume captures can both run in one frame and
+			// forward shading samples these targets directly with each capture's own matrices, so each capture type keeps
+			// its own set; otherwise a cascade one capture skipped would hold the other capture's depth.
+			const char* pCapturePrefix = RenderView()->IsViewFlag(SRenderViewInfo::eFlags_WaterVolumePlanarReflection) ? "$PLANAR_WATERVOL" : "$PLANAR_OCEAN";
+			cry_sprintf(pName, "%s %s", pCapturePrefix, targetPass.m_ProfileLabel);
+			// End of Code Modification - Planar Reflection Shadows
+		}
+		// End of Code Modification - Planar Reflection Shadow Targets
 
 		if (frustum.m_eFrustumType == ShadowMapFrustum::e_GsmDynamic ||
 		    frustum.m_eFrustumType == ShadowMapFrustum::e_PerObject ||
@@ -1165,12 +1178,30 @@ bool CShadowMapStage::CShadowMapPass::PrepareResources(const CRenderView* pMainV
 		viewInfo.downscaleFactor = Vec4(1);
 		viewInfo.pFrustumPlanes = frustum.FrustumPlanes[0].GetFrustumPlane(0);
 
-		// The shadow frustum camera must be used for cameraOrigin and cameraV*.
-		const CCamera& shadowCam = frustum.pFrustumOwner->FrustumPlanes[m_nShadowFrustumSide];
-		viewInfo.cameraOrigin = shadowCam.GetPosition();
-		viewInfo.cameraVX = shadowCam.GetRenderVectorX();
-		viewInfo.cameraVY = shadowCam.GetRenderVectorY();
-		viewInfo.cameraVZ = shadowCam.GetRenderVectorZ();
+		// Code Modification - Planar Reflection Shadows: The owner frustum belongs to the 3D engine, which rebuilds it
+		// for the next frame while this pass executes. A planar reflection capture reads its own copy, so the camera
+		// constants of its shadow pass match the matrix its depth is rendered with after the camera or sun moves.
+		// pMainView is the stage's render view; this nested pass class has no RenderView() accessor of its own.
+		const CCamera& shadowCam = pMainView->IsRecursive()
+			? frustum.FrustumPlanes[m_nShadowFrustumSide]
+			: frustum.pFrustumOwner->FrustumPlanes[m_nShadowFrustumSide];
+		// End of Code Modification - Planar Reflection Shadows
+
+		// Code Modification - Near Shadows: The nearest-object vertex shader restores world-space
+		// translation from camera-relative matrices using the per-view camera position. The nearest
+		// shadow pass therefore needs the main camera, while regular shadow passes keep the frustum camera.
+		// Code Modification - DrawNear Local Light Shadows: The local nearest pass draws the same camera-relative
+		// first-person objects, so it also needs the main camera to restore their world-space translation.
+		const CCamera& constantBufferCamera = (frustum.m_eFrustumType == ShadowMapFrustum::e_Nearest ||
+		                                       frustum.m_eFrustumType == ShadowMapFrustum::e_NearestLocal)
+			? *viewInfo.pCamera
+			: shadowCam;
+		// End of Code Modification - DrawNear Local Light Shadows
+		viewInfo.cameraOrigin = constantBufferCamera.GetPosition();
+		viewInfo.cameraVX = constantBufferCamera.GetRenderVectorX();
+		viewInfo.cameraVY = constantBufferCamera.GetRenderVectorY();
+		viewInfo.cameraVZ = constantBufferCamera.GetRenderVectorZ();
+		// End of Code Modification - Near Shadows
 
 		m_pShadowMapStage->m_graphicsPipeline.GeneratePerViewConstantBuffer(&viewInfo, 1, m_pPerViewConstantBuffer);
 

@@ -62,10 +62,22 @@ void CD3D9Renderer::EF_PrepareShadowTasksForRenderView(const SRenderingPassInfo&
 	if ((NumDynLights + NumDeferLights) <= 0)
 		return;
 
+	// Code Modification - Planar Reflection Shadows: A recursive view only reaches this point for an ocean or
+	// water-volume capture with sun shadows. Its local lights still carry the main view's frustums, and the
+	// per-object frustums belong to the main view, so only the reflected sun cascades are prepared here.
+	const bool bSunOnly = pRenderView->IsRecursive();
+	// End of Code Modification - Planar Reflection Shadows
+
 #if defined(ENABLE_PROFILING_CODE)
-	m_frameRenderStats[m_nFillThreadID].m_NumShadowPoolFrustums = 0;
-	m_frameRenderStats[m_nFillThreadID].m_NumShadowPoolAllocsThisFrame = 0;
-	m_frameRenderStats[m_nFillThreadID].m_NumShadowMaskChannels = 0;
+	// Code Modification - Planar Reflection Shadows: Captures run after the main view on the same fill thread;
+	// resetting here would replace the main view's shadow statistics with those of the last capture.
+	if (!bSunOnly)
+	// End of Code Modification - Planar Reflection Shadows
+	{
+		m_frameRenderStats[m_nFillThreadID].m_NumShadowPoolFrustums = 0;
+		m_frameRenderStats[m_nFillThreadID].m_NumShadowPoolAllocsThisFrame = 0;
+		m_frameRenderStats[m_nFillThreadID].m_NumShadowMaskChannels = 0;
+	}
 #endif
 
 	int nSunID = -1;
@@ -74,6 +86,11 @@ void CD3D9Renderer::EF_PrepareShadowTasksForRenderView(const SRenderingPassInfo&
 		auto itr = arrDynLights.begin();
 		for (uint32 nDynLightID = 0; itr != arrDynLights.end(); ++itr, ++nDynLightID)
 		{
+			// Code Modification - Planar Reflection Shadows: Skip non-sun lights of a planar capture.
+			if (bSunOnly && !(itr->m_Flags & DLF_SUN))
+				continue;
+			// End of Code Modification - Planar Reflection Shadows
+
 			EF_PrepareShadowGenForLight(pRenderView, &*itr, nDynLightID);
 
 			if (itr->m_Flags & DLF_SUN)
@@ -81,6 +98,9 @@ void CD3D9Renderer::EF_PrepareShadowTasksForRenderView(const SRenderingPassInfo&
 		}
 	}
 
+	// Code Modification - Planar Reflection Shadows: Skip the deferred local lights of a planar capture.
+	if (!bSunOnly)
+	// End of Code Modification - Planar Reflection Shadows
 	{
 		auto itr = arrDeferLights.begin();
 		for (uint32 nDeferLightID = NumDynLights; itr != arrDeferLights.end(); ++itr, ++nDeferLightID)
@@ -89,7 +109,9 @@ void CD3D9Renderer::EF_PrepareShadowTasksForRenderView(const SRenderingPassInfo&
 
 	// add custom frustums
 	const bool haveSun = nSunID >= 0;
-	if (haveSun)
+	// Code Modification - Planar Reflection Shadows: Per-object frustums are main-view only.
+	if (haveSun && !bSunOnly)
+	// End of Code Modification - Planar Reflection Shadows
 	{
 		ShadowMapFrustum** arrCustomFrustums;
 		int nFrustumCount;
@@ -123,8 +145,13 @@ void CD3D9Renderer::EF_PrepareShadowTasksForRenderView(const SRenderingPassInfo&
 	}
 
 #if defined(ENABLE_PROFILING_CODE)
-	CDeferredShading* pDeferredShading = pRenderView->GetGraphicsPipeline()->GetDeferredShading();
-	m_frameRenderStats[m_nFillThreadID].m_NumShadowPoolFrustums += pDeferredShading->m_shadowPoolAlloc.Num();
+	// Code Modification - Planar Reflection Shadows: Only the main view's pool usage is reported.
+	if (!bSunOnly)
+	// End of Code Modification - Planar Reflection Shadows
+	{
+		CDeferredShading* pDeferredShading = pRenderView->GetGraphicsPipeline()->GetDeferredShading();
+		m_frameRenderStats[m_nFillThreadID].m_NumShadowPoolFrustums += pDeferredShading->m_shadowPoolAlloc.Num();
+	}
 #endif
 
 	// Prepare frustums for tiled shading

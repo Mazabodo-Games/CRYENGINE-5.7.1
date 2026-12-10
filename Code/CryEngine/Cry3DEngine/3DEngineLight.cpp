@@ -433,10 +433,32 @@ void C3DEngine::InitShadowFrustums(const SRenderingPassInfo& passInfo)
 {
 	FUNCTION_PROFILER_3DENGINE;
 
+	// Code Modification - Planar Reflection Shadows: A planar capture only renders the sun's cascades. Its frustum set
+	// is published to the capture's own copy of the light, so the engine light keeps pointing at the main view's set.
+	const bool bPlanarReflectionShadows = CLightEntity::IsPlanarReflectionShadowPass(passInfo);
+	// End of Code Modification - Planar Reflection Shadows
+
 	for (int i = 0; i < m_nRealLightsNum && i < m_lstDynLights.Count(); i++)
 	{
 		SRenderLight* pLight = m_lstDynLights[i];
 		CLightEntity* pLightEntity = (CLightEntity*)pLight->m_pOwner;
+
+		// Code Modification - Planar Reflection Shadows: Build the reflected sun cascades only.
+		if (bPlanarReflectionShadows)
+		{
+			if ((pLight->m_Flags & DLF_SUN) && (pLight->m_Flags & DLF_CASTSHADOW_MAPS) && pLight->m_Id >= 0)
+			{
+				pLightEntity->UpdateGSMLightSourceShadowFrustum(passInfo);
+
+				if (ShadowMapInfo* pPlanarShadowMapInfo = pLightEntity->GetShadowMapInfoForPass(passInfo))
+				{
+					SRenderLight& light = passInfo.GetIRenderView()->GetDynamicLight(pLight->m_Id);
+					light.m_pShadowMapFrustums = reinterpret_cast<ShadowMapFrustum**>(pPlanarShadowMapInfo->pGSM);
+				}
+			}
+			continue;
+		}
+		// End of Code Modification - Planar Reflection Shadows
 
 		if (passInfo.RenderShadows() && (pLight->m_Flags & DLF_CASTSHADOW_MAPS) && pLight->m_Id >= 0)
 		{
@@ -465,6 +487,11 @@ void C3DEngine::InitShadowFrustums(const SRenderingPassInfo& passInfo)
 	}
 
 	// add per object shadow frustums
+	// Code Modification - Planar Reflection Shadows: Per-object frustums belong to the main view; the planar capture
+	// returns before touching their list or count.
+	if (bPlanarReflectionShadows)
+		return;
+	// End of Code Modification - Planar Reflection Shadows
 	m_nCustomShadowFrustumCount = 0;
 	if (passInfo.RenderShadows() && GetCVars()->e_ShadowsPerObject > 0)
 	{

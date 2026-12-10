@@ -21,6 +21,19 @@ vert2fragZPre Common_ZPrePassVS(app2vertZGeneral IN_common)
 
 	float3 vPos = vertPassPos.WorldPos.xyz;
 
+	// Code Modification - Planar Reflection Clip Plane Depth: The lean prepass normally carries
+	// no world position, but a world-space water plane cannot be evaluated from device depth.
+	// Reconstruct the same camera-relative position Common_ZPassVS uses, so both depth sources
+	// reject exactly the same fragments and auxiliary depth cannot keep hidden geometry alive.
+	{
+		float3 prepassWorldPos = vertPassPos.WorldPos.xyz;
+#if !%_RT_OBJ_IDENTITY
+		prepassWorldPos += g_VS_WorldViewPos.xyz;
+#endif
+		OUT.worldPos = prepassWorldPos - g_VS_WorldViewPos.xyz;
+	}
+	// End of Code Modification - Planar Reflection Clip Plane Depth
+
 #if ENABLE_TESSELLATION && !%_RT_NO_TESSELLATION
 	//relative position
 	OUT.vView.xyz = vPos.xyz;
@@ -67,6 +80,16 @@ vert2fragZPre Common_ZPrePassVS(app2vertZGeneral IN_common)
 pixout_zpre Common_ZPrePassPS(vert2fragZPre IN)
 {
 	pixout_zpre OUT = (pixout_zpre) 0;
+
+	// Code Modification - Planar Reflection Clip Plane Depth: Final colour and every auxiliary
+	// depth consumer must reject the same fragments. Without this test an object can disappear
+	// from colour yet remain in depth, which removes terrain detail, changes soft-depth
+	// blending and punches matching holes in screen-space occlusion and heightmap AO.
+	if (dot(CP_PlanarReflectionClipPlane.xyz, CP_PlanarReflectionClipPlane.xyz) > 0.000001f)
+	{
+		clip(dot(CP_PlanarReflectionClipPlane.xyz, IN.worldPos + GetWorldViewPos()) - CP_PlanarReflectionClipPlane.w + 0.001f);
+	}
+	// End of Code Modification - Planar Reflection Clip Plane Depth
 
 #if %_RT_ALPHATEST
 	half diffuseMapAlpha = GetAlphaTex(diffuseTex, IN.baseTC.xy);

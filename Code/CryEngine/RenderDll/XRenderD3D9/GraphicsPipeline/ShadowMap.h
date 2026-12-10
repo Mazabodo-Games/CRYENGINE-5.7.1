@@ -166,6 +166,19 @@ private:
 
 	bool IsStageActive() const
 	{
+		// Code Modification - Planar Reflection Shadows: An ocean or water-volume capture with reflection lighting
+		// renders the sun cascades the 3D engine built for its reflected camera. The list is only filled when the
+		// capture requested SHADOWS, so with the planar shadow switches at 0 this branch never activates the stage.
+		const CRenderView* pRenderView = RenderView();
+		if (pRenderView && pRenderView->IsRecursive() &&
+		    (pRenderView->IsViewFlag(SRenderViewInfo::eFlags_OceanPlanarReflection) || pRenderView->IsViewFlag(SRenderViewInfo::eFlags_WaterVolumePlanarReflection)) &&
+		    pRenderView->IsViewFlag(SRenderViewInfo::eFlags_RecursiveReflectionLighting) &&
+		    !pRenderView->m_shadows.m_renderFrustums.empty())
+		{
+			return pRenderView->GetCurrentEye() != CCamera::eEye_Right;
+		}
+		// End of Code Modification - Planar Reflection Shadows
+
 		bool isSecondaryViewport = (m_graphicsPipeline.GetPipelineDescription().shaderFlags & SHDF_SECONDARY_VIEWPORT) != 0;
 		return !isSecondaryViewport && !RenderView()->IsRecursive() && RenderView()->GetCurrentEye() != CCamera::eEye_Right;
 	}

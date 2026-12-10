@@ -46,6 +46,10 @@ hlsl_cbuffer(PerPassConstantBuffer_ShadowGen)
 hlsl_cbuffer(PerPassConstantBuffer_Custom)
 {
 	hlsl_float4(CP_Custom_ViewMode);
+	// Code Modification - Planar Reflection Clip Plane Depth: World-space plane, xyz normal and
+	// w distance, used by the GBuffer and Z prepass to reject fragments beyond a planar
+	// reflection's water surface. Zero in every ordinary pass, which disables the test.
+	hlsl_float4(CP_PlanarReflectionClipPlane);
 };
 
 hlsl_cbuffer_register(PerDrawConstantBuffer_Base, register (b0), 1) // eConstantBufferShaderSlot_PerDraw

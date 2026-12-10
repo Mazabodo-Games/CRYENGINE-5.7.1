@@ -1000,7 +1000,9 @@ public:
 	void                            PrepareLightSourcesForRendering_0(const SRenderingPassInfo& passInfo);
 	void                            PrepareLightSourcesForRendering_1(const SRenderingPassInfo& passInfo);
 	void                            InitShadowFrustums(const SRenderingPassInfo& passInfo);
-	void                            PrepareShadowPasses(const SRenderingPassInfo& passInfo, uint32& nTimeSlicedShadowsUpdatedThisFrame, std::vector<std::pair<ShadowMapFrustum*, const class CLightEntity*>>& shadowFrustums, std::vector<SRenderingPassInfo>& shadowPassInfo);
+	// Code Modification - Planar Reflection Shadows: bSunOnly skips local light traversal so a planar capture only collects the reflected sun cascades.
+	void                            PrepareShadowPasses(const SRenderingPassInfo& passInfo, uint32& nTimeSlicedShadowsUpdatedThisFrame, std::vector<std::pair<ShadowMapFrustum*, const class CLightEntity*>>& shadowFrustums, std::vector<SRenderingPassInfo>& shadowPassInfo, bool bSunOnly = false);
+	// End of Code Modification - Planar Reflection Shadows
 	void                            FinalizePrepareShadowPasses(const SRenderingPassInfo& passInfo, const std::vector<std::pair<ShadowMapFrustum*, const class CLightEntity*>>& shadowFrustums, std::vector<SRenderingPassInfo>& shadowPassInfo);
 
 	///////////////////////////////////////////////////////////////////////////////

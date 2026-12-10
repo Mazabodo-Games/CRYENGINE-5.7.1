@@ -1640,6 +1640,27 @@ void C3DEngine::RenderScene(const int nRenderFlags, const SRenderingPassInfo& pa
 		auto outdoorCullMask = IsOutdoorVisible() ? passCullMask : (passCullMask & ~kPassCullMainMask);
 		if (outdoorCullMask != 0 && m_pObjectsTree->HasLinkedObjectTypes_Light_Nodes())
 			m_pObjectsTree->Render_Light_Nodes(false, OCTREENODE_RENDER_FLAG_LIGHTS, GetSkyColor(), outdoorCullMask, passInfo);
+
+		// Code Modification - Planar Reflection Shadows: Ocean and water-volume captures that request SHADOWS (the
+		// r_*Reflections_Planar_Shadows switches) build the sun cascades of the reflected camera and register them as
+		// one-pass shadow views, so the octree traversal below submits casters for them exactly like the main view.
+		// Local lights were traversed above with the collector disabled and keep their previous behavior.
+		if (CLightEntity::IsPlanarReflectionShadowPass(passInfo))
+		{
+			CRY_PROFILE_SECTION(PROFILE_3DENGINE, "Prepare Planar Reflection Shadow Passes");
+
+			// The statistic shown by r_DisplayInfo describes the main view only.
+			const uint32 mainViewShadowTraversalCount = m_onePassShadowTraversalCount;
+			uint32 nTimeSlicedShadowsUpdatedThisFrame = 0;
+			PrepareShadowPasses(passInfo, nTimeSlicedShadowsUpdatedThisFrame, shadowFrustums, shadowPassInfo, true);
+			m_onePassShadowTraversalCount = mainViewShadowTraversalCount;
+
+			for (uint32 p = 0; p < shadowPassInfo.size(); p++)
+				passCullMask |= FMBIT(p + 1);
+
+			const_cast<SRenderingPassInfo&>(passInfo).SetShadowPasses(&shadowPassInfo);
+		}
+		// End of Code Modification - Planar Reflection Shadows
 	}
 
 	// draw objects inside visible vis areas
@@ -1811,6 +1832,21 @@ void C3DEngine::RenderScene(const int nRenderFlags, const SRenderingPassInfo& pa
 		m_pPartManager->FinishParticleRenderTasks(passInfo);
 
 	// start render jobs for shadow map
+	// Code Modification - Planar Reflection Shadows: Hand the reflected sun cascades to the renderer as well.
+	const bool bPlanarReflectionShadows = CLightEntity::IsPlanarReflectionShadowPass(passInfo);
+	if (bPlanarReflectionShadows)
+	{
+		GetRenderer()->EF_PrepareShadowTasksForRenderView(passInfo);
+
+		// The renderer moves each shadow view it accepts. Release the rest now: a later capture in the same frame
+		// rebuilds these frustums and asserts that no view is still attached.
+		for (auto& frustum : shadowFrustums)
+		{
+			if (frustum.first)
+				frustum.first->pOnePassShadowView.reset();
+		}
+	}
+	// End of Code Modification - Planar Reflection Shadows
 	if (!passInfo.IsShadowPass() && passInfo.RenderShadows() && !passInfo.IsRecursivePass())
 	{
 		// All shadow casters are submitted, switch render views into eUsageModeWritingDone mode
@@ -3700,7 +3736,9 @@ void C3DEngine::FillDebugFPSInfo(SDebugFPSInfo& info)
 	info.fMaxFPS = max / (float)maxc;
 }
 
-void C3DEngine::PrepareShadowPasses(const SRenderingPassInfo& passInfo, uint32& nTimeSlicedShadowsUpdatedThisFrame, std::vector<std::pair<ShadowMapFrustum*, const CLightEntity*>>& shadowFrustums, std::vector<SRenderingPassInfo>& shadowPassInfo)
+// Code Modification - Planar Reflection Shadows: bSunOnly added.
+void C3DEngine::PrepareShadowPasses(const SRenderingPassInfo& passInfo, uint32& nTimeSlicedShadowsUpdatedThisFrame, std::vector<std::pair<ShadowMapFrustum*, const CLightEntity*>>& shadowFrustums, std::vector<SRenderingPassInfo>& shadowPassInfo, bool bSunOnly)
+// End of Code Modification - Planar Reflection Shadows
 {
 	auto passCullMask = kPassCullMainMask; // initialize main view bit as visible
 
@@ -3710,6 +3748,11 @@ void C3DEngine::PrepareShadowPasses(const SRenderingPassInfo& passInfo, uint32& 
 	// collect dynamic sun frustums
 	InitShadowFrustums(passInfo);
 
+	// Code Modification - Planar Reflection Shadows: Local lights are traversed later by the caller with the collector
+	// disabled, exactly as recursive passes always did, so none of their frustums are rendered for the capture.
+	if (!bSunOnly)
+	{
+	// End of Code Modification - Planar Reflection Shadows
 	// render outdoor point lights and collect dynamic point light frustums
 	if (IsObjectsTreeValid())
 	{
@@ -3741,6 +3784,9 @@ void C3DEngine::PrepareShadowPasses(const SRenderingPassInfo& passInfo, uint32& 
 		m_pObjManager->m_CullThread.SetActive(true);
 		m_pObjManager->BeginOcclusionCulling(passInfo);
 	}
+	// Code Modification - Planar Reflection Shadows: End of the local light traversal skipped by bSunOnly.
+	}
+	// End of Code Modification - Planar Reflection Shadows
 
 	// disable collection of frustums
 	CLightEntity::SetShadowFrustumsCollector(nullptr);

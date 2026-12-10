@@ -23,6 +23,9 @@ struct SPerPassConstantBuffer
 #if defined(FEATURE_SVO_GI)
 	CSvoRenderer::SForwardParams              cbSVOGI;
 #endif
+	// Code Modification - Planar Reflection Forward Policy: Keep the C++ layout synchronized with CBPerPassForward in ForwardShading.cfi.
+	CSceneForwardStage::SPlanarReflectionParams cbPlanarReflection;
+	// End of Code Modification - Planar Reflection Forward Policy
 };
 
 CSceneForwardStage::CSceneForwardStage(CGraphicsPipeline& graphicsPipeline)
@@ -436,6 +439,26 @@ bool CSceneForwardStage::CreatePipelineState(const SGraphicsPipelineStateDescrip
 		const bool bAfterHDRPostProcess = (shaderFlags2 & EF2_AFTERHDRPOSTPROCESS) != 0;
 		const bool bAfterLDRPostProcess = (shaderFlags2 & EF2_AFTERPOSTPROCESS) != 0;
 		const bool bEmissive = (desc.shaderItem.m_pShaderResources && desc.shaderItem.m_pShaderResources->IsEmissive());
+		// Code Modification - Complete Planar Reflection Opaque Classification: Deferred-compatible materials remain in EFSLIST_GENERAL, so planar recursive PSOs must promote them into the lit opaque pass instead of treating them as transparent fallback geometry.
+		const bool bPlanarRecursive = bRecursive &&
+			(m_graphicsPipeline.GetPipelineDescription().shaderFlags & SHDF_PLANAR_REFLECTION) != 0;
+		const bool bSupportsDeferred = (shaderFlags & EF_SUPPORTSDEFERREDSHADING_FULL) != 0;
+		const bool bTerrainShader = pShader->GetShaderType() == eST_Terrain;
+		const bool bForceOpaqueTerrainRecursive = bPlanarRecursive && bTerrainShader && !(objectFlags & FOB_TERRAIN_LAYER);
+		const bool bAlphaBlended = !bForceOpaqueTerrainRecursive &&
+			desc.shaderItem.m_pShaderResources && desc.shaderItem.m_pShaderResources->IsTransparent();
+		// Code Modification - Planar Reflection Refractive Materials: Refractive shaders (glass) read the scene target and the
+		// forward sun cascades, which only the transparent resource set carries. Promoted into the opaque pass, their
+		// pipeline states do not match the opaque set and DX12 rejects them, so they keep the transparent recursive pass.
+		const bool bRefractive = (shaderFlags & (EF_REFRACTIVE | EF_FORCEREFRACTIONUPDATE)) != 0;
+		// End of Code Modification - Planar Reflection Refractive Materials
+		const bool bForceOpaquePlanarRecursive = bPlanarRecursive && !bAlphaBlended && !bOverlay &&
+			!bHair && !bEyeOverlay && !bAfterHDRPostProcess && !bAfterLDRPostProcess && !bEmissive &&
+			!bRefractive; // Code Modification - Planar Reflection Refractive Materials
+		const bool bOpaquePass = !bAlphaBlended &&
+			(bSupportsDeferred || (desc.shaderItem.m_nPreprocessFlags & FB_TILED_FORWARD) ||
+			 bForceOpaqueTerrainRecursive || bForceOpaquePlanarRecursive);
+		// End of Code Modification - Complete Planar Reflection Opaque Classification
 		const bool bZ = !!(desc.shaderItem.m_nPreprocessFlags & FB_Z);
 
 #if !RENDERER_ENABLE_FULL_PIPELINE
@@ -453,7 +476,20 @@ bool CSceneForwardStage::CreatePipelineState(const SGraphicsPipelineStateDescrip
 				psoDesc.m_ShaderFlags_RT |= g_HWSR_MaskBit[HWSR_FOG];
 
 			if (bOpaquePass)
+			{
+				// Code Modification - Complete Planar Reflection Lighting: Recursive opaque materials need the tiled-forward permutation and terrain needs an explicit opaque depth-writing state.
+				if (bPlanarRecursive && CRenderer::CV_r_DeferredShadingTiled > CTiledShadingStage::eDeferredMode_Off)
+					psoDesc.m_ShaderFlags_RT |= g_HWSR_MaskBit[HWSR_TILED_SHADING];
+
+				if (bForceOpaqueTerrainRecursive)
+				{
+					psoDesc.m_RenderState &= ~(GS_BLEND_MASK | GS_ALPHATEST);
+					psoDesc.m_RenderState |= GS_DEPTHWRITE | GS_DEPTHFUNC_LEQUAL;
+					psoDesc.m_ShaderFlags_RT &= ~(g_HWSR_MaskBit[HWSR_ALPHABLEND] | g_HWSR_MaskBit[HWSR_ALPHATEST]);
+				}
+				// End of Code Modification - Complete Planar Reflection Lighting
 				pSceneRenderPass = &m_forwardOpaqueRecursivePass;
+			}
 
 			if (bOverlay)
 				pSceneRenderPass = &m_forwardOverlayRecursivePass;
@@ -648,6 +684,88 @@ bool CSceneForwardStage::CreatePipelineStates(DevicePipelineStatesArray* pStateA
 
 	return bFullyCompiled;
 }
+
+// Code Modification - Planar Reflection Shadows: The placeholder only has to give t59 a valid depth 2D array
+// descriptor. It is never sampled (Params2.x stays 0 while it is bound), so one texel per slice is enough.
+CTexture* CSceneForwardStage::GetPlanarSunShadowPlaceholder()
+{
+	if (!m_pPlanarSunShadowPlaceholder)
+	{
+		const std::string name = m_graphicsPipeline.MakeUniqueTexIdentifierName("$PlanarSunShadowPlaceholder");
+		const uint32 flags = FT_NOMIPS | FT_DONT_STREAM | FT_USAGE_DEPTHSTENCIL;
+		m_pPlanarSunShadowPlaceholder.Assign_NoAddRef(CTexture::GetOrCreateTextureArray(name.c_str(), 1, 1, CShadowUtils::MaxCascadesNum, 1, eTT_2DArray, flags, eTF_D32F));
+	}
+
+	return m_pPlanarSunShadowPlaceholder.get();
+}
+// End of Code Modification - Planar Reflection Shadows
+
+// Code Modification - Planar Reflection Shadows: The forward passes of a planar capture can take only one extra
+// shader resource slot, so the capture's sun cascades are copied into the slices of one depth array. Every dynamic
+// sun cascade is created at the same resolution (e_ShadowsMaxTexRes) and format, which lets each copy move a whole
+// subresource, the only form depth resources allow on DX11 and DX12. If a cascade is missing or differs in size or
+// format, nothing is copied and the capture renders without sun shadows instead of sampling a mismatched slice.
+// Only the minimum pipeline calls this, right after it rendered the cascades, and only while the ocean or
+// water-volume shadow switch is on, so with both switches at 0 neither the array nor the copies exist.
+bool CSceneForwardStage::CopyPlanarSunShadowCascades(CRenderView* pRenderView)
+{
+	if (!pRenderView || !(m_graphicsPipeline.GetRenderFlags() & SHDF_PLANAR_REFLECTION))
+		return false;
+
+	CShadowUtils::SShadowCascades cascades;
+	const auto& sunFrustums = pRenderView->GetShadowFrustumsByType(CRenderView::eShadowFrustumRenderType_SunDynamic);
+	const int cascadeCount = std::min(static_cast<int>(sunFrustums.size()), static_cast<int>(CShadowUtils::MaxCascadesNum));
+	if (cascadeCount <= 0 || !CShadowUtils::GetShadowCascades(cascades, pRenderView))
+		return false;
+
+	CTexture* pFirstCascade = cascades.pShadowMap[0];
+	for (int i = 0; i < cascadeCount; ++i)
+	{
+		CTexture* pCascade = cascades.pShadowMap[i];
+		if (pCascade == CRendererResources::s_ptexFarPlane || !CTexture::IsTextureExist(pCascade) ||
+		    pCascade->GetWidth() != pFirstCascade->GetWidth() || pCascade->GetHeight() != pFirstCascade->GetHeight() ||
+		    pCascade->GetDstFormat() != pFirstCascade->GetDstFormat())
+			return false;
+	}
+
+	const int width = pFirstCascade->GetWidth();
+	const int height = pFirstCascade->GetHeight();
+	const ETEX_Format format = pFirstCascade->GetSrcFormat();
+	if (!m_pPlanarSunShadowCascades)
+	{
+		const std::string name = m_graphicsPipeline.MakeUniqueTexIdentifierName("$PlanarSunShadowCascades");
+		const uint32 flags = FT_NOMIPS | FT_DONT_STREAM | FT_USAGE_DEPTHSTENCIL;
+		m_pPlanarSunShadowCascades.Assign_NoAddRef(CTexture::GetOrCreateTextureArray(name.c_str(), width, height, CShadowUtils::MaxCascadesNum, 1, eTT_2DArray, flags, format));
+	}
+	else
+	{
+		// Releases the device texture only when the size or format changed; the array size stays at MaxCascadesNum.
+		m_pPlanarSunShadowCascades->Invalidate(width, height, format);
+		if (!CTexture::IsTextureExist(m_pPlanarSunShadowCascades))
+			m_pPlanarSunShadowCascades->CreateDepthStencil(format, Clr_Unknown);
+	}
+
+	CTexture* pArray = m_pPlanarSunShadowCascades.get();
+	if (!CTexture::IsTextureExist(pArray) || (pArray->GetFlags() & FT_FAILED) ||
+	    pArray->GetWidth() != width || pArray->GetHeight() != height || pArray->GetDstFormat() != pFirstCascade->GetDstFormat())
+		return false;
+
+	const UINT arrayMips = std::max(1, static_cast<int>(pArray->GetNumMips()));
+	for (int i = 0; i < cascadeCount; ++i)
+	{
+		const SResourceRegionMapping region =
+		{
+			{ 0, 0, 0, 0 },                                  // source: the cascade's only subresource
+			{ 0, 0, 0, static_cast<UINT>(i) * arrayMips },   // destination: mip 0 of slice i
+			{ static_cast<UINT>(width), static_cast<UINT>(height), 1, 1 },
+			0
+		};
+		GetDeviceObjectFactory().GetCoreCommandList().GetCopyInterface()->Copy(cascades.pShadowMap[i]->GetDevTexture(), pArray->GetDevTexture(), region);
+	}
+
+	return true;
+}
+// End of Code Modification - Planar Reflection Shadows
 
 bool CSceneForwardStage::UpdatePerPassResources(bool bOnInit, bool bShadowMask, bool bFog)
 {
@@ -1250,6 +1368,38 @@ void CSceneForwardStage::ExecuteMinimum(CTexture* pColorTex, CTexture* pDepthTex
 
 	CRenderView* pRenderView = RenderView();
 	auto& renderItemDrawer = pRenderView->GetDrawer();
+	// Code Modification - Complete Planar Reflection Scene: Deferred-compatible terrain and opaque objects remain in EFSLIST_GENERAL in 5.7 and must be drawn explicitly by recursive planar views.
+	const bool bPlanarReflection = OceanPlanarReflections::IsPlanarRenderView(pRenderView);
+	// Code Modification - Complete Planar Reflection Batch Filter: In the 5.7 drawer an include mask requires every selected bit; zero accepts every compiled item already classified into the requested render list.
+	const uint32 recursiveBatchFilter = bPlanarReflection ? 0 : FB_GENERAL;
+	// End of Code Modification - Complete Planar Reflection Batch Filter
+	const EPass recursivePass = bPlanarForwardVolumetricFog
+		? ePass_ForwardRecursivePlanarVolumetricForward
+		: (bPlanarVolumetricFog ? ePass_ForwardRecursivePlanarVolumetric : ePass_ForwardRecursive);
+	// Code Modification - Planar Reflection Runtime Verification: Record the first captures so traversal/list failures can be distinguished from PSO or target failures without relying on the final water composite.
+	if (bPlanarReflection)
+	{
+		static int s_planarReflectionDebugCaptures = 0;
+		if (s_planarReflectionDebugCaptures < 8)
+		{
+			++s_planarReflectionDebugCaptures;
+			CryLogAlways(
+				"[PlanarReflection57] frame=%d general=%zu terrainLayer=%zu forwardOpaque=%zu transparentAW=%zu sky=%zu flags=0x%08x oblique=%d camera=(%.2f,%.2f,%.2f)",
+				pRenderView->GetFrameId(),
+				pRenderView->GetRenderItems(EFSLIST_GENERAL).size(),
+				pRenderView->GetRenderItems(EFSLIST_TERRAINLAYER).size(),
+				pRenderView->GetRenderItems(EFSLIST_FORWARD_OPAQUE).size(),
+				pRenderView->GetRenderItems(EFSLIST_TRANSP_AW).size(),
+				pRenderView->GetRenderItems(EFSLIST_SKY).size(),
+				pRenderView->GetShaderRenderingFlags(),
+				pRenderView->GetCamera(CCamera::eEye_Left).IsObliqueClipPlaneEnabled() ? 1 : 0,
+				pRenderView->GetCamera(CCamera::eEye_Left).GetPosition().x,
+				pRenderView->GetCamera(CCamera::eEye_Left).GetPosition().y,
+				pRenderView->GetCamera(CCamera::eEye_Left).GetPosition().z);
+		}
+	}
+	// End of Code Modification - Planar Reflection Runtime Verification
+	// End of Code Modification - Complete Planar Reflection Scene
 
 	CRY_ASSERT(gcpRendD3D->m_nGraphicsPipeline == 3);
 
@@ -1276,7 +1426,10 @@ void CSceneForwardStage::ExecuteMinimum(CTexture* pColorTex, CTexture* pDepthTex
 
 	m_forwardOpaqueRecursivePass.PrepareRenderPassForUse(commandList);
 	m_forwardOverlayRecursivePass.PrepareRenderPassForUse(commandList);
-	m_forwardTransparentRecursivePass.PrepareRenderPassForUse(commandList);
+	// Code Modification - Complete Planar Reflection Viewport: Recursive environment targets use their own dimensions and must not inherit the main viewport.
+	m_forwardOpaqueRecursivePass.SetViewport(viewport);
+	m_forwardOverlayRecursivePass.SetViewport(viewport);
+	// End of Code Modification - Complete Planar Reflection Viewport
 
 	{
 		renderItemDrawer.InitDrawSubmission();
@@ -1285,6 +1438,10 @@ void CSceneForwardStage::ExecuteMinimum(CTexture* pColorTex, CTexture* pDepthTex
 		m_forwardOpaqueRecursivePass.SetupDrawContext(StageID, ePass_ForwardRecursive, TTYPE_GENERAL, FB_GENERAL);
 		m_forwardOpaqueRecursivePass.DrawRenderItems(pRenderView, EFSLIST_FORWARD_OPAQUE_NEAREST);
 		m_forwardOpaqueRecursivePass.DrawRenderItems(pRenderView, EFSLIST_FORWARD_OPAQUE);
+		// Code Modification - Complete Planar Reflection Scene: Render the list that owns terrain base, brushes, vegetation, roads, merged meshes, geometry caches, and deferred-capable entity materials.
+		if (bPlanarReflection)
+			m_forwardOpaqueRecursivePass.DrawRenderItems(pRenderView, EFSLIST_GENERAL);
+		// End of Code Modification - Complete Planar Reflection Scene
 		m_forwardOpaqueRecursivePass.EndExecution();
 
 		m_forwardOverlayRecursivePass.BeginExecution(m_graphicsPipeline);

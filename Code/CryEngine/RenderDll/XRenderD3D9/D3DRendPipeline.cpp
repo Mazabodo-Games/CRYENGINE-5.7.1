@@ -613,6 +613,11 @@ void CD3D9Renderer::RT_RenderScene(CRenderView* pRenderView)
 		{
 			PROFILE_FRAME(WaitForParticleRendItems);
 			SyncComputeVerticesJobs();
+			// Code Modification - Planar Reflection Particle Multi-View: Preserve populated ranges before recursive unmap.
+			if (pRenderView->IsRecursive() && (pRenderView->GetShaderRenderingFlags() & SHDF_PLANAR_REFLECTION) &&
+			    CV_r_planarreflection_particles_multiview > 0)
+				GetParticleBufferSet().PreserveForRelock(GetRenderFrameID());
+			// End of Code Modification - Planar Reflection Particle Multi-View
 			UnLockParticleVideoMemory(GetRenderFrameID());
 		}
 

@@ -619,7 +619,15 @@ FrustumMaskType COctreeNode::UpdateCullMask(uint32 onePassTraversalFrameId, uint
 
 	if ((passCullMask & kPassCullMainMask) != 0)
 	{
-		const bool bAllowCoverageBuffer = !!gEnv->pConsole->GetCVar("e_CoverageBuffer")->GetIVal();
+		// Code Modification - Planar Reflection Occlusion Stability: The coverage buffer belongs to the main camera, where the ocean itself can occlude every object that the mirrored camera must see.
+		// Code Modification - Cull Mask Direct CVar Read: GetCVar by name builds a temporary string (heap allocation shared by all
+		// culling job threads), hashes and compares it on every node and object. e_CoverageBuffer is registered on this very member,
+		// so reading the member returns exactly the value GetIVal() returned.
+		const bool bAllowCoverageBuffer =
+			!passInfo.IsRecursivePass() &&
+			(GetCVars()->e_CullMaskDirectCVarRead ? GetCVars()->e_CoverageBuffer != 0 : !!gEnv->pConsole->GetCVar("e_CoverageBuffer")->GetIVal());
+		// End of Code Modification - Cull Mask Direct CVar Read
+		// End of Code Modification - Planar Reflection Occlusion Stability
 
 		// check frustum culling of main view
 		if (!bCompletelyInMainFrustum && !passInfo.GetCamera().IsAABBVisible_EH(nodeBox, &bCompletelyInMainFrustum))

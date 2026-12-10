@@ -358,6 +358,179 @@ public:
 	DeclareStaticConstIntCVar(CV_r_waterreflections_use_min_offset, 1);
 	static int CV_r_waterreflections;
 	DeclareStaticConstIntCVar(CV_r_waterreflections_quality, WATERREFLQUAL_DEFAULT_VAL);
+	// Code Modification - Complete Planar Reflection CVars: Dedicated ocean and water-volume controls preserve the complete 5.5 feature policy in the 5.7 renderer.
+	// Code Modification - Water Reflections: One mode selector per water family replaces the planar
+	// on/off switch, so Planar and Ray Trace are chosen explicitly and graphics levels never select them.
+	// 0 = cubemap + SSR, 1 = planar, 2 = ray trace.
+	static int CV_r_oceanreflections;
+	static int CV_r_watervolumereflections;
+	// Water-volume planar capture keeps its former "extended" policy as a separate switch.
+	static int CV_r_watervolumereflections_planar_extended;
+	// Screen-space reflection drawn over the base reflection of the mode.
+	// -1 = automatic, 0 = off, 1 = simple SSR, 2 = depth trace SSR.
+	static int CV_r_oceanreflections_ssr;
+	static int CV_r_watervolumereflections_ssr;
+	// Code Modification - Water SSR Over Planar: 1 = the SSR also runs over the Planar mode.
+	static int CV_r_oceanreflections_ssr_over_planar;
+	static int CV_r_watervolumereflections_ssr_over_planar;
+	// End of Code Modification - Water SSR Over Planar
+	static float CV_r_oceanreflections_ssr_distance;
+	static int CV_r_oceanreflections_ssr_samples;
+	static int CV_r_oceanreflections_ssr_sky; // Code Modification - Ocean SSR Sky
+	static int CV_r_watervolumereflections_ssr_sky; // Code Modification - Water Volume SSR Sky
+	static int CV_r_watervolumereflections_smoothness_blur; // Code Modification - Water Reflection Smoothness Blur
+	static float CV_r_watervolumereflections_ssr_distance;
+	static int CV_r_watervolumereflections_ssr_samples;
+	static int CV_r_oceanreflections_ssr_depthtrace_steps;
+	static int CV_r_oceanreflections_ssr_depthtrace_resolution;
+	static float CV_r_oceanreflections_ssr_depthtrace_thickness;
+	static float CV_r_oceanreflections_ssr_depthtrace_max_distance;
+	static int CV_r_watervolumereflections_ssr_depthtrace_steps;
+	static int CV_r_watervolumereflections_ssr_depthtrace_resolution;
+	static float CV_r_watervolumereflections_ssr_depthtrace_thickness;
+	static float CV_r_watervolumereflections_ssr_depthtrace_max_distance;
+	// Ray trace mode quality.
+	static float CV_r_oceanreflections_rt_resolution_scale;
+	static int CV_r_oceanreflections_rt_geometry;
+	static int CV_r_oceanreflections_rt_shadows;
+	static int CV_r_oceanreflections_rt_gi;
+	static int CV_r_oceanreflections_rt_denoiser;
+	static float CV_r_watervolumereflections_rt_resolution_scale;
+	static int CV_r_watervolumereflections_rt_geometry;
+	static int CV_r_watervolumereflections_rt_shadows;
+	static int CV_r_watervolumereflections_rt_gi;
+	static int CV_r_watervolumereflections_rt_denoiser;
+	// Code Modification - Water Reflections RT Shared: 1 = the water rays ride in the ray dispatch of the object RT reflections.
+	static int CV_r_oceanreflections_rt_shared;
+	static int CV_r_watervolumereflections_rt_shared;
+	// Code Modification - Water Reflections RT Hit Material: 1 = sharp maps, mirror bounce and environment specular at the water hits.
+	static int CV_r_oceanreflections_rt_hit_material;
+	static int CV_r_watervolumereflections_rt_hit_material;
+	// End of Code Modification - Water Reflections RT Hit Material
+	// End of Code Modification - Water Reflections RT Shared
+
+	enum EWaterReflectionMode
+	{
+		eWaterReflectionMode_CubemapSSR = 0,
+		eWaterReflectionMode_Planar     = 1,
+		eWaterReflectionMode_RayTrace   = 2,
+	};
+
+	static int GetOceanReflectionMode()       { return clamp_tpl(CV_r_oceanreflections, 0, 2); }
+	static int GetWaterVolumeReflectionMode() { return clamp_tpl(CV_r_watervolumereflections, 0, 2); }
+
+	// Former r_OceanReflections value: 1 only while the Planar mode is selected.
+	static int GetOceanPlanarReflectionLevel()
+	{
+		return GetOceanReflectionMode() == eWaterReflectionMode_Planar ? 1 : 0;
+	}
+
+	// Former r_WaterVolumeReflections value: 0 off, 1 conservative, 2 extended.
+	static int GetWaterVolumePlanarReflectionLevel()
+	{
+		if (GetWaterVolumeReflectionMode() != eWaterReflectionMode_Planar)
+			return 0;
+		return CV_r_watervolumereflections_planar_extended > 0 ? 2 : 1;
+	}
+
+	// Effective SSR overlay after resolving the automatic value: simple SSR in the cubemap mode,
+	// nothing over Planar or Ray Trace unless requested explicitly.
+	// Code Modification - Water SSR Over Planar: The SSR type is set on its own. Over the Planar mode it runs only when
+	// *_SSR_OnTopOfPlanar is 1 (sky-only planar plus SSR objects); the Ray Trace mode keeps its own reflection.
+	static int ResolveWaterReflectionSSR(const int requested, const int mode, const int overPlanar)
+	{
+		if (requested < 0 || mode == eWaterReflectionMode_RayTrace)
+			return mode == eWaterReflectionMode_CubemapSSR ? 1 : 0;
+		if (mode == eWaterReflectionMode_Planar && overPlanar <= 0)
+			return 0;
+		return min(requested, 2);
+	}
+	static int GetOceanReflectionSSR()       { return ResolveWaterReflectionSSR(CV_r_oceanreflections_ssr, GetOceanReflectionMode(), CV_r_oceanreflections_ssr_over_planar); }
+	static int GetWaterVolumeReflectionSSR() { return ResolveWaterReflectionSSR(CV_r_watervolumereflections_ssr, GetWaterVolumeReflectionMode(), CV_r_watervolumereflections_ssr_over_planar); }
+	// End of Code Modification - Water SSR Over Planar
+
+	// Planar geometry 0 is sky, fog and clouds only: with no scene geometry there is nothing for scene
+	// lighting, shadows, GI, AO, caustics or particles to work on, so the capture skips them.
+	static bool IsOceanPlanarSkyOnly();
+	static bool IsWaterVolumePlanarSkyOnly();
+
+	// The Ray Trace mode of either family is a consumer of the triangle scene of the indirect lighting renderer.
+	static bool IsWaterReflectionRayTraceRequested()
+	{
+		return GetOceanReflectionMode() == eWaterReflectionMode_RayTrace || GetWaterVolumeReflectionMode() == eWaterReflectionMode_RayTrace;
+	}
+	// End of Code Modification - Water Reflections
+	static float CV_r_watervolumeplanarreflection_resolution_scale;
+	static int CV_r_watervolumeplanarreflection_quality;
+	static int CV_r_watervolumeplanarreflection_update_rate;
+	static int CV_r_watervolumeplanarreflection_update_rate_mode; // Code Modification - Planar Reflection Scheduling: Choose cadence-only reuse.
+	static float CV_r_watervolumeplanarreflection_update_max_camera_distance;
+	static float CV_r_watervolumeplanarreflection_update_max_camera_angle;
+	static float CV_r_watervolumeplanarreflection_objects_max_distance;
+	static float CV_r_watervolumeplanarreflection_ripple_distortion;
+	static int CV_r_watervolumeplanarreflection_clip_plane;
+	static float CV_r_watervolumeplanarreflection_clip_plane_depth;
+	static float CV_r_watervolumeplanarreflection_camera_offset;
+	static int CV_r_watervolumeplanarreflection_svogi;
+	static int CV_r_watervolumeplanarreflection_svogi_update_rate;
+	static int CV_r_watervolumeplanarreflection_scene_probes;
+	static int CV_r_watervolumeplanarreflection_light_entities;
+	static int CV_r_watervolumeplanarreflection_ssdo;
+	static int CV_r_watervolumeplanarreflection_heightmapao;
+	static int CV_r_watervolumeplanarreflection_caustics;
+	static int CV_r_watervolumeplanarreflection_particles;
+	static int CV_r_watervolumeplanarreflection_volumetric_clouds;
+	static int CV_r_watervolumeplanarreflection_volumetric_fog;
+	static int CV_r_watervolumeplanarreflection_selection_mode;
+	static int CV_r_watervolumeplanarreflection_debug;
+	static float CV_r_watervolumeplanarreflection_fade_out_time;
+	static float CV_r_watervolumeplanarreflection_fade_in_time;
+	static float CV_r_watervolumeplanarreflection_pending_confirm_time;
+	static float CV_r_watervolumeplanarreflection_minimum_hold_time;
+	static float CV_r_watervolumeplanarreflection_winner_margin;
+	static float CV_r_oceanplanarreflection_resolution_scale;
+	static float CV_r_oceanplanarreflection_camera_offset;
+	static int CV_r_oceanplanarreflection_quality;
+	static int CV_r_oceanplanarreflection_update_rate;
+	static int CV_r_oceanplanarreflection_update_rate_mode; // Code Modification - Planar Reflection Scheduling: Choose cadence-only reuse.
+	static float CV_r_oceanplanarreflection_update_max_camera_distance;
+	static float CV_r_oceanplanarreflection_update_max_camera_angle;
+	static float CV_r_oceanplanarreflection_objects_max_distance;
+	static float CV_r_oceanplanarreflection_ripple_distortion;
+	static int CV_r_oceanplanarreflection_debug;
+	static int CV_r_oceanplanarreflection_svogi;
+	static int CV_r_oceanplanarreflection_svogi_update_rate;
+	static int CV_r_oceanplanarreflection_scene_probes;
+	static int CV_r_oceanplanarreflection_light_entities;
+	static int CV_r_oceanplanarreflection_ssdo;
+	static int CV_r_oceanplanarreflection_heightmapao;
+	static int CV_r_oceanplanarreflection_caustics;
+	static int CV_r_oceanplanarreflection_particles;
+	static int CV_r_oceanplanarreflection_volumetric_clouds;
+	static int CV_r_oceanplanarreflection_volumetric_fog;
+	static int CV_r_oceanplanarreflection_shadows;
+	static int CV_r_oceanplanarreflection_clip_plane;
+	static float CV_r_oceanplanarreflection_clip_plane_depth;
+	static float CV_r_oceanplanarreflection_vegetation_view_dist_ratio;
+	static int CV_r_planarreflection_svogi_temporal_filtering;
+	static int CV_r_planarreflection_terrain_soft_depth;
+	static int CV_r_planarreflection_terrain_self_shadows;
+	static int CV_r_planarreflection_particles_multiview;
+	// End of Code Modification - Complete Planar Reflection CVars
+	// Code Modification - Water Reflections: The water-volume shadow switch is bound to the console
+	// directly; the quality presets that used to write it were removed.
+	static int CV_r_watervolumeplanarreflection_shadows;
+	// End of Code Modification - Water Reflections
+	// Code Modification - Planar Reflection Independent Distance: Per-family distance controls.
+	// They are read only by distance code and are never written by the graphics levels.
+	static float CV_r_oceanplanarreflection_view_dist_ratio;
+	static float CV_r_oceanplanarreflection_max_view_distance;
+	static int CV_r_oceanplanarreflection_objects_respect_view_dist;
+	static float CV_r_watervolumeplanarreflection_view_dist_ratio;
+	static float CV_r_watervolumeplanarreflection_max_view_distance;
+	static int CV_r_watervolumeplanarreflection_objects_respect_view_dist;
+	static float CV_r_watervolumeplanarreflection_vegetation_view_dist_ratio;
+	// End of Code Modification - Planar Reflection Independent Distance
 	static int CV_r_water_godrays;
 	static int CV_r_reflections;
 	static int CV_r_reflections_quality;

@@ -296,6 +296,21 @@ void CRenderer::EF_AddMultipleParticlesToScene(const SAddParticlesToSceneJob* jo
 	// update fill thread id for particle jobs
 	auto& particleBuffer = gcpRendD3D.GetParticleBufferSet();
 
+	// Code Modification - Planar Reflection Particle Multi-View: Remap only on an actual buffer collision after prior view commands have finished.
+	if (!particleBuffer.IsValid(passInfo.GetFrameID()) && passInfo.IsRecursivePass() &&
+	    passInfo.GetIRenderView() && (passInfo.GetIRenderView()->GetShaderRenderingFlags() & SHDF_PLANAR_REFLECTION) &&
+	    CV_r_planarreflection_particles_multiview > 0)
+	{
+		const int frameId = passInfo.GetFrameID();
+		gcpRendD3D.ExecuteRenderThreadCommand([frameId]()
+		{
+			auto& renderThreadBuffer = gcpRendD3D.GetParticleBufferSet();
+			if (!renderThreadBuffer.IsValid(frameId))
+				renderThreadBuffer.LockPreserved(frameId);
+		}, ERenderCommandFlags::FlushAndWait);
+	}
+	// End of Code Modification - Planar Reflection Particle Multi-View
+
 	// skip particle rendering in rare cases (like after a resolution change)
 	if (!particleBuffer.IsValid(passInfo.GetFrameID()))
 		return;

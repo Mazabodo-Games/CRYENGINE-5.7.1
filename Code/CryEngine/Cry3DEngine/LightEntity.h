@@ -98,6 +98,12 @@ public:
 	virtual void                         SetLayerId(uint16 nLayerId) override;
 	virtual uint16                       GetLayerId() const override { return m_layerId; }
 	ShadowMapInfo*                       GetShadowMapInfo() const { return m_pShadowMapInfo.get(); }
+	// Code Modification - Planar Reflection Shadow Isolation: Ocean and water-volume planar captures build their own
+	// sun cascades from the reflected camera. Keeping them in a second set leaves the main view's cascades, cache
+	// generations and nearest frustum untouched while the recursive pass runs on the same frame.
+	static bool                          IsPlanarReflectionShadowPass(const SRenderingPassInfo& passInfo);
+	ShadowMapInfo*                       GetShadowMapInfoForPass(const SRenderingPassInfo& passInfo) const;
+	// End of Code Modification - Planar Reflection Shadow Isolation
 
 	virtual void                         Release(bool);
 
@@ -108,6 +114,10 @@ private:
 	_smart_ptr<IMaterial>          m_pMaterial;
 	Matrix34                       m_Matrix;
 	std::shared_ptr<ShadowMapInfo> m_pShadowMapInfo;
+	// Code Modification - Planar Reflection Shadow Isolation: Sun cascades of the reflected camera, only allocated
+	// once a planar capture asks for sun shadows.
+	std::shared_ptr<ShadowMapInfo> m_pPlanarReflectionShadowMapInfo;
+	// End of Code Modification - Planar Reflection Shadow Isolation
 	SRenderLight                   m_light;
 	IRenderNode*                   m_pNotCaster;
 	AABB                           m_WSBBox;

@@ -41,6 +41,29 @@ void CLightEntity::InitEntityShadowMapInfoStructure(int dynamicLods, int cachedL
 	m_pShadowMapInfo->cachedLodCount = cachedLods;
 }
 
+// Code Modification - Planar Reflection Shadow Isolation: Only the recursive ocean and water-volume captures that
+// asked for shadows qualify. Material mirrors never request SHADOWS, and every other pass keeps the shared set.
+bool CLightEntity::IsPlanarReflectionShadowPass(const SRenderingPassInfo& passInfo)
+{
+	if (!passInfo.IsRecursivePass() || !passInfo.RenderShadows())
+		return false;
+
+	const IRenderView* pRenderView = passInfo.GetIRenderView();
+	if (!pRenderView)
+		return false;
+
+	return (pRenderView->GetShaderRenderingFlags() & (SHDF_PLANAR_REFLECTION | SHDF_WATER_VOLUME_PLANAR_REFLECTION)) != 0;
+}
+
+ShadowMapInfo* CLightEntity::GetShadowMapInfoForPass(const SRenderingPassInfo& passInfo) const
+{
+	if ((m_light.m_Flags & DLF_SUN) && IsPlanarReflectionShadowPass(passInfo))
+		return m_pPlanarReflectionShadowMapInfo.get();
+
+	return m_pShadowMapInfo.get();
+}
+// End of Code Modification - Planar Reflection Shadow Isolation
+
 CLightEntity::CLightEntity()
 {
 	m_layerId = ~0;
@@ -223,6 +246,14 @@ void CLightEntity::UpdateGSMLightSourceShadowFrustum(const SRenderingPassInfo& p
 {
 	FUNCTION_PROFILER_3DENGINE;
 
+	// Code Modification - Planar Reflection Shadow Isolation: Every helper below works on m_pShadowMapInfo. Swap the
+	// reflected camera's set in for the duration of this call so the main view's cascades are never rebuilt from
+	// the reflected camera. Only the sun is isolated: local lights keep their existing recursive behavior.
+	const bool useIsolatedPlanarShadows = (m_light.m_Flags & DLF_SUN) && IsPlanarReflectionShadowPass(passInfo);
+	if (useIsolatedPlanarShadows)
+		std::swap(m_pShadowMapInfo, m_pPlanarReflectionShadowMapInfo);
+	// End of Code Modification - Planar Reflection Shadow Isolation
+
 	const int nMaxLodCount = min(GetCVars()->e_GsmLodsNum, MAX_GSM_LODS_NUM - 1);
 
 	static ICVar* pHeightMapAOVar = GetConsole()->GetCVar("r_HeightMapAO");
@@ -232,7 +263,10 @@ void CLightEntity::UpdateGSMLightSourceShadowFrustum(const SRenderingPassInfo& p
 	int nCachedLodCount = 0;
 
 	// check for shadow cache
-	if (m_light.m_Flags & DLF_SUN)
+	// Code Modification - Planar Reflection Shadow Isolation: Cached cascades write their generation into each render
+	// node and into the shared cache frustums. The reflected camera renders its whole range dynamically instead.
+	if ((m_light.m_Flags & DLF_SUN) && !useIsolatedPlanarShadows)
+	// End of Code Modification - Planar Reflection Shadow Isolation
 	{
 		int nFirstCachedLod = Get3DEngine()->m_nGsmCache - 1;
 		if (nFirstCachedLod >= 0)
@@ -256,7 +290,11 @@ void CLightEntity::UpdateGSMLightSourceShadowFrustum(const SRenderingPassInfo& p
 	int nNextLod = 0;
 	nNextLod = UpdateGSMLightSourceDynamicShadowFrustum(nDynamicLodCount, nCachedLodCount, fDistFromView, fRadiusLastLod, nCachedLodCount == 0, passInfo);
 
-	if (m_light.m_Flags & DLF_SUN)
+	// Code Modification - Planar Reflection Shadow Isolation: The cached path also updates the multi-GPU cache, the
+	// height map AO frustum and the cache update strategy, and the nearest frustum serves first-person geometry,
+	// which planar captures never draw. None of them belong to the reflected camera.
+	if ((m_light.m_Flags & DLF_SUN) && !useIsolatedPlanarShadows)
+	// End of Code Modification - Planar Reflection Shadow Isolation
 	{
 		nNextLod += UpdateGSMLightSourceCachedShadowFrustum(nDynamicLodCount, nCachedLodCount, isHeightMapAOEnabled, fDistFromView, fRadiusLastLod, passInfo);
 		nNextLod += UpdateGSMLightSourceNearestShadowFrustum(nNextLod, passInfo);
@@ -271,6 +309,12 @@ void CLightEntity::UpdateGSMLightSourceShadowFrustum(const SRenderingPassInfo& p
 			pFr->pShadowCacheData.reset();
 		}
 	}
+
+	// Code Modification - Planar Reflection Shadow Isolation: Restore the main set. The reflected set is reached
+	// afterwards only through GetShadowMapInfoForPass().
+	if (useIsolatedPlanarShadows)
+		std::swap(m_pShadowMapInfo, m_pPlanarReflectionShadowMapInfo);
+	// End of Code Modification - Planar Reflection Shadow Isolation
 }
 
 int CLightEntity::UpdateGSMLightSourceDynamicShadowFrustum(int nDynamicLodCount, int nDistanceLodCount, float& fDistanceFromViewNextDynamicLod, float& fGSMBoxSizeNextDynamicLod, bool bFadeLastCascade, const SRenderingPassInfo& passInfo)
@@ -496,6 +540,16 @@ bool CLightEntity::ProcessFrustum(int nLod, float fGSMBoxSize, float fDistanceFr
 
 		InitShadowFrustum_SUN_Conserv(pFr, SMC_EXTEND_FRUSTUM | SMC_SHADOW_FRUSTUM_TEST, fGSMBoxSize, fDistanceFromView, nLod, passInfo);
 		SetupShadowFrustumCamera_SUN(pFr, SMC_EXTEND_FRUSTUM | SMC_SHADOW_FRUSTUM_TEST, renderNodeFlags, lstCastersHull, nLod, passInfo);
+		// Code Modification - Planar Reflection Shadows: InitShadowFrustum_SUN_Conserv builds the blend camera from
+		// FrustumPlanes[0] before SetupShadowFrustumCamera_SUN refreshes it, so the blend camera still holds the previous
+		// capture. Caster culling trusts the blend camera, so after the camera or sun moves the planar cascades could cull
+		// with stale volumes. Rebuild it from the current frustum camera for planar reflection captures only.
+		if (pFr->bBlendFrustum && (m_light.m_Flags & DLF_SUN) && IsPlanarReflectionShadowPass(passInfo))
+		{
+			CCamera& BlendCam = pFr->FrustumPlanes[1] = pFr->FrustumPlanes[0];
+			BlendCam.SetFrustum(256, 256, pFr->fBlendVal * pFr->fFOV * (gf_PI / 180.0f), pFr->fNearDist, pFr->fFarDist);
+		}
+		// End of Code Modification - Planar Reflection Shadows
 	}
 	else if (m_light.m_Flags & DLF_PROJECT)
 	{
@@ -1912,8 +1966,57 @@ void CLightEntity::Render(const SRendParams& rParams, const SRenderingPassInfo& 
 		return;
 #endif
 
-	if (!(m_light.m_Flags & DLF_DEFERRED_LIGHT) || passInfo.IsRecursivePass())
+	// Code Modification - Planar Reflection Lights And Probes: A generic recursive view is not a
+	// lit world view, so it keeps skipping deferred light entities. A planar water reflection is
+	// one: the reflected objects must receive the same authored direct lighting and the same
+	// cubemap probes as the main camera, otherwise every probe-lit surface resolves to black in
+	// the reflection target. Probes and light entities stay independently controllable per system
+	// through their own console variables, which the renderer registers and which are read here
+	// through the console so this module keeps no link-time dependency on renderer internals.
+	const bool bRecursivePass = passInfo.IsRecursivePass();
+	bool bPlanarReflectionSceneProbe = false;
+	bool bPlanarReflectionDirectLight = false;
+	if (bRecursivePass)
+	{
+		const IRenderView* pRenderView = passInfo.GetIRenderView();
+		const uint32 shaderRenderingFlags = pRenderView ? pRenderView->GetShaderRenderingFlags() : 0;
+		const bool bWaterVolumePlanarReflection =
+			(shaderRenderingFlags & SHDF_WATER_VOLUME_PLANAR_REFLECTION) != 0;
+		const bool bOceanPlanarReflection =
+			!bWaterVolumePlanarReflection &&
+			(shaderRenderingFlags & SHDF_PLANAR_REFLECTION) != 0;
+
+		if (bWaterVolumePlanarReflection || bOceanPlanarReflection)
+		{
+			IConsole* const pConsole = gEnv ? gEnv->pConsole : nullptr;
+			ICVar* const pSceneProbesCVar = pConsole
+				? pConsole->GetCVar(bWaterVolumePlanarReflection
+					? "r_WaterVolumeReflections_Planar_SceneProbes"
+					: "r_OceanReflections_Planar_SceneProbes")
+				: nullptr;
+			ICVar* const pLightEntitiesCVar = pConsole
+				? pConsole->GetCVar(bWaterVolumePlanarReflection
+					? "r_WaterVolumeReflections_Planar_LightEntities"
+					: "r_OceanReflections_Planar_LightEntities")
+				: nullptr;
+
+			bPlanarReflectionSceneProbe =
+				pSceneProbesCVar && pSceneProbesCVar->GetIVal() > 0 &&
+				(m_light.m_Flags & DLF_DEFERRED_CUBEMAPS) != 0;
+
+			// A probe and a regular light are mutually exclusive here so that each toggle
+			// controls exactly one class of light and neither can re-enable the other.
+			bPlanarReflectionDirectLight =
+				pLightEntitiesCVar && pLightEntitiesCVar->GetIVal() > 0 &&
+				(m_light.m_Flags & DLF_DEFERRED_LIGHT) != 0 &&
+				(m_light.m_Flags & DLF_DEFERRED_CUBEMAPS) == 0;
+		}
+	}
+
+	if (!(m_light.m_Flags & DLF_DEFERRED_LIGHT) ||
+	    (bRecursivePass && !bPlanarReflectionSceneProbe && !bPlanarReflectionDirectLight))
 		return;
+	// End of Code Modification - Planar Reflection Lights And Probes
 
 	if (m_light.m_fRadius < 0.01f)
 	{

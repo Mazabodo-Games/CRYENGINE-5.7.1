@@ -82,9 +82,19 @@ private:
 	void ExecuteSceneOpaque();
 	void ExecuteSceneOverlays();
 
+public:
+	// Code Modification - Planar Reflection Clip Plane Depth: Supplies the water-surface plane
+	// so the GBuffer and Z prepass can reject fragments the oblique projection only partly
+	// removes. An all-zero plane, or bEnable false, restores unclipped behaviour.
+	void SetPlanarReflectionClipPlane(const Vec4& plane, bool bEnable);
+
 private:
 	CDeviceResourceSetPtr    m_pPerPassResourceSet;
 	CDeviceResourceSetDesc   m_perPassResources;
+	CConstantBufferPtr       m_pPerPassConstantBuffer;
+	Vec4                     m_planarReflectionClipPlane = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
+	bool                     m_bPlanarReflectionClipPlane = false;
+	// End of Code Modification - Planar Reflection Clip Plane Depth
 	CDeviceResourceLayoutPtr m_pResourceLayout;
 
 	CSceneRenderPass         m_depthPrepass;

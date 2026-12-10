@@ -25,6 +25,10 @@ CSceneGBufferStage::CSceneGBufferStage(CGraphicsPipeline& graphicsPipeline)
 void CSceneGBufferStage::Init()
 {
 	m_pPerPassResourceSet = GetDeviceObjectFactory().CreateResourceSet(CDeviceResourceSet::EFlags_ForceSetAllState);
+	// Code Modification - Planar Reflection Clip Plane Depth: This stage bound nothing at the
+	// per-pass slot, so CBPerPassCustom never reached the GBuffer or Z prepass shaders.
+	m_pPerPassConstantBuffer = gcpRendD3D->m_DevBufMan.CreateConstantBuffer(sizeof(HLSL_PerPassConstantBuffer_Custom));
+	// End of Code Modification - Planar Reflection Clip Plane Depth
 	CRY_VERIFY(UpdatePerPassResources(true));
 
 	// Create resource layout
@@ -241,6 +245,26 @@ bool CSceneGBufferStage::UpdatePerPassResources(bool bOnInit)
 		m_perPassResources.SetConstantBuffer(eConstantBufferShaderSlot_PerView, pPerViewCB, EShaderStage_AllWithoutCompute);
 	}
 
+	// Code Modification - Planar Reflection Clip Plane Depth: Publish the plane to the GBuffer
+	// and Z prepass shaders. On init the value is not known, so only the binding is set up.
+	{
+		if (!bOnInit && m_pPerPassConstantBuffer)
+		{
+			CTypedConstantBuffer<HLSL_PerPassConstantBuffer_Custom, 256> cb(m_pPerPassConstantBuffer);
+			cb->CP_Custom_ViewMode = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
+			cb->CP_PlanarReflectionClipPlane = m_bPlanarReflectionClipPlane ? m_planarReflectionClipPlane : Vec4(0.0f, 0.0f, 0.0f, 0.0f);
+			cb.CopyToDevice();
+		}
+
+		CConstantBufferPtr pPerPassCB = bOnInit || !m_pPerPassConstantBuffer
+			? CDeviceBufferManager::GetNullConstantBuffer()
+			: m_pPerPassConstantBuffer;
+
+		m_perPassResources.SetConstantBuffer(eConstantBufferShaderSlot_PerPass, pPerPassCB, EShaderStage_AllWithoutCompute);
+	}
+	// End of Code Modification - Planar Reflection Clip Plane Depth
+
+
 	// particle resources
 	m_graphicsPipeline.SetParticleBuffers(bOnInit, m_perPassResources, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
 
@@ -259,6 +283,31 @@ void CSceneGBufferStage::Update()
 
 	EShaderRenderingFlags flags = (EShaderRenderingFlags)m_graphicsPipeline.GetRenderFlags();
 	const bool isForwardMinimal = (flags & SHDF_FORWARD_MINIMAL) != 0;
+	// Code Modification - Planar Reflection Mini GBuffer: The dedicated minimum pipeline normally skips MRT setup, but reflected screen-space and volumetric effects require camera-local material buffers.
+	const bool needsPlanarGBuffer = isForwardMinimal && (flags & SHDF_PLANAR_REFLECTION) != 0;
+	// End of Code Modification - Planar Reflection Mini GBuffer
+
+	// Code Modification - Planar Reflection Clip Plane Depth: Refresh the plane before the
+	// per-pass constants are written. The view already carries it in the shader's own
+	// convention, dot(n, p) - w, oriented and depth-biased by the same helper the oblique
+	// camera uses, so it is passed through unchanged. Non-planar passes clear it, so the test
+	// cannot leak into the main camera, and r_WaterVolumeReflections_Planar_ClipPlane 0 disables
+	// it at runtime because the publisher then leaves the plane zeroed.
+	{
+		// Code Modification - Ocean Planar Reflection Clip Plane: Ocean captures carry only
+		// SHDF_PLANAR_REFLECTION, so testing the water-volume flag alone silently excluded them
+		// and the ocean clip-plane CVar appeared to do nothing. Either planar view may publish a
+		// plane; the length test below is what actually enables the rejection, so a view that
+		// leaves the plane zeroed is still unaffected.
+		const bool bWaterVolumePlanarView = (flags & (SHDF_WATER_VOLUME_PLANAR_REFLECTION | SHDF_PLANAR_REFLECTION)) != 0;
+		// End of Code Modification - Ocean Planar Reflection Clip Plane
+		const Vec4 viewPlane = pRenderView->m_waterVolumePlanarPlane;
+		const float normalLengthSq = viewPlane.x * viewPlane.x + viewPlane.y * viewPlane.y + viewPlane.z * viewPlane.z;
+		const bool bEnableClip = bWaterVolumePlanarView && normalLengthSq > 1e-6f;
+
+		SetPlanarReflectionClipPlane(viewPlane, bEnableClip);
+	}
+	// End of Code Modification - Planar Reflection Clip Plane Depth
 
 	UpdatePerPassResources(false);
 
@@ -273,7 +322,7 @@ void CSceneGBufferStage::Update()
 		);
 	}
 
-	if (!isForwardMinimal)
+	if (!isForwardMinimal || needsPlanarGBuffer)
 	{
 		// Opaque Pass
 		m_opaquePass.SetViewport(viewport);
@@ -337,12 +386,15 @@ bool CSceneGBufferStage::UpdateRenderPasses()
 {
 	EShaderRenderingFlags flags = (EShaderRenderingFlags)m_graphicsPipeline.GetRenderFlags();
 	const bool isForwardMinimal = (flags & SHDF_FORWARD_MINIMAL) != 0;
+	// Code Modification - Planar Reflection Mini GBuffer: Update the private pipeline's MRT render passes even though the final scene remains forward-rendered.
+	const bool needsPlanarGBuffer = isForwardMinimal && (flags & SHDF_PLANAR_REFLECTION) != 0;
+	// End of Code Modification - Planar Reflection Mini GBuffer
 
 	bool result = true;
 
 	result &= m_depthPrepass.UpdateDeviceRenderPass();
 
-	if (!isForwardMinimal)
+	if (!isForwardMinimal || needsPlanarGBuffer)
 	{
 		result &= m_opaquePass.UpdateDeviceRenderPass();
 		result &= m_opaqueVelocityPass.UpdateDeviceRenderPass();
