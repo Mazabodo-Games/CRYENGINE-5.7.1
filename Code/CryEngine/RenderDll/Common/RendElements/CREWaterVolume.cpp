@@ -292,6 +292,18 @@ bool CREWaterVolume::Compile(CRenderObject* pObj, uint64 objFlags, ERenderElemen
 			return false;  // Shaders might still compile; try recompiling object later
 		}
 	}
+	// Code Modification - Water Volume Wireframe Debug: Water volume surfaces are drawn by the water
+	// stage, which the wireframe debug view skips, so they need their own wireframe PSO. Built only
+	// in wireframe mode; a failure never blocks the normal surface when shaders cannot compile anymore.
+	if (passMask & CWaterStage::ePassMask_WaterSurface)
+	{
+		if (!pWaterStage->CreateDebugWireframePipelineState(compiledObj.m_psoArray, psoDescription, pResources->m_pipelineStateCache.get())
+		    && CRenderer::CV_r_shadersAllowCompilation)
+		{
+			return false;  // Wireframe shader might still compile; try recompiling object later
+		}
+	}
+	// End of Code Modification - Water Volume Wireframe Debug
 	if (m_pParams->m_numVertices == 0)
 	{
 		return false;
@@ -336,6 +348,10 @@ void CREWaterVolume::DrawToCommandList(CRenderObject* pObj, const struct SGraphi
 #endif
 
 	CRY_ASSERT(ctx.stageID == eStage_Water);
+	// Code Modification - Water Volume Wireframe Debug: Let the water volume wireframe be hidden per type.
+	if (ctx.passID == CWaterStage::DebugWireframePassID && CRendererCVars::CV_r_WaterVolumeWireframe == 0)
+		return;
+	// End of Code Modification - Water Volume Wireframe Debug
 	const CDeviceGraphicsPSOPtr& pPso = compiledObj.m_psoArray[ctx.passID];
 
 	if (!pPso || !pPso->IsValid() || !compiledObj.m_pMaterialResourceSet->IsValid())

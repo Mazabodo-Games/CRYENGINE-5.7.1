@@ -645,8 +645,14 @@ void CD3D9Renderer::RT_RenderScene(CRenderView* pRenderView)
 		//
 		// This would happen if the back-buffer is HDR and matches the rendering resolution
 		ResolveSupersampledRendering(pActiveGraphicsPipeline);
-		ResolveSubsampledOutput(pActiveGraphicsPipeline);
-		ResolveHighDynamicRangeDisplay(pActiveGraphicsPipeline);
+		// Code Modification - DLSS Streamline: DLSS writes the display-resolution image itself; the spatial upscale and
+		// the HDR-display copy only run when it did not (Off, unsupported or a failed evaluation).
+		if (!ResolveDLSS(pActiveGraphicsPipeline))
+		{
+			ResolveSubsampledOutput(pActiveGraphicsPipeline);
+			ResolveHighDynamicRangeDisplay(pActiveGraphicsPipeline);
+		}
+		// End of Code Modification - DLSS Streamline
 		// Everything after this location will render directly into the display buffer/resolution
 		//////////////////////////////////////////////////////////////////////////
 
@@ -702,10 +708,16 @@ void CD3D9Renderer::SubmitRenderViewForRendering(int nFlags, const SRenderingPas
 	pRenderView->m_waterVolumePlanarTarget = nullptr;
 	if (passInfo.IsGeneralPass() && (nFlags & SHDF_ALLOWPOSTPROCESS))
 	{
-		if (CV_r_watervolumeplanarreflection > 0)
+		if (GetWaterVolumePlanarReflectionLevel() > 0) // Code Modification - Water Reflections: Planar runs only in the Planar mode.
 			SubmitWaterVolumePlanarReflection(passInfo);
 		else if (!m_waterVolumePlanarSchedules.empty())
 			m_waterVolumePlanarSchedules.clear();
+		// Code Modification - Water Reflections: The Ray Trace mode picks the plane only; the trace itself runs with the indirect lighting.
+		if (GetWaterVolumeReflectionMode() == eWaterReflectionMode_RayTrace)
+			SelectWaterVolumeRayTracePlane(passInfo);
+		else
+			m_waterVolumeRayTraceSelection.valid = false;
+		// End of Code Modification - Water Reflections
 	}
 	// End of Code Modification - Water Volume Planar Reflections
 
@@ -787,6 +799,11 @@ void CD3D9Renderer::EF_EndEf3D(const int nPrecacheUpdateIdSlow, const int nPreca
 	}
 
 	int nAsyncShaders = CV_r_shadersasynccompiling;
+	// Code Modification - Shader Async Compile Guard: This runs on the main thread while the render thread may have lowered the
+	// value for one of its passes; saving and restoring it unconditionally could write that 0 back for good. With the guard only
+	// views that really request synchronous shaders touch it.
+	const bool bTouchAsyncShaders = !CV_r_ShadersAsyncCompilingGuard || (nRenderFlags & SHDF_NOASYNC) != 0;
+	// End of Code Modification - Shader Async Compile Guard
 	if (nRenderFlags & SHDF_NOASYNC)
 		CV_r_shadersasynccompiling = 0;
 
@@ -799,7 +816,10 @@ void CD3D9Renderer::EF_EndEf3D(const int nPrecacheUpdateIdSlow, const int nPreca
 		RenderFrame(nRenderFlags, passInfo);
 	}
 
-	CV_r_shadersasynccompiling = nAsyncShaders;
+	// Code Modification - Shader Async Compile Guard: Restore only what this function changed.
+	if (bTouchAsyncShaders)
+		CV_r_shadersasynccompiling = nAsyncShaders;
+	// End of Code Modification - Shader Async Compile Guard
 }
 
 //////////////////////////////////////////////////////////////////////////

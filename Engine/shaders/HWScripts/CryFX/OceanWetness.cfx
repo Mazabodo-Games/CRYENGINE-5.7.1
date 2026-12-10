@@ -1,0 +1,145 @@
+// Copyright 2004-2021 Crytek GmbH / Crytek Group. All rights reserved.
+
+// Code Modification - Ocean Wetness: Whole file is new.
+// Applies the wet level tracked by OceanWetnessUpdate.cfx to the GBuffer, like a decal: below the level surfaces get
+// darker and smoother, with a soft damp band at its top. Characters use the level they carry (relative to their
+// feet), everything else the level the ocean reached at that column.
+
+#include "Common.cfi"
+#include "ShadeLib.cfi"
+#include "PostEffectsLib.cfi"
+
+float Script : STANDARDSGLOBAL
+<
+	string Script =
+		"NoPreview;"
+		"LocalConstants;"
+		"ShaderDrawType = Custom;"
+		"ShaderType = PostProcess;"
+>;
+
+#define WET_MAX_ACTORS     32
+#define BIT_STENCIL_STATIC 0x80
+
+Texture2D         wetLinearDepthTex : register(t0);
+Texture2D         wetSceneNormalTex : register(t1);
+Texture2D         wetSceneSpecularTex : register(t2);
+Texture2D         wetSceneDiffuseTex : register(t3);
+Texture2D<float>  wetMapTex : register(t4);
+Texture2D<float>  wetActorTex : register(t5);
+// Code Modification - Ocean Wetness Object Ground: Height above the ground under an object (the highest terrain there,
+// or the bottom of its bounds) below which a pixel is the ground it rests on, not the object.
+#define WET_OBJECT_GROUND_MARGIN 0.12f
+// End of Code Modification - Ocean Wetness Object Ground
+Texture2D<uint2>  wetStencilTex : register(t9);
+
+SamplerState wetPointClampSampler : register(s0);
+SamplerState wetBilinearWrapSampler : register(s1);
+
+float4 g_WetMapParams;                    // x = 1 / map size (m), yz = map centre, w = half map size (m)
+float4 g_WetParams;                       // x = damp band (m), y = character count, z = level outside the map, w = 1 when the map is valid
+// Code Modification - Ocean Wetness Object Ground: [3i + 2].x = highest terrain under an object's bounds.
+float4 g_WetActors[WET_MAX_ACTORS * 3];   // [3i] = bounds min xyz, w = slot (+ 2 * WET_MAX_ACTORS for objects); [3i + 1] = bounds max xyz, w = bottom height
+// End of Code Modification - Ocean Wetness Object Ground
+
+struct pixoutWetnessGBuffer
+{
+	half4 Normal   : SV_Target0;
+	half4 Specular : SV_Target1;
+	half4 Diffuse  : SV_Target2;
+};
+
+pixoutWetnessGBuffer OceanWetnessGBufferPS(vtxOut IN)
+{
+	pixoutWetnessGBuffer OUT = (pixoutWetnessGBuffer)0;
+
+	const float linearDepth = GetLinearDepth(wetLinearDepthTex, IN.baseTC.xy);
+	const float3 worldPos = ReconstructWorldPos(IN.WPos.xy, linearDepth);
+
+	const int3 pixel = int3(IN.baseTC.xy / CV_HPosScale.xy * CV_ScreenSize.xy, 0);
+#if DURANGO || ORBIS
+	const bool bDynamicObject = (wetStencilTex.Load(pixel).r & BIT_STENCIL_STATIC) == 0;
+#else
+	const bool bDynamicObject = (wetStencilTex.Load(pixel).g & BIT_STENCIL_STATIC) == 0;
+#endif
+
+	// Characters only take the level they carry. Moved objects carry theirs on top of the level of the place.
+	// Code Modification - Ocean Wetness Object Ground: Only the object itself carries its level. Its bounds also hold
+	// the ground it rests on, which turned into a dark wet box around it; the ground lies below the highest terrain
+	// under the bounds (rocks sink into the sand, so their bottom is lower), the object rises above it.
+	// End of Code Modification - Ocean Wetness Object Ground
+	float level = -1000.0f;
+	float carriedLevel = -1000.0f;
+	bool bCharacter = false;
+	const int actorCount = int(g_WetParams.y);
+	for (int i = 0; i < actorCount; ++i)
+	{
+		// Code Modification - Ocean Wetness Object Ground: Three constants per actor.
+		const float4 boundsMin = g_WetActors[3 * i];
+		const float4 boundsMax = g_WetActors[3 * i + 1];
+		const float groundHeight = g_WetActors[3 * i + 2].x;
+		// End of Code Modification - Ocean Wetness Object Ground
+		[branch] if (all(worldPos >= boundsMin.xyz) && all(worldPos <= boundsMax.xyz))
+		{
+			const int slotCode = int(boundsMin.w);
+			const bool bObject = slotCode >= 2 * WET_MAX_ACTORS;
+			const int slot = bObject ? slotCode - 2 * WET_MAX_ACTORS : slotCode;
+			const float actorLevel = boundsMax.w + wetActorTex.Load(int3(2 * slot, 0, 0));
+			[branch] if (bObject)
+			{
+				// Code Modification - Ocean Wetness Object Ground: Skip the ground under and around the object.
+				// Moving objects are drawn as dynamic, the ground never is; static ones (moved brushes) fall back to height.
+				if (bDynamicObject || worldPos.z > max(boundsMax.w, groundHeight) + WET_OBJECT_GROUND_MARGIN)
+					carriedLevel = max(carriedLevel, actorLevel);
+				// End of Code Modification - Ocean Wetness Object Ground
+			}
+			else if (bDynamicObject)
+			{
+				level = max(level, actorLevel);
+				bCharacter = true;
+			}
+		}
+	}
+	[branch] if (!bCharacter)
+	{
+		// The map fades over its last 4 m into the calm water level, which is all that is known further away.
+		const float2 fromCentre = abs(worldPos.xy - g_WetMapParams.yz);
+		const float inside = g_WetParams.w * saturate((g_WetMapParams.w - max(fromCentre.x, fromCentre.y)) * 0.25f);
+		float mapLevel = g_WetParams.z;
+		[branch] if (inside > 0.0f)
+			mapLevel = wetMapTex.SampleLevel(wetBilinearWrapSampler, worldPos.xy * g_WetMapParams.x, 0.0f);
+		level = lerp(g_WetParams.z, mapLevel, inside);
+	}
+	// An object a character holds is inside its bounds too; it keeps the level it carries.
+	level = max(level, carriedLevel);
+
+	const half wetness = saturate((level - worldPos.z) / g_WetParams.x);
+	if (wetness < 0.004h)
+		discard;
+
+	const half4 gbufferNormal = wetSceneNormalTex.SampleLevel(wetPointClampSampler, IN.baseTC.xy, 0.0f);
+	const half4 gbufferDiffuse = wetSceneDiffuseTex.SampleLevel(wetPointClampSampler, IN.baseTC.xy, 0.0f);
+	const half4 gbufferSpecular = wetSceneSpecularTex.SampleLevel(wetPointClampSampler, IN.baseTC.xy, 0.0f);
+	MaterialAttribsCommon attribs = DecodeGBuffer(gbufferNormal, gbufferDiffuse, gbufferSpecular);
+
+	// Like rain puddles, porous (rough) materials soak up the water and darken most, and all of them get a water film;
+	// smooth materials are already shiny and keep their smoothness. Every material darkens a little, since the film
+	// lets less light scatter back out of the surface.
+	const half porosity = saturate(((1.0h - attribs.Smoothness) - 0.5h) / 0.3h);
+	attribs.Albedo *= lerp(1.0h, lerp(0.75h, 0.45h, porosity), wetness);
+	attribs.Smoothness = lerp(attribs.Smoothness, max(attribs.Smoothness, lerp(0.85h, 0.6h, porosity)), wetness);
+
+	EncodeGBuffer(attribs, OUT.Normal, OUT.Diffuse, OUT.Specular);
+	return OUT;
+}
+
+technique OceanWetnessGBuffer
+{
+	pass p0
+	{
+		VertexShader = FullscreenTriVS();
+		PixelShader = OceanWetnessGBufferPS() OceanWetnessPS;
+		CullMode = None;
+	}
+}
+// End of Code Modification - Ocean Wetness

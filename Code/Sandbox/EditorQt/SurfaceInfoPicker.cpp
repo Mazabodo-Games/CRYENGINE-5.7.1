@@ -8,6 +8,9 @@
 #include "Vegetation/VegetationMap.h"
 #include "Vegetation/VegetationObject.h"
 #include "Objects/EntityObject.h"
+// Code Modification - Water Surface Material Picking: Needed to ray test water volume surfaces.
+#include "Objects/WaterShapeObject.h"
+// End of Code Modification - Water Surface Material Picking
 #include "Viewport.h"
 #include "IEditorImpl.h"
 #include <Util/Math.h>
@@ -202,6 +205,10 @@ bool CSurfaceInfoPicker::PickImpl(const Vec3& vWorldRaySrc, const Vec3& vWorldRa
 		FindNearestInfoFromPrefabs(vWorldRaySrc, vWorldRayDir, ppOutLastMaterial, outHitInfo);
 	if ((nFlag & ePOG_Solid) || (nFlag & ePOG_DesignerObject))
 		FindNearestInfoFromSolids(nFlag, vWorldRaySrc, vWorldRayDir, ppOutLastMaterial, outHitInfo);
+	// Code Modification - Water Surface Material Picking: Run last so water only wins when it is the nearest hit.
+	if (nFlag & ePOG_Water)
+		FindNearestInfoFromWater(vWorldRaySrc, vWorldRayDir, ppOutLastMaterial, outHitInfo);
+	// End of Code Modification - Water Surface Material Picking
 
 	if (!m_pSetObjects)
 		m_objects.clear();
@@ -451,6 +458,77 @@ void CSurfaceInfoPicker::FindNearestInfoFromVegetations(
 		}
 	}
 }
+
+// Code Modification - Water Surface Material Picking: Water volumes and the ocean do not expose a
+// regular render mesh to the editor picker, so the picker tests the editable water volume polygon
+// and the ocean plane directly instead of relying on helper-line or physics hits.
+void CSurfaceInfoPicker::FindNearestInfoFromWater(
+	const Vec3& vWorldRaySrc,
+	const Vec3& vWorldRayDir,
+	IMaterial** pOutLastMaterial,
+	SRayHitInfo& outHitInfo) const
+{
+	for (size_t i = 0; i < m_pObjects->size(); ++i)
+	{
+		CBaseObject* pObject = (*m_pObjects)[i];
+		if (!pObject || !pObject->IsKindOf(RUNTIME_CLASS(CWaterShapeObject)))
+			continue;
+		if (pObject->IsHidden() || IsFrozen(pObject))
+			continue;
+		if (m_ExcludedObjects.Contains(pObject))
+			continue;
+
+		CWaterShapeObject* pWaterShape = static_cast<CWaterShapeObject*>(pObject);
+		Vec3 hitPos(ZERO);
+		Vec3 hitNormal(ZERO);
+		float hitDistance = 0.0f;
+		if (pWaterShape->RayHitWaterSurface(vWorldRaySrc, vWorldRayDir, hitPos, hitNormal, hitDistance) && hitDistance < outHitInfo.fDistance)
+		{
+			outHitInfo.vHitPos = hitPos;
+			outHitInfo.vHitNormal = hitNormal;
+			outHitInfo.fDistance = hitDistance;
+			outHitInfo.nHitMatID = -1;
+			if (pOutLastMaterial)
+				AssignObjectMaterial(pObject, outHitInfo, pOutLastMaterial);
+			m_pPickedObject = pObject;
+		}
+	}
+
+	ITerrain* pTerrain = GetIEditorImpl()->Get3DEngine()->GetITerrain();
+	if (!pTerrain)
+		return;
+
+	// The ocean has no editor object, so intersect its flat water plane and hand out its material.
+	const float oceanWaterLevel = GetIEditorImpl()->Get3DEngine()->GetWaterLevel();
+	if (oceanWaterLevel <= WATER_LEVEL_UNKNOWN)
+		return;
+
+	if (abs(vWorldRayDir.z) <= 1e-6f)
+		return;
+
+	const float rayT = (oceanWaterLevel - vWorldRaySrc.z) / vWorldRayDir.z;
+	if (rayT < 0.0f || rayT > 1.0f)
+		return;
+
+	const Vec3 hitPos = vWorldRaySrc + vWorldRayDir * rayT;
+	const float hitDistance = (hitPos - vWorldRaySrc).GetLength();
+	if (hitDistance >= outHitInfo.fDistance)
+		return;
+
+	IMaterial* pOceanMaterial = pTerrain->GetOceanMaterial();
+	if (!pOceanMaterial)
+		return;
+
+	outHitInfo.vHitPos = hitPos;
+	outHitInfo.vHitNormal = Vec3(0.0f, 0.0f, 1.0f);
+	outHitInfo.fDistance = hitDistance;
+	outHitInfo.nHitMatID = -1;
+	outHitInfo.nHitSurfaceID = pOceanMaterial->GetSurfaceTypeId();
+	if (pOutLastMaterial)
+		*pOutLastMaterial = pOceanMaterial;
+	m_pPickedObject = nullptr;
+}
+// End of Code Modification - Water Surface Material Picking
 
 void CSurfaceInfoPicker::FindNearestInfoFromTerrain(
 	const Vec3& vWorldRaySrc,

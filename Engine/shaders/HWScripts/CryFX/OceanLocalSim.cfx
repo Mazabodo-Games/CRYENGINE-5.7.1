@@ -1,0 +1,875 @@
+// Copyright 2004-2021 Crytek GmbH / Crytek Group. All rights reserved.
+
+// Code Modification - Ocean Local Simulation GPU: Whole file is new.
+// Shallow-water simulation of a WaterInteractionArea box, run on the GPU so the box can use cells of a few
+// centimeters (a CPU solver is limited to coarse cells by its cost). The 3D engine captures the ground of the box from
+// the terrain and the physics proxies of the static objects and evaluates the ocean outside along the border; these
+// passes advance the water and write the texture that the ocean shader draws.
+//
+// State texture, one texel per cell: x = water surface relative to the water level, y = velocity on the face towards
+// +x, z = velocity on the face towards +y (a staggered grid, so the surface slope drives the faces directly and the
+// flow stays free of checkerboard noise), w = foam. The face towards -x of the first column mirrors its inner
+// neighbour; the border band drives the water there anyway.
+
+float Script : STANDARDSGLOBAL
+<
+	string Script =
+	"NoPreview;"
+	"ShaderType = Compute;"
+>;
+
+#define SIM_MAX_OBJECTS        16
+// Code Modification - Ocean Local Simulation Source: Water sources a box takes, see LocalSimMaxSources.
+#define SIM_MAX_SOURCES        8
+// End of Code Modification - Ocean Local Simulation Source
+#define SIM_GRAVITY            9.81f
+// Water thinner than this counts as dry and is removed, so wet films never creep over the whole beach.
+#define SIM_DRY_DEPTH          0.004f
+#define SIM_MAX_VELOCITY       10.0f
+// Limits the push of a sudden height jump (a wall, a waterfall edge) so one step cannot fling the water.
+#define SIM_MAX_ACCELERATION   40.0f
+// Quadratic bed friction (divided by the depth, so it mostly slows the thin swash) and a light linear damping.
+#define SIM_BED_FRICTION       0.012f
+#define SIM_DAMPING            0.03f
+// Rendering: a cell shows the ground below this depth; thin films sink into the ground while they thin out, so they
+// never lie exactly on the sand and rocks and flicker through them; dry cells hide below the ground, following it up
+// to a ceiling so the surface never rises into tall objects such as decks.
+#define SIM_WET_RENDER_DEPTH   0.01f
+#define SIM_THIN_FILM_DEPTH    0.08f
+// Code Modification - Ocean Local Simulation River: Film depth of water of its own, see the render pass.
+#define SIM_RIVER_FILM_DEPTH   0.015f
+// End of Code Modification - Ocean Local Simulation River
+#define SIM_DRY_RENDER_OFFSET  0.5f
+#define SIM_DRY_RENDER_CEILING 1.5f
+// Code Modification - Ocean Local Simulation Breaking: Spilling fronts (see SpillDiffusion). The eddy viscosity is a
+// physical value (m^2/s), so the front is as wide at any frame rate; the diffusion number of a face it gives is kept
+// below the explicit stability limit of 0.25. Water thinner than the minimum depth is swash, which must keep its sharp
+// wet edge. The swash film is drawn almost at its real depth so the thin sheets running up the sand stay visible; the
+// box mesh is dense enough that a few centimetres no longer flicker through it.
+#define SIM_SPILL_VISCOSITY     0.7f
+#define SIM_SPILL_DIFFUSION     0.2f
+#define SIM_SPILL_MIN_DEPTH     0.05f
+#define SIM_SPILL_FRONT_START   0.06f
+#define SIM_SPILL_FRONT_FULL    0.25f
+#define SIM_SWASH_FILM_DEPTH    0.025f
+#define SIM_SWASH_FRICTION      0.6f
+// End of Code Modification - Ocean Local Simulation Breaking
+// Code Modification - Ocean Local Simulation Swash: The sheet a wave pushes up the beach. Its friction is the one of a
+// thin sheet over sand, so a metre-high wave climbs several metres before it stops and slides back; its thinnest
+// depth counted by the friction keeps a millimetre tip from stalling. On land the sand drinks the last centimetres,
+// so the backwash drains away instead of leaving puddles, and the sheet is drawn just above the sand.
+#define SIM_RUNUP_FRICTION      0.35f
+#define SIM_RUNUP_MIN_DEPTH     0.08f
+#define SIM_RUNUP_INFILTRATION  0.004f
+#define SIM_RUNUP_INFILTRATION_DEPTH 0.05f
+#define SIM_RUNUP_RENDER_LIFT   0.01f
+#define SIM_RUNUP_DRY_OFFSET    0.03f
+// End of Code Modification - Ocean Local Simulation Swash
+
+cbuffer CBOceanLocalSim : register(b8)
+{
+	float4 simGrid;     // x = cells along x, y = cells along y, z = cell size (m), w = step time (s)
+	float4 simPhysics;  // x = depth whose wave speed matches the ocean outside (m), y = foam generation, z = object push strength, w = border band (cells)
+	float4 simBox;      // xy = world position of the grid's minimum corner, zw = grid size (m)
+	float4 simBorder;   // xy = texels of the coarse ocean grid, z = number of water sources, w = number of objects
+	// Code Modification - Ocean Local Simulation River: x = inflow side (0 none, 1 = -x, 2 = +x, 3 = -y, 4 = +y),
+	// y = inflow surface relative to the water level (m), z = inflow speed (m/s), w = 1 when the water is independent of the ocean.
+	float4 simFlow;
+	float4 simInflow;   // x = first, y = last cell along the inflow side that the water enters through
+	// End of Code Modification - Ocean Local Simulation River
+	float4 simObjects[SIM_MAX_OBJECTS * 2]; // [2i] = footprint min xy, max xy (world); [2i + 1] = velocity xyz
+	// Code Modification - Ocean Local Simulation Source: xy = world position of the spot the water lands on,
+	// z = its radius (m), w = rise of the water per second in each cell of the spot (m/s).
+	float4 simSources[SIM_MAX_SOURCES];
+	// End of Code Modification - Ocean Local Simulation Source
+	// Code Modification - Ocean Local Simulation Source Impact: x = height of the source relative to the water level (m),
+	// y = animation time of the eddies around its spot (s).
+	float4 simSourceParams[SIM_MAX_SOURCES];
+	// End of Code Modification - Ocean Local Simulation Source Impact
+	// Code Modification - Ocean Local Simulation Breaking: x = 1 when the waves spill or plunge by their height,
+	// y = plunge of this wave height (0 = spill, 1 = plunge), z = wave height (m).
+	float4 simBreaking;
+	// End of Code Modification - Ocean Local Simulation Breaking
+};
+
+Texture2D<float4>   simStateIn  : register(t0);
+Texture2D<float4>   simGroundIn : register(t1); // x = ground relative to the water level (terrain and static physics proxies)
+Texture2D<float4>   simBorderIn : register(t2); // x = ocean surface outside, yz = direction towards the shore, w = unused
+RWTexture2D<float4> simOut      : register(u0);
+
+int2 SimSize()
+{
+	return int2(simGrid.xy);
+}
+
+float4 LoadState(int2 cell)
+{
+	return simStateIn.Load(int3(clamp(cell, int2(0, 0), SimSize() - 1), 0));
+}
+
+float RawGround(int2 cell)
+{
+	return simGroundIn.Load(int3(clamp(cell, int2(0, 0), SimSize() - 1), 0)).x;
+}
+
+// The water deeper than the depth whose wave speed matches the ocean outside behaves as that depth, so the waves
+// entering through the border keep the speed of the waves drawn outside and only slow down on the beach.
+float Ground(int2 cell)
+{
+	return max(RawGround(cell), -simPhysics.x);
+}
+
+// Depth that carries the flow. Shallow water keeps the full nonlinear depth, so waves steepen into bores and run up
+// the beach; offshore the part above or below the still water counts less, because without the dispersion of real
+// waves every swell would otherwise steepen into a bore long before it reaches the shallows.
+float TransportDepth(float eta, float ground)
+{
+	const float depth = max(eta - ground, 0.0f);
+	const float stillDepth = max(-ground, 0.0f);
+	const float nonlinearity = 0.35f + 0.65f * saturate(1.0f - stillDepth / 1.5f);
+	return max(stillDepth + (depth - stillDepth) * nonlinearity, 0.0f);
+}
+
+// Velocity of the x face with index faceX (0..cells) in row y, and of the y face with index faceY in column x.
+float FaceU(int faceX, int y)
+{
+	return LoadState(int2(max(faceX, 1) - 1, y)).y;
+}
+
+float FaceV(int x, int faceY)
+{
+	return LoadState(int2(x, max(faceY, 1) - 1)).z;
+}
+
+float SampleFaceU(float2 position)
+{
+	const int2 last = int2(SimSize().x, SimSize().y - 1);
+	position = clamp(position, 0.0f, float2(last));
+	const int2 p0 = min(int2(position), last);
+	const int2 p1 = min(p0 + 1, last);
+	const float2 t = position - float2(p0);
+	return lerp(lerp(FaceU(p0.x, p0.y), FaceU(p1.x, p0.y), t.x), lerp(FaceU(p0.x, p1.y), FaceU(p1.x, p1.y), t.x), t.y);
+}
+
+float SampleFaceV(float2 position)
+{
+	const int2 last = int2(SimSize().x - 1, SimSize().y);
+	position = clamp(position, 0.0f, float2(last));
+	const int2 p0 = min(int2(position), last);
+	const int2 p1 = min(p0 + 1, last);
+	const float2 t = position - float2(p0);
+	return lerp(lerp(FaceV(p0.x, p0.y), FaceV(p1.x, p0.y), t.x), lerp(FaceV(p0.x, p1.y), FaceV(p1.x, p1.y), t.x), t.y);
+}
+
+float SampleFoam(float2 position)
+{
+	const int2 last = SimSize() - 1;
+	position = clamp(position, 0.0f, float2(last));
+	const int2 p0 = min(int2(position), last);
+	const int2 p1 = min(p0 + 1, last);
+	const float2 t = position - float2(p0);
+	return lerp(lerp(LoadState(p0).w, LoadState(int2(p1.x, p0.y)).w, t.x), lerp(LoadState(int2(p0.x, p1.y)).w, LoadState(p1).w, t.x), t.y);
+}
+
+// Code Modification - Ocean Local Simulation River: Water of its own (a river, stairs, a pool at any height) is fed
+// through one side and leaves through the opposite one, where it may still run into the sea.
+bool IndependentWater()
+{
+	return simFlow.w > 0.5f;
+}
+
+// Code Modification - Ocean Local Simulation Source Impact: Whole functions are new.
+// Speed at which the water of a source lands: it falls from the source onto the surface below it.
+float SourceLandingSpeed(int s)
+{
+	const int2 centre = clamp(int2(floor((simSources[s].xy - simBox.xy) / simGrid.z)), int2(0, 0), SimSize() - 1);
+	const float fall = max(simSourceParams[s].x - LoadState(centre).x, 0.0f);
+	return sqrt(2.0f * SIM_GRAVITY * fall);
+}
+
+// How far from the centre of its spot the landing water of a source still churns the surface: a stream falling from
+// higher lands faster and throws the water it hits further out.
+float SourceImpactReach(int s, float landingSpeed)
+{
+	const float radius = max(simSources[s].z, 1e-3f);
+	return min(4.0f * radius + 0.3f * landingSpeed, radius + 3.0f);
+}
+
+// Velocity the landing water gives the surface at a world position (xy) and how strongly (z, 0..1). Poured water only
+// added mass, so it rose in a mound and crept away; a falling stream throws the water it hits sideways. The outflow
+// breaks into eddies that turn slowly around the spot, so the foam it churns spreads and swirls before it fades.
+float3 SourceImpactFlow(float2 worldPosition)
+{
+	float3 impact = float3(0.0f, 0.0f, 0.0f);
+	const int sourceCount = (int)simBorder.z;
+	[loop] for (int s = 0; s < sourceCount; ++s)
+	{
+		const float radius = max(simSources[s].z, 1e-3f);
+		const float2 offset = worldPosition - simSources[s].xy;
+		const float spotDistance = length(offset);
+		const float landingSpeed = SourceLandingSpeed(s);
+		const float reach = SourceImpactReach(s, landingSpeed);
+		if (spotDistance >= reach || spotDistance < 1e-4f)
+			continue;
+		// Nothing at the centre, where the stream pushes down, full from the edge of the spot, gone at the reach.
+		const float ring = saturate(spotDistance / radius) * saturate((reach - spotDistance) / max(reach - 1.5f * radius, 1e-3f));
+		if (ring <= impact.z)
+			continue;
+		const float time = simSourceParams[s].y;
+		const float angle = atan2(offset.y, offset.x);
+		const float turn = 0.8f * sin(3.0f * angle + 1.3f * time + 2.0f * spotDistance / radius) + 0.4f * sin(5.0f * angle - 2.1f * time);
+		const float2 radial = offset / spotDistance;
+		float sinTurn, cosTurn;
+		sincos(turn, sinTurn, cosTurn);
+		const float2 direction = float2(radial.x * cosTurn - radial.y * sinTurn, radial.x * sinTurn + radial.y * cosTurn);
+		const float speed = min(0.35f * landingSpeed, 2.5f);
+		impact = float3(direction * speed, ring);
+	}
+	return impact;
+}
+// End of Code Modification - Ocean Local Simulation Source Impact
+
+// Cells between the given side (1 = -x, 2 = +x, 3 = -y, 4 = +y) and the cell.
+float DistanceToSide(int2 cell, int side)
+{
+	const int2 last = SimSize() - 1;
+	const int2 clamped = clamp(cell, int2(0, 0), last);
+	return (float)(side == 1 ? clamped.x : (side == 2 ? last.x - clamped.x : (side == 3 ? clamped.y : last.y - clamped.y)));
+}
+
+int InflowSide()
+{
+	return (int)(simFlow.x + 0.5f);
+}
+
+int OutflowSide()
+{
+	const int side = InflowSide();
+	return side == 0 ? 0 : (side == 1 ? 2 : (side == 2 ? 1 : (side == 3 ? 4 : 3)));
+}
+
+float BandWeight(float distance, float bandCells)
+{
+	const float t = 1.0f - distance / bandCells;
+	return distance < bandCells ? t * t : 0.0f;
+}
+// End of Code Modification - Ocean Local Simulation River
+
+// Code Modification - Ocean Local Simulation Breaking: Whole functions are new.
+// Shallow water has no dispersion, so every front that steepens ends as a step: a flat plateau of water with a
+// vertical wall in front. Real low waves spill instead: turbulence at the breaking crest spreads the front into a wide
+// rounded slope that rolls up the beach. That turbulence is modelled as an eddy viscosity acting only where the
+// surface is steep (the breaking front), not on the gentle swell outside it.
+bool BreakingModel()
+{
+	return simBreaking.x > 0.5f && !IndependentWater();
+}
+
+// How hard the face between two neighbouring cells spills (0..1): a steep wet front of a wave that does not plunge.
+// It only depends on the two cells, so both sides see the same value. Tall waves (simBreaking.y) plunge and keep their
+// steep front; so does any wave meeting steep ground (rocks, walls, a steep beach), which it slaps instead of rolling.
+float SpillAmount(int2 a, int2 b)
+{
+	const int2 last = SimSize() - 1;
+	if (any(b < int2(0, 0)) || any(b > last))
+		return 0.0f;
+	const float etaA = LoadState(a).x;
+	const float etaB = LoadState(b).x;
+	const float groundA = Ground(a);
+	const float groundB = Ground(b);
+	if (etaA - groundA <= SIM_SPILL_MIN_DEPTH || etaB - groundB <= SIM_SPILL_MIN_DEPTH)
+		return 0.0f;
+	const float front = smoothstep(SIM_SPILL_FRONT_START, SIM_SPILL_FRONT_FULL, abs(etaB - etaA) / simGrid.z);
+	const float slope = min(abs(groundB - groundA) / simGrid.z, 1.0f);
+	const float plunge = saturate(simBreaking.y * (0.6f + 6.0f * min(slope, 0.2f)) + 3.0f * max(slope - 0.15f, 0.0f));
+	return front * (1.0f - plunge);
+}
+
+// Diffusion number (viscosity * step / cell size^2) of the face between two neighbouring cells.
+float SpillDiffusion(int2 a, int2 b)
+{
+	const float number = min(SIM_SPILL_VISCOSITY * simGrid.w / (simGrid.z * simGrid.z), SIM_SPILL_DIFFUSION);
+	return number * SpillAmount(a, b);
+}
+
+// Surface of a cell after its spilling faces spread the water. Each face moves at most a quarter of the water the
+// shallower of its two cells holds, the same amount seen from both sides: the water is conserved exactly and no cell
+// gives more than it has, so nothing is clamped at the ground and no water appears there.
+float SpilledSurface(int2 cell, float eta)
+{
+	const int2 neighbours[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
+	const float depth = max(eta - Ground(cell), 0.0f);
+	float spread = 0.0f;
+	[unroll] for (int n = 0; n < 4; ++n)
+	{
+		const int2 neighbour = cell + neighbours[n];
+		const float diffusion = SpillDiffusion(cell, neighbour);
+		[branch] if (diffusion > 0.0f)
+		{
+			const float neighbourEta = LoadState(neighbour).x;
+			const float limit = 0.25f * min(depth, max(neighbourEta - Ground(neighbour), 0.0f));
+			spread += clamp(diffusion * (neighbourEta - eta), -limit, limit);
+		}
+	}
+	return eta + spread;
+}
+// End of Code Modification - Ocean Local Simulation Breaking
+
+// The border band drives the water towards the ocean outside: fully at the edge, fading towards the inside.
+float BorderWeight(int2 cell)
+{
+	// Code Modification - Ocean Local Simulation River: Water of its own meets the ocean only at its outflow side,
+	// where a river runs into the sea; the other sides are open and let the water leave freely.
+	[branch] if (IndependentWater())
+	{
+		const int outflow = OutflowSide();
+		return outflow > 0 ? BandWeight(DistanceToSide(cell, outflow), max(simPhysics.w, 1.0f)) : 0.0f;
+	}
+	// End of Code Modification - Ocean Local Simulation River
+	const int2 size = SimSize();
+	const int2 clamped = clamp(cell, int2(0, 0), size - 1);
+	const float distance = (float)min(min(clamped.x, clamped.y), min(size.x - 1 - clamped.x, size.y - 1 - clamped.y));
+	const float bandCells = max(simPhysics.w, 1.0f);
+	const float t = 1.0f - distance / bandCells;
+	return distance < bandCells ? t * t : 0.0f;
+}
+
+// Code Modification - Ocean Local Simulation River: Weight of the inflow band, only where the ground lies below the
+// inflow surface (the channel bed, not its banks).
+float InflowWeight(int2 cell)
+{
+	const int side = InflowSide();
+	[branch] if (side == 0 || !IndependentWater())
+		return 0.0f;
+	// About a meter: enough to set the depth and speed of the stream without flattening the start of the river.
+	const float bandCells = clamp(1.0f / simGrid.z, 2.0f, max(simPhysics.w, 2.0f));
+	const int along = side <= 2 ? cell.y : cell.x;
+	[branch] if (along < (int)simInflow.x || along > (int)simInflow.y)
+		return 0.0f;
+	return RawGround(cell) < simFlow.y ? BandWeight(DistanceToSide(cell, side), bandCells) : 0.0f;
+}
+
+// Velocity the inflow imposes on the faces along x (component 0) or y (component 1): the inflow speed along the
+// flow, still water across it.
+float InflowVelocity(int component)
+{
+	const int side = InflowSide();
+	const float speed = simFlow.z;
+	if (component == 0)
+		return side == 1 ? speed : (side == 2 ? -speed : 0.0f);
+	return side == 3 ? speed : (side == 4 ? -speed : 0.0f);
+}
+// End of Code Modification - Ocean Local Simulation River
+
+// Ocean outside at a position given in cells (cell centres at +0.5), sampled from the coarse grid the 3D engine
+// evaluated this frame. Land above the water is left alone, the waves run up on it from the inside; elsewhere the
+// target is the surface and the shallow-water velocity of a wave travelling towards the shore.
+bool BorderTarget(float2 cellPosition, float ground, float rawGround, out float targetEta, out float2 targetVelocity)
+{
+	const float2 texel = cellPosition / simGrid.xy * simBorder.xy - 0.5f;
+	const int2 last = int2(simBorder.xy) - 1;
+	const float2 position = clamp(texel, 0.0f, float2(last));
+	const int2 p0 = min(int2(position), last);
+	const int2 p1 = min(p0 + 1, last);
+	const float2 t = position - float2(p0);
+	const float4 border = lerp(lerp(simBorderIn.Load(int3(p0, 0)), simBorderIn.Load(int3(p1.x, p0.y, 0)), t.x),
+	                           lerp(simBorderIn.Load(int3(p0.x, p1.y, 0)), simBorderIn.Load(int3(p1, 0)), t.x), t.y);
+
+	targetEta = max(border.x, ground);
+	targetVelocity = float2(0.0f, 0.0f);
+	if (rawGround >= 0.0f && border.x <= ground)
+		return false;
+	// Code Modification - Ocean Local Simulation Swash: Land inside the box is reached by the simulated swash only; the
+	// shorter run-up of the waves drawn outside would otherwise pull it back along the sides of the box.
+	if (rawGround >= 0.0f && BreakingModel())
+		return false;
+	// End of Code Modification - Ocean Local Simulation Swash
+	const float stillDepth = clamp(-ground, 0.3f, max(simPhysics.x, 0.3f));
+	targetVelocity = border.yz * (border.x * sqrt(SIM_GRAVITY / stillDepth));
+	return true;
+}
+
+float BorderBlend(float weight)
+{
+	const float relaxation = 1.0f - exp(-simGrid.w * 20.0f);
+	return weight >= 1.0f ? 1.0f : weight * relaxation;
+}
+
+// Footprint of a moving object in cells: x0, y0, x1, y1 (inclusive).
+int4 ObjectCells(int index)
+{
+	const float4 bounds = (simObjects[index * 2] - simBox.xyxy) / simGrid.z;
+	return int4(floor(bounds));
+}
+
+// The water accelerates down the slope of its surface. A dry cell whose ground stands above the neighbouring water is
+// a wall, and water never leaves a dry cell, which together give the wet/dry front on the beach and around obstacles.
+float UpdateFaceVelocity(float velocity, float etaLeft, float groundLeft, float etaRight, float groundRight)
+{
+	const float dt = simGrid.w;
+	const float depthLeft = max(etaLeft - groundLeft, 0.0f);
+	const float depthRight = max(etaRight - groundRight, 0.0f);
+	if (depthLeft <= SIM_DRY_DEPTH && depthRight <= SIM_DRY_DEPTH)
+		return 0.0f;
+	if ((depthLeft <= SIM_DRY_DEPTH && groundLeft >= etaRight) || (depthRight <= SIM_DRY_DEPTH && groundRight >= etaLeft))
+		return 0.0f;
+
+	const float maxVelocity = min(SIM_MAX_VELOCITY, 0.5f * simGrid.z / max(dt, 1e-4f));
+	velocity += clamp(-SIM_GRAVITY * (etaRight - etaLeft) / simGrid.z, -SIM_MAX_ACCELERATION, SIM_MAX_ACCELERATION) * dt;
+	// Code Modification - Ocean Local Simulation Swash: Thin swash keeps its momentum, see SIM_RUNUP_MIN_DEPTH.
+	const float faceDepth = max(0.5f * (depthLeft + depthRight), BreakingModel() ? SIM_RUNUP_MIN_DEPTH : 0.05f);
+	// End of Code Modification - Ocean Local Simulation Swash
+	// Code Modification - Ocean Local Simulation Breaking: The friction divided by the depth stopped the thin swash a few
+	// metres up the sand; spilling waves send long, thin sheets up the beach.
+	// Code Modification - Ocean Local Simulation Swash: The run-up friction replaces the earlier swash friction.
+	const float bedFriction = BreakingModel() ? SIM_BED_FRICTION * SIM_RUNUP_FRICTION : SIM_BED_FRICTION;
+	// End of Code Modification - Ocean Local Simulation Swash
+	velocity /= 1.0f + dt * (SIM_DAMPING + bedFriction * abs(velocity) / faceDepth);
+	// End of Code Modification - Ocean Local Simulation Breaking
+	velocity = clamp(velocity, -maxVelocity, maxVelocity);
+	if ((velocity > 0.0f && depthLeft <= SIM_DRY_DEPTH) || (velocity < 0.0f && depthRight <= SIM_DRY_DEPTH))
+		return 0.0f;
+	return velocity;
+}
+
+// Semi-Lagrangian transport of the face velocities: each face looks back along the flow, which carries the momentum of
+// currents, bores and object wakes across the box and stays stable for any step. Then the slope of the surface.
+float NewFaceU(int faceX, int y)
+{
+	const float cellsPerVelocity = simGrid.w / simGrid.z;
+	const float u = FaceU(faceX, y);
+	const int xa = max(faceX - 1, 0);
+	const int xb = min(faceX, SimSize().x - 1);
+	const float v = 0.25f * (FaceV(xa, y) + FaceV(xb, y) + FaceV(xa, y + 1) + FaceV(xb, y + 1));
+	const float advected = (u == 0.0f && v == 0.0f) ? 0.0f : SampleFaceU(float2(faceX, y) - float2(u, v) * cellsPerVelocity);
+	const int2 left = int2(faceX - 1, y);
+	const int2 right = int2(faceX, y);
+	return UpdateFaceVelocity(advected, LoadState(left).x, Ground(left), LoadState(right).x, Ground(right));
+}
+
+float NewFaceV(int x, int faceY)
+{
+	const float cellsPerVelocity = simGrid.w / simGrid.z;
+	const float v = FaceV(x, faceY);
+	const int ya = max(faceY - 1, 0);
+	const int yb = min(faceY, SimSize().y - 1);
+	const float u = 0.25f * (FaceU(x, ya) + FaceU(x + 1, ya) + FaceU(x, yb) + FaceU(x + 1, yb));
+	const float advected = (u == 0.0f && v == 0.0f) ? 0.0f : SampleFaceV(float2(x, faceY) - float2(u, v) * cellsPerVelocity);
+	const int2 bottom = int2(x, faceY - 1);
+	const int2 top = int2(x, faceY);
+	return UpdateFaceVelocity(advected, LoadState(bottom).x, Ground(bottom), LoadState(top).x, Ground(top));
+}
+
+// Water at rest at the water level wherever the ground is below it.
+[numthreads(8, 8, 1)]
+void OceanLocalSimInitCS(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+	const int2 cell = int2(dispatchThreadId.xy);
+	if (any(cell >= SimSize()))
+		return;
+	simOut[cell] = float4(max(Ground(cell), 0.0f), 0.0f, 0.0f, 0.0f);
+}
+
+// Advection and acceleration of the two faces owned by each cell, then the pushes of objects and of the ocean outside.
+[numthreads(8, 8, 1)]
+void OceanLocalSimVelocityCS(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+	const int2 cell = int2(dispatchThreadId.xy);
+	const int2 size = SimSize();
+	if (any(cell >= size))
+		return;
+
+	const float4 state = LoadState(cell);
+	const float ground = Ground(cell);
+	const float rawGround = RawGround(cell);
+	const bool wet = state.x - ground > SIM_DRY_DEPTH;
+
+	// Open sides: the outer faces carry the flow of their inner neighbour.
+	float u = (cell.x + 1 < size.x) ? NewFaceU(cell.x + 1, cell.y) : (wet ? NewFaceU(size.x - 1, cell.y) : 0.0f);
+	float v = (cell.y + 1 < size.y) ? NewFaceV(cell.x, cell.y + 1) : (wet ? NewFaceV(cell.x, size.y - 1) : 0.0f);
+
+	// Code Modification - Ocean Local Simulation Breaking: The eddy viscosity of a spilling front also spreads its
+	// momentum, so the rounded front moves as one roller instead of a thin jet on top of it.
+	[branch] if (BreakingModel())
+	{
+		const float diffusionU = SpillDiffusion(cell, cell + int2(1, 0));
+		[branch] if (diffusionU > 0.0f)
+		{
+			const int faceX = cell.x + 1;
+			const float centre = FaceU(faceX, cell.y);
+			u += diffusionU * (FaceU(faceX - 1, cell.y) + FaceU(faceX + 1, cell.y) + FaceU(faceX, cell.y - 1) + FaceU(faceX, cell.y + 1) - 4.0f * centre);
+		}
+		const float diffusionV = SpillDiffusion(cell, cell + int2(0, 1));
+		[branch] if (diffusionV > 0.0f)
+		{
+			const int faceY = cell.y + 1;
+			const float centre = FaceV(cell.x, faceY);
+			v += diffusionV * (FaceV(cell.x - 1, faceY) + FaceV(cell.x + 1, faceY) + FaceV(cell.x, faceY - 1) + FaceV(cell.x, faceY + 1) - 4.0f * centre);
+		}
+	}
+	// End of Code Modification - Ocean Local Simulation Breaking
+
+	// Moving objects that cross the water push it with their own velocity: a bow wave in front, a trough and a wake behind.
+	const float dt = simGrid.w;
+	const int objectCount = (int)simBorder.w;
+	[loop] for (int i = 0; i < objectCount; ++i)
+	{
+		const int4 footprint = ObjectCells(i);
+		const float3 velocity = simObjects[i * 2 + 1].xyz * simPhysics.z;
+		const float blend = min(1.0f, dt * 12.0f * simPhysics.z);
+		if (cell.y >= footprint.y && cell.y <= footprint.w && cell.x + 1 >= footprint.x && cell.x + 1 <= footprint.z + 1)
+			u += (velocity.x - u) * blend;
+		if (cell.x >= footprint.x && cell.x <= footprint.z && cell.y + 1 >= footprint.y && cell.y + 1 <= footprint.w + 1)
+			v += (velocity.y - v) * blend;
+	}
+
+	// The border band pulls the faces towards the ocean outside, so the swell enters the box and the water reflected
+	// inside leaves it without bouncing off the edge.
+	const float weightU = max(BorderWeight(cell), BorderWeight(cell + int2(1, 0)));
+	[branch] if (weightU > 0.0f)
+	{
+		float targetEta;
+		float2 targetVelocity;
+		if (BorderTarget(float2(cell.x + 1.0f, cell.y + 0.5f), ground, rawGround, targetEta, targetVelocity))
+			u += (targetVelocity.x - u) * BorderBlend(weightU);
+	}
+	const float weightV = max(BorderWeight(cell), BorderWeight(cell + int2(0, 1)));
+	[branch] if (weightV > 0.0f)
+	{
+		float targetEta;
+		float2 targetVelocity;
+		if (BorderTarget(float2(cell.x + 0.5f, cell.y + 1.0f), ground, rawGround, targetEta, targetVelocity))
+			v += (targetVelocity.y - v) * BorderBlend(weightV);
+	}
+
+	// Code Modification - Ocean Local Simulation River: The inflow band pushes its faces to the inflow velocity.
+	const float inflowU = max(InflowWeight(cell), InflowWeight(cell + int2(1, 0)));
+	[branch] if (inflowU > 0.0f)
+		u += (InflowVelocity(0) - u) * BorderBlend(inflowU);
+	const float inflowV = max(InflowWeight(cell), InflowWeight(cell + int2(0, 1)));
+	[branch] if (inflowV > 0.0f)
+		v += (InflowVelocity(1) - v) * BorderBlend(inflowV);
+	// End of Code Modification - Ocean Local Simulation River
+
+	// Code Modification - Ocean Local Simulation Source Impact: The landing water drives the faces around each spot.
+	[branch] if (simBorder.z > 0.5f)
+	{
+		const float3 impactU = SourceImpactFlow(simBox.xy + float2(cell.x + 1.0f, cell.y + 0.5f) * simGrid.z);
+		u += (impactU.x - u) * saturate(dt * 8.0f * impactU.z);
+		const float3 impactV = SourceImpactFlow(simBox.xy + float2(cell.x + 0.5f, cell.y + 1.0f) * simGrid.z);
+		v += (impactV.y - v) * saturate(dt * 8.0f * impactV.z);
+	}
+	// End of Code Modification - Ocean Local Simulation Source Impact
+
+	// Code Modification - Ocean Local Simulation Breaking: The spilling front spreads into a wide rounded slope here,
+	// where every cell still reads the surfaces of the previous step, so both sides of a face move the same water.
+	float eta = state.x;
+	[branch] if (BreakingModel())
+		eta = SpilledSurface(cell, state.x);
+	simOut[cell] = float4(eta, u, v, state.w);
+	// End of Code Modification - Ocean Local Simulation Breaking
+}
+
+// Outflows of a cell are scaled down so it never gives more water than it holds, which keeps the depth positive on the
+// drying beach. Only the faces the water leaves through count, and those carry the depth of the cell itself.
+float OutflowScale(int2 cell)
+{
+	const float4 state = LoadState(cell);
+	const float ground = Ground(cell);
+	const float depth = max(state.x - ground, 0.0f);
+	const float outflow = TransportDepth(state.x, ground) * simGrid.w / simGrid.z
+	                      * (max(state.y, 0.0f) + max(-FaceU(cell.x, cell.y), 0.0f) + max(state.z, 0.0f) + max(-FaceV(cell.x, cell.y), 0.0f));
+	return outflow > depth ? depth / outflow : 1.0f;
+}
+
+float CellTransport(int2 cell, bool limited)
+{
+	const float4 state = LoadState(cell);
+	const float transport = TransportDepth(state.x, Ground(cell));
+	return limited ? transport * OutflowScale(cell) : transport;
+}
+
+// Conservative update of the water column from the water flows through its faces (upwind depth); water entering from
+// outside the box is not limited. Then the border, the objects going down or up through the surface, and the foam.
+[numthreads(8, 8, 1)]
+void OceanLocalSimHeightCS(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+	const int2 cell = int2(dispatchThreadId.xy);
+	const int2 size = SimSize();
+	if (any(cell >= size))
+		return;
+
+	const float dt = simGrid.w;
+	const float4 state = LoadState(cell);
+	const float ground = Ground(cell);
+	const float rawGround = RawGround(cell);
+
+	const float uLeft = FaceU(cell.x, cell.y);
+	const float uRight = state.y;
+	const float vBottom = FaceV(cell.x, cell.y);
+	const float vTop = state.z;
+
+	const float flowRight = uRight > 0.0f ? uRight * CellTransport(cell, true)
+	                        : uRight * CellTransport(int2(min(cell.x + 1, size.x - 1), cell.y), cell.x + 1 < size.x);
+	const float flowLeft = uLeft > 0.0f ? uLeft * CellTransport(int2(max(cell.x - 1, 0), cell.y), cell.x > 0)
+	                       : uLeft * CellTransport(cell, true);
+	const float flowTop = vTop > 0.0f ? vTop * CellTransport(cell, true)
+	                      : vTop * CellTransport(int2(cell.x, min(cell.y + 1, size.y - 1)), cell.y + 1 < size.y);
+	const float flowBottom = vBottom > 0.0f ? vBottom * CellTransport(int2(cell.x, max(cell.y - 1, 0)), cell.y > 0)
+	                         : vBottom * CellTransport(cell, true);
+
+	float eta = state.x - (flowRight - flowLeft + flowTop - flowBottom) * dt / simGrid.z;
+	// Code Modification - Ocean Local Simulation Breaking: How hard this cell spills (the velocity pass already spread
+	// its water), for the whitewater below.
+	float spillBreaking = 0.0f;
+	[branch] if (BreakingModel())
+	{
+		spillBreaking = max(max(SpillAmount(cell, cell + int2(1, 0)), SpillAmount(cell, cell - int2(1, 0))),
+		                    max(SpillAmount(cell, cell + int2(0, 1)), SpillAmount(cell, cell - int2(0, 1))));
+	}
+	// End of Code Modification - Ocean Local Simulation Breaking
+	// Code Modification - Ocean Local Simulation Source: Water sources pour into the cells within their spot, where the
+	// water lands on the ground or on the water already there and spreads from it. The 3D engine counted the same cells,
+	// so the rise per second holds exactly the flow rate. The spot and the ring around it are churned white.
+	float sourceRise = 0.0f;
+	float sourceImpact = 0.0f;
+	const int sourceCount = (int)simBorder.z;
+	[loop] for (int s = 0; s < sourceCount; ++s)
+	{
+		const float4 source = simSources[s];
+		const float2 offset = simBox.xy + (float2(cell) + 0.5f) * simGrid.z - source.xy;
+		const float sourceDistance = length(offset);
+		if (sourceDistance <= source.z)
+			sourceRise += source.w * dt;
+		// Code Modification - Ocean Local Simulation Source Impact: The foam is churned in broken patches from the edge of
+		// the spot out to the reach of the landing, as strong as the landing is fast, and the outflow carries it away; a
+		// full disc, and later a narrow ring, stood still as a flat white patch.
+		const float radius = max(source.z, 1e-3f);
+		const float landingSpeed = SourceLandingSpeed(s);
+		const float reach = SourceImpactReach(s, landingSpeed);
+		const float churn = saturate(sourceDistance / radius) * saturate((reach - sourceDistance) / max(reach - radius, 1e-3f));
+		const float splashAngle = atan2(offset.y, offset.x);
+		const float time = simSourceParams[s].y;
+		// Two waves turning opposite ways cross into patches that drift around the spot instead of a fixed pattern.
+		const float breakup = saturate(0.5f + 0.5f * sin(7.0f * splashAngle - 3.0f * time + 5.0f * sourceDistance / radius) * sin(4.0f * splashAngle + 2.3f * time - 3.0f * sourceDistance / radius) + 0.25f);
+		sourceImpact = max(sourceImpact, churn * churn * breakup * saturate(landingSpeed * 0.5f));
+		// End of Code Modification - Ocean Local Simulation Source Impact
+	}
+	// Almost no water left: it evaporates, so the cell is cleanly dry again. A source keeps its spot, however slowly it
+	// pours: each step adds less than a dry film, and evaporating it would drop every drop the source gives. Water of
+	// its own only loses the film of a cell that is draining: the front of water spreading over a dry floor arrives a
+	// few millimetres per step, and evaporating that too lost all the water a source poured, which never left its spot.
+	// The ocean keeps the plain rule, its border refills whatever its swash loses.
+	// Code Modification - Ocean Local Simulation Swash: The tip of the uprush also arrives a few millimetres per step;
+	// evaporating it stalled the sheet at the waterline. Only a draining film evaporates, and on land the sand drinks
+	// the last centimetres of the backwash.
+	const bool rising = (IndependentWater() || BreakingModel()) && eta > state.x;
+	if (BreakingModel() && rawGround > 0.0f && eta - ground < SIM_RUNUP_INFILTRATION_DEPTH && !rising)
+		eta = max(eta - SIM_RUNUP_INFILTRATION * simGrid.w, ground);
+	// End of Code Modification - Ocean Local Simulation Swash
+	if (eta - ground < SIM_DRY_DEPTH && sourceRise <= 0.0f && !rising)
+		eta = ground;
+	if (sourceRise > 0.0f)
+		eta = max(eta, ground) + sourceRise;
+	// End of Code Modification - Ocean Local Simulation Source
+
+	const float weight = BorderWeight(cell);
+	[branch] if (weight > 0.0f)
+	{
+		float targetEta;
+		float2 targetVelocity;
+		if (BorderTarget(float2(cell) + 0.5f, ground, rawGround, targetEta, targetVelocity))
+			eta += (targetEta - eta) * BorderBlend(weight);
+	}
+
+	// Code Modification - Ocean Local Simulation River: The inflow band fills the channel up to the inflow surface.
+	const float inflow = InflowWeight(cell);
+	[branch] if (inflow > 0.0f)
+		eta += (max(simFlow.y, ground) - eta) * BorderBlend(inflow);
+	// End of Code Modification - Ocean Local Simulation River
+
+	const int objectCount = (int)simBorder.w;
+	[loop] for (int i = 0; i < objectCount; ++i)
+	{
+		const int4 footprint = ObjectCells(i);
+		if (all(cell >= footprint.xy) && all(cell <= footprint.zw) && eta - ground > SIM_DRY_DEPTH)
+			eta = max(eta + clamp(simObjects[i * 2 + 1].z, -6.0f, 6.0f) * dt * 0.5f * simPhysics.z, ground);
+	}
+
+	// Whitewater appears on the steep rising front of a bore and in fast, thin swash, is carried by the flow and fades.
+	float foam = 0.0f;
+	const float depth = eta - ground;
+	[branch] if (depth > SIM_DRY_DEPTH)
+	{
+		const float2 velocity = 0.5f * float2(uLeft + uRight, vBottom + vTop);
+		foam = SampleFoam(float2(cell) - velocity * dt / simGrid.z);
+
+		// Dry neighbours do not count: the slope towards the sand is not a breaking front.
+		const float4 neighbourEta = float4(LoadState(cell + int2(1, 0)).x, LoadState(cell - int2(1, 0)).x, LoadState(cell + int2(0, 1)).x, LoadState(cell - int2(0, 1)).x);
+		const float4 neighbourGround = float4(Ground(cell + int2(1, 0)), Ground(cell - int2(1, 0)), Ground(cell + int2(0, 1)), Ground(cell - int2(0, 1)));
+		const float4 eta4 = (neighbourEta - neighbourGround > SIM_DRY_DEPTH) ? neighbourEta : state.xxxx;
+		const float2 slope = float2(eta4.x - eta4.y, eta4.z - eta4.w) * (0.5f / simGrid.z);
+		const float rise = (eta - state.x) / max(dt, 1e-4f);
+		float breaking = saturate((length(slope) - 0.35f) * 3.0f) * saturate(rise * 1.5f);
+		float swash = saturate(length(velocity) - 2.0f) * saturate(1.0f - depth / 0.4f);
+		// Code Modification - Ocean Local Simulation Breaking: A spilling wave is white over its rolling front, not only
+		// where it rises fast. The leading edge of the swash and the water running into a rock or a wall churn a thin
+		// line of foam even when slow: the lace at the tip of each sheet and the ring around the stones.
+		[branch] if (BreakingModel())
+		{
+			breaking = max(breaking, 0.75f * spillBreaking * saturate(length(velocity) * 0.8f));
+			const float2 directions[4] = { float2(1.0f, 0.0f), float2(-1.0f, 0.0f), float2(0.0f, 1.0f), float2(0.0f, -1.0f) };
+			const float4 neighbourDepth = neighbourEta - neighbourGround;
+			float edge = 0.0f;
+			[unroll] for (int n = 0; n < 4; ++n)
+			{
+				if (neighbourDepth[n] <= SIM_DRY_DEPTH)
+					edge = max(edge, saturate((dot(velocity, directions[n]) - 0.15f) * 2.0f));
+			}
+			swash = max(swash, edge * saturate(1.0f - depth / 0.25f));
+		}
+		// End of Code Modification - Ocean Local Simulation Breaking
+		// Code Modification - Ocean Local Simulation River: A river has no beach to swash up, and its whitewater stands
+		// still: it forms where the flow pours over a step or through a jump whose surface does not rise any more.
+		// The thin, fast sheet on a chute stays clear, otherwise every stream would be white from end to end.
+		[branch] if (IndependentWater())
+		{
+			breaking = saturate((length(slope) - 0.35f) * 3.0f) * saturate(length(velocity) - 1.0f);
+			swash = 0.0f;
+			// Code Modification - Ocean Local Simulation Waterfall: The foot of a fall is churned white where the water
+			// lands, although the pool there is flat: the surface two cells upstream lies well above this one.
+			const float speed = length(velocity);
+			[branch] if (speed > 0.3f)
+			{
+				const int2 upstream = clamp(cell - int2(round(velocity / speed * 2.0f)), int2(0, 0), SimSize() - 1);
+				const float upstreamSurface = LoadState(upstream).x;
+				// A dry cell upstream (a wall, a bank) holds no water that could fall from it.
+				const float drop = upstreamSurface - Ground(upstream) > SIM_DRY_DEPTH ? upstreamSurface - eta : 0.0f;
+				breaking = max(breaking, saturate((drop - 0.12f) * 4.0f) * saturate(speed - 0.3f));
+			}
+			// End of Code Modification - Ocean Local Simulation Waterfall
+		}
+		// End of Code Modification - Ocean Local Simulation River
+		// Code Modification - Ocean Local Simulation Source Impact: Landing water adds foam at half the rate of a breaking
+		// front, so its patches stay apart instead of saturating into one white disc. Foam on water of its own that comes
+		// to rest fades faster: the churned foam drifts away on the outflow and dissolves where the pool is calm.
+		foam += dt * sourceImpact * simPhysics.y;
+		const float settleFade = IndependentWater() ? 1.5f * saturate(1.0f - length(velocity) / 0.5f) : 0.0f;
+		foam = clamp((foam + dt * (2.0f * breaking + 0.6f * swash) * simPhysics.y) * exp(-dt * (0.9f + settleFade)), 0.0f, 0.85f);
+		// End of Code Modification - Ocean Local Simulation Source Impact
+	}
+
+	simOut[cell] = float4(eta, state.y, state.z, foam);
+}
+
+// Texture drawn by the ocean shader: x = surface height (dry cells hold a height under the ground), y = foam (-1 on
+// dry cells, whose surface the shader does not draw), zw = velocity of the water at the cell centre for the flow-driven surface detail.
+[numthreads(8, 8, 1)]
+void OceanLocalSimRenderCS(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+	const int2 cell = int2(dispatchThreadId.xy);
+	if (any(cell >= SimSize()))
+		return;
+
+	const float4 state = LoadState(cell);
+	const float ground = Ground(cell);
+	const float depth = max(state.x - ground, 0.0f);
+	const bool wet = depth > SIM_WET_RENDER_DEPTH;
+	// Code Modification - Ocean Local Simulation River: Water of its own may lie far above the sea, so its dry cells
+	// follow the ground at any height. A dry cell next to water never rises above that water: the triangles between
+	// them would otherwise climb the side of a wall or a step from the water surface to its top, as a row of thin
+	// sheets, before the pixel shader cuts them at the dry edge. Kept at the water level, the surface runs flat into
+	// the solid, which hides it.
+	float height;
+	[branch] if (wet)
+	{
+		// Code Modification - Ocean Local Simulation River: The sheets running over steps and chutes are only a few
+		// centimetres deep, and sunk by the sea's film depth they vanished into the steps, leaving dry-looking stairs. The
+		// flat, exact ground of such courses does not flicker through a thinner film.
+		float filmDepth = IndependentWater() ? SIM_RIVER_FILM_DEPTH : SIM_THIN_FILM_DEPTH;
+		// End of Code Modification - Ocean Local Simulation River
+		// Code Modification - Ocean Local Simulation Breaking: The thin swash sheets stay visible on the sand.
+		if (BreakingModel())
+			filmDepth = SIM_SWASH_FILM_DEPTH;
+		// End of Code Modification - Ocean Local Simulation Breaking
+		height = state.x - max(filmDepth - depth, 0.0f);
+		// Code Modification - Ocean Local Simulation Swash: Above the sea the sand is flat enough not to flicker through
+		// the sheet, so the swash is drawn just above it, up to its tip, instead of sinking into it.
+		if (BreakingModel() && RawGround(cell) > 0.0f)
+			height = max(state.x, ground + SIM_RUNUP_RENDER_LIFT);
+		// End of Code Modification - Ocean Local Simulation Swash
+	}
+	// Code Modification - Ocean Local Simulation Swash: Ocean dry cells next to the swash stay at its level too, so the
+	// edge triangles run flat into the sand instead of diving half a metre under it.
+	else if (IndependentWater() || BreakingModel())
+	// End of Code Modification - Ocean Local Simulation Swash
+	{
+		height = RawGround(cell) - SIM_DRY_RENDER_OFFSET;
+		// Code Modification - Ocean Local Simulation Swash: The sea keeps its ceiling under tall objects such as decks.
+		if (!IndependentWater())
+			height = min(RawGround(cell), SIM_DRY_RENDER_CEILING) - SIM_DRY_RENDER_OFFSET;
+		// End of Code Modification - Ocean Local Simulation Swash
+		const int2 size = SimSize();
+		// Code Modification - Ocean Local Simulation Swash: Lowest wet neighbour, see below.
+		float wetSurface = 1e6f;
+		// End of Code Modification - Ocean Local Simulation Swash
+		[unroll] for (int y = -1; y <= 1; ++y)
+		{
+			[unroll] for (int x = -1; x <= 1; ++x)
+			{
+				const int2 neighbour = clamp(cell + int2(x, y), int2(0, 0), size - 1);
+				const float neighbourSurface = LoadState(neighbour).x;
+				if (neighbourSurface - Ground(neighbour) > SIM_WET_RENDER_DEPTH)
+				{
+					height = min(height, neighbourSurface);
+					wetSurface = min(wetSurface, neighbourSurface); // Code Modification - Ocean Local Simulation Swash
+				}
+			}
+		}
+		// Code Modification - Ocean Local Simulation Swash: A dry cell next to the swash lies just under the sand, so the
+		// sheet meets the sand right at its tip and the wet edge moves with the water instead of a step half a metre deep.
+		if (!IndependentWater() && wetSurface < 1e5f)
+			height = min(RawGround(cell) - SIM_RUNUP_DRY_OFFSET, wetSurface);
+		// End of Code Modification - Ocean Local Simulation Swash
+	}
+	else
+	{
+		height = min(RawGround(cell), SIM_DRY_RENDER_CEILING) - SIM_DRY_RENDER_OFFSET;
+	}
+	// End of Code Modification - Ocean Local Simulation River
+	const float2 velocity = wet ? 0.5f * float2(FaceU(cell.x, cell.y) + state.y, FaceV(cell.x, cell.y) + state.z) : float2(0.0f, 0.0f);
+	simOut[cell] = float4(height, wet ? state.w : -1.0f, velocity);
+}
+
+technique OceanLocalSimInit
+{
+	pass p0
+	{
+		ComputeShader = OceanLocalSimInitCS();
+	}
+}
+
+technique OceanLocalSimVelocity
+{
+	pass p0
+	{
+		ComputeShader = OceanLocalSimVelocityCS();
+	}
+}
+
+technique OceanLocalSimHeight
+{
+	pass p0
+	{
+		ComputeShader = OceanLocalSimHeightCS();
+	}
+}
+
+technique OceanLocalSimRender
+{
+	pass p0
+	{
+		ComputeShader = OceanLocalSimRenderCS();
+	}
+}
+// End of Code Modification - Ocean Local Simulation GPU

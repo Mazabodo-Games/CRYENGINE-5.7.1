@@ -32,6 +32,10 @@ public:
 
 	bool IsDirty() const override final;
 	using CRenderPassBase::IsDirty;
+	// Code Modification - Ocean Local Simulation GPU: Dispatch() silently skips a pass whose shader or resources failed
+	// to compile; passes that feed each other need to know that, and IsDirty() cannot be asked before the first compile.
+	bool IsReadyToDispatch() const { return m_bCompiled && m_dirtyMask == eDirty_None; }
+	// End of Code Modification - Ocean Local Simulation GPU
 
 	void SetOutputUAV(uint32 slot, CTexture* pTexture, ResourceViewHandle resourceViewID = EDefaultResourceViews::UnorderedAccess, ::EShaderStage shaderStages = EShaderStage_Compute);
 	void SetOutputUAV(uint32 slot, CGpuBuffer* pBuffer, ResourceViewHandle resourceViewID = EDefaultResourceViews::UnorderedAccess, ::EShaderStage shaderStages = EShaderStage_Compute);

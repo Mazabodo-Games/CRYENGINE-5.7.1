@@ -2380,6 +2380,41 @@ void C3DEngine::AddWaterRipple(const Vec3& vPos, float scale, float strength)
 	}
 }
 
+// Code Modification - Ocean Interaction Area: Whole functions are new; they forward to the water ripple manager.
+// Code Modification - Ocean Local Simulation: The description also carries the local simulation settings.
+void C3DEngine::SetOceanInteractionArea(uint32 areaId, const SOceanInteractionAreaDesc& desc)
+{
+	if (m_pWaterRippleManager)
+		m_pWaterRippleManager->SetInteractionArea(areaId, desc);
+}
+// End of Code Modification - Ocean Local Simulation
+
+void C3DEngine::RemoveOceanInteractionArea(uint32 areaId)
+{
+	if (m_pWaterRippleManager)
+		m_pWaterRippleManager->RemoveInteractionArea(areaId);
+}
+
+bool C3DEngine::GetOceanInteractionCenter(Vec2& center) const
+{
+	return m_pWaterRippleManager && m_pWaterRippleManager->GetActiveAreaCenter(center);
+}
+// End of Code Modification - Ocean Interaction Area
+
+// Code Modification - Ocean Local Simulation Source: Whole functions are new; they forward to the water ripple manager.
+void C3DEngine::SetOceanWaterSource(uint32 sourceId, const SOceanWaterSourceDesc& desc)
+{
+	if (m_pWaterRippleManager)
+		m_pWaterRippleManager->SetWaterSource(sourceId, desc);
+}
+
+void C3DEngine::RemoveOceanWaterSource(uint32 sourceId)
+{
+	if (m_pWaterRippleManager)
+		m_pWaterRippleManager->RemoveWaterSource(sourceId);
+}
+// End of Code Modification - Ocean Local Simulation Source
+
 bool C3DEngine::IsUnderWater(const Vec3& vPos) const
 {
 	bool bUnderWater = false;

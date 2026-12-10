@@ -1742,6 +1742,10 @@ enum ERenderListID : uint8
 	EFSLIST_ZPREPASS_NEAREST,        //!< Nearest z-prepass.
 	EFSLIST_CUSTOM,                  //!< Custom scene pass.
 	EFSLIST_HIGHLIGHT,               //!< Candidate for selection objects
+	// Code Modification - Anime Outline Render List: Keep marked materials in an independent
+	// list so the outline mask never reuses editor-selection state.
+	EFSLIST_ANIME_OUTLINE,           //!< Objects explicitly marked for the anime silhouette mask.
+	// End of Code Modification - Anime Outline Render List
 
 	EFSLIST_NUM
 };
@@ -1806,6 +1810,10 @@ enum ERenderListID : uint8
 // SShader::Flags2
 // Additional Different useful flags
 
+// Code Modification - Anime Outline Material Flag: Persist the shader opt-in after FX parsing
+// so rigid and skinned render items can be collected without material-name heuristics.
+#define EF2_ANIME_OUTLINE          0x1
+// End of Code Modification - Anime Outline Material Flag
 #define EF2_PREPR_SCANWATER        0x4
 #define EF2_NOCASTSHADOWS          0x8
 #define EF2_NODRAW                 0x10
@@ -2551,6 +2559,34 @@ struct SCloudBlocker
 	Vec3  param;
 	int32 flags;
 };
+
+// Code Modification - Ocean Wetness: A character, or an object moved after the water reached it, whose wet level the
+// renderer tracks. The slot stays with the same entity or object, so its wetness travels with it, also through a teleport.
+struct SOceanWetnessActor
+{
+	static const int32 MaxActors = 32;
+
+	enum EStart : uint8
+	{
+		eStart_Keep = 0,   //!< The slot already belongs to it.
+		eStart_Dry,        //!< New owner (a character): starts dry.
+		eStart_FromWorld,  //!< New owner (an object that just moved): starts with the wetness of the place it left.
+	};
+
+	Vec3  boundsMin;
+	Vec3  boundsMax;
+	Vec3  previousMin;     //!< Bounds before the move, read by eStart_FromWorld.
+	Vec3  previousMax;
+	int32 slot;            //!< 0 .. MaxActors - 1
+	uint8 start;           //!< EStart
+	bool  bCharacter;      //!< Characters only take their own level; objects add theirs to the level of the place.
+	bool  bDisplaced;      //!< Objects: moved since they got the slot; only then their own level is drawn, so a resting object looks as before.
+	// Code Modification - Ocean Wetness Object Ground: Highest terrain under the bounds; below it the pixels are the
+	// ground the object rests on, which must not take the level the object carries.
+	float groundHeight = -1000.0f;
+	// End of Code Modification - Ocean Wetness Object Ground
+};
+// End of Code Modification - Ocean Wetness
 
 struct SWaterRippleInfo
 {

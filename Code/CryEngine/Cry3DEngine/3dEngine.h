@@ -5,6 +5,9 @@
 #include "ColorGradingCtrl.h"
 #include "LightVolumeManager.h"
 #include "VisibleRenderNodeManager.h"
+// Code Modification - Ocean Shore Waves: Level settings of the Simulated ocean mode.
+#include "OceanShoreField.h"
+// End of Code Modification - Ocean Shore Waves
 
 #include <CryCore/Containers/CryListenerSet.h>
 #include <CryMemory/IMemory.h>
@@ -604,6 +607,20 @@ public:
 	// Code Modification - Water Volume Planar Selection: Return only as many live nodes as the caller allocated.
 	uint32 GetLiveWaterVolumeRenderNodes(IRenderNode** objects, uint32 capacity) override;
 	// End of Code Modification - Water Volume Planar Selection
+	// Code Modification - Ocean Interaction Area: Placed areas live in the water ripple manager.
+	// Code Modification - Ocean Local Simulation: The description also carries the local simulation settings.
+	void SetOceanInteractionArea(uint32 areaId, const SOceanInteractionAreaDesc& desc) override;
+	// End of Code Modification - Ocean Local Simulation
+	void RemoveOceanInteractionArea(uint32 areaId) override;
+	bool GetOceanInteractionCenter(Vec2& center) const override;
+	// End of Code Modification - Ocean Interaction Area
+	// Code Modification - Ocean Local Simulation Source: Placed water sources live in the water ripple manager too.
+	void SetOceanWaterSource(uint32 sourceId, const SOceanWaterSourceDesc& desc) override;
+	void RemoveOceanWaterSource(uint32 sourceId) override;
+	// End of Code Modification - Ocean Local Simulation Source
+	// Code Modification - Ocean Local Simulation: The ocean reads the active simulated box from the ripple manager.
+	CWaterRippleManager* GetWaterRippleManager() const { return m_pWaterRippleManager.get(); }
+	// End of Code Modification - Ocean Local Simulation
 	virtual uint32 GetObjectsByType(EERType objType, IRenderNode** pObjects);
 	virtual uint32 GetObjectsByTypeInBox(EERType objType, const AABB& bbox, IRenderNode** pObjects, uint64 dwFlags = ~0);
 	virtual uint32 GetObjectsInBox(const AABB& bbox, IRenderNode** pObjects = 0);
@@ -863,6 +880,9 @@ public:
 	float                 m_oceanWindSpeed;
 	float                 m_oceanWavesAmount;
 	float                 m_oceanWavesSize;
+	// Code Modification - Ocean Shore Waves: OceanAnimation/Mode and the OceanShoreWaves level settings group.
+	SOceanShoreWaveSettings m_oceanShoreWaves;
+	// End of Code Modification - Ocean Shore Waves
 
 	float                 m_dawnStart;
 	float                 m_dawnEnd;

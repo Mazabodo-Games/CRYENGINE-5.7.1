@@ -213,6 +213,10 @@ struct IRenderView : public CMultiThreadRefCount
 
 	virtual void                                                  SetGraphicsPipeline(std::shared_ptr<CGraphicsPipeline> pipeline) = 0;
 	virtual const std::shared_ptr<CGraphicsPipeline>&             GetGraphicsPipeline() const = 0;
+
+	// Code Modification - Ocean Wetness: Added last so the existing virtual functions keep their places.
+	virtual void AddOceanWetnessActor(const SOceanWetnessActor& actor) = 0;
+	// End of Code Modification - Ocean Wetness
 };
 
 typedef _smart_ptr<IRenderView> IRenderViewPtr;

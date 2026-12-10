@@ -1489,6 +1489,15 @@ pixout WaterPS(v2f_hs IN)
 	return OUT;
 #endif
    
+#if %_RT_DEBUG0 && %_RT_DEBUG3
+	// Code Modification - Water Volume Wireframe Debug: The wireframe debug view draws this mesh through the
+	// water stage, so output the same distance gradient the common debug pass uses for meshes
+	// and skip all reflection/refraction sampling, whose inputs are stale in that view.
+	OUT.Color = lerp(float4(0.0f, 0.7f, 0.9f, 1.0f), float4(0.35f, 0.35f, 0.35f, 1.0f), saturate(length(IN.vView.xyz) / 100.0f));
+	return OUT;
+	// End of Code Modification - Water Volume Wireframe Debug
+#endif
+
 #if %_RT_DEBUG0 || %_RT_DEBUG1 || %_RT_DEBUG2 || %_RT_DEBUG3
 	DebugOutput(OUT.Color, IN.baseTC);
 	return OUT;
@@ -1693,7 +1702,10 @@ pixout WaterPS(v2f_hs IN)
 	half fGlossinessLOD = (1.0f - (fGlossStrength / fGlossDiffusion)) * fGlossParams;
 
 //	half3 cSpecularAcc = reflectionTex.SampleGrad(aniso16xClampSState, reflNewst + reflTC * fReflectionMask, rayStart.xy * fGlossinessLOD * CV_ScreenSize.w * 64, float2(0,0));
-	half3 cSpecularAcc = reflectionTex.SampleLevel(aniso16xClampSState, reflNewst + reflTC * fReflectionMask, fGlossinessLOD);
+	// Code Modification - Water Reflections: Keep the alpha, which holds the SSR coverage when the SSR is a layer.
+	const half4 waterVolumeReflSample = reflectionTex.SampleLevel(aniso16xClampSState, reflNewst + reflTC * fReflectionMask, fGlossinessLOD);
+	half3 cSpecularAcc = waterVolumeReflSample.rgb;
+	// End of Code Modification - Water Reflections
 	// TODO_VR
 	//half3 cSpecularAcc = tex2Dgrad(ReflSampler, NVMultiRes_MapLinearToMultiRes(reflNewst + reflTC * fReflectionMask) * MultiResUVScaleBias.xy + MultiResUVScaleBias.zw, rayStart.xy * fGlossinessLOD * PS_ScreenSize.w * 64, float2(0,0));
 #elif %SSREFL
@@ -1721,13 +1733,30 @@ pixout WaterPS(v2f_hs IN)
 
 	rayStart.xy = GetScaledScreenTC(normalize(rayEnd.xy - rayStart.xy));
 
-	half3 cSpecularAcc = reflectionTex.SampleGrad(aniso16xClampSState, reflNewst + reflTC * fReflMask, rayStart.xy * fGlossinessLod * CV_ScreenSize.w * 32, float2(0,0)).rgb;
+	// Code Modification - Water Reflections: Keep the alpha, which holds the SSR coverage when the SSR is a layer.
+	const half4 waterVolumeReflSample = reflectionTex.SampleGrad(aniso16xClampSState, reflNewst + reflTC * fReflMask, rayStart.xy * fGlossinessLod * CV_ScreenSize.w * 32, float2(0,0));
+	half3 cSpecularAcc = waterVolumeReflSample.rgb;
+	// End of Code Modification - Water Reflections
 	// TODO_VR
 	//half3 cSpecularAcc = tex2Dgrad(ReflSampler, NVMultiRes_MapLinearToMultiRes(reflNewst + reflTC * fReflMask) * MultiResUVScaleBias.xy + MultiResUVScaleBias.zw, rayStart.xy * fGlossinessLod * PS_ScreenSize.w * 64, float2(0,0)).rgb;
 
 	cSpecularAcc /= PS_HDR_RANGE_ADAPT_MAX;
 #else
 	half3 cSpecularAcc = GatherCubemapSpecular(screenTC, IN.vPosWS.xyz - GetWorldViewPos(), vNormal, cSmoothness);
+#endif
+
+#if %SSREFL
+	// Code Modification - Water Reflections: The material checkbox keeps deciding whether a volume may use SSR;
+	// r_WaterVolumeReflections_SSR decides how. Off: cubemap only. Layer over planar or ray trace: the reflection
+	// texture holds only the SSR and its coverage, the cubemap becomes the base and the SSR goes on top below.
+	half4 waterVolumeSsrLayer = 0.0h;
+	[branch] if (cbPerPassWater.waterVolumeSsrParams.x < 0.5f || cbPerPassWater.waterVolumeSsrParams.y > 0.5f)
+	{
+		if (cbPerPassWater.waterVolumeSsrParams.x > 0.5f)
+			waterVolumeSsrLayer = half4(cSpecularAcc, saturate(waterVolumeReflSample.a));
+		cSpecularAcc = GatherCubemapSpecular(screenTC, IN.vPosWS.xyz - GetWorldViewPos(), vNormal, cSmoothness);
+	}
+	// End of Code Modification - Water Reflections
 #endif
 
 	// Code Modification - Water Volume Planar Reflections: The capture also applies
@@ -1788,6 +1817,23 @@ pixout WaterPS(v2f_hs IN)
 		}
 	}
 	// End of Code Modification - Water Volume Planar Reflections
+
+	// Code Modification - Water Reflections: Ray Trace mode: the traced reflection of the selected plane is the base where it has coverage. Other
+	// volumes (another height) keep the cubemap. The lookup takes the ripple offset of the screen-space path.
+	[branch] if (cbPerPassWater.waterRayTraceParams.y > 0.5 &&
+		abs(dot(cbPerPassWater.waterVolumeRayTracePlane, float4(IN.vPosWS.xyz, 1))) <= abs(VertexWaveScale) + 0.15)
+	{
+		const float2 rayTraceUV = screenTC.xy + vReflectionNormal.xy * ReflectionBumpScale * softIntersect * IN.screenProj.z * 0.5;
+		const half4 rayTraceSample = waterVolumeRayTraceTex.SampleLevel(aniso16xClampSState, rayTraceUV, 0);
+		cSpecularAcc = lerp(cSpecularAcc, rayTraceSample.rgb / PS_HDR_RANGE_ADAPT_MAX, saturate(rayTraceSample.a));
+	}
+	// End of Code Modification - Water Reflections
+
+#if %SSREFL
+	// Code Modification - Water Reflections: SSR layer over the full base reflection: ssr * a + base * (1 - a).
+	cSpecularAcc = waterVolumeSsrLayer.rgb + cSpecularAcc * saturate(1.0h - waterVolumeSsrLayer.a);
+	// End of Code Modification - Water Reflections
+#endif
 
 #if %PBR
 	// Apply Fresnel (NOTE: prevent smoothness texture to affect the fresnel curve, as this attenuates flat angle reflectivity)

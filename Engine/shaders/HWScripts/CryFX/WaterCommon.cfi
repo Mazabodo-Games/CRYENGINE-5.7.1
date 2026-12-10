@@ -58,6 +58,18 @@ cbuffer CBPerPassWater : register(b5)
 		float4   waterVolumePlanarPlane;
 		float4   waterVolumePlanarParams;
 		// End of Code Modification - Water Volume Planar Reflections
+		// Code Modification - Water Reflections: Water-volume SSR overlay and depth trace settings.
+		// waterVolumeSsrParams: x = SSR (0 off, 1 simple, 2 depth trace), y = 1 when the SSR is a layer over
+		// planar/ray trace (coverage in alpha, no cubemap fill), z = distance, w = samples.
+		// *DepthTraceParams: x = steps, y = thickness (m), z = max distance (m), w = 1 when history is valid.
+		float4   waterVolumeSsrParams;
+		float4   waterVolumeDepthTraceParams;
+		float4   oceanDepthTraceParams;
+		// waterRayTraceParams: x = 1 when the ocean uses the Ray Trace mode, y = 1 for the water volumes.
+		// waterVolumeRayTracePlane: traced water volume plane, dot(plane, float4(p, 1)) = 0 on it.
+		float4   waterRayTraceParams;
+		float4   waterVolumeRayTracePlane;
+		// End of Code Modification - Water Reflections
 	} cbPerPassWater;
 
 	// fog parameters
@@ -307,6 +319,12 @@ Texture2D oceanSsrSceneNormalsTex : register(t39);
 Texture2D oceanSsrSceneSpecularTex : register(t41);
 Texture2D oceanSsrSceneColorTex : register(t42);
 // End of Code Modification - Ocean SSR Fallback
+// Code Modification - Water Reflections: Result of the ocean depth trace pass (premultiplied rgb, coverage in alpha).
+Texture2D oceanDepthTraceTex : register(t51);
+// Ray traced reflection of the ocean and of the traced water volume plane (rgb radiance, coverage in alpha).
+Texture2D oceanRayTraceTex : register(t52);
+Texture2D waterVolumeRayTraceTex : register(t53);
+// End of Code Modification - Water Reflections
 
 // forward sun shadow
 Texture2D<float4> shadowMapTex0 : register(t33) = TS_Shadow0;
