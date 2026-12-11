@@ -1,0 +1,60 @@
+// Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
+// Anyone interested is welcome to use and improve it.
+
+// Code Modification - Surfel Reflection Field: Surfel GI (r_GI 5) has no probe field, so its triangle-only reflection hits
+// read the Surfel per-cell irradiance summary (6 axis bins per cell, built by SurfelGICellLight.hlsl) when flag 16 of
+// SVO_BvhHitEnvironment.w is set. The summary takes the field slot t45, which the triangle-only permutation leaves free.
+// The grid is the only constant (the cascade count follows from the summary size, the grid resolution is fixed). The hit
+// shader reads it outside the !%_RT_ALPHABLEND test and passes it in; see the call in SvoBvhShadeHitDiffuse.
+float4 SurfelReflectionGrid; // xyz = camera position the cascades were centred on, w = finest cell size in meters
+#if %_RT_DEBUG3 && !%_RT_ALPHABLEND && %_PS
+StructuredBuffer<uint2> SurfelReflectionCellLight : register(t45);
+
+// Same cascade placement and bin weights as the Surfel ray hits (SGFindCascade and SGSampleCellLight). The hit blends the
+// eight nearest cells trilinearly, weighted by their surfel coverage: a single cell per hit showed the 0.5 m cells as
+// blocks in the reflection. A cascade whose neighbourhood leaves the grid or holds no surfels defers to the next one.
+float3 SurfelReflectionIrradiance(float3 position, float3 normal, float4 grid)
+{
+	const int resolution = 32; // SurfelGI::DX11::GridResolution
+	uint elements, stride;
+	SurfelReflectionCellLight.GetDimensions(elements, stride);
+	const int cascadeCount = (int)(elements / (32u * 32u * 32u * 6u));
+	const float3 share = normal * normal;
+	const uint binX = normal.x < 0.0f ? 1u : 0u;
+	const uint binY = normal.y < 0.0f ? 3u : 2u;
+	const uint binZ = normal.z < 0.0f ? 5u : 4u;
+	for (int cascade = 0; cascade < cascadeCount; cascade++)
+	{
+		const float size = grid.w * exp2((float)cascade);
+		const float3 origin = floor(grid.xyz / size) - (float)(resolution / 2);
+		// Cell-centre space: integer coordinates are cell centres.
+		const float3 cellPosition = position / size - origin - 0.5f;
+		const float3 low = floor(cellPosition);
+		if (min(low.x, min(low.y, low.z)) < 0.0f || max(low.x, max(low.y, low.z)) >= (float)(resolution - 1))
+			continue;
+		const float3 blend = cellPosition - low;
+		float3 sum = 0.0f;
+		float coverage = 0.0f;
+		for (uint corner = 0; corner < 8; corner++)
+		{
+			const float3 offset = float3(corner & 1u, (corner >> 1) & 1u, corner >> 2);
+			const float3 corners = lerp(1.0f - blend, blend, offset);
+			const float cornerWeight = corners.x * corners.y * corners.z;
+			const uint3 cell = (uint3)(low + offset);
+			const uint base = (((uint)cascade * (uint)resolution + cell.z) * (uint)resolution + cell.y) * (uint)resolution * 6u + cell.x * 6u;
+			const uint2 packedX = SurfelReflectionCellLight[base + binX];
+			const uint2 packedY = SurfelReflectionCellLight[base + binY];
+			const uint2 packedZ = SurfelReflectionCellLight[base + binZ];
+			const float3 weights = float3(f16tof32(packedX.y >> 16), f16tof32(packedY.y >> 16), f16tof32(packedZ.y >> 16)) * share * cornerWeight;
+			sum += float3(f16tof32(packedX.x), f16tof32(packedX.x >> 16), f16tof32(packedX.y)) * weights.x
+				+ float3(f16tof32(packedY.x), f16tof32(packedY.x >> 16), f16tof32(packedY.y)) * weights.y
+				+ float3(f16tof32(packedZ.x), f16tof32(packedZ.x >> 16), f16tof32(packedZ.y)) * weights.z;
+			coverage += weights.x + weights.y + weights.z;
+		}
+		if (coverage > 1.0e-4f)
+			return max(sum / coverage, 0.0f);
+	}
+	return 0.0f;
+}
+#endif
+// End of Code Modification - Surfel Reflection Field

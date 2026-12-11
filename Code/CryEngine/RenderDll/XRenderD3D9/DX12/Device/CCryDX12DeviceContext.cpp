@@ -175,6 +175,9 @@ bool CCryDX12DeviceContext::PrepareGraphicsPSO()
 
 bool CCryDX12DeviceContext::PrepareComputePSO()
 {
+	// Code Modification - Surfel GI DX12 Compute Batch: record on the queue that owns emulated compute work (graphics inside a batch).
+	const int computeQueue = ComputeQueue();
+	// End of Code Modification - Surfel GI DX12 Compute Batch
 	const UINT& stateFlags = m_ComputeState.m_StateFlags;
 
 	bool bNewPSO = false;
@@ -201,9 +204,12 @@ bool CCryDX12DeviceContext::PrepareComputePSO()
 			device->GetPSOCache().GetOrCreatePSO(psoParams, newPSO);
 		}
 
+		// Code Modification - Surfel GI DX12 Compute Batch: inside a compute batch the dispatch is recorded on the graphics list,
+		// so the PSO/root-signature change tests, the overflow submission and the bindings below address computeQueue instead of
+		// the fixed compute queue.
 		// Did something change?
-		bNewPSO = m_bCmdListBegins[CMDQUEUE_COMPUTE] || (newPSO != m_pCurrentPSO) || !newPSO || !m_pCurrentPSO;
-		bNewRS = m_bCmdListBegins[CMDQUEUE_COMPUTE] || (newRootSignature != m_pCurrentRootSignature) || !newRootSignature || !m_pCurrentRootSignature;
+		bNewPSO = m_bCmdListBegins[computeQueue] || (newPSO != m_pCurrentPSO) || !newPSO || !m_pCurrentPSO;
+		bNewRS = m_bCmdListBegins[computeQueue] || (newRootSignature != m_pCurrentRootSignature) || !newRootSignature || !m_pCurrentRootSignature;
 		if (bNewPSO || bNewRS)
 		{
 			m_pCurrentPSO = newPSO;
@@ -222,14 +228,14 @@ bool CCryDX12DeviceContext::PrepareComputePSO()
 	}
 
 	// check for overflow and submit early
-	if (!m_bCmdListBegins[CMDQUEUE_COMPUTE] && (m_Scheduler.GetCommandList(CMDQUEUE_COMPUTE)->IsFull(
+	if (!m_bCmdListBegins[computeQueue] && (m_Scheduler.GetCommandList(computeQueue)->IsFull(
 	                                              /* 256, */ m_pCurrentRootSignature->GetResourceMappings().m_NumResources,
 	                                              /*  16, */ m_pCurrentRootSignature->GetResourceMappings().m_NumDynamicSamplers,
 	                                              /*   0, */ 0,
 	                                              /*   0, */ 0
 	                                              ) || ((DX12_SUBMISSION_MODE == DX12_SUBMISSION_PERPSO) && (stateFlags & EPSPB_PipelineState))))
 	{
-		m_Scheduler.SubmitCommands(CMDQUEUE_COMPUTE, false);
+		m_Scheduler.SubmitCommands(computeQueue, false);
 
 #ifdef DX12_STATS
 		m_NumCommandListOverflows++;
@@ -247,11 +253,12 @@ bool CCryDX12DeviceContext::PrepareComputePSO()
 		D3D12_GPU_VIRTUAL_ADDRESS vConstViews[8 /* CB_NUM */] = { 0 };
 
 		// Assign new PSO and root signature and set resource binding dirty flags
-		m_bCmdListBegins[CMDQUEUE_COMPUTE] = false;
+		m_bCmdListBegins[computeQueue] = false;
 		if (bNewPSO)
-			m_Scheduler.GetCommandList(CMDQUEUE_COMPUTE)->SetPSO(m_pCurrentPSO);
+			m_Scheduler.GetCommandList(computeQueue)->SetPSO(m_pCurrentPSO);
 		if (bNewRS)
-			m_Scheduler.GetCommandList(CMDQUEUE_COMPUTE)->SetRootSignature(m_pCurrentRootSignature, false, vConstViews);
+			m_Scheduler.GetCommandList(computeQueue)->SetRootSignature(m_pCurrentRootSignature, false, vConstViews);
+		// End of Code Modification - Surfel GI DX12 Compute Batch
 
 		// If a root signature is changed on a command list, all previous root signature bindings
 		// become stale and all newly expected bindings must be set before Draw/Dispatch
@@ -406,7 +413,9 @@ bool CCryDX12DeviceContext::PrepareComputeState()
 void CCryDX12DeviceContext::BindResources(bool bGfx)
 {
 	const SCryDX11PipelineState& rState = bGfx ? m_GraphicsState : m_ComputeState;
-	NCryDX12::CCommandList* pCmdList = bGfx ? m_Scheduler.GetCommandList(CMDQUEUE_GRAPHICS) : m_Scheduler.GetCommandList(CMDQUEUE_COMPUTE);
+	// Code Modification - Surfel GI DX12 Compute Batch: compute bindings go to the list that records the dispatch.
+	NCryDX12::CCommandList* pCmdList = bGfx ? m_Scheduler.GetCommandList(CMDQUEUE_GRAPHICS) : m_Scheduler.GetCommandList(ComputeQueue());
+	// End of Code Modification - Surfel GI DX12 Compute Batch
 	const NCryDX12::SResourceMappings& mappings = m_pCurrentRootSignature->GetResourceMappings();
 
 	const UINT stateFlags = rState.m_StateFlags;
@@ -643,8 +652,11 @@ void CCryDX12DeviceContext::CeaseCommandQueueCallback(int nPoolId)
 	if (nPoolId == CMDQUEUE_GRAPHICS)
 		m_GraphicsState.m_StateFlagsEncountered |= m_GraphicsState.m_StateFlags;
 	//	m_GraphicsState.m_StateFlags = 0;
-	if (nPoolId == CMDQUEUE_COMPUTE)
+	// Code Modification - Surfel GI DX12 Compute Batch: inside a batch the compute state lives on the graphics list, so an early
+	// submission of that list (heap overflow, a readback) must also mark the compute bindings for re-recording.
+	if (nPoolId == ComputeQueue())
 		m_ComputeState.m_StateFlagsEncountered |= m_ComputeState.m_StateFlags;
+	// End of Code Modification - Surfel GI DX12 Compute Batch
 	//	m_ComputeState.m_StateFlags = 0;
 
 	// Synchronize dx12 command list's internal state with CDeviceCommandList's cached state after command list is closed.
@@ -658,8 +670,10 @@ void CCryDX12DeviceContext::ResumeCommandQueueCallback(int nPoolId)
 	if (nPoolId == CMDQUEUE_GRAPHICS)
 		m_GraphicsState.m_StateFlags = m_GraphicsState.m_StateFlagsEncountered;
 	//	m_GraphicsState.m_StateFlagsEncountered = 0;
-	if (nPoolId == CMDQUEUE_COMPUTE)
+	// Code Modification - Surfel GI DX12 Compute Batch: see CeaseCommandQueueCallback.
+	if (nPoolId == ComputeQueue())
 		m_ComputeState.m_StateFlags = m_ComputeState.m_StateFlagsEncountered;
+	// End of Code Modification - Surfel GI DX12 Compute Batch
 	//	m_ComputeState.m_StateFlagsEncountered = 0;
 }
 
@@ -1407,6 +1421,30 @@ void STDMETHODCALLTYPE CCryDX12DeviceContext::Dispatch(
 {
 	DX12_FUNC_LOG
 
+	// Code Modification - Surfel GI DX12 Compute Batch: inside a batch the dispatch is recorded in order on the graphics list, without the
+	// two submissions below. A global UAV barrier makes each dispatch's writes visible to the next one, which the
+	// command-list boundary used to provide.
+	if (m_bComputeBatch)
+	{
+		if (PrepareComputeState())
+		{
+			NCryDX12::CCommandList* pCmdList = m_Scheduler.GetCommandList(CMDQUEUE_GRAPHICS);
+			pCmdList->Dispatch(ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ);
+			// Code Modification - DX12 Compute Batch Barriers: left out only when the caller declared the next dispatch independent.
+			if (!m_bSkipComputeBatchBarrier)
+			// End of Code Modification - DX12 Compute Batch Barriers
+			{
+				D3D12_RESOURCE_BARRIER barrier = {};
+				barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+				barrier.UAV.pResource = nullptr;
+				pCmdList->ResourceBarrier(1, &barrier);
+			}
+		}
+		m_bSkipComputeBatchBarrier = false; // Code Modification - DX12 Compute Batch Barriers: one dispatch only.
+		return;
+	}
+	// End of Code Modification - Surfel GI DX12 Compute Batch
+
 	// Ensure the command-list using the resource is executed (TODO: get largest fence of all used resources)
 	m_Scheduler.SubmitCommands(CMDQUEUE_GRAPHICS, DX12_SUBMISSION_MODE == DX12_SUBMISSION_SYNC);
 
@@ -1418,6 +1456,36 @@ void STDMETHODCALLTYPE CCryDX12DeviceContext::Dispatch(
 		m_Scheduler.SubmitCommands(CMDQUEUE_COMPUTE, DX12_SUBMISSION_MODE == DX12_SUBMISSION_SYNC);
 	}
 }
+
+// Code Modification - Surfel GI DX12 Compute Batch: opening a batch hands the compute state to the graphics list. The PSO, root signature
+// and descriptor tables there belong to whatever was recorded last, so everything is set again on the first dispatch.
+void CCryDX12DeviceContext::BeginComputeBatch()
+{
+	DX12_FUNC_LOG
+	if (m_bComputeBatch)
+		return;
+	m_bComputeBatch = true;
+	m_bCmdListBegins[CMDQUEUE_GRAPHICS] = true;
+	m_ComputeState.Invalidate();
+}
+
+// Closing a batch makes the next emulated draw and the next emulated dispatch rebuild their pipeline state, because
+// the graphics list now holds the batch's compute root signature and PSO.
+void CCryDX12DeviceContext::EndComputeBatch()
+{
+	DX12_FUNC_LOG
+	if (!m_bComputeBatch)
+		return;
+	m_bComputeBatch = false;
+	m_bSkipComputeBatchBarrier = false; // Code Modification - DX12 Compute Batch Barriers
+	// The last dispatch's UAV barrier must be on the list before work recorded outside this context reads the results.
+	m_Scheduler.GetCommandList(CMDQUEUE_GRAPHICS)->PendingResourceBarriers();
+	m_bCmdListBegins[CMDQUEUE_GRAPHICS] = true;
+	m_bCmdListBegins[CMDQUEUE_COMPUTE] = true;
+	m_GraphicsState.Invalidate();
+	m_ComputeState.Invalidate();
+}
+// End of Code Modification - Surfel GI DX12 Compute Batch
 
 void STDMETHODCALLTYPE CCryDX12DeviceContext::DispatchIndirect(
   _In_ ID3D11Buffer* pBufferForArgs,
@@ -1815,7 +1883,9 @@ void STDMETHODCALLTYPE CCryDX12DeviceContext::CSSetShaderResources(
 			NCryDX12::CResource& resource = srv->GetDX12Resource();
 
 			const bool bGfx = (resource.IsBackBuffer() || resource.IsTarget() || resource.IsGraphics());
-			if (bGfx && (CMDLIST_COMPUTE != CMDLIST_TYPE_DIRECT))
+			// Code Modification - Surfel GI DX12 Compute Batch: inside a batch the dispatch is recorded on the graphics list, so no hand-off is needed.
+			if (bGfx && !m_bComputeBatch && (CMDLIST_COMPUTE != CMDLIST_TYPE_DIRECT))
+			// End of Code Modification - Surfel GI DX12 Compute Batch
 			{
 				if (resource.NeedsTransitionBarrier(m_Scheduler.GetCommandList(CMDQUEUE_COMPUTE), srv->GetDX12View(), CS_STATE))
 				{
@@ -1847,7 +1917,9 @@ void STDMETHODCALLTYPE CCryDX12DeviceContext::CSSetUnorderedAccessViews(
 			NCryDX12::CResource& resource = uav->GetDX12Resource();
 
 			const bool bGfx = (resource.IsBackBuffer() || resource.IsTarget() || resource.IsGraphics());
-			if (bGfx && (CMDLIST_COMPUTE != CMDLIST_TYPE_DIRECT))
+			// Code Modification - Surfel GI DX12 Compute Batch: inside a batch the dispatch is recorded on the graphics list, so no hand-off is needed.
+			if (bGfx && !m_bComputeBatch && (CMDLIST_COMPUTE != CMDLIST_TYPE_DIRECT))
+			// End of Code Modification - Surfel GI DX12 Compute Batch
 			{
 				if (resource.NeedsTransitionBarrier(m_Scheduler.GetCommandList(CMDQUEUE_COMPUTE), uav->GetDX12View(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS))
 				{
@@ -2949,7 +3021,9 @@ void CCryDX12DeviceContext::CSSetConstantBuffers1(UINT StartSlot, UINT NumBuffer
 void CCryDX12DeviceContext::SetConstantBuffers1(NCryDX12::EShaderStage shaderStage, UINT StartSlot, UINT NumBuffers, ID3D11Buffer* const* ppConstantBuffers, const UINT* pFirstConstant, const UINT* pNumConstants, bool bGfx)
 {
 	SCryDX11PipelineState& rState = bGfx ? m_GraphicsState : m_ComputeState;
-	NCryDX12::CCommandList* pCmdList = bGfx ? m_Scheduler.GetCommandList(CMDQUEUE_GRAPHICS) : m_Scheduler.GetCommandList(CMDQUEUE_COMPUTE);
+	// Code Modification - Surfel GI DX12 Compute Batch: compute constant buffers go to the list that records the dispatch.
+	NCryDX12::CCommandList* pCmdList = bGfx ? m_Scheduler.GetCommandList(CMDQUEUE_GRAPHICS) : m_Scheduler.GetCommandList(ComputeQueue());
+	// End of Code Modification - Surfel GI DX12 Compute Batch
 
 	for (UINT i = StartSlot, S = StartSlot + NumBuffers, j = 0; i < S; ++i, ++ppConstantBuffers, ++j)
 	{
