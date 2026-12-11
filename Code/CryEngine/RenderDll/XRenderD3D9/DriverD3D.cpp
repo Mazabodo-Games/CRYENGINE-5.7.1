@@ -934,7 +934,7 @@ void CD3D9Renderer::RT_BeginFrame(const SDisplayContextKey& displayContextKey, c
 
 	m_pVRProjectionManager->BeginFrame(pActiveGraphicsPipeline.get());
 #if defined(FEATURE_SVO_GI)
-	CSvoRenderer::GetInstance()->BeginFrame(pActiveGraphicsPipeline.get());
+	CSvoRenderer::GetInstance()->BeginFrame(pActiveGraphicsPipeline); // Code Modification - SVOGI Passes Per Pipeline
 #endif
 
 	if (pActiveGraphicsPipeline)

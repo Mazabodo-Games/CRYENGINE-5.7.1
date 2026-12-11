@@ -779,6 +779,15 @@ void CTiledLightVolumesStage::GenerateLightList()
 	uint32 numRenderLights = 0;
 	uint32 numValidRenderLights = 0;
 
+	// Code Modification - Live Sky Global Probe: The same probe the SVO picks as global (largest deferred cubemap).
+	m_globalProbeAtlasIndex = -1;
+	CTexture* pGlobalSpecCM = nullptr;
+#if defined(FEATURE_SVO_GI)
+	if (CSvoRenderer::GetInstance())
+		pGlobalSpecCM = CSvoRenderer::GetInstance()->GetGlobalSpecularCubemap();
+#endif
+	// End of Code Modification - Live Sky Global Probe
+
 	// Reset lights
 	ZeroMemory(tileLightsCull, sizeof(STiledLightCullInfo) * MaxNumTileLights);
 	ZeroMemory(tileLightsShade, sizeof(STiledLightShadeInfo) * MaxNumTileLights);
@@ -876,6 +885,8 @@ void CTiledLightVolumesStage::GenerateLightList()
 						continue;  // Skip light
 
 					lightShadeInfo.resIndex = arrayIndex;
+					if (pGlobalSpecCM && pSpecTexture == pGlobalSpecCM)
+						m_globalProbeAtlasIndex = arrayIndex; // Code Modification - Live Sky Global Probe
 					lightShadeInfo.resMipClamp0 = m_diffuseProbeAtlas .items[arrayIndex].lowestRenderableMip;
 					lightShadeInfo.resMipClamp1 = m_specularProbeAtlas.items[arrayIndex].lowestRenderableMip;
 				}
@@ -1417,7 +1428,7 @@ void CTiledLightVolumesStage::ExecuteVolumeListGen(uint32 dispatchSizeX, uint32 
 	m_passLightVolumes.Execute();
 }
 
-void CTiledLightVolumesStage::Execute()
+void CTiledLightVolumesStage::Execute(bool forceSeparateCulling)
 {
 	FUNCTION_PROFILER_RENDERER();
 	PROFILE_LABEL_SCOPE("TILED_LIGHT_VOLUMES");
@@ -1433,7 +1444,7 @@ void CTiledLightVolumesStage::Execute()
 	uint32 dispatchSizeX = gridWidth  / LightTileSizeX + (gridWidth  % LightTileSizeX > 0 ? 1 : 0);
 	uint32 dispatchSizeY = gridHeight / LightTileSizeY + (gridHeight % LightTileSizeY > 0 ? 1 : 0);
 
-	bool bSeparateCullingPass = IsSeparateVolumeListGen();
+	const bool bSeparateCullingPass = forceSeparateCulling || IsSeparateVolumeListGen();
 
 	if (bSeparateCullingPass)
 	{

@@ -8,9 +8,12 @@
 #include <IUndoObject.h>
 
 #include <CrySerialization/IArchiveHost.h>
+#include <CryRenderer/IRenderer.h> // Code Modification - Independent Indirect Lighting
+#include <CrySystem/IConsole.h> // Code Modification - Independent Indirect Lighting
 #include <CrySystem/ISystem.h>
 
 #include <QCloseEvent>
+#include <QTimer> // Code Modification - Independent Indirect Lighting
 #include <QVBoxLayout>
 
 class CConstantsWidget::CUndoConstPropTreeCommand : public IUndoObject
@@ -19,9 +22,10 @@ public:
 	CUndoConstPropTreeCommand(const CEnvironmentEditor& envEditor, CConstantsWidget* pParentWnd)
 		: m_envEditor(envEditor)
 		, m_pParentWnd(pParentWnd)
+		, m_pPreset(envEditor.GetPreset())
 	{
-		ITimeOfDay::IPreset* const pPreset = m_envEditor.GetPreset();
-		gEnv->pSystem->GetArchiveHost()->SaveBinaryBuffer(m_undoState, Serialization::SStruct(pPreset->GetConstants()));
+		gEnv->pSystem->GetArchiveHost()->SaveBinaryBuffer(m_undoState, Serialization::SStruct(m_pPreset->GetConstants()));
+		CaptureLevelState(m_undoLevel, m_hasUndoLevel); // Code Modification - Independent Indirect Lighting
 
 		m_connection = QObject::connect(m_pParentWnd, &QWidget::destroyed, [this]()
 		{
@@ -41,7 +45,7 @@ private:
 
 	virtual void        Undo(bool bUndo = true) override
 	{
-		if (!m_pParentWnd)
+		if (!m_pParentWnd || m_envEditor.GetPreset() != m_pPreset)
 		{
 			return;
 		}
@@ -50,39 +54,70 @@ private:
 		{
 			ITimeOfDay::IPreset* const pPreset = m_envEditor.GetPreset();
 			gEnv->pSystem->GetArchiveHost()->SaveBinaryBuffer(m_redoState, Serialization::SStruct(pPreset->GetConstants()));
+			CaptureLevelState(m_redoLevel, m_hasRedoLevel); // Code Modification - Independent Indirect Lighting
 		}
 
-		ApplyState(m_undoState);
+		ApplyState(m_undoState, m_hasUndoLevel ? &m_undoLevel : nullptr);
 	}
 
 	virtual void Redo() override
 	{
-		if (!m_pParentWnd)
+		if (!m_pParentWnd || m_envEditor.GetPreset() != m_pPreset)
 		{
 			return;
 		}
 
-		ApplyState(m_redoState);
+		ApplyState(m_redoState, m_hasRedoLevel ? &m_redoLevel : nullptr);
 	}
 
-	void ApplyState(const DynArray<char>& state)
+	// Code Modification - Independent Indirect Lighting: Include the absence of a level override in undo and redo.
+	void CaptureLevelState(ITimeOfDay::SLevelIndirectLighting& settings, bool& hasSettings)
+	{
+		const auto* pSettings = m_envEditor.GetTimeOfDay()->GetLevelIndirectLighting();
+		hasSettings = pSettings != nullptr;
+		if (pSettings)
+			settings = *pSettings;
+	}
+
+	void ApplyState(const DynArray<char>& state, const ITimeOfDay::SLevelIndirectLighting* pLevel)
 	{
 		ITimeOfDay::IPreset* const pPreset = m_envEditor.GetPreset();
+		if (!pPreset)
+			return;
+		ITimeOfDay* const pTimeOfDay = m_envEditor.GetTimeOfDay();
+		const auto* pPrevious = pTimeOfDay->GetLevelIndirectLighting();
+		const bool levelChanged = (pPrevious == nullptr) != (pLevel == nullptr)
+			|| (pPrevious && pLevel && !(*pPrevious == *pLevel));
+		if (levelChanged && pTimeOfDay->SetLevelIndirectLighting(pLevel))
+		{
+			pTimeOfDay->ConstantsChanged();
+			GetIEditor()->SetModifiedFlag();
+		}
 		gEnv->pSystem->GetArchiveHost()->LoadBinaryBuffer(Serialization::SStruct(pPreset->GetConstants()), state.data(), state.size());
+		m_pParentWnd->RefreshLevelSettings();
 		m_pParentWnd->OnChanged();
 	}
+
+	ITimeOfDay::SLevelIndirectLighting m_undoLevel;
+	ITimeOfDay::SLevelIndirectLighting m_redoLevel;
+	bool m_hasUndoLevel = false;
+	bool m_hasRedoLevel = false;
+	// End of Code Modification - Independent Indirect Lighting
 
 	DynArray<char>            m_undoState;
 	DynArray<char>            m_redoState;
 	const CEnvironmentEditor& m_envEditor;
 	CConstantsWidget*         m_pParentWnd;
 	QMetaObject::Connection   m_connection;
+	ITimeOfDay::IPreset* const m_pPreset;
 };
 
 CConstantsWidget::CConstantsWidget(CController& controller)
-	: m_controller(controller)
+	: m_levelEditContext(&m_levelEdit) // Code Modification - Independent Indirect Lighting
+	, m_controller(controller)
 {
 	m_pPropertyTree = new QPropertyTreeLegacy(this);
+	m_pPropertyTree->setArchiveContext(&m_levelEditContext); // Code Modification - Independent Indirect Lighting
 	m_pPropertyTree->setHideSelection(false);
 	m_pPropertyTree->setUndoEnabled(false, false);
 	m_pPropertyTree->setMinimumWidth(300);
@@ -96,8 +131,35 @@ CConstantsWidget::CConstantsWidget(CController& controller)
 	connect(m_pPropertyTree, &QPropertyTreeLegacy::signalBeginUndo, this, &CConstantsWidget::OnBeginUndo);
 	connect(m_pPropertyTree, &QPropertyTreeLegacy::signalEndUndo, this, &CConstantsWidget::OnEndUndo);
 
+	// Code Modification - Independent Indirect Lighting: Refresh status independently of the level's editable values.
+	auto* pStatusTimer = new QTimer(this);
+	connect(pStatusTimer, &QTimer::timeout, this, [this]()
+	{
+		if (!isVisible())
+			return;
+
+		// The preset can be attached while the level is still opening.
+		if (m_levelEdit.available != IsLevelEditable())
+		{
+			RefreshLevelSettings();
+			m_pPropertyTree->revertNoninterrupting();
+		}
+		else if (RefreshReflectionStatus())
+			m_pPropertyTree->revertNoninterrupting();
+		// Code Modification - GI Selector: A console selection of the GI changes which controls apply, so redraw the panel.
+		else if (m_controller.GetEditor().GetTimeOfDay()->GetSessionGISelection() != m_sessionGISelection)
+		{
+			m_sessionGISelection = m_controller.GetEditor().GetTimeOfDay()->GetSessionGISelection();
+			m_pPropertyTree->revertNoninterrupting();
+		}
+		// End of Code Modification - GI Selector
+	});
+	pStatusTimer->start(250);
+	// End of Code Modification - Independent Indirect Lighting
+
 	m_controller.signalAssetOpened.Connect(this, &CConstantsWidget::OnAssetOpened);
 	m_controller.signalAssetClosed.Connect(this, &CConstantsWidget::OnAssetClosed);
+	m_controller.signalLevelLoaded.Connect(this, &CConstantsWidget::OnLevelLoaded); // Code Modification - Independent Indirect Lighting
 	m_controller.signalPlaybackModeChanged.Connect(this, &CConstantsWidget::OnPlaybackModeChanged);
 
 	if (m_controller.GetEditor().GetPreset())
@@ -110,6 +172,12 @@ CConstantsWidget::CConstantsWidget(CController& controller)
 void CConstantsWidget::OnAssetOpened()
 {
 	auto& editor = m_controller.GetEditor();
+	// Code Modification - Independent Indirect Lighting: Establish independent level and asset snapshots.
+	RefreshLevelSettings();
+	m_levelGISignature = editor.GetTimeOfDay()->GetLevelGIValuesSignature(); // Code Modification - GI Mode Persistence
+	m_presetState.clear();
+	gEnv->pSystem->GetArchiveHost()->SaveBinaryBuffer(m_presetState, Serialization::SStruct(editor.GetPreset()->GetConstants()));
+	// End of Code Modification - Independent Indirect Lighting
 	m_pPropertyTree->attach(Serialization::SStruct(editor.GetPreset()->GetConstants()));
 	RestoreTreeState(editor, m_pPropertyTree, "ConstantsTree");
 }
@@ -119,6 +187,16 @@ void CConstantsWidget::OnAssetClosed()
 	SaveTreeState(m_controller.GetEditor(), m_pPropertyTree, "ConstantsTree");
 	m_pPropertyTree->detach();
 }
+
+// Code Modification - Independent Indirect Lighting: Refresh the draft when two levels share a preset instance.
+void CConstantsWidget::OnLevelLoaded()
+{
+	RefreshLevelSettings();
+	m_levelGISignature = m_controller.GetEditor().GetTimeOfDay()->GetLevelGIValuesSignature(); // Code Modification - GI Mode Persistence: Values just loaded are not edits.
+	CaptureLevelSavedState(); // Code Modification - Property Reset: A loaded level is its own saved state.
+	m_pPropertyTree->revert();
+}
+// End of Code Modification - Independent Indirect Lighting
 
 void CConstantsWidget::OnBeginUndo()
 {
@@ -142,14 +220,160 @@ void CConstantsWidget::OnChanged()
 {
 	auto& editor = m_controller.GetEditor();
 	ITimeOfDay* const pTimeOfDay = editor.GetTimeOfDay();
+	if (!editor.GetPreset())
+		return;
+	bool changed = false;
 
+	// Code Modification - Independent Indirect Lighting: Level controls apply to the open map even while another preset is displayed.
+	if (m_levelEdit.available && IsLevelEditable())
+	{
+		const auto* pAuthored = pTimeOfDay->GetLevelIndirectLighting();
+		const auto previous = pAuthored ? *pAuthored : pTimeOfDay->GetInheritedLevelIndirectLighting();
+		if (!(previous == m_levelEdit.settings))
+		{
+			if (previous.diffuseMode != m_levelEdit.settings.diffuseMode)
+				m_levelEdit.settings.preserveLegacyFullDiffuse = false;
+			if (previous.reflections != m_levelEdit.settings.reflections
+				|| (m_levelEdit.settings.reflections == ITimeOfDay::EReflectionMethod::Default
+					&& previous.ssDepthTrace != m_levelEdit.settings.ssDepthTrace))
+				m_levelEdit.settings.preserveLegacyReflectionComposition = false;
+			if (pTimeOfDay->SetLevelIndirectLighting(&m_levelEdit.settings))
+			{
+				changed = true;
+				GetIEditor()->SetModifiedFlag();
+				// Code Modification - Property Reset: Flag the open preset too, so its Discard Changes is offered for these values.
+				if (auto* pAsset = editor.GetAssetBeingEdited())
+					pAsset->SetModified(true);
+				// End of Code Modification - Property Reset
+			}
+		}
+		// Code Modification - GI Mode Persistence: GI mode controls edit console values that the level saves, so a change to them
+		// must mark the level as modified even when the indirect lighting settings themselves are unchanged.
+		const uint32 giSignature = pTimeOfDay->GetLevelGIValuesSignature();
+		if (giSignature != m_levelGISignature)
+		{
+			m_levelGISignature = giSignature;
+			if (pTimeOfDay->GetLevelIndirectLighting())
+				GetIEditor()->SetModifiedFlag();
+			// Code Modification - Property Reset: Same as above for the GI tuning console values.
+			if (auto* pAsset = editor.GetAssetBeingEdited())
+				pAsset->SetModified(true);
+			// End of Code Modification - Property Reset
+		}
+		// End of Code Modification - GI Mode Persistence
+	}
 	if (editor.GetPreset() == &pTimeOfDay->GetCurrentPreset())
 	{
-		m_pPropertyTree->revert();
-		pTimeOfDay->ConstantsChanged();
-		editor.GetAssetBeingEdited()->SetModified(true);
+		DynArray<char> presetState;
+		gEnv->pSystem->GetArchiveHost()->SaveBinaryBuffer(presetState, Serialization::SStruct(editor.GetPreset()->GetConstants()));
+		if (presetState.size() != m_presetState.size()
+			|| (presetState.size() && memcmp(presetState.data(), m_presetState.data(), presetState.size()) != 0))
+		{
+			m_presetState.swap(presetState);
+			changed = true;
+			editor.GetAssetBeingEdited()->SetModified(true);
+		}
 	}
+	if (changed)
+		pTimeOfDay->ConstantsChanged();
+	RefreshLevelSettings();
+	m_pPropertyTree->revert();
+	// End of Code Modification - Independent Indirect Lighting
 }
+
+// Code Modification - Independent Indirect Lighting: Read the level's own values on attach and after undo.
+void CConstantsWidget::RefreshLevelSettings()
+{
+	auto& editor = m_controller.GetEditor();
+	ITimeOfDay* const pTimeOfDay = editor.GetTimeOfDay();
+	m_levelEdit.available = IsLevelEditable();
+	if (m_levelEdit.available)
+	{
+		const auto* pSettings = pTimeOfDay->GetLevelIndirectLighting();
+		m_levelEdit.settings = pSettings ? *pSettings : pTimeOfDay->GetInheritedLevelIndirectLighting();
+		m_levelEdit.inheritedVoxelCloudShadows = pTimeOfDay->GetCurrentPreset().GetConstants().GetTotalIlluminationAdvParams().volumetricCloudShadows;
+	}
+	RefreshReflectionStatus();
+}
+
+bool CConstantsWidget::IsLevelEditable() const
+{
+	auto& editor = m_controller.GetEditor();
+	const auto* pPreset = editor.GetPreset();
+	return pPreset && GetIEditor()->IsDocumentReady();
+}
+
+bool CConstantsWidget::RefreshReflectionStatus()
+{
+	if (!m_levelEdit.available || !GetIEditor()->IsDocumentReady() || !gEnv->pConsole)
+		return false;
+
+	const auto readInt = [](const char* name, int fallback = 0)
+	{
+		const auto* pCVar = gEnv->pConsole->GetCVar(name);
+		return pCVar ? pCVar->GetIVal() : fallback;
+	};
+	const int mode = readInt("e_svoTI_IntegrationMode");
+	const auto method = ITimeOfDay::ResolveReflectionMethod(readInt("e_svoTI_ReflectionMethod", -1), mode);
+	const bool rayTracingSelected = method == ITimeOfDay::EReflectionMethod::RayTracing;
+	const auto* pDepthTrace = gEnv->pConsole->GetCVar("e_svoTI_SSDepthTrace");
+	const bool depthTraceRequested = pDepthTrace && pDepthTrace->GetFVal() > 0.0f;
+	const bool renderActive = readInt("e_svoTI_Apply") && readInt("e_svoTI_Active") && readInt("e_svoRender");
+
+	ISvoRenderer::SReflectionStatus status;
+	if (renderActive && (rayTracingSelected || depthTraceRequested) && gEnv->pRenderer)
+	{
+		if (const auto* pSvoRenderer = gEnv->pRenderer->GetISvoRenderer())
+			status = pSvoRenderer->GetReflectionStatus();
+	}
+	const bool statusMatches = renderActive && status.method == static_cast<uint8>(method) && status.diffuseMode == mode;
+
+	string backend;
+	if (rayTracingSelected || m_levelEdit.settings.reflections == ITimeOfDay::EReflectionMethod::RayTracing)
+	{
+		backend = "Inactive";
+		if (rayTracingSelected && renderActive)
+		{
+			switch (statusMatches ? status.backend : ISvoRenderer::EReflectionBackend::WarmingUp)
+			{
+			case ISvoRenderer::EReflectionBackend::DXR:       backend = "Hardware DXR"; break;
+			case ISvoRenderer::EReflectionBackend::Software:  backend = "Software"; break;
+			case ISvoRenderer::EReflectionBackend::WarmingUp: backend = "Warming up"; break;
+			default:                                        backend = "Unavailable"; break;
+			}
+		}
+	}
+
+	const char* depthTraceText = "Off";
+	if (depthTraceRequested)
+	{
+		const auto state = statusMatches ? status.depthTrace
+			: renderActive ? ISvoRenderer::EDepthTraceState::WarmingUp : ISvoRenderer::EDepthTraceState::Unavailable;
+		switch (state)
+		{
+		case ISvoRenderer::EDepthTraceState::Active:            depthTraceText = "Active"; break;
+		case ISvoRenderer::EDepthTraceState::WaitingForHistory: depthTraceText = "Waiting for history"; break;
+		case ISvoRenderer::EDepthTraceState::Unavailable:       depthTraceText = "Unavailable"; break;
+		default:                                               depthTraceText = "Warming up"; break;
+		}
+	}
+	const bool ssrEnabled = readInt("r_SSReflections") > 0;
+	const char* ssrText = ssrEnabled ? "Enabled" : "Off";
+	// A temporary console override can make the captured SSR value differ from the level's saved checkbox.
+	if (!ssrEnabled && depthTraceRequested && readInt("e_svoTI_SSDepthTraceDisablesSSReflections")
+		&& m_controller.GetEditor().GetTimeOfDay()->GetInheritedLevelIndirectLighting().ssr > 0)
+	{
+		const bool legacyPolicy = readInt("e_svoTI_ReflectionMethod", -1) < 0 || readInt("e_svoTI_LegacyReflectionComposition");
+		if ((statusMatches && status.depthTrace == ISvoRenderer::EDepthTraceState::Active) || (legacyPolicy && renderActive && mode >= 2))
+			ssrText = "Suppressed by Depth Trace";
+	}
+	const string screenTrace = string().Format("SSR %s / Depth Trace %s", ssrText, depthTraceText);
+	const bool changed = backend != m_levelEdit.reflectionBackendStatus || screenTrace != m_levelEdit.screenTraceStatus;
+	m_levelEdit.reflectionBackendStatus = backend;
+	m_levelEdit.screenTraceStatus = screenTrace;
+	return changed;
+}
+// End of Code Modification - Independent Indirect Lighting
 
 void CConstantsWidget::OnPlaybackModeChanged(PlaybackMode newMode)
 {
@@ -162,5 +386,6 @@ void CConstantsWidget::closeEvent(QCloseEvent* pEvent)
 
 	m_controller.signalAssetOpened.DisconnectObject(this);
 	m_controller.signalAssetClosed.DisconnectObject(this);
+	m_controller.signalLevelLoaded.DisconnectObject(this); // Code Modification - Independent Indirect Lighting
 	m_controller.signalPlaybackModeChanged.DisconnectObject(this);
 }

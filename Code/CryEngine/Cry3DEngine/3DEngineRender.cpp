@@ -2143,6 +2143,260 @@ static void AppendString(char*& szEnd, const char* szToAppend)
 	*szEnd = 0;
 }
 
+// Code Modification - Display Info Lighting Status: The flag line only knew e_svoTI_Apply, which every GI mode and the voxel or
+// ray traced reflections of GI Off also set, so Probe GI, Surfel GI and Split Radiance Cascades all read "SVOGI". This line reports
+// what the frame really runs: the GI system resolved from r_GI and the level, the reflections as the renderer published them
+// (hardware DXR, software or still warming up), the screen AO method with the ray traced AO fallback, and DLSS.
+namespace DisplayInfoStatus
+{
+static ICVar* FindCVar(const char* szName)
+{
+	return gEnv->pConsole ? gEnv->pConsole->GetCVar(szName) : nullptr;
+}
+
+static int ReadInt(ICVar*& pCache, const char* szName, int fallback)
+{
+	if (!pCache)
+		pCache = FindCVar(szName);
+	return pCache ? pCache->GetIVal() : fallback;
+}
+
+static float ReadFloat(ICVar*& pCache, const char* szName, float fallback)
+{
+	if (!pCache)
+		pCache = FindCVar(szName);
+	return pCache ? pCache->GetFVal() : fallback;
+}
+
+	#if defined(FEATURE_SVO_GI)
+// Resolved diffuse GI mode (ITimeOfDay::EDiffuseGIMode values), or Off when nothing is applied this frame.
+static int ResolveEffectiveDiffuseMode(const CVars* pCVars)
+{
+	const int off = int(ITimeOfDay::EDiffuseGIMode::Off);
+	ITimeOfDay* pTimeOfDay = Cry3DEngineBase::Get3DEngine()->GetTimeOfDay();
+	if (pCVars->e_svoTI_Active < 0 || !pTimeOfDay)
+		return off;
+	const int mode = CSvoManager::ResolveDiffuseMode(pTimeOfDay->GetLevelIndirectLighting());
+	// e_svoTI_Apply 0 (debug toggle or a level saved with GI off) means no diffuse GI is composed.
+	if (mode < 0 || !pCVars->e_svoTI_Apply)
+		return off;
+	// The triangle-scene GI systems only have producers on Direct3D 11 and 12 (CSvoEnv::IsProbeGIRequested).
+	if (ITimeOfDay::UsesProbeGIHost(mode))
+	{
+		const ERenderType type = gEnv->pRenderer->GetRenderType();
+		if (type != ERenderType::Direct3D11 && type != ERenderType::Direct3D12)
+			return off;
+	}
+	return mode;
+}
+	#endif
+
+static void AppendGI(string& out, const CVars* pCVars)
+{
+	#if defined(FEATURE_SVO_GI)
+	static ICVar* s_pProbePerf = nullptr;
+	static ICVar* s_pSurfelPerf = nullptr;
+	static ICVar* s_pSrcPerf = nullptr;
+	const int mode = ResolveEffectiveDiffuseMode(pCVars);
+	switch (static_cast<ITimeOfDay::EDiffuseGIMode>(mode))
+	{
+	case ITimeOfDay::EDiffuseGIMode::Basic:
+		out += "GI:SVOGI(Basic)";
+		break;
+	case ITimeOfDay::EDiffuseGIMode::Advanced:
+		out += "GI:SVOGI(Adv)";
+		break;
+	case ITimeOfDay::EDiffuseGIMode::ProbeGI:
+		{
+			ITimeOfDay* pTimeOfDay = Cry3DEngineBase::Get3DEngine()->GetTimeOfDay();
+			const ITimeOfDay::EProbeGIMethod method = CSvoManager::ResolveProbeMethod(pTimeOfDay->GetLevelIndirectLighting());
+			const char* szMethod = method == ITimeOfDay::EProbeGIMethod::SurfaceRadiosity ? "Surf"
+				: method == ITimeOfDay::EProbeGIMethod::ScreenProbeGather ? "Screen" : "Vol";
+			out += string().Format("GI:Probe(%s,P%d)", szMethod, ReadInt(s_pProbePerf, "e_ti_ProbeGI_Performance", 0));
+		}
+		break;
+	case ITimeOfDay::EDiffuseGIMode::SurfelGI:
+		out += string().Format("GI:Surfel(P%d)", ReadInt(s_pSurfelPerf, "e_ti_SurfelGI_Performance", 0));
+		break;
+	case ITimeOfDay::EDiffuseGIMode::SplitRadianceCascades:
+		out += string().Format("GI:SRC(P%d)", ReadInt(s_pSrcPerf, "e_ti_SRC_Performance", 0));
+		break;
+	default:
+		out += "GI:Off";
+		break;
+	}
+	#else
+	out += "GI:Off";
+	#endif
+}
+
+static void AppendReflections(string& out, const CVars* pCVars)
+{
+	static ICVar* s_pDenoiser = nullptr;
+	static ICVar* s_pSSR = nullptr;
+	#if defined(FEATURE_SVO_GI)
+	if (CSvoManager::AreGIReflectionsOff())
+	{
+		out += "Refl:Off";
+	}
+	else
+	{
+		// The same resolution the renderer uses in CSvoRenderer::PublishReflectionStatus; with GI Off and Default reflections the
+		// subsystem is stopped (e_svoTI_Apply 0), so nothing beyond the probes runs.
+		const bool bApplied = pCVars->e_svoTI_Active > 0 && pCVars->e_svoTI_Apply && pCVars->e_svoRender;
+		const auto method = bApplied ? ITimeOfDay::ResolveReflectionMethod(pCVars->e_svoTI_ReflectionMethod, pCVars->e_svoTI_IntegrationMode)
+			: ITimeOfDay::EReflectionMethod::Default;
+		if (method == ITimeOfDay::EReflectionMethod::RayTracing)
+		{
+			ISvoRenderer::SReflectionStatus status;
+			if (const ISvoRenderer* pSvoRenderer = gEnv->pRenderer->GetISvoRenderer())
+				status = pSvoRenderer->GetReflectionStatus();
+			switch (status.backend)
+			{
+			case ISvoRenderer::EReflectionBackend::DXR:
+				out += string().Format("Refl:RT(DXR,Dn%d)", ReadInt(s_pDenoiser, "r_RT_Reflections_Denoiser", 0));
+				break;
+			case ISvoRenderer::EReflectionBackend::Software:
+				out += string().Format("Refl:RT(SW,Dn%d)", ReadInt(s_pDenoiser, "r_RT_Reflections_Denoiser", 0));
+				break;
+			case ISvoRenderer::EReflectionBackend::WarmingUp:
+				out += "Refl:RT(warmup)";
+				break;
+			default:
+				out += "Refl:RT(inactive)";
+				break;
+			}
+		}
+		else if (method == ITimeOfDay::EReflectionMethod::Voxel)
+		{
+			out += "Refl:Voxel";
+		}
+		else
+		{
+			out += "Refl:Default";
+		}
+	}
+	#else
+	out += "Refl:Default";
+	#endif
+	if (ReadInt(s_pSSR, "r_SSReflections", 0) > 0)
+		out += "+SSR";
+}
+
+static void AppendAO(string& out)
+{
+	static ICVar* s_pSsdo = nullptr;
+	static ICVar* s_pMethod = nullptr;
+	static ICVar* s_pRtaoState = nullptr;
+	if (ReadInt(s_pSsdo, "r_ssdo", 0) == 0)
+	{
+		out += "AO:Off";
+		return;
+	}
+	// Code Modification - Independent Screen AO: Fall back to SSDO, the r_ssdoMethod default.
+	switch (ReadInt(s_pMethod, "r_ssdoMethod", 0))
+	{
+	case 0:
+		out += "AO:SSDO";
+		break;
+	case 1:
+	case 2:
+		out += "AO:GT";
+		break;
+	case 3:
+		out += "AO:Ref";
+		break;
+	case 4:
+		// Published by the renderer each frame (r_RTAO_ActiveState); DX11 has no ray traced AO and always shows GT-SSDO.
+		if (gEnv->pRenderer->GetRenderType() != ERenderType::Direct3D12)
+		{
+			out += "AO:RTAO>GT(API)";
+			break;
+		}
+		switch (ReadInt(s_pRtaoState, "r_RTAO_ActiveState", -1))
+		{
+		case 4:  out += "AO:RTAO+GT"; break;
+		case 3:  out += "AO:RTAO>GT(BVH)"; break;
+		case 2:  out += "AO:RTAO>GT(no DXR)"; break;
+		case 1:  out += "AO:RTAO>GT(compiling)"; break;
+		default: out += "AO:RTAO>GT"; break;
+		}
+		break;
+	default:
+		out += "AO:?";
+		break;
+	}
+}
+
+// True while DLSS Super Resolution (or Ray Reconstruction) replaced the native AA this frame.
+static bool IsDLSSActive()
+{
+	static ICVar* s_pRenderWidth = nullptr;
+	return ReadInt(s_pRenderWidth, "r_DLSS_RenderWidth", 0) > 0;
+}
+
+static void AppendDLSS(string& out)
+{
+	static ICVar* s_pEnable = nullptr;
+	static ICVar* s_pStatus = nullptr;
+	static ICVar* s_pQuality = nullptr;
+	static ICVar* s_pScale = nullptr;
+	static ICVar* s_pModel = nullptr;
+	static ICVar* s_pPreset = nullptr;
+	static ICVar* s_pFG = nullptr;
+	static ICVar* s_pPresented = nullptr;
+	static ICVar* s_pRendered = nullptr;
+	static ICVar* s_pRR = nullptr;
+	static ICVar* s_pHDR = nullptr;
+
+	if (!IsDLSSActive())
+	{
+		// Requested but not running (unsupported, not initialized, editor viewport with r_DLSS_Editor 0, ...).
+		if (ReadInt(s_pEnable, "r_DLSS_Enable", 0) > 0)
+			out += string().Format("DLSS:inactive(st%d)", ReadInt(s_pStatus, "r_DLSS_Status", 0));
+		else
+			out += "DLSS:Off";
+		return;
+	}
+
+	const int quality = ReadInt(s_pQuality, "r_DLSS_QualityPreset", 2);
+	switch (quality)
+	{
+	case 1:  out += "DLSS:DLAA"; break;
+	case 2:  out += "DLSS:Q"; break;
+	case 3:  out += "DLSS:B"; break;
+	case 4:  out += "DLSS:P"; break;
+	case 5:  out += "DLSS:UP"; break;
+	default: out += string().Format("DLSS:%d%%", ReadInt(s_pScale, "r_DLSS_ScalePercent", 0)); break;
+	}
+
+	const int preset = ReadInt(s_pPreset, "r_DLSS_Preset", -1);
+	if (preset >= 0)
+		out += string().Format(" pre%d", preset);
+	else
+	{
+		const int model = ReadInt(s_pModel, "r_DLSS_Model", 4);
+		out += model == 3 ? " E" : model == 4 ? (quality == 5 ? " L" : " K") : " def";
+	}
+
+	if (ReadInt(s_pRR, "r_DLSS_RR", 0) > 0 && ReadInt(s_pHDR, "r_DLSS_HDR", 0) > 0)
+		out += " RR";
+
+	// The presented rate is only published while Frame Generation really runs; the ratio is the multiplier on screen.
+	const float presented = ReadFloat(s_pPresented, "r_DLSS_PresentedFPS", 0.0f);
+	if (presented > 0.0f)
+	{
+		const int fg = ReadInt(s_pFG, "r_DLSS_FG", 0);
+		const float rendered = ReadFloat(s_pRendered, "r_DLSS_RenderedFPS", 0.0f);
+		if (fg < 0)
+			out += string().Format(" FGdyn(%.1fx)", rendered > 0.0f ? presented / rendered : 0.0f);
+		else
+			out += string().Format(" FG%dx", fg);
+	}
+}
+}
+// End of Code Modification - Display Info Lighting Status
+
 void C3DEngine::DisplayInfo(float& fTextPosX, float& fTextPosY, float& fTextStepY, const bool bEnhanced)
 {
 
@@ -2396,11 +2650,19 @@ void C3DEngine::DisplayInfo(float& fTextPosX, float& fTextPosY, float& fTextStep
 
 	char* sAAMode = NULL;
 	m_pRenderer->EF_Query(EFQ_AAMode, sAAMode);
-	AppendString(szFlagsEnd, sAAMode);
+	// Code Modification - Display Info Lighting Status: EFQ_AAMode only reads r_AntialiasingMode, which DLSS replaces while it runs.
+	AppendString(szFlagsEnd, DisplayInfoStatus::IsDLSSActive() ? "DLSS" : sAAMode);
+	// End of Code Modification - Display Info Lighting Status
 
 	#if defined(FEATURE_SVO_GI)
-	if (GetCVars()->e_svoTI_Apply)
-		AppendString(szFlagsEnd, "SVOGI");
+	// Code Modification - Display Info Lighting Status: e_svoTI_Apply is also set by Probe GI, Surfel GI, Split Radiance Cascades
+	// and by voxel or ray traced reflections with GI Off; only the voxel GI modes are SVOGI. The status line below names the others.
+	{
+		const int diffuseMode = DisplayInfoStatus::ResolveEffectiveDiffuseMode(GetCVars());
+		if (diffuseMode == int(ITimeOfDay::EDiffuseGIMode::Basic) || diffuseMode == int(ITimeOfDay::EDiffuseGIMode::Advanced))
+			AppendString(szFlagsEnd, "SVOGI");
+	}
+	// End of Code Modification - Display Info Lighting Status
 	#endif
 
 	if (IsAreaActivationInUse())
@@ -2436,6 +2698,21 @@ void C3DEngine::DisplayInfo(float& fTextPosX, float& fTextPosY, float& fTextStep
 
 	DrawTextRightAligned(fTextPosX, fTextPosY += fTextStepY, "%s %s %dbit %s %s [%d.%d]",
 	                     pRenderType, mode, (int)sizeof(char*) * 8, szFlags, szLevelName, ver[1], ver[0]);
+
+	// Code Modification - Display Info Lighting Status: Its own line and buffer, since szFlags is a fixed 128 bytes without a bounds
+	// check. Shown with r_DisplayInfo 1 and 2; values 3 and 4 return before this point.
+	{
+		string status;
+		DisplayInfoStatus::AppendGI(status, GetCVars());
+		status += " ";
+		DisplayInfoStatus::AppendReflections(status, GetCVars());
+		status += " ";
+		DisplayInfoStatus::AppendAO(status);
+		status += " ";
+		DisplayInfoStatus::AppendDLSS(status);
+		DrawTextRightAligned(fTextPosX, fTextPosY += fTextStepY, DISPLAY_INFO_SCALE, ColorF(0.5f, 1.0f, 1.0f), "%s", status.c_str());
+	}
+	// End of Code Modification - Display Info Lighting Status
 
 	// Polys in scene
 	int nPolygons, nShadowPolygons;

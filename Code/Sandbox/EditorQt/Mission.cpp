@@ -244,8 +244,11 @@ void CMission::Export(XmlNodeRef& root, XmlNodeRef& objectsNode)
 	m_lighting->Serialize(envNode, false);
 	root->addChild(envNode);
 
-	m_timeOfDay->setAttr("Time", m_time);
-	root->addChild(m_timeOfDay);
+	// Code Modification - Independent Indirect Lighting: Export the current authored settings even before Save Level.
+	XmlNodeRef exportedTimeOfDay = root->newChild("TimeOfDay");
+	GetIEditorImpl()->Get3DEngine()->GetTimeOfDay()->Serialize(exportedTimeOfDay, false);
+	exportedTimeOfDay->setAttr("Time", m_time);
+	// End of Code Modification - Independent Indirect Lighting
 
 	XmlNodeRef minimapNode = root->newChild("MiniMap");
 	minimapNode->setAttr("CenterX", m_minimap.vCenter.x);

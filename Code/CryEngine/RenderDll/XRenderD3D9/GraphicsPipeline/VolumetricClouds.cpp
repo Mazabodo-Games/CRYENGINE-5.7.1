@@ -8,6 +8,10 @@
 #include "GraphicsPipeline/VolumetricFog.h"
 #include "GraphicsPipeline/Fog.h"
 #include "Common/TypedConstantBuffer.h"
+// Code Modification - SVOGI Dynamic Sky Environment: The reflected sky reads the inputs of the sky stage.
+#include "Sky.h"
+#include <Cry3DEngine/ITimeOfDay.h> // Code Modification - Independent Indirect Lighting
+// End of Code Modification - SVOGI Dynamic Sky Environment
 
 //////////////////////////////////////////////////////////////////////////
 //#define ENABLE_DETAILED_PROFILING
@@ -72,6 +76,29 @@ struct SCloudShadowShaderParam
 	Vec4 cloudBlockerPos[4];   // xyz: the center position of the cloud blocker, w: number of blockers
 	Vec4 cloudBlockerParam[4]; // x: reciprocal of length between decay start and end, y: decay start, z: decay influence, w: one minus decay influence
 };
+
+// Code Modification - SVOGI Dynamic Sky Environment: Mirrors CBSvoSkyEnvironment in Clouds.cfx.
+struct SSvoSkyEnvironmentShaderParam
+{
+	Vec4 partialMie;
+	Vec4 partialRayleigh;
+	Vec4 sunDirection;
+	Vec4 phaseFunction;
+	Vec4 nightColorBase;
+	Vec4 nightColorDelta;
+	Vec4 nightZenithShift;
+	Vec4 moonDirectionSize;
+	Vec4 moonTexGenRight;
+	Vec4 moonTexGenUp;
+	Vec4 moonColor;
+	Vec4 moonInnerCorona;
+	Vec4 moonOuterCorona;
+	Vec4 starParams;
+	Vec4 outputParams;     // x = face size, y = cloud samples, z = clouds on, w = cloud self shadow samples
+	Vec4 fallbackSkyColor; // xyz = below the horizon, w = cloud brightness
+	Vec4 faceParams;       // x = first face written by this dispatch (Code Modification - RT Reflections Sky Cube Sliced)
+};
+// End of Code Modification - SVOGI Dynamic Sky Environment
 
 struct SReprojectionParam
 {

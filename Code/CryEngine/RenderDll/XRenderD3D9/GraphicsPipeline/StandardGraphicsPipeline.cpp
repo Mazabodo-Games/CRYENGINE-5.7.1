@@ -185,7 +185,17 @@ void CStandardGraphicsPipeline::ExecuteHDRPostProcessing()
 
 	// Note: MB uses m_pTexHDRTargetPrev to avoid doing another copy, so this should be right before the MB pass
 	{
-		m_FrameToFramePass->Execute(m_pipelineResources.m_pTexHDRTarget, m_pipelineResources.m_pTexHDRTargetPrev[GetCurrentRenderView()->GetCurrentEye()]);
+		// Code Modification - SVOGI Screen Depth Trace History: Track the view whose HDR was copied.
+		const CRenderView* pView = GetCurrentRenderView();
+		const int eye = pView->GetCurrentEye();
+		CTexture* pHistory = m_pipelineResources.m_pTexHDRTargetPrev[eye];
+		CTexture* pCurrent = m_pipelineResources.m_pTexHDRTarget;
+		if (!pToneMapHistory) // Code Modification - HDR History From Tone Map: written by tone mapping instead
+			m_FrameToFramePass->Execute(pCurrent, pHistory);
+		m_pipelineResources.m_hdrTargetPrevFrame[eye] = CTexture::IsTextureExist(pCurrent) && CTexture::IsTextureExist(pHistory)
+			&& pCurrent->GetWidth() == pHistory->GetWidth() && pCurrent->GetHeight() == pHistory->GetHeight()
+			&& CShaderMan::s_shPostEffects ? pView->GetFrameId() : -1;
+		// End of Code Modification - SVOGI Screen Depth Trace History
 	}
 
 	if (GetStage<CDepthOfFieldStage>()->IsStageActive(m_renderingFlags))
@@ -328,6 +338,14 @@ void CStandardGraphicsPipeline::Execute()
 				PROFILE_LABEL_SCOPE("SVOGI");
 
 				CSvoRenderer::GetInstance()->UpdateCompute(pRenderView);
+				// Code Modification - SVOGI Dynamic Sky Environment: After SVOGI has found the level probe (the fallback
+				// below the horizon) and before the specular trace reads the cube.
+				// Code Modification - Probe GI Live Sky: Prepare the cube before the diffuse pass when requested.
+				GetStage<CVolumetricCloudsStage>()->ExecuteSvoSkyEnvironment(GetStage<CSkyStage>(),
+					CSvoRenderer::GetInstance()->GetGlobalSpecularCubemap(), CSvoRenderer::GetInstance()->WantsProbeGILiveSky());
+				GetStage<CVolumetricCloudsStage>()->ExecuteSvoLiveSkyProbe(); // Code Modification - Live Sky Global Probe
+				// End of Code Modification - Probe GI Live Sky
+				// End of Code Modification - SVOGI Dynamic Sky Environment
 				CSvoRenderer::GetInstance()->UpdateRender(pRenderView);
 			}
 #endif
@@ -393,6 +411,7 @@ void CStandardGraphicsPipeline::Execute()
 		// Deferred ocean caustics
 		if (GetStage<CWaterStage>()->IsDeferredOceanCausticsEnabled())
 			GetStage<CWaterStage>()->ExecuteDeferredOceanCaustics();
+
 		{
 			// Fog
 			if (GetStage<CVolumetricFogStage>()->IsStageActive(m_renderingFlags))
@@ -469,6 +488,7 @@ void CStandardGraphicsPipeline::Execute()
 				GetStage<CPostEffectStage>()->Execute();
 			else
 				m_PostToFramePass->Execute(m_pipelineResources.m_pTexDisplayTargetDst, pRenderView->GetRenderOutput()->GetColorTarget());
+			}
 
 			// CRenderOutput->m_pColorTarget
 			GetStage<CSceneForwardStage>()->ExecuteAfterPostProcessLDR();

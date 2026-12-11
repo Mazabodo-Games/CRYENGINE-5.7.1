@@ -2401,6 +2401,10 @@ struct I3DEngine : public IProcess
 		// SVO data pools
 		_smart_ptr<ITexture> pTexTree;
 		_smart_ptr<ITexture> pTexOpac;
+		// Code Modification - Independent Indirect Lighting: The last compatible Basic opacity atlas may outlive a layout switch.
+		_smart_ptr<ITexture> pBasicDiffuseTree;
+		_smart_ptr<ITexture> pBasicDiffuseOpacity;
+		// End of Code Modification - Independent Indirect Lighting
 		_smart_ptr<ITexture> pTexTris;
 		_smart_ptr<ITexture> pTexRgb0;
 		_smart_ptr<ITexture> pTexRgb1;
@@ -2441,6 +2445,26 @@ struct I3DEngine : public IProcess
 		Vec3                vSkyColorTop;
 		Vec3                vSkyColorBottom;
 		Vec4                vSvoOriginAndSize;
+		// Code Modification - SVOGI Distant Terrain: Publish root atlas coordinates with the reflection inputs.
+		Vec4                terrainReflectionColor;
+		Vec4                terrainReflectionHeight;
+		// Code Modification - GI Off Mode: True while r_GI selects Off. The renderer then runs no diffuse GI pass, keeps the environment
+		// probe diffuse, and still composes the selected reflections. Appended so the existing members keep their offsets.
+		// Code Modification - GI Selector Renumber: Selected by r_GI 0 or, with r_GI -1, by the level's cleared Total Illumination Active.
+		bool                bDiffuseGIOff;
+		// End of Code Modification - GI Selector Renumber
+		// End of Code Modification - GI Off Mode
+		// Code Modification - GI Reflections Off: True while r_GI_Reflections selects Off. The GI then adds, replaces and scales no
+		// specular at all, and only the engine's own reflections (environment probes, SSR, planar) remain.
+		// Code Modification - GI Selector Renumber: Selected by r_GI_Reflections 0 or, with -1, by the level's Reflections Off.
+		bool                bGIReflectionsOff;
+		// End of Code Modification - GI Selector Renumber
+		// End of Code Modification - GI Reflections Off
+		// Code Modification - RT Reflection Distant Terrain Ceiling: Highest point of the terrain, so a reflection ray climbing
+		// above it stops marching the distant heightfield. Appended so the existing members keep their offsets.
+		float               terrainReflectionMaxHeight;
+		bool                bTerrainReflectionMaxHeightValid;
+		// End of Code Modification - RT Reflection Distant Terrain Ceiling
 	};
 
 	struct SLightTI

@@ -711,7 +711,8 @@ REGISTER_CVAR_AUTO(int, e_svoDispatchY, SVO_BRICK_ALLOC_CHUNK_SIZE, VF_NULL, "Co
 REGISTER_CVAR_AUTO(int, e_svoDVR, 0, VF_NULL, "Activate Direct Volume Rendering of SVO (trace and output results to the screen)");
 REGISTER_CVAR_AUTO(float, e_svoDVR_DistRatio, 0, VF_NULL, "Controls voxels LOD ratio for streaming and tracing");
 REGISTER_CVAR_AUTO(int, e_svoEnabled, 0, VF_NULL, "Activates SVO subsystem");
-REGISTER_CVAR_AUTO(int, e_svoDebug, 0, VF_NULL, "6 = Visualize voxels, different colors shows different LOD\n7 = Visualize postponed nodes and not ready meshes");
+// Code Modification - SVO GI Albedo Debug: Expose the voxel color separately from lighting and LOD.
+REGISTER_CVAR_AUTO(int, e_svoDebug, 0, VF_NULL, "6 = Visualize voxel LOD\n7 = Visualize postponed nodes and not ready meshes\n8 = Visualize stored voxel albedo");
 REGISTER_CVAR_AUTO(int, e_svoMaxBricksOnCPU, /*800*/ 1024 * 8, VF_NULL, "Maximum number of voxel bricks allowed to cache on CPU side");
 REGISTER_CVAR_AUTO(int, e_svoMaxBrickUpdates, 8, VF_NULL, "Limits the number of bricks uploaded from CPU to GPU per frame");
 REGISTER_CVAR_AUTO(int, e_svoMaxStreamRequests, 256, VF_NULL, "Limits the number of brick streaming or building requests per frame");
@@ -727,14 +728,47 @@ REGISTER_CVAR_AUTO(float, e_svoTI_PointLightsMultiplier, 1.f, VF_NULL, "Modulate
 REGISTER_CVAR_AUTO(float, e_svoTI_EmissiveMultiplier, 4.f, VF_NULL, "Modulates emissive materials light injection\nAllows controlling emission separately from post process glow");
 REGISTER_CVAR_AUTO(float, e_svoTI_VegetationMaxOpacity, .18f, VF_NULL, "Limits the opacity of vegetation voxels");
 REGISTER_CVAR_AUTO(int, e_svoTI_VoxelizationPostpone, 2, VF_NULL, "1 - Postpone voxelization until all needed meshes are streamed in\n2 - Postpone voxelization and request streaming of missing meshes\nUse e_svoDebug = 7 to visualize postponed nodes and not ready meshes");
+// Code Modification - SVO GI Diffuse Textures: Match the source engine's default diffuse sampling.
+REGISTER_CVAR_AUTO(int, e_svoTI_KeepLowResDiffuse, 1, VF_NULL,
+                   "Enable 32-bit diffuse copies and static diffuse UV transforms in SVOGI.\n"
+                   "Rebuild voxel geometry after changing.");
+// Code Modification - SVO GI Terrain Detail Layers: Match the source engine's default painted layer sampling.
+REGISTER_CVAR_AUTO(int, e_svoTI_TerrainDetailLayerColor, 1, VF_NULL,
+                   "Sample painted terrain detail diffuse layers when building voxels.\n"
+                   "Rebuild voxel geometry after changing.");
+// Code Modification - SVOGI Distant Terrain: The root heightfield behind local reflection coverage is a fix, not an option,
+// so it has no console variable; r_RT_Reflections_Terrain 0 still removes terrain from the ray traced reflections.
+// End of Code Modification - SVOGI Distant Terrain
 REGISTER_CVAR_AUTO(float, e_svoTI_MinVoxelOpacity, 0.1f, VF_NULL, "Voxelize only geometry with opacity higher than specified value");
 REGISTER_CVAR_AUTO(float, e_svoTI_MinReflectance, 0.2f, VF_NULL, "Controls light bouncing from very dark surfaces (and from surfaces missing in RSM)");
 REGISTER_CVAR_AUTO(int, e_svoTI_ObjectsLod, 1, VF_NULL, "Mesh LOD used for voxelization\nChanges are visible only after re-voxelization (click <Update geometry> or restart)");
+// Code Modification - SVOGI Diffuse Energy: This changes the diffuse color stored in freshly voxelized geometry.
+REGISTER_CVAR_AUTO(int, e_svoTI_MaterialDiffuseEnergy, 0, VF_REQUIRE_LEVEL_RELOAD,
+                   "Apply Illum diffuse energy conservation to voxelized materials\n"
+                   "with constant specular color.\n"
+                   "0 = legacy (default)\n"
+                   "1 = enabled\n"
+                   "Set before voxelization and regenerate any compiled voxel data.");
 REGISTER_CVAR_AUTO(float, e_svoTI_AnalyticalOccludersRange, 4.f, VF_NULL, "Shadow length");
 REGISTER_CVAR_AUTO(float, e_svoTI_AnalyticalOccludersSoftness, 0.5f, VF_NULL, "Shadow softness");
 REGISTER_CVAR_AUTO(int, e_svoRootless, !gEnv->IsEditor(), VF_NULL, "Limits the area covered by SVO. Limits number of tree levels and speedup the tracing.");
 REGISTER_CVAR_AUTO(float, e_svoTI_DistantSsaoAmount, 0.5f, VF_NULL, "Large scale SSAO intensity in the distance");
 REGISTER_CVAR_AUTO(float, e_svoTI_PointLightsMaxDistance, 20.f, VF_NULL, "Maximum distance at which point lights produce light bounces");
+// Code Modification - GI Mode Switch Async Voxelization: The synchronous voxelization is meant for level start. A runtime switch
+// from a probe GI mode to SVOGI ran it too and froze the main thread for up to e_svoTI_MaxSyncUpdateTime.
+// Code Modification - RT Scene Ownership: The triangle scene used to be destroyed with the voxel tree on every GI mode switch.
+REGISTER_CVAR_AUTO(int, r_RT_KeepSceneOnGISwitch, 1, VF_NULL,
+                   "Ray tracing scene when a GI mode switch rebuilds the voxel tree:\n"
+                   "1 = kept (default). A switch to or from a probe GI mode\n"
+                   "    changes the gather radius and can still re-layout\n"
+                   "    a scene that is at its triangle budget\n"
+                   "0 = rebuilt with the voxel tree (original)");
+// End of Code Modification - RT Scene Ownership
+REGISTER_CVAR_AUTO(int, e_svoTI_AsyncModeSwitchVoxelization, 1, VF_NULL,
+                   "Voxel tree rebuild after a GI mode switch during play:\n"
+                   "1 = streams in the background, no freeze (default)\n"
+                   "0 = synchronous update of up to e_svoTI_MaxSyncUpdateTime (original)");
+// End of Code Modification - GI Mode Switch Async Voxelization
 REGISTER_CVAR_AUTO(float, e_svoTI_MaxSyncUpdateTime, 2.f, VF_NULL, "Limit the time (in seconds) allowed for synchronous voxelization (usually happens on level start)");
 
 #ifdef CVAR_CPP
@@ -842,7 +876,74 @@ REGISTER_CVAR_AUTO(float, e_svoTI_ObjectsMaxViewDistanceScale, 1, VF_NULL,
 REGISTER_CVAR_AUTO(int, e_svoTI_SunRSMInject, 0, VF_EXPERIMENTAL,
                    "Enable additional RSM sun injection\nHelps getting sun bounces in over-occluded areas where primary injection methods are not able to inject enough sun light");
 REGISTER_CVAR_AUTO(float, e_svoTI_SSDepthTrace, 0, VF_EXPERIMENTAL,
-                   "Use SS depth tracing together with voxel tracing");
+                   "SVOGI Depth Trace tests for reflected hits in screen depth and samples valid previous-frame scene color. 0 = off (default).\n"
+                   "Works with a compatible reflection method while SVOGI is active and applied. See e_svoTI_SSDepthTraceDisablesSSReflections for SSR priority.");
+// Code Modification - SVOGI Screen Trace Exclusion: The depth trace above and the screen space reflections both
+// trace the screen for the same job, so running them together pays twice and layers one result over the other.
+REGISTER_CVAR_AUTO(int, e_svoTI_SSDepthTraceDisablesSSReflections, 1, VF_NULL,
+                   "1 = Give e_svoTI_SSDepthTrace priority over r_SSReflections\n"
+                   "    while an eligible method requests it (default).\n"
+                   "Restores the previous r_SSReflections value, including 0,\n"
+                   "when the request ends.\n"
+                   "0 = Allow both screen space traces when supported.");
+// End of Code Modification - SVOGI Screen Trace Exclusion
+// Code Modification - SVOGI Dynamic Sky Environment: Reflections in integration modes 2 and 3 read the live sky and
+// volumetric clouds where their rays find nothing, instead of a probe captured once or a constant colour.
+REGISTER_CVAR_AUTO(int, e_svoTI_ReflectSkyClouds, 1, VF_NULL,
+                   "Show the live sky and volumetric clouds on misses\n"
+                   "in Voxel and Ray Tracing reflections.\n"
+                   "A small cubemap is computed from sky tables and cloud density\n"
+                   "at e_svoTI_ReflectSkyCloudsUpdateInterval.\n"
+                   "0 = use the level environment probe.");
+REGISTER_CVAR_AUTO(int, e_svoTI_ReflectSkyCloudsQuality, 2, VF_NULL,
+                   "Quality of the reflected sky:\n"
+                   "0 = 64 texel faces and 12 cloud samples\n"
+                   "1 = 128 and 24\n"
+                   "2 = 128 and 24 with cloud self shadowing");
+REGISTER_CVAR_AUTO(float, e_svoTI_ReflectSkyCloudsBrightness, 0.5f, VF_NULL,
+                   "Brightness of the volumetric clouds in the reflected sky");
+// Code Modification - SVOGI Sky Environment Cadence
+REGISTER_CVAR_AUTO(int, e_svoTI_ReflectSkyCloudsUpdateInterval, 1, VF_NULL,
+                   "Frames between full reflected sky cubemap updates (1-8; default 1)");
+// End of Code Modification - SVOGI Sky Environment Cadence
+// Code Modification - Live Sky Global Probe: The global environment probe is a cubemap captured once, so its sky never
+// follows time of day or clouds. Its specular can read the live sky cube instead, filtered into mips for rough surfaces.
+REGISTER_CVAR_AUTO(int, e_svoTI_LiveSkyGlobalProbe, 0, VF_NULL,
+                   "Global environment probe specular from the live sky:\n"
+                   "0 = off (original captured cubemap, default)\n"
+                   "1 = live sky and volumetric clouds\n"
+                   "Needs the live sky cube (Voxel or Ray Tracing\n"
+                   "reflections). Local probes keep their cubemaps.");
+// End of Code Modification - Live Sky Global Probe
+// End of Code Modification - SVOGI Dynamic Sky Environment
+// Code Modification - SVOGI Reflection Fog: The screen fog only covers the path from the camera to the reflecting
+// surface; without this the path from that surface to what it reflects stays clear, and far reflections look sharp
+// and bright through fog that hides the same objects on screen.
+REGISTER_CVAR_AUTO(int, e_svoTI_ReflectFog, 1, VF_NULL,
+                   "Apply the level fog along the reflected path\n"
+                   "in Voxel and Ray Tracing reflections.\n"
+                   "Global height fog: the same formula as on screen,\n"
+                   "over the distance from the surface to the hit\n"
+                   "Volumetric fog (r_VolumetricFog): 8 steps along the ray\n"
+                   "through the fog volume of the previous frame,\n"
+                   "the analytic volumetric fog outside it.\n"
+                   "Rays that miss are fogged to the far plane, as the sky on screen\n"
+                   "0 = disable fog along the reflected path.");
+// End of Code Modification - SVOGI Reflection Fog
+// Code Modification - SVOGI Volumetric Cloud Shadows: The screen sun shadow already reads the shadow volume of the
+// volumetric clouds; SVOGI only knew the old 2D cloud shadow texture, so GI and reflections stayed lit under clouds.
+REGISTER_CVAR_AUTO(int, e_svoTI_VolumetricCloudShadows, 1, VF_NULL,
+                   "Legacy volumetric cloud shadow policy for diffuse GI and reflections.\n"
+                   "Also supplies the inherited value\n"
+                   "for e_svoTI_VoxelReflectionCloudShadows.");
+REGISTER_CVAR_AUTO(int, e_svoTI_VoxelReflectionCloudShadows, -1, VF_NULL,
+                   "Volumetric cloud shadows for the Voxel reflection method.\n"
+                   "-1 = inherit e_svoTI_VolumetricCloudShadows\n"
+                   "0 = off\n"
+                   "1 = on\n"
+                   "Reads the existing cloud shadow volume during the specular cone trace.\n"
+                   "Diffuse GI keeps its own policy.");
+// End of Code Modification - SVOGI Volumetric Cloud Shadows
 REGISTER_CVAR_AUTO(int, e_svoTI_AnalyticalOccluders, 0, VF_NULL,
                    "Enable basic support for hand-placed occlusion shapes like box, cylinder and capsule\nThis also enables indirect shadows from characters (shadow capsules are defined in .chrparams file)");
 REGISTER_CVAR_AUTO(int, e_svoTI_AnalyticalGI, 0, VF_EXPERIMENTAL,

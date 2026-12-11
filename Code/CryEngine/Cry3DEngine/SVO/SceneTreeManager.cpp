@@ -18,6 +18,7 @@
 	#include "VoxelSegment.h"
 	#include "SceneTree.h"
 	#include "SceneTreeManager.h"
+	#include <Cry3DEngine/ITimeOfDay.h> // Code Modification - Independent Indirect Lighting
 
 extern CSvoEnv* gSvoEnv;
 
@@ -175,8 +176,102 @@ void CSvoManager::UpdateSubSystems(const CCamera& _newCam, CCamera& newCam)
 
 }
 
+// Code Modification - SVOGI Screen Trace Exclusion: While the screen space depth trace of the voxel cones is above 0,
+// the screen space reflections are switched off, and they get their previous value back when the trace returns to 0.
+// The console variable itself is changed, so the console and the editor show what is really in effect.
+static int s_valueBeforeScreenTrace = 0;
+static bool s_screenTraceSuppressesSsr = false;
+
+// Code Modification - Independent Indirect Lighting: Read the requested value before migrating a suppressed level.
+int CSvoManager::GetRequestedScreenSpaceReflections()
+{
+	if (s_screenTraceSuppressesSsr)
+		return s_valueBeforeScreenTrace;
+	const ICVar* pSsr = gEnv->pConsole ? gEnv->pConsole->GetCVar("r_SSReflections") : nullptr;
+	return pSsr ? pSsr->GetIVal() : 0;
+}
+
+void CSvoManager::SetRequestedScreenSpaceReflections(int value)
+{
+	if (s_screenTraceSuppressesSsr)
+		s_valueBeforeScreenTrace = value;
+	else if (ICVar* pSsr = gEnv->pConsole ? gEnv->pConsole->GetCVar("r_SSReflections") : nullptr)
+		pSsr->Set(value);
+}
+// End of Code Modification - Independent Indirect Lighting
+
+static void UpdateScreenTraceExclusion()
+{
+	static ICVar* s_pSSReflections = gEnv->pConsole ? gEnv->pConsole->GetCVar("r_SSReflections") : nullptr;
+
+	if (!s_pSSReflections)
+		return;
+
+	const CVars* pCVars = Cry3DEngineBase::GetCVars();
+	// Code Modification - Independent Indirect Lighting: Keep SSR during history warmup on independently configured levels.
+	bool bDepthTraceRunning = false;
+	if (pCVars->e_svoTI_SSDepthTraceDisablesSSReflections > 0 && pCVars->e_svoTI_SSDepthTrace > 0.0f
+		&& pCVars->e_svoTI_Active > 0 && pCVars->e_svoTI_Apply > 0)
+	{
+		if (pCVars->e_svoTI_ReflectionMethod < 0 || pCVars->e_svoTI_LegacyReflectionComposition)
+		{
+			bDepthTraceRunning = pCVars->e_svoTI_IntegrationMode >= 2;
+		}
+		else if (pCVars->e_svoRender && gEnv->pRenderer)
+		{
+			if (const auto* pRenderer = gEnv->pRenderer->GetISvoRenderer())
+			{
+				const auto status = pRenderer->GetReflectionStatus();
+				bDepthTraceRunning = status.method == pCVars->e_svoTI_ReflectionMethod
+					&& status.diffuseMode == pCVars->e_svoTI_IntegrationMode
+					&& status.depthTrace == ISvoRenderer::EDepthTraceState::Active;
+			}
+		}
+	}
+	// End of Code Modification - Independent Indirect Lighting
+
+	if (bDepthTraceRunning)
+	{
+		if (!s_screenTraceSuppressesSsr)
+		{
+			// Remember what the reflections were set to at the moment the trace came on; that is what gets restored.
+			s_valueBeforeScreenTrace = s_pSSReflections->GetIVal();
+			s_screenTraceSuppressesSsr = true;
+		}
+		// Checked every frame: setting the reflections back on by hand does not stick while the trace runs.
+		if (s_pSSReflections->GetIVal() != 0)
+			s_pSSReflections->Set(0);
+	}
+	else if (s_screenTraceSuppressesSsr)
+	{
+		// Code Modification - Single Screen Space Reflection: Give back the old value only while SSR is still off; a value
+		// set in the meantime is the newer choice.
+		if (s_pSSReflections->GetIVal() == 0)
+			s_pSSReflections->Set(s_valueBeforeScreenTrace);
+		// End of Code Modification - Single Screen Space Reflection
+		s_screenTraceSuppressesSsr = false;
+	}
+}
+// End of Code Modification - SVOGI Screen Trace Exclusion
+
 void CSvoManager::OnFrameStart(const SRenderingPassInfo& passInfo)
 {
+	// Code Modification - SVOGI Screen Trace Exclusion: Runs once per frame on the main thread, whether or not voxel
+	// GI is active, so the reflections also come back when GI is switched off.
+	UpdateScreenTraceExclusion();
+	// End of Code Modification - SVOGI Screen Trace Exclusion
+
+	// Code Modification - GI Selector: The renderer flags derived from the GI choice are normally refreshed only on level load and
+	// Time of Day edits. Refresh them when a session selector changes, so switching GI from the console takes effect at once.
+	static uint32 s_appliedSelection = GetSessionGISelection();
+	const uint32 selection = GetSessionGISelection();
+	if (selection != s_appliedSelection)
+	{
+		s_appliedSelection = selection;
+		Get3DEngine()->UpdateTISettings();
+	}
+	// End of Code Modification - GI Selector
+
 	CVoxelSegment::m_currPassMainFrameID = passInfo.GetMainFrameID();
 	//	if(GetCVars()->e_rsMode != RS_RENDERFARM)
 	CVoxelSegment::SetVoxCamera(passInfo.GetCamera());
@@ -214,6 +309,33 @@ void CSvoManager::Render(bool bSyncUpdate, const SRenderingPassInfo* pPassInfo)
 	CRY_PROFILE_FUNCTION(PROFILE_LOADING_ONLY);
 	MEMSTAT_CONTEXT(EMemStatContextType::Other, "CSvoManager::Render");
 
+	// Code Modification - GI Off Mode: GI off with Default reflections acts like the level's Total Illumination Active checkbox being
+	// cleared (e_svoTI_Apply 0), and goes further than that toggle: the subsystem does no voxelization, streaming, light collection or
+	// scene building at all. A level started this way never allocates anything. After a GI mode ran, the triangle scene and the probe
+	// snapshot are dropped (the renderer then releases its producers and the GPU scene); an already built voxel tree is kept frozen, so
+	// switching back to SVOGI resumes at once instead of voxelizing the level again.
+	// Code Modification - GI Selector Renumber: The cleared Active checkbox itself now selects this Off (with r_GI -1), as r_GI 0 does.
+	// End of Code Modification - GI Selector Renumber
+	// Code Modification - RTAO: The ray traced ambient occlusion still needs the triangle scene of the probe-only path below.
+	if (IsDiffuseGIOff() && !GetCVars()->e_svoTI_Apply && !bSyncUpdate && !CVoxelSegment::m_bExportMode && !CSvoEnv::IsRayTracedAORequested() && !CSvoEnv::IsRayTracedSunShadowRequested() /* Code Modification - RT Sun Shadows */)
+	// End of Code Modification - RTAO
+	{
+		if (gSvoEnv)
+		{
+			AUTO_LOCK(gSvoEnv->m_csLockTree);
+			gSvoEnv->m_probeGILights = nullptr;
+		}
+		// Code Modification - RT Scene Ownership: The scene is no longer part of the environment.
+		{
+			AUTO_LOCK(GetRTSceneLock());
+			if (s_pRTScene && s_pRTScene->GetGeometry())
+				s_pRTScene->Reset();
+		}
+		// End of Code Modification - RT Scene Ownership
+		return;
+	}
+	// End of Code Modification - GI Off Mode
+
 	if (GetCVars()->e_svoTI_Apply && (!m_bLevelLoadingInProgress || gEnv->IsEditor()) && !GetCVars()->e_svoTI_Active)
 	{
 		GetCVars()->e_svoTI_Active = 1;
@@ -231,6 +353,38 @@ void CSvoManager::Render(bool bSyncUpdate, const SRenderingPassInfo* pPassInfo)
 	if (GetCVars()->e_svoLoadTree)
 	{
 		CRY_PROFILE_SECTION(PROFILE_LOADING_ONLY, "SVO Load Tree");
+		const int apply = GetCVars()->e_svoTI_Apply;
+		const int active = GetCVars()->e_svoTI_Active;
+		// Code Modification - GI Mode Switch Async Voxelization: A rebuild that replaces an existing environment during play is a GI
+		// mode switch. The first tree of a level is also built after the loading flag clears, but with no environment yet; it keeps
+		// the original synchronous fill.
+		const bool runtimeRebuild = gSvoEnv && !m_bLevelLoadingInProgress && !bSyncUpdate;
+		// End of Code Modification - GI Mode Switch Async Voxelization
+		// Code Modification - GI Mode Switch Render Thread Sync: The pending tree load after a probe GI session deleted the voxel
+		// environment without waiting for the render thread, which may still read it (GetSvoStaticTextures locks a member of the
+		// object being deleted) or see the CVars its destructor clears. Every rebuild during play waits, as a layout change did.
+		if ((layoutChanged || runtimeRebuild) && gEnv->pRenderer)
+			gEnv->pRenderer->FlushRTCommands(true, true, true);
+		// End of Code Modification - GI Mode Switch Render Thread Sync
+		// Code Modification - Independent Indirect Lighting: A specular-only layout change must not discard Basic diffuse opacity.
+		CSvoEnv::SBasicDiffuseFallback diffuseFallback;
+		if (layoutChanged && !GetCVars()->e_svoLoadTree && !bSyncUpdate && gEnv->pRenderer
+		    && GetCVars()->e_svoTI_IntegrationMode == 0
+		    && gSvoEnv->m_specularOnlyRadiance != specularOnlyRadiance
+		    && (gSvoEnv->m_specularOnlyRadiance || gSvoEnv->m_voxelSubSetsNum == 1))
+		{
+			if (gSvoEnv->m_streamingStartTime < 0 && gSvoEnv->m_svoFreezeTime < 0)
+			{
+				diffuseFallback.pTree = gEnv->pRenderer->EF_GetTextureByID(gSvoEnv->m_texNodePoolId);
+				diffuseFallback.pOpacity = gEnv->pRenderer->EF_GetTextureByID(gSvoEnv->m_texOpasPoolId);
+				diffuseFallback.originAndSize = gSvoEnv->m_vSvoOriginAndSize;
+			}
+			else
+			{
+				diffuseFallback = std::move(gSvoEnv->m_basicDiffuseFallback);
+			}
+		}
+		// End of Code Modification - Independent Indirect Lighting
 		SAFE_DELETE(gSvoEnv);
 		// Code Modification - RT Scene Ownership: With r_RT_KeepSceneOnGISwitch 0 the rebuild drops the triangle scene too, the
 		// original behavior, kept for comparison.
@@ -238,15 +392,35 @@ void CSvoManager::Render(bool bSyncUpdate, const SRenderingPassInfo* pPassInfo)
 			ReleaseRTScene(); // a fresh object, as before: Reset keeps the terrain tiles and gather caches
 		// End of Code Modification - RT Scene Ownership
 
+		GetCVars()->e_svoTI_Active = active;
+		GetCVars()->e_svoTI_Apply = apply;
 		GetCVars()->e_svoEnabled = 1;
 
 		float mapSize = (float)Cry3DEngineBase::Get3DEngine()->GetTerrainSize();
 		AABB areaBox(Vec3(0, 0, 0), Vec3(mapSize, mapSize, mapSize));
 		gSvoEnv = new CSvoEnv(areaBox);
 		gSvoEnv->ReconstructTree(0 /*m_pGamePlayArea && (m_pGamePlayArea->GetPoints().Count()>0)*/);
+		gSvoEnv->m_basicDiffuseFallback = std::move(diffuseFallback); // Code Modification - Independent Indirect Lighting
+		if (layoutChanged && !bSyncUpdate)
+			gSvoEnv->m_bFirst_SvoFreezeTime = false;
+		// Code Modification - GI Mode Switch Async Voxelization: Stream the rebuilt tree in the background, with the start-up
+		// streaming budget: the first completed stream lowers it to 4 requests per frame and nothing raised it again, so a
+		// rebuild later in the session took far longer than the first one.
+		if (runtimeRebuild && GetCVars()->e_svoTI_AsyncModeSwitchVoxelization)
+		{
+			gSvoEnv->m_bFirst_SvoFreezeTime = false;
+			for (const char* szName : { "e_svoMaxStreamRequests", "e_svoMaxBrickUpdates" })
+			{
+				ICVar* const pVar = gEnv->pConsole->GetCVar(szName);
+				if (pVar && pVar->GetIVal() == 4 && pVar->GetDefaultValue())
+					pVar->Set(pVar->GetDefaultValue());
+			}
+		}
+		// End of Code Modification - GI Mode Switch Async Voxelization
 
 		GetCVars()->e_svoLoadTree = 0;
 	}
+	// End of Code Modification - Independent Indirect Lighting
 
 	if (GetCVars()->e_svoEnabled && GetCVars()->e_svoRender)
 	{
@@ -293,7 +467,11 @@ void CSvoManager::Render(bool bSyncUpdate, const SRenderingPassInfo* pPassInfo)
 
 void CSvoManager::OnDisplayInfo(float& textPosX, float& textPosY, float& textStepY, float textScale)
 {
-	if (GetCVars()->e_svoEnabled)
+	// Code Modification - Display Info Lighting Status: Probe GI, Surfel GI, Split Radiance Cascades and the ray traced reflections of
+	// GI Off run the subsystem in its triangle-only mode (e_svoEnabled 1, no voxel atlas), so the voxel pool and brick lines described
+	// memory that was not in use. They are shown only while voxels are built.
+	if (GetCVars()->e_svoEnabled && gSvoEnv && !gSvoEnv->m_probeOnlyMode)
+	// End of Code Modification - Display Info Lighting Status
 	{
 		int lineId = 0;
 		while (char* szStatus = CSvoManager::GetStatusString(lineId))
@@ -306,7 +484,13 @@ void CSvoManager::OnDisplayInfo(float& textPosX, float& textPosY, float& textSte
 
 bool CSvoManager::GetSvoStaticTextures(I3DEngine::SSvoStaticTexInfo& svoInfo, PodArray<I3DEngine::SLightTI>* pLightsTI_S, PodArray<I3DEngine::SLightTI>* pLightsTI_D)
 {
-	return gSvoEnv ? gSvoEnv->GetSvoStaticTextures(svoInfo, pLightsTI_S, pLightsTI_D) : false;
+	if (gSvoEnv)
+		return gSvoEnv->GetSvoStaticTextures(svoInfo, pLightsTI_S, pLightsTI_D);
+	// Code Modification - Independent Indirect Lighting: A level unload ends the temporary opacity handoff.
+	svoInfo.pBasicDiffuseTree = nullptr;
+	svoInfo.pBasicDiffuseOpacity = nullptr;
+	// End of Code Modification - Independent Indirect Lighting
+	return false;
 }
 
 void CSvoManager::GetSvoBricksForUpdate(PodArray<I3DEngine::SSvoNodeInfo>& arrNodeInfo, float nodeSize, PodArray<SVF_P3F_C4B_T2F>* pVertsOut)

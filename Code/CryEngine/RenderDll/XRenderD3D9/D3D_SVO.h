@@ -311,6 +311,7 @@ public:
 	// ISvoRenderer
 	void                 Release() final;
 	void                 InitCVarValues() final;
+	SReflectionStatus    GetReflectionStatus() const final { return m_reflectionStatus.load(std::memory_order_relaxed); } // Code Modification - Independent Indirect Lighting
 
 	static CSvoRenderer* GetInstance(bool bCheckAlloce = false);
 	static bool          IsActive();
@@ -319,6 +320,7 @@ public:
 	void                 UpdateRender(CRenderView* pRenderView);
 	int                  GetIntegratioMode() const;
 	int                  GetIntegratioMode(bool& bSpecTracingInUse) const;
+	int                  GetIndependentSpecularResolve() const; // Code Modification - Independent Indirect Lighting
 	bool                 GetUseLightProbes() const { return e_svoTI_SkyColorMultiplier >= 0; }
 	void                 DebugDrawStats(const RPProfilerStats* pBasicStats, float& ypos, const float ystep, float xposms);
 	size_t               GetAllocatedMemory();
@@ -356,6 +358,9 @@ public:
 	CTexture*            GetRsmPoolNor()           { return IsActive() ? s_pRsmPoolNor.get() : NULL; }
 	static void          GetRsmTextures(_smart_ptr<CTexture>& pRsmColorMap, _smart_ptr<CTexture>& pRsmNormlMap, _smart_ptr<CTexture>& pRsmPoolCol, _smart_ptr<CTexture>& pRsmPoolNor);
 	ColorF               GetSkyColor()             { return m_texInfo.vSkyColorTop; }
+	// Code Modification - SVOGI Dynamic Sky Environment: The level probe stays the fallback below the horizon.
+	CTexture*            GetGlobalSpecularCubemap() const { return static_cast<CTexture*>(m_texInfo.pGlobalSpecCM.get()); }
+	// End of Code Modification - SVOGI Dynamic Sky Environment
 
 	void                 FillForwardParams(SForwardParams& svogiParams, bool enable = true) const;
 
@@ -431,9 +436,33 @@ public:
 			return;
 		for (size_t i = 0; i < m_inactivePasses.size(); )
 		{
-			m_pPasses = stl::make_unique<SSvoPrimitivePasses>(pGraphicsPipeline);
+			if (m_inactivePasses[i].pipeline.expired())
+				m_inactivePasses.erase(m_inactivePasses.begin() + i);
+			else
+				++i;
 		}
+		if (m_pPasses && !m_pPassesPipeline.expired())
+		{
+			// Keep at most four other sets; the least recently drawn pipeline gives its set up first.
+			if (m_inactivePasses.size() >= 4)
+				m_inactivePasses.erase(m_inactivePasses.begin());
+			m_inactivePasses.push_back({ m_pPassesPipeline, std::move(m_pPasses) });
+		}
+		m_pPasses.reset();
+		for (size_t i = 0; i < m_inactivePasses.size(); ++i)
+		{
+			if (m_inactivePasses[i].pipeline.lock() == pGraphicsPipeline && m_inactivePasses[i].pPasses->currentKey == pGraphicsPipeline->GetKey())
+			{
+				m_pPasses = std::move(m_inactivePasses[i].pPasses);
+				m_inactivePasses.erase(m_inactivePasses.begin() + i);
+				break;
+			}
+		}
+		if (!m_pPasses)
+			m_pPasses = stl::make_unique<SSvoPrimitivePasses>(pGraphicsPipeline.get());
+		m_pPassesPipeline = pGraphicsPipeline;
 	}
+	// End of Code Modification - SVOGI Passes Per Pipeline
 
 protected:
 
@@ -449,6 +478,7 @@ protected:
 	void                   UpscalePass(SSvoTargetsSet* pTS);
 	void                   DemosaicPass(SSvoTargetsSet* pTS);
 	void                   ConeTracePass(SSvoTargetsSet* pTS);
+	CTexture* GetScreenDepthTraceHistory() const; // Code Modification - SVOGI Screen Depth Trace History: Bind only a matching previous view.
 
 	template<class T> void SetupCommonSamplers(T& rp);
 	template<class T> void SetupCommonConstants(SSvoTargetsSet* pTS, T& rp, CTexture* pRT);
@@ -464,12 +494,12 @@ protected:
 
 	void                   UpdateGpuVoxParams(I3DEngine::SSvoNodeInfo& nodeInfo);
 	void                   ExecuteComputeShader(const char* szTechFinalName, CSvoComputePass& rp, int* nNodesForUpdateStartIndex, int nObjPassId, PodArray<I3DEngine::SSvoNodeInfo>& arrNodesForUpdate);
-	uint64                 GetRunTimeFlags(bool bDiffuseMode = true, bool bPixelShader = true);
-	template<class T> void SetupSvoTexturesForRead(I3DEngine::SSvoStaticTexInfo& texInfo, T& rp, int nStage, int nStageOpa = 0, int nStageNorm = 0);
+	uint64                 GetRunTimeFlags(bool bDiffuseMode = true, bool bPixelShader = true, bool bTriangleReflection = false);
+	template<class T> void SetupSvoTexturesForRead(I3DEngine::SSvoStaticTexInfo& texInfo, T& rp, int nStage, int nStageOpa = 0, int nStageNorm = 0, bool useBasicDiffuseTree = false); // Code Modification - Independent Indirect Lighting
 	void                   SetupNodesForUpdate(int& nNodesForUpdateStartIndex, PodArray<I3DEngine::SSvoNodeInfo>& arrNodesForUpdate, CSvoComputePass& rp);
 	void                   CheckAllocateRT(bool bSpecPass);
 	template<class T> void SetupLightSources(PodArray<I3DEngine::SLightTI>& lightsTI, T& rp);
-	template<class T> void BindTiledLights(PodArray<I3DEngine::SLightTI>& lightsTI, T& rp);
+	template<class T> void BindTiledLights(PodArray<I3DEngine::SLightTI>& lightsTI, T& rp, bool useReflectiveShadowMaps = true); // Code Modification - Independent Indirect Lighting
 	void                   DrawPonts(PodArray<SVF_P3F_C4B_T2F>& arrVerts);
 	void                   VoxelizeRE();
 	bool                   VoxelizeMeshes(CShader* ef, SShaderPass* sfm);
@@ -484,8 +514,6 @@ protected:
 	_smart_ptr<CTexture> m_pRT_SHAD_FIN_0, m_pRT_SHAD_FIN_1;
 	#endif
 
-	Matrix44A                   m_matReproj;
-	Matrix44A                   m_matViewProjPrev;
 	CShader*                    m_pShader;
 	_smart_ptr<CTexture>        m_pNoiseTex;
 	_smart_ptr<CTexture>        m_pCloudShadowTex;
@@ -816,9 +844,69 @@ protected:
 	#endif
 	// End of Code Modification - SVOGI Triangle Reflections Hardware Backend
 	static CSvoRenderer*              s_pInstance;
+	std::atomic<SReflectionStatus> m_reflectionStatus{ SReflectionStatus{} }; // Code Modification - Independent Indirect Lighting
 	PodArray<I3DEngine::SSvoNodeInfo> m_arrNodeInfo;
 
 	std::unique_ptr<SSvoPrimitivePasses> m_pPasses;
+	// Code Modification - SVOGI Passes Per Pipeline: The pipeline m_pPasses belongs to, and the sets of the other pipelines.
+	struct SInactivePasses
+	{
+		std::weak_ptr<CGraphicsPipeline>     pipeline;
+		std::unique_ptr<SSvoPrimitivePasses> pPasses;
+	};
+	std::weak_ptr<CGraphicsPipeline> m_pPassesPipeline;
+	std::vector<SInactivePasses>     m_inactivePasses;
+	// End of Code Modification - SVOGI Passes Per Pipeline
+
+	// Code Modification - Water Volume Planar SVOGI: The recursive pipeline must not overwrite main-view passes or history.
+	std::unique_ptr<SSvoPrimitivePasses> m_pWaterVolumePasses;
+	const CRenderView* m_pWaterVolumeOutputView = nullptr;
+	int m_waterVolumeOutputFrame = -1;
+	bool m_bWaterVolumeSpecularReady = false;
+	bool m_bWaterVolumeDiffuseReady = false;
+	bool m_bTracingWaterVolume = false;
+	// Code Modification - Water Reflections: Passes and targets of each water family; swapped into m_pPasses while it traces.
+	struct SWaterReflectionTrace
+	{
+		std::unique_ptr<SSvoPrimitivePasses> pPasses;
+		_smart_ptr<CTexture> pOrigin, pDirection, pHit, pIds, pResult;
+		const CRenderView*   pOutputView = nullptr;
+		int                  outputFrame = -1;
+	};
+	void UpdateWaterReflectionRayTrace(CRenderView* pRenderView);
+	bool TraceWaterReflection(CRenderView* pRenderView, int family, const Vec4& plane);
+	SWaterReflectionTrace m_waterReflectionTrace[eWaterReflection_Count];
+	bool m_bTracingWaterReflection = false;
+	Vec4 m_waterReflectionPlane = Vec4(0.0f, 0.0f, 1.0f, 0.0f); // normal facing the camera, dot(n, p) = w
+	Vec4 m_waterReflectionSettings = Vec4(0.0f, 0.0f, 0.0f, 0.0f); // geometry, searched, GI level, sun shadow ray
+	bool m_bWaterReflectionHitMaterial = false; // Code Modification - Water Reflections RT Hit Material: r_*Reflections_RT_HitMaterial of the family being shaded
+	// End of Code Modification - Water Reflections
+	// Code Modification - Water Reflections RT Shared: With r_*Reflections_RT_Shared 1 the ray generation of the object RT reflections writes the water
+	// ray at the pixels where a shared water plane is in front of the opaque surface, so one search serves both. The
+	// water then only shades the hits it owns. Filled at the start of the frame's reflections; the hits are recorded by
+	// whichever ray-buffer search ran (hardware or split software). Without them the water traces on its own.
+	struct SWaterReflectionShared
+	{
+		bool               bActive = false;
+		Vec4               mask = Vec4(0.0f, 0.0f, 0.0f, 0.0f); // y = ocean shared, z = water volume shared
+		Vec4               planes[eWaterReflection_Count] = { Vec4(0.0f, 0.0f, 1.0f, 0.0f), Vec4(0.0f, 0.0f, 1.0f, 0.0f) };
+		CTexture*          pHit = nullptr;
+		CTexture*          pIds = nullptr;
+		const CRenderView* pHitView = nullptr;
+		int                hitFrame = -1;
+	};
+	void PrepareWaterReflectionShared(CRenderView* pRenderView);
+	void RecordWaterReflectionSharedHits(CTexture* pHit, CTexture* pIds);
+	bool ShadeWaterReflectionShared(CRenderView* pRenderView, int family, const Vec4& plane);
+	SWaterReflectionShared m_waterReflectionShared;
+	int m_waterReflectionSharedFamily = -1; // family whose shared hits the water shading pass is lighting, -1 otherwise
+	// End of Code Modification - Water Reflections RT Shared
+	_smart_ptr<CTexture> m_pWaterVolumeSunDepth;
+	_smart_ptr<CTexture> m_pWaterVolumeSunColor;
+	_smart_ptr<CTexture> m_pWaterVolumeSunNormals;
+	Matrix44A m_waterVolumeSunProjection = IDENTITY;
+	float m_waterVolumeSunRecpFar = 0.0f;
+	// End of Code Modification - Water Volume Planar SVOGI
 
 	// cvar values
 	#define INIT_ALL_SVO_CVARS                                      \
@@ -976,6 +1064,16 @@ protected:
 	  INIT_SVO_CVAR(float, e_svoTI_PointLightsMultiplier);          \
 	  INIT_SVO_CVAR(float, e_svoTI_TemporalFilteringBase);          \
 	  INIT_SVO_CVAR(float, e_svoTI_HighGlossOcclusion);             \
+	  /* Code Modification - SVOGI Dynamic Sky Environment */        \
+	  INIT_SVO_CVAR(int,   e_svoTI_ReflectSkyClouds);               \
+	  /* End of Code Modification - SVOGI Dynamic Sky Environment */ \
+	  /* Code Modification - SVOGI Reflection Fog */                 \
+	  INIT_SVO_CVAR(int,   e_svoTI_ReflectFog);                     \
+	  /* End of Code Modification - SVOGI Reflection Fog */          \
+	  /* Code Modification - SVOGI Volumetric Cloud Shadows */       \
+	  INIT_SVO_CVAR(int,   e_svoTI_VolumetricCloudShadows);         \
+	  INIT_SVO_CVAR(int,   e_svoTI_VoxelReflectionCloudShadows);   \
+	  /* End of Code Modification - SVOGI Volumetric Cloud Shadows */ \
 	  INIT_SVO_CVAR(float, e_svoTI_VegetationMaxOpacity);           \
 	  INIT_SVO_CVAR(float, e_svoTI_MinReflectance);                 \
 	  INIT_SVO_CVAR(int, e_svoTI_DualTracing);                      \

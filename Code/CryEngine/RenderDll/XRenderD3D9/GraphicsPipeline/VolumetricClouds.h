@@ -27,7 +27,24 @@ public:
 	void Update() final;
 
 	void ExecuteShadowGen();
-	void Execute();
+	// Code Modification - SVOGI Dynamic Sky Environment: Fill the cube that reflected rays read where they find nothing.
+	void      ExecuteSvoSkyEnvironment(class CSkyStage* pSkyStage, CTexture* pFallbackEnvironment, bool probeGISky);
+	// Code Modification - Probe GI Live Sky: A newly allocated cube can still be waiting for its shader.
+	CTexture* GetProbeGISkyEnvironmentTexture() const
+	{
+		return m_svoSkyEnvironmentUpdatedFrame >= 0 ? m_pSvoSkyEnvironmentTexture.get() : nullptr;
+	}
+	// End of Code Modification - Probe GI Live Sky
+	CTexture* GetSvoSkyEnvironmentTexture() const { return m_pSvoSkyEnvironmentTexture.get(); }
+	// End of Code Modification - SVOGI Dynamic Sky Environment
+	// Code Modification - Live Sky Global Probe: Filters the live sky into a mipped cube for the global probe; null when off
+	// or not filtered yet, so the tiled shading keeps the captured cubemap.
+	void      ExecuteSvoLiveSkyProbe();
+	CTexture* GetSvoLiveSkyProbeTexture() const { return m_svoLiveSkyProbeFilteredCount >= 0 ? m_pSvoLiveSkyProbeTexture.get() : nullptr; }
+	// End of Code Modification - Live Sky Global Probe
+	// Code Modification - Planar Reflection Cloud Target: Composite recursive clouds into the active environment texture instead of the pipeline HDR target.
+	void Execute(CTexture* pColorTargetOverride = nullptr);
+	// End of Code Modification - Planar Reflection Cloud Target
 
 private:
 	void  ExecuteVolumetricCloudShadowGen();
@@ -72,6 +89,36 @@ private:
 	_smart_ptr<CTexture> m_pVolCloudEdgeNoiseTex;
 
 	CComputeRenderPass   m_passGenerateCloudShadow;
+	// Code Modification - SVOGI Dynamic Sky Environment: Created on first use and destroyed when switched off, so the
+	// disabled path keeps no pass, texture or constant buffer.
+	std::unique_ptr<CComputeRenderPass> m_pPassSvoSkyEnvironment;
+	_smart_ptr<CTexture> m_pSvoSkyEnvironmentTexture;
+	// Code Modification - Live Sky Global Probe: One filter pass per mip; the count of sky dispatches the mips were built from.
+	static const int     SvoLiveSkyProbeMips = 7; // the tiled shading reads levels 0 to TILED_SHADING_SPECPROBE_MAXMIP (6)
+	std::unique_ptr<CComputeRenderPass> m_pPassSvoLiveSkyProbe[SvoLiveSkyProbeMips];
+	CConstantBufferPtr   m_pSvoLiveSkyProbeConstantBuffer[SvoLiveSkyProbeMips];
+	_smart_ptr<CTexture> m_pSvoLiveSkyProbeTexture;
+	int                  m_svoSkyEnvironmentDispatchCount = 0;
+	int                  m_svoLiveSkyProbeFilteredCount = -1;
+	// End of Code Modification - Live Sky Global Probe
+	CConstantBufferPtr   m_pSvoSkyEnvironmentConstantBuffer;
+	int32                m_svoSkyEnvironmentQuality = -1;
+	// Code Modification - SVOGI Sky Environment Cadence: Keep the last complete cube between updates.
+	int                  m_svoSkyEnvironmentUpdatedFrame = -1;
+	float                m_svoSkyEnvironmentBrightness = 0.0f;
+	bool                 m_svoSkyEnvironmentClouds = false;
+	// End of Code Modification - SVOGI Sky Environment Cadence
+	// Code Modification - RT Reflections Sky Cube Skip Unchanged: Every input of the last written cube, compared byte
+	// for byte; empty means the cube must be written (new texture, re-enable, shader still compiling).
+	std::vector<uint8>   m_svoSkyEnvironmentInputKey;
+	// End of Code Modification - RT Reflections Sky Cube Skip Unchanged
+	// Code Modification - RT Reflections Sky Cube Sliced: The pair of faces the next sliced dispatch writes (0-2), and how many
+	// dispatches in a row wrote faces with the inputs of m_svoSkyEnvironmentInputKey (3 = the whole cube has them).
+	int32                m_svoSkyEnvironmentNextSlice = 0;
+	int32                m_svoSkyEnvironmentSliceStableCount = 0;
+	// End of Code Modification - RT Reflections Sky Cube Sliced
+	int32                m_svoSkyEnvironmentDisabledFrames = 0; // frames since it was switched off, see ExecuteSvoSkyEnvironment
+	// End of Code Modification - SVOGI Dynamic Sky Environment
 	CComputeRenderPass   m_passComputeDensityAndShadow[MaxEyeNum];
 	CComputeRenderPass   m_passRenderClouds[MaxEyeNum];
 	CFullscreenPass      m_passTemporalReprojectionDepthMax[MaxEyeNum][2];

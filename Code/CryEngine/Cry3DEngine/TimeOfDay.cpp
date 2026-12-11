@@ -5,8 +5,10 @@
 
 #include "EnvironmentPreset.h"
 #include "terrain_water.h"
+#include "SVO/SceneTreeManager.h" // Code Modification - Independent Indirect Lighting: Read the legacy SSR preference before suppression.
 
 #include <CryCore/StlUtils.h>
+#include <CryCore/CryCrc32.h> // Code Modification - GI Mode Persistence: Signature of the level's GI tuning.
 #include <CryGame/IGameFramework.h>
 #include <CryMath/ISplines.h>
 #include <CryNetwork/IRemoteCommand.h>
@@ -476,6 +478,19 @@ Vec3 ConvertIlluminanceToLightColor(float illuminance, Vec3 colorRGB)
 }
 
 //////////////////////////////////////////////////////////////////////////
+// Code Modification - Level GI Values Dump: logs the keys a level save would write, read from memory without saving, so the
+// panel's per-level values can be checked in a session that must not save the level.
+void DumpLevelGIValues(IConsoleCmdArgs*)
+{
+	CTimeOfDay* const pTimeOfDay = gEnv->p3DEngine ? static_cast<CTimeOfDay*>(gEnv->p3DEngine->GetTimeOfDay()) : nullptr;
+	if (!pTimeOfDay)
+		return;
+	XmlNodeRef indirectLighting = gEnv->pSystem->CreateXmlNode("IndirectLighting");
+	pTimeOfDay->SaveLevelGIValues(indirectLighting);
+	CryLogAlways("[LevelGIValues] %s", indirectLighting->getXML().c_str());
+}
+// End of Code Modification - Level GI Values Dump
+
 CTimeOfDay::CTimeOfDay()
 	: m_pCurrentPreset(nullptr)
 	, m_fTime(12)
@@ -491,6 +506,9 @@ CTimeOfDay::CTimeOfDay()
 	m_advancedInfo.fStartTime = 0;
 	m_advancedInfo.fEndTime = 24;
 	m_pTimeOfDaySpeedCVar = gEnv->pConsole->GetCVar("e_TimeOfDaySpeed");
+	// Code Modification - Level GI Values Dump
+	REGISTER_COMMAND("e_LevelGIValuesDump", DumpLevelGIValues, VF_NULL, "Logs the GI and AO values a level save would write (only those that differ from the default)");
+	// End of Code Modification - Level GI Values Dump
 }
 
 bool CTimeOfDay::GetPresetsInfos(SPresetInfo* resultArray, unsigned int arraySize) const
@@ -903,6 +921,14 @@ void CTimeOfDay::Reset()
 	m_pCurrentPreset = nullptr;
 	m_currentPresetName.clear();
 	m_defaultPresetName.clear();
+	// Code Modification - Independent Indirect Lighting: Mission changes must not inherit the preceding level's settings.
+	m_unsupportedIndirectLighting = nullptr;
+	SetLevelIndirectLighting(nullptr);
+	// Code Modification - GI Mode Persistence New Level: A level created in the editor never runs Serialize, so the GI values of the
+	// level open before it (for example a fine grid spacing of 0.65) stayed in the new level. Return them to their defaults here;
+	// a loaded level applies its own values right after this reset.
+	LoadLevelGIValues(XmlNodeRef());
+	// End of Code Modification - GI Mode Persistence New Level
 
 	if (!gEnv->IsEditor())
 	{
@@ -1412,12 +1438,445 @@ void CTimeOfDay::GetAdvancedInfo(SAdvancedInfo& advInfo) const
 	advInfo = m_advancedInfo;
 }
 
+// Code Modification - Independent Indirect Lighting: Version the mission payload independently of .env presets.
+static constexpr int kLevelIndirectLightingVersion = 3; // Code Modification - Probe GI
+
+const ITimeOfDay::SLevelIndirectLighting* CTimeOfDay::GetLevelIndirectLighting() const
+{
+	return m_hasLevelIndirectLighting ? &m_levelIndirectLighting : nullptr;
+}
+
+ITimeOfDay::SLevelIndirectLighting CTimeOfDay::GetInheritedLevelIndirectLighting() const
+{
+	const auto& preset = GetPreset().GetConstants().GetTotalIlluminationAdvParams();
+	SLevelIndirectLighting settings;
+	const int legacyMode = clamp_tpl(preset.integrationMode, 0, 3);
+	settings.diffuseMode = min(legacyMode, 1);
+	settings.preserveLegacyFullDiffuse = legacyMode >= 2;
+	if (legacyMode == 3)
+		settings.reflections = EReflectionMethod::RayTracing;
+	else if (legacyMode == 2)
+		settings.reflections = EReflectionMethod::Voxel;
+	settings.ssDepthTrace = clamp_tpl(preset.SSDepthTrace, 0.0f, 1.4f);
+	settings.preserveLegacyReflectionComposition = true;
+#if defined(FEATURE_SVO_GI)
+	settings.ssr = CSvoManager::GetRequestedScreenSpaceReflections();
+#else
+	if (const ICVar* pSsr = gEnv->pConsole->GetCVar("r_SSReflections"))
+		settings.ssr = pSsr->GetIVal();
+#endif
+	return settings;
+}
+
+bool CTimeOfDay::SetLevelIndirectLighting(const SLevelIndirectLighting* pSettings)
+{
+	if (m_unsupportedIndirectLighting)
+		return false;
+
+	if (!pSettings)
+	{
+#if defined(FEATURE_SVO_GI)
+		if (m_hasLevelIndirectLighting)
+			CSvoManager::SetRequestedScreenSpaceReflections(m_inheritedSsr);
+#endif
+		m_hasLevelIndirectLighting = false;
+		return true;
+	}
+
+	const int method = static_cast<int>(pSettings->reflections);
+	if (pSettings->diffuseMode < 0 || (pSettings->diffuseMode > 1 && !UsesProbeGIHost(pSettings->diffuseMode)) // Code Modification - GI Integration Modes: Accept modes 3 to 5.
+		|| (pSettings->preserveLegacyFullDiffuse && pSettings->diffuseMode != 1)
+		|| pSettings->voxelReflectionCloudShadows < -1 || pSettings->voxelReflectionCloudShadows > 1
+		|| method < static_cast<int>(EReflectionMethod::Default)
+		|| method > static_cast<int>(EReflectionMethod::Off) // Code Modification - GI Selector Renumber: Accept the appended level Off.
+		|| !(pSettings->ssDepthTrace >= 0.0f && pSettings->ssDepthTrace <= 1.4f))
+	{
+		return false;
+	}
+	// Code Modification - Independent Indirect Lighting: Update only authored preference changes so session overrides survive unrelated edits.
+#if defined(FEATURE_SVO_GI)
+	if (!m_hasLevelIndirectLighting)
+		m_inheritedSsr = CSvoManager::GetRequestedScreenSpaceReflections();
+	if (!m_hasLevelIndirectLighting || m_levelIndirectLighting.ssr != pSettings->ssr)
+		CSvoManager::SetRequestedScreenSpaceReflections(pSettings->ssr);
+#endif
+	// End of Code Modification - Independent Indirect Lighting
+	m_levelIndirectLighting = *pSettings;
+	m_hasLevelIndirectLighting = true;
+	return true;
+}
+// End of Code Modification - Independent Indirect Lighting
+
+// Code Modification - GI Mode Persistence: The level saves the tuning of Probe GI, Split Radiance Cascades and Surfel GI.
+// The set is found by prefix, so a variable added to those modes later is saved without editing this list. Debug views, statistics
+// and reset triggers stay session-only, as do the session overrides of the mode and method.
+std::vector<ICVar*> CTimeOfDay::GetLevelGIVariables() const
+{
+	std::vector<ICVar*> variables;
+	IConsole* const pConsole = gEnv->pConsole;
+	if (!pConsole)
+		return variables;
+
+	static const char* const s_probeGIPanelValues[] =
+	{
+		"e_ti_ProbeGI_LightScale", "e_ti_ProbeGI_RayDistance", "e_ti_ProbeGI_CellSize", "e_ti_ProbeGI_ScreenTraces",
+		// Code Modification - Independent Screen AO: the removed e_ti_ProbeGI_*AO values are no longer saved with the level.
+		"e_ti_ProbeGI_Performance", // Code Modification - GI Performance Levels
+		// Code Modification - RTAO Level Settings: the rows the Ambient Occlusion group shows for RTAO are saved like the
+		// rest of the group (only values that differ from the default, so older levels load unchanged).
+		"r_RTAO_Quality", "r_RTAO_FarRadius", "r_RTAO_ScreenDetail", "r_RTAO_NormalDetail", "r_RTAO_FarFallback",
+		// End of Code Modification - RTAO Level Settings
+		// Code Modification - Ambient Occlusion Group: the rows the group shows in every GI mode. The GI modes without their own AO
+		// profile use the renderer values, saved like the rest (only when they differ from the configuration).
+		"r_ssdo", "r_ssdoMethod", "r_ssdoRadius", "r_ssdoGTRadius", "r_ssdoAmountAmbient", "r_RTAO_Radius",
+		"r_RTAO_MaxDistance", "r_RTAO_MaxDistanceFade", "r_RTAO_Power", "r_RTAO_Bias", "r_RTAO_RaysPerPixel", "r_RTAO_TemporalFrames",
+		"r_RTAO_NormalDetailStrength", "r_RTAO_CombinedStrength", "r_ssdoGTMinScreenRadius",
+		// End of Code Modification - Ambient Occlusion Group
+		// Code Modification - GI Panel Feature Rows: The on/off rows of Volumetric Probes and Screen Probe Gather are quality choices
+		// of the level, saved like the other panel rows (only when they differ from the default, so older levels load the default).
+		"e_ti_ProbeGI_Relocation", "e_ti_ProbeGI_Classification", "e_ti_ProbeGI_SmoothWeights", "e_ti_ProbeGI_FireflyClamp",
+		"e_ti_ProbeGI_ScreenProbeAtrous", "e_ti_ProbeGI_ScreenProbeLongHistory", "e_ti_ProbeGI_ScreenProbeOwnsSky", "e_ti_ProbeGI_ScreenProbeRIS",
+		// End of Code Modification - GI Panel Feature Rows
+		"e_ti_ProbeGI_ScreenProbeNearField" // Code Modification - Screen Probe Near Field
+	};
+	for (const char* szName : s_probeGIPanelValues)
+	{
+		if (ICVar* const pCVar = pConsole->GetCVar(szName))
+			variables.push_back(pCVar);
+	}
+
+	static const char* const s_modePrefixes[] = { "e_ti_SRC_", "e_ti_SurfelGI_" };
+	static const char* const s_sessionSuffixes[] = { "_Debug", "_Stats", "_Reset" };
+	const char* names[256];
+	for (const char* szPrefix : s_modePrefixes)
+	{
+		const size_t count = pConsole->GetSortedVars(names, CRY_ARRAY_COUNT(names), szPrefix, 1);
+		for (size_t i = 0; i < count; ++i)
+		{
+			const size_t length = strlen(names[i]);
+			bool sessionOnly = false;
+			for (const char* szSuffix : s_sessionSuffixes)
+			{
+				const size_t suffixLength = strlen(szSuffix);
+				sessionOnly |= length >= suffixLength && stricmp(names[i] + length - suffixLength, szSuffix) == 0;
+			}
+			// Code Modification - GI Panel Debug Rows: Any debug option of these modes is session only, also one whose name only
+			// starts with Debug (for example a future e_ti_SRC_DebugCascade), so no debug view can be saved into a level.
+			sessionOnly |= strstr(names[i], "_Debug") != nullptr;
+			// End of Code Modification - GI Panel Debug Rows
+			if (!sessionOnly)
+			{
+				if (ICVar* const pCVar = pConsole->GetCVar(names[i]))
+					variables.push_back(pCVar);
+			}
+		}
+	}
+	return variables;
+}
+
+void CTimeOfDay::CaptureLevelGIDefaults()
+{
+	// Runs before a level applies its values, so the first value seen is the registered default or the system configuration.
+	for (ICVar* pCVar : GetLevelGIVariables())
+	{
+		if (m_levelGIDefaults.find(pCVar->GetName()) == m_levelGIDefaults.end())
+			m_levelGIDefaults[pCVar->GetName()] = pCVar->GetString();
+	}
+}
+
+// Code Modification - Probe GI Default Fine Spacing: Levels only save values that differ from the default, so a level saved before a
+// default changed has no key for it and would silently take the new default. Each entry is a former default; levels saved before
+// the GIDefaultsRevision attribute existed load it when their key is missing. A later save writes the value explicitly.
+static constexpr int kLevelGIDefaultsRevision = 1;
+static const char* const s_levelGIFormerDefaults[][2] =
+{
+	{ "e_ti_ProbeGI_CellSize", "0.65" }, // Revision 1 raised the default to 2.
+};
+// End of Code Modification - Probe GI Default Fine Spacing
+
+// Code Modification - GI Panel Debug Rows: The debug rows of the Environment Editor panel are never saved, and every level load (and
+// a new level) returns them to their registered off value, so a view left on in one level does not show up in the next one. The
+// values are the registered defaults: 0 for every view, and 1 for the nearest-cascade option, whose 0 draws every cascade.
+static const char* const s_levelGISessionDebugValues[][2] =
+{
+	{ "e_ti_ProbeGI_DebugProbes",              "0" },
+	{ "e_ti_ProbeGI_DebugProbeView",           "0" },
+	{ "e_ti_ProbeGI_DebugProbeMirror",         "0" },
+	{ "e_ti_ProbeGI_DebugProbeNearestCascade", "1" },
+	{ "e_ti_SRC_Debug",                        "0" },
+	{ "e_ti_SurfelGI_Debug",                   "0" },
+	{ "e_svoDebug",                            "0" },
+};
+
+static const char* FindLevelGISessionDebugValue(const char* szCVarName)
+{
+	for (const auto& entry : s_levelGISessionDebugValues)
+	{
+		if (stricmp(szCVarName, entry[0]) == 0)
+			return entry[1];
+	}
+	return nullptr;
+}
+// End of Code Modification - GI Panel Debug Rows
+
+void CTimeOfDay::LoadLevelGIValues(const XmlNodeRef& indirectLighting)
+{
+	CaptureLevelGIDefaults();
+	// Code Modification - Probe GI Default Fine Spacing: Only levels with saved GI settings and no revision use the former defaults.
+	int defaultsRevision = kLevelGIDefaultsRevision;
+	if (indirectLighting && !indirectLighting->getAttr("GIDefaultsRevision", defaultsRevision))
+		defaultsRevision = 0;
+	// End of Code Modification - Probe GI Default Fine Spacing
+	std::map<string, string, stl::less_stricmp<string>> authored;
+	if (indirectLighting)
+	{
+		if (const XmlNodeRef values = indirectLighting->findChild("ModeSettings"))
+		{
+			for (int i = 0; i < values->getChildCount(); ++i)
+			{
+				const XmlNodeRef value = values->getChild(i);
+				const char* szName = value->getAttr("Name");
+				if (szName && *szName && value->haveAttr("Value"))
+					authored[szName] = value->getAttr("Value");
+			}
+		}
+	}
+	// A level without a key returns that variable to its default, so the previous level's tuning never leaks into this one.
+	for (ICVar* pCVar : GetLevelGIVariables())
+	{
+		const auto itAuthored = authored.find(pCVar->GetName());
+		const auto itDefault = m_levelGIDefaults.find(pCVar->GetName());
+		const char* szTarget = itAuthored != authored.end() ? itAuthored->second.c_str()
+			: itDefault != m_levelGIDefaults.end() ? itDefault->second.c_str() : nullptr;
+		// Code Modification - Probe GI Default Fine Spacing: A missing key in an older level means the default of that time.
+		// Code Modification - Probe GI Default Volumetric: The fine grid spacing only shaped levels that rendered with the volumetric
+		// grid; other levels take the new default when the user switches to Volumetric Probes.
+		const bool usedVolumetricGrid = m_hasLevelIndirectLighting
+			&& m_levelIndirectLighting.diffuseMode == int(EDiffuseGIMode::ProbeGI)
+			&& m_levelIndirectLighting.probeMethod == EProbeGIMethod::VolumetricProbes;
+		if (itAuthored == authored.end() && defaultsRevision < kLevelGIDefaultsRevision && usedVolumetricGrid)
+		// End of Code Modification - Probe GI Default Volumetric
+		{
+			for (const auto& former : s_levelGIFormerDefaults)
+			{
+				if (stricmp(pCVar->GetName(), former[0]) == 0)
+					szTarget = former[1];
+			}
+		}
+		// End of Code Modification - Probe GI Default Fine Spacing
+		if (szTarget && strcmp(pCVar->GetString(), szTarget) != 0)
+			pCVar->Set(szTarget);
+	}
+	// Code Modification - GI Panel Debug Rows: Turn the session-only debug views off. They are not in GetLevelGIVariables, so the
+	// loop above neither saves nor restores them; a level never carries a key for them.
+	if (IConsole* const pConsole = gEnv->pConsole)
+	{
+		for (const auto& entry : s_levelGISessionDebugValues)
+		{
+			ICVar* const pCVar = pConsole->GetCVar(entry[0]);
+			if (pCVar && strcmp(pCVar->GetString(), entry[1]) != 0)
+				pCVar->Set(entry[1]);
+		}
+	}
+	// End of Code Modification - GI Panel Debug Rows
+}
+
+void CTimeOfDay::SaveLevelGIValues(XmlNodeRef& indirectLighting) const
+{
+	// Only values that differ from the default are written, so levels follow later default changes for everything left untouched.
+	// Code Modification - Probe GI Default Fine Spacing: Record which defaults the omitted keys refer to, so a later default change
+	// can tell this level apart from older ones. Older loaders ignore the attribute.
+	indirectLighting->setAttr("GIDefaultsRevision", kLevelGIDefaultsRevision);
+	// End of Code Modification - Probe GI Default Fine Spacing
+	XmlNodeRef values;
+	for (ICVar* pCVar : GetLevelGIVariables())
+	{
+		const auto itDefault = m_levelGIDefaults.find(pCVar->GetName());
+		if (itDefault != m_levelGIDefaults.end() && itDefault->second == pCVar->GetString())
+			continue;
+		if (!values)
+			values = indirectLighting->newChild("ModeSettings");
+		XmlNodeRef value = values->newChild("Value");
+		value->setAttr("Name", pCVar->GetName());
+		value->setAttr("Value", pCVar->GetString());
+	}
+}
+
+uint32 CTimeOfDay::GetLevelGIValuesSignature() const
+{
+	uint32 signature = 0;
+	for (ICVar* pCVar : GetLevelGIVariables())
+	{
+		signature = CCrc32::Compute(pCVar->GetName(), signature);
+		signature = CCrc32::Compute(pCVar->GetString(), signature);
+	}
+	return signature;
+}
+
+// Code Modification - Property Reset: Same default a level without a stored key loads (LoadLevelGIValues).
+const char* CTimeOfDay::GetLevelGIDefaultValue(const char* szCVarName) const
+{
+	if (!szCVarName)
+		return nullptr;
+	const auto it = m_levelGIDefaults.find(szCVarName);
+	// Code Modification - GI Panel Debug Rows: The panel's Reset to Default shows a debug row's off value, which is what a level load sets.
+	if (it == m_levelGIDefaults.end())
+		return FindLevelGISessionDebugValue(szCVarName);
+	// End of Code Modification - GI Panel Debug Rows
+	return it != m_levelGIDefaults.end() ? it->second.c_str() : nullptr;
+}
+// End of Code Modification - Property Reset
+
+// Code Modification - Engine Default Values
+void CTimeOfDay::RegisterEngineDefaultRow(const char* szCVarName, const char* szDefault)
+{
+	SEngineDefaultRow& row = m_engineDefaultRows[szCVarName];
+	row.value = szDefault;
+	row.pEditContext = nullptr;
+	row.apply = nullptr;
+}
+
+void CTimeOfDay::RegisterEngineDefaultRow(const char* szRowName, const SLevelIndirectLightingEdit* pEditContext, std::function<void()> apply)
+{
+	SEngineDefaultRow& row = m_engineDefaultRows[szRowName];
+	row.value.clear();
+	row.pEditContext = pEditContext;
+	row.apply = std::move(apply);
+}
+
+const char* CTimeOfDay::FindEngineDefaultConsoleValue(const char* szCVarName) const
+{
+	const auto it = m_engineDefaultRows.find(szCVarName);
+	return it != m_engineDefaultRows.end() && !it->second.apply ? it->second.value.c_str() : nullptr;
+}
+
+bool CTimeOfDay::ApplyEngineDefaultRows(SLevelIndirectLightingEdit* pEditContext)
+{
+	bool settingsChanged = false;
+	for (const auto& entry : m_engineDefaultRows)
+	{
+		const SEngineDefaultRow& row = entry.second;
+		if (row.apply)
+		{
+			if (row.pEditContext == pEditContext)
+			{
+				row.apply();
+				settingsChanged = true;
+			}
+		}
+		else if (ICVar* const pCVar = gEnv->pConsole ? gEnv->pConsole->GetCVar(entry.first.c_str()) : nullptr)
+		{
+			if (strcmp(pCVar->GetString(), row.value.c_str()) != 0)
+				pCVar->Set(row.value.c_str());
+		}
+	}
+	return settingsChanged;
+}
+// End of Code Modification - Engine Default Values
+
+// Code Modification - GI Selector: The editor polls this to redraw the panel when the console changes the active GI.
+uint32 CTimeOfDay::GetSessionGISelection() const
+{
+#if defined(FEATURE_SVO_GI)
+	return CSvoManager::GetSessionGISelection();
+#else
+	return 0;
+#endif
+}
+// End of Code Modification - GI Selector
+// End of Code Modification - GI Mode Persistence
+
 //////////////////////////////////////////////////////////////////////////
 void CTimeOfDay::Serialize(XmlNodeRef& node, bool bLoading)
 {
 	if (bLoading)
 	{
 		Reset();
+
+		// Code Modification - Independent Indirect Lighting: Read before preset callbacks publish the level's lighting state.
+		const XmlNodeRef indirectLighting = node->findChild("IndirectLighting");
+		if (indirectLighting)
+		{
+			int version = 0;
+			int method = 0;
+			SLevelIndirectLighting settings;
+			bool supported = indirectLighting->getAttr("Version", version) && (version >= 1 && version <= kLevelIndirectLightingVersion)
+				&& indirectLighting->getAttr("DiffuseMode", settings.diffuseMode)
+				&& indirectLighting->getAttr("Reflections", method);
+			if (supported)
+			{
+				settings.reflections = static_cast<EReflectionMethod>(method);
+				// Code Modification - Single Default Reflections: Levels saved with the former Off mode load as Default.
+				if (settings.reflections == EReflectionMethod::Off)
+					settings.reflections = EReflectionMethod::Default;
+				// End of Code Modification - Single Default Reflections
+				// Code Modification - Probe GI Method: Preserve explicitly authored methods and default older levels to surface transport.
+				int probeMethod = 0;
+				// Code Modification - Probe GI Default Method: Levels saved before the method attribute existed used surface transport.
+				settings.probeMethod = EProbeGIMethod::SurfaceRadiosity;
+				// End of Code Modification - Probe GI Default Method
+				// Code Modification - Screen-Space Probe Gather: Accept the appended method without changing existing serialized values.
+				if (indirectLighting->getAttr("ProbeMethod", probeMethod) && probeMethod >= int(EProbeGIMethod::VolumetricProbes)
+					// Code Modification - Probe GI Method Range: Accept every appended method so saved levels route to methods 3 and 4.
+					&& probeMethod <= int(EProbeGIMethod::SurfelGI))
+					// End of Code Modification - Probe GI Method Range
+					settings.probeMethod = static_cast<EProbeGIMethod>(probeMethod);
+				// End of Code Modification - Screen-Space Probe Gather
+				// End of Code Modification - Probe GI Method
+				indirectLighting->getAttr("SSR", settings.ssr);
+				indirectLighting->getAttr("SSDepthTrace", settings.ssDepthTrace);
+				// Code Modification - Independent Indirect Lighting: Older level attributes cannot override the console-only SSR policy.
+				indirectLighting->getAttr("PreserveLegacyReflectionComposition", settings.preserveLegacyReflectionComposition);
+				indirectLighting->getAttr("VoxelReflectionCloudShadows", settings.voxelReflectionCloudShadows);
+				// Code Modification - Independent Indirect Lighting: Version 1 used 2 for legacy full GI and 3 for the reserved Probe GI.
+				if (version == 1)
+				{
+					settings.preserveLegacyFullDiffuse = settings.diffuseMode == 2;
+					// Code Modification - Probe GI: V1 used 3 for the reserved probe option.
+					if (settings.diffuseMode == 2)
+						settings.diffuseMode = int(EDiffuseGIMode::Advanced);
+					// End of Code Modification - Probe GI
+				}
+				else
+				{
+					indirectLighting->getAttr("PreserveLegacyFullDiffuse", settings.preserveLegacyFullDiffuse);
+					// Code Modification - Probe GI: V2 temporarily stored the reserved probe option as 2.
+					if (version == 2 && settings.diffuseMode == 2)
+						settings.diffuseMode = int(EDiffuseGIMode::ProbeGI);
+				}
+				// End of Code Modification - Independent Indirect Lighting
+				// Code Modification - GI Integration Modes: Levels saved while Split Radiance Cascades and Surfel GI were Probe Methods
+				// open in their own diffuse modes. Only the loaded settings change; the file keeps its values until the user saves.
+				if (settings.diffuseMode == int(EDiffuseGIMode::ProbeGI)
+					&& (settings.probeMethod == EProbeGIMethod::SplitRadianceCascades || settings.probeMethod == EProbeGIMethod::SurfelGI))
+				{
+					settings.diffuseMode = settings.probeMethod == EProbeGIMethod::SplitRadianceCascades
+						? int(EDiffuseGIMode::SplitRadianceCascades) : int(EDiffuseGIMode::SurfelGI);
+					settings.probeMethod = SLevelIndirectLighting().probeMethod;
+				}
+				// The Probe Method of modes 3 to 5 is limited to the methods that the Probe Method list offers.
+				if (settings.probeMethod > EProbeGIMethod::ScreenProbeGather)
+					settings.probeMethod = SLevelIndirectLighting().probeMethod;
+				// End of Code Modification - GI Integration Modes
+				// Code Modification - Probe GI Default Volumetric: Levels always save a Probe Method, also when another Integration Mode
+				// runs; that method never affected their image. Such levels start Probe GI with the default (Volumetric Probes) when the
+				// user switches to it, like a new level. Levels saved with Probe GI active keep their method.
+				if (settings.diffuseMode != int(EDiffuseGIMode::ProbeGI))
+					settings.probeMethod = SLevelIndirectLighting().probeMethod;
+				// End of Code Modification - Probe GI Default Volumetric
+				supported = SetLevelIndirectLighting(&settings);
+			}
+			if (!supported)
+			{
+				m_unsupportedIndirectLighting = indirectLighting->clone();
+				CryWarning(VALIDATOR_MODULE_3DENGINE, VALIDATOR_WARNING,
+					"Unsupported IndirectLighting settings. The environment preset will be used for this level.");
+			}
+		}
+		// End of Code Modification - Independent Indirect Lighting
+		// Code Modification - GI Mode Persistence: Apply this level's GI tuning, or the defaults when it has none.
+		LoadLevelGIValues(m_hasLevelIndirectLighting ? indirectLighting : XmlNodeRef());
+		// End of Code Modification - GI Mode Persistence
 
 		node->getAttr("Time", m_fTime);
 
@@ -1462,7 +1921,7 @@ void CTimeOfDay::Serialize(XmlNodeRef& node, bool bLoading)
 				}
 			}
 		}
-		else if (node->getChildCount()) // if the root node is not empty, this is probably the old XML format.
+		else if (node->getChildCount() > (indirectLighting ? 1 : 0)) // Code Modification - Independent Indirect Lighting: The new payload alone is not a legacy preset.
 		{
 			if (gEnv->pGameFramework)
 			{
@@ -1499,6 +1958,29 @@ void CTimeOfDay::Serialize(XmlNodeRef& node, bool bLoading)
 	}
 	else // saving
 	{
+		// Code Modification - Independent Indirect Lighting: Save authored settings without writing to the shared preset.
+		if (XmlNodeRef previous = node->findChild("IndirectLighting"))
+			node->removeChild(previous);
+		if (m_unsupportedIndirectLighting)
+		{
+			node->addChild(m_unsupportedIndirectLighting->clone());
+		}
+		else if (m_hasLevelIndirectLighting)
+		{
+			XmlNodeRef indirectLighting = node->newChild("IndirectLighting");
+			const auto& settings = m_levelIndirectLighting;
+			indirectLighting->setAttr("Version", kLevelIndirectLightingVersion);
+			indirectLighting->setAttr("DiffuseMode", settings.diffuseMode);
+			indirectLighting->setAttr("ProbeMethod", static_cast<int>(settings.probeMethod)); // Code Modification - Probe GI Method: Persist the level's authored method.
+			indirectLighting->setAttr("Reflections", static_cast<int>(settings.reflections));
+			indirectLighting->setAttr("SSR", settings.ssr);
+			indirectLighting->setAttr("SSDepthTrace", settings.ssDepthTrace);
+			indirectLighting->setAttr("PreserveLegacyReflectionComposition", settings.preserveLegacyReflectionComposition);
+			indirectLighting->setAttr("PreserveLegacyFullDiffuse", settings.preserveLegacyFullDiffuse);
+			indirectLighting->setAttr("VoxelReflectionCloudShadows", settings.voxelReflectionCloudShadows);
+			SaveLevelGIValues(indirectLighting); // Code Modification - GI Mode Persistence: Older loaders ignore the child node.
+		}
+		// End of Code Modification - Independent Indirect Lighting
 		node->setAttr("Time", m_fTime);
 		node->setAttr("TimeStart", m_advancedInfo.fStartTime);
 		node->setAttr("TimeEnd", m_advancedInfo.fEndTime);

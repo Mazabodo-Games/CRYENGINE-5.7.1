@@ -94,6 +94,9 @@ public:
 	CTexture* m_pTexSceneSelectionIDs = nullptr;                                            // Selection ID buffer used for selection and highlight passes
 	CTexture* m_pTexSceneTargetR11G11B10F[2] = { nullptr, nullptr };                        // CMotionBlurStage
 	CTexture* m_pTexHDRTargetPrev[2] = { nullptr, nullptr };                                // CScreenSpaceReflectionsStage, CWaterStage, CMotionBlurStage, CSvoRenderer
+	// Code Modification - SVOGI Screen Depth Trace History: A texture creation timestamp cannot validate a copied frame.
+	int m_hdrTargetPrevFrame[2] = { -1, -1 };
+	// End of Code Modification - SVOGI Screen Depth Trace History
 	CTexture* m_pTexHDRMeasuredLuminance[MAX_GPU_NUM];                                      // CAutoExposureStage, CScreenSpaceReflectionsStage
 	CTexture* m_pTexHDRTargetMasked = nullptr;                                              // CScreenSpaceReflectionsStage, CPostAAStage
 	CTexture* m_pTexSceneTarget = nullptr;                                                  // Shared rt for generic usage (refraction/srgb/diffuse accumulation/hdr motionblur/etc)

@@ -8,6 +8,7 @@
 #include "DeviceManager/DeviceObjectHelpers.h" // Code Modification - Instant Screen Space Reflections
 
 #include "GraphicsPipeline/TiledLightVolumes.h"
+#include "GraphicsPipeline/VolumetricClouds.h" // Code Modification - Live Sky Global Probe
 #include "GraphicsPipeline/ScreenSpaceObscurance.h"
 #include "GraphicsPipeline/OmniCamera.h"
 #include "GraphicsPipeline/ClipVolumes.h"
@@ -75,6 +76,9 @@ void CTiledShadingStage::Execute()
 	{
 		bool bSpecularTargetIsReady = false;
 		int nModeGI = CSvoRenderer::GetInstance()->GetIntegratioMode(bSpecularTargetIsReady);
+		// Code Modification - Independent Indirect Lighting: Specialize only when specular differs from legacy composition.
+		if (CSvoRenderer::GetInstance()->GetIndependentSpecularResolve())
+			rtFlags |= g_HWSR_MaskBit[HWSR_SAMPLE5];
 
 		if (nModeGI == 0 && CSvoRenderer::GetInstance()->GetUseLightProbes())
 		{
@@ -106,8 +110,8 @@ void CTiledShadingStage::Execute()
 #if defined(FEATURE_SVO_GI)
 	if (CSvoRenderer::GetInstance()->IsActive())
 	{
-		if (CSvoRenderer::GetInstance()->GetDiffuseFinRT())
-			pTexGiDiff = (CTexture*)CSvoRenderer::GetInstance()->GetDiffuseFinRT();
+		if (CSvoRenderer::GetInstance()->GetDiffuseFinRT(RenderView()))
+			pTexGiDiff = (CTexture*)CSvoRenderer::GetInstance()->GetDiffuseFinRT(RenderView());
 		if (CSvoRenderer::GetInstance()->GetSpecularFinRT())
 			pTexGiSpec = (CTexture*)CSvoRenderer::GetInstance()->GetSpecularFinRT();
 	}
@@ -264,6 +268,7 @@ void CTiledShadingStage::Execute()
 
 		m_passCullingShading.SetTexture(48, CRendererResources::s_ptexLTC1);
 		m_passCullingShading.SetTexture(49, CRendererResources::s_ptexLTC2);
+		m_passCullingShading.SetTexture(50, pTexLiveSkyProbe); // Code Modification - Live Sky Global Probe
 
 		m_pTexGiDiff = pTexGiDiff;
 		m_pTexGiSpec = pTexGiSpec;

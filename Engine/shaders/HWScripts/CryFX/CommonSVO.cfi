@@ -171,6 +171,10 @@ Texture3D brickPool_Albe: register (t25);
 TextureCube globalSpecCM: register (t6);
 
 Texture2D sceneTargetPrev: register (t12);
+// Code Modification - SVOGI Screen Depth Trace: Share the existing GBuffer bindings with the screen-hit filter.
+Texture2D sceneGBuffer0: register (t14);
+Texture2D sceneGBuffer2: register (t7);
+// End of Code Modification - SVOGI Screen Depth Trace
 
 Texture2D rsmSunShadowMap: register (t29);
 Texture2D rsmSunColorsMap: register (t30);
@@ -769,6 +773,8 @@ bool ConeTraceBrick_SSR(const float3 vRayStartPos, Ray r, const float _fDistance
 
 		r.startpoint += r.direction * .1;
 		fDistance = fDistanceIn + length(r.startpoint - vRayStartPos);
+		float3 frontPosition = r.startpoint;
+		bool haveFrontSample = false;
 
 		for (int s = 0; s < 100; s++)
 		{
@@ -778,43 +784,86 @@ bool ConeTraceBrick_SSR(const float3 vRayStartPos, Ray r, const float _fDistance
 
 			fDistance = fDistanceIn + length(r.startpoint - vRayStartPos);
 
-			float4 vRGBD = 0;
+			// Code Modification - SVOGI Screen Depth Trace: Find a real depth crossing before sampling colour.
+#if %_PS && %_RT_BLEND_WITH_TERRAIN_COLOR && %_RT_SAMPLE5
+			if (fDistance >= fDistanceMax)
+				break;
 
-#if %_PS && %_RT_BLEND_WITH_TERRAIN_COLOR
+			const float4 clip = mul(SVO_ViewProj, float4(r.startpoint, 1));
+			if (clip.w <= 0.0f || clip.z < 0.0f || clip.z > clip.w)
+				break;
+			const float2 uv = clip.xy / clip.w * float2(0.5f, -0.5f) + 0.5f;
+			if (any(uv <= 0.0f) || any(uv >= 1.0f))
+				break;
+
+			const float depth = SampleLinearDepth(sceneDepth, uv);
+			const float thickness = clamp(0.35f / max(SvoParamsDiffuse.z, 0.01f), 0.03f, 1.0f);
+			const float difference = clip.w - depth * PS_NearFarClipDist.y;
+			if (depth > 0.0f && difference < 0.0f)
 			{
-				// SS occlusion
-				float4 vPos0 = float4(r.startpoint, 1);
-				float4 vTC0 = mul(SVO_ViewProj, vPos0);
-				vTC0 /= vTC0.w;
-				vTC0.xy = vTC0.xy * 0.5f + 0.5f;
-				vTC0.y = 1 - vTC0.y;
+				frontPosition = r.startpoint;
+				haveFrontSample = true;
+				continue;
+			}
+			const bool crossed = haveFrontSample && depth > 0.0f && depth < 1.0f && difference < thickness;
+			haveFrontSample = false;
+			[branch]
+			if (crossed)
+			{
+				float3 low = frontPosition;
+				float3 high = r.startpoint;
+				float2 hitUV = uv;
+				float hitDepth = depth;
+				float hitRayDepth = clip.w;
+				[unroll]
+				for (int refinement = 0; refinement < 4; ++refinement)
+				{
+					const float3 midPosition = (low + high) * 0.5f;
+					const float4 pointClip = mul(SVO_ViewProj, float4(midPosition, 1));
+					const float2 pointUV = pointClip.xy / pointClip.w * float2(0.5f, -0.5f) + 0.5f;
+					const float pointDepth = SampleLinearDepth(sceneDepth, pointUV);
+					if (pointClip.w < pointDepth * PS_NearFarClipDist.y)
+						low = midPosition;
+					else
+					{
+						high = midPosition;
+						hitUV = pointUV;
+						hitDepth = pointDepth;
+						hitRayDepth = pointClip.w;
+					}
+				}
 
-				if (vTC0.x < 0 || vTC0.x > 1 || vTC0.y < 0 || vTC0.y > 1 || vTC0.z < 0 || vTC0.z > 1)
+				const float sceneDistance = hitDepth * PS_NearFarClipDist.y;
+				const float error = hitRayDepth - sceneDistance;
+				if (hitDepth <= 0.0f || hitDepth >= 1.0f || error > min(0.08f, thickness))
+					continue;
+
+				// Backfaces and mirror-like surfaces would feed the camera's reflections back into this trace.
+				const float3 hitNormal = DecodeGBufferNormal(tex2DlodPC(sceneGBuffer0, hitUV));
+				const float facing = smoothstep(0.08f, 0.32f, -dot(r.direction, hitNormal));
+				const float4 material = tex2DlodPC(sceneGBuffer2, hitUV);
+				const float feedback = smoothstep(0.75f, 0.94f, material.x) * smoothstep(0.05f, 0.35f, material.y);
+				const float edge = saturate(18.0f * (1.0f - 2.0f * max(abs(hitUV.x - 0.5f), abs(hitUV.y - 0.5f))));
+				const float coverage = facing * (1.0f - feedback) * edge;
+				if (coverage <= 0.0f)
 					break;
 
-				// read depth
-				float fScrDepth = SampleLinearDepth(sceneDepth, vTC0.xy) * PS_NearFarClipDist.y;
-				float fRayDepth = GetLinearDepth(g_PS_ProjRatio.y / (vTC0.z - g_PS_ProjRatio.x)) * PS_NearFarClipDist.y - 0.05;
-				float fSurDens = saturate(1 - max((fScrDepth - fRayDepth), (fRayDepth - fScrDepth) / 2) > SvoParamsDiffuse.z);
-				float fFade = saturate(18 * (1.f - 2.f * max(abs(vTC0.x - .5), abs(vTC0.y - .5))));
-				vRGBD.a = max(vRGBD.a, fSurDens * fFade);
+				const float3 surface = PS_WorldViewPos.xyz
+					+ (high - PS_WorldViewPos.xyz) * (sceneDistance / max(hitRayDepth, 1e-4f));
+				const float4 previousClip = mul(SVO_ViewProjPrev, float4(surface, 1));
+				const float2 previousUV = previousClip.xy / max(previousClip.w, 1e-4f) * float2(0.5f, -0.5f) + 0.5f;
+				if (previousClip.w <= 0.0f || previousClip.z < 0.0f || previousClip.z > previousClip.w
+					|| any(previousUV <= 0.0f) || any(previousUV >= 1.0f))
+					break;
 
-	#if %_RT_SAMPLE5
-				if (!IsDiffuseMode())
-				{
-					float4 vReprojTC = mul(SVO_ViewProjPrev, vPos0);
-					vReprojTC /= vReprojTC.w;
-					vReprojTC.xy = vReprojTC.xy * 0.5f + 0.5f;
-					vReprojTC.y = 1 - vReprojTC.y;
-
-					float3 vSSR = tex2DlodPC(sceneTargetPrev, float4(vReprojTC.xy, 0, 0));
-					vRgbOut.xyz += vSSR.xyz * vRGBD.a * saturate(1 - vRgbOut.a);
-				}
-	#endif
-
-				vRgbOut.a += vRGBD.a * saturate(1 - vRgbOut.a);
+				const float3 radiance = clamp(tex2DlodPC(sceneTargetPrev, previousUV).rgb, 0.0f, 8.0f);
+				const float remaining = saturate(1.0f - vRgbOut.a);
+				vRgbOut += float4(radiance, 1.0f) * (coverage * remaining);
+				fDistance = fDistanceIn + length(high - vRayStartPos);
+				break;
 			}
 #endif
+			// End of Code Modification - SVOGI Screen Depth Trace
 
 			if (fDistance >= fDistanceMax || vRgbOut.a >= fAlphaRef)
 			{
@@ -1105,9 +1154,85 @@ bool ConeTraceBrick(const float3 vRayStartPos, inout Ray r, const float _fDistan
 	return bRes;
 }
 
+// Code Modification - BVH Hit Indirect Cost: Diffuse rays at a hit share the initial voxel descent.
+SNodeInfo SvoDescendConeTree(SNodeInfo curNode, float3 origin, int nVoxMaxTreeDepth, float fDistanceIn, float fDistance, float fLodRatio)
+{
+	bool bHasChilds = true;
+
+	// traverse tree
+	for (; curNode.nTreeLevel < nVoxMaxTreeDepth; curNode.nTreeLevel++)
+	{
+		// find child containg ray origin (even if empty)
+		uint3 vS = step((curNode.vMin.xyz + curNode.vMax.xyz) * 0.5f, origin);
+		int nFoundChildId = dot(vS, float3(4, 2, 1));
+
+		// update current bbox
+		float3 vBoxSize = (curNode.vMax - curNode.vMin) * .5f;
+		curNode.vMin.xyz = curNode.vMin.xyz + vBoxSize * vS;
+		curNode.vMax.xyz = curNode.vMin.xyz + vBoxSize;
+
+		// get child offset
+		int childPtr = ReadChildPtr(curNode.vTC, nFoundChildId);
+
+		[flatten] // required as workaround for AMD drivers version 18.8.2 bug
+		if (childPtr) // if child is not empty - continue recursion, otherwise skip empty space
+		{
+			// child node with data found - continue recursiuon into this node
+			curNode.nId = abs(childPtr);
+
+			// get node location
+			curNode.vTC = ComputeDataTC(curNode.nId);
+
+			// check if node has childs
+			bHasChilds = childPtr > 0 && (curNode.nTreeLevel != nVoxMaxTreeDepth - 1);
+
+			// process LOD
+			float fLodTransition = GetLodTransition(fDistanceIn, fDistance, (curNode.vMax.x - curNode.vMin.x), fLodRatio);
+
+			if ((fLodTransition >= 1 && (curNode.vMax.x - curNode.vMin.x) <= VOX_MAX_NODE_SIZE) || !bHasChilds)
+			{
+				// stop tree traversal and trace this node brick
+				break;
+			}
+		}
+		else
+		{
+			// this child is empty
+			// do not return any node for brick tracing
+			curNode.nId = -1;
+
+			// stop tree traversal
+			break;
+		}
+	}
+	return curNode;
+}
+
+// Code Modification - BVH Hit Indirect Cost: Every cone begins in the same voxel after applying the normal bias.
+float SvoPrepareHitConeStart(float3 origin, float3 normal, float lodRatio, out SNodeInfo firstNode)
+{
+	SNodeInfo rootNode = (SNodeInfo)0;
+	rootNode.vMin.xyz = VOX_SVO_ORIGIN.xyz;
+	rootNode.vMax.xyz = VOX_SVO_ORIGIN.xyz + VOX_SVO_ORIGIN.w;
+	const int depth = (int)SvoParamsCommon.w;
+	const SNodeInfo biasNode = SvoDescendConeTree(rootNode, origin, depth, 0.0f, 0.0f, lodRatio);
+	const float offset = (biasNode.vMax.x - biasNode.vMin.x) / VOX_BRICK_TEXRES;
+	// Code Modification - BVH Hit Indirect Cost: Reuse the descent when the bias leaves the origin inside the same node.
+	const float3 biasedOrigin = origin + normal * offset;
+	[branch]
+	if (all(biasedOrigin > biasNode.vMin.xyz) && all(biasedOrigin < biasNode.vMax.xyz))
+		firstNode = biasNode;
+	else
+		firstNode = SvoDescendConeTree(rootNode, biasedOrigin, depth, 0.0f, 0.0f, lodRatio);
+	// End of Code Modification - BVH Hit Indirect Cost
+	return offset;
+}
+// End of Code Modification - BVH Hit Indirect Cost
+// End of Code Modification - BVH Hit Indirect Cost
+
 float4 ConeTraceTree(Ray rayForTree, const float fLodRatio, out float4 vPos0, out float4 vNormal, float _fDistanceIn, float fDistanceMax,
                      const float fAlphaRefMin = 0.f, float fAlphaRefMax = 1.f, const int nPredictionMode = 0, float fMultTriRT = 0, const int nTraceMode = 0, const bool bApplyGlobalDensity = false, const bool bSpecular = false,
-                     bool bUseLighting = false, float3 vSurfNorm = 0, const int nDebugMode = 0, float fStepSize = 0.5f)
+                     bool bUseLighting = false, float3 vSurfNorm = 0, const int nDebugMode = 0, float fStepSize = 0.5f, const bool bUseDiffuseAmplifier = false, const float hitConeOffset = 0.0f, const SNodeInfo hitConeStart = (SNodeInfo)0)
 {
 #if !%_RT_QUALITY
 	fMultTriRT = 0;
@@ -1186,7 +1311,8 @@ float4 ConeTraceTree(Ray rayForTree, const float fLodRatio, out float4 vPos0, ou
 	}
 
 	#if %_PS && %_RT_BLEND_WITH_TERRAIN_COLOR
-	if (!IsDiffuseMode() && nTraceMode == SVO_TRACE_MODE_GEOMETRY)
+	// Code Modification - SVOGI Screen Depth Trace: Diffuse hit lighting must use the voxel radiance.
+	if (!IsDiffuseMode() && !bUseDiffuseAmplifier && nTraceMode == SVO_TRACE_MODE_GEOMETRY)
 	{
 		ConeTraceBrick_SSR(vRayStartPos, rayForSS, _fDistanceIn, fDistanceSS, fDistanceMax,
 		                   vPos0, vNormal, 0, vRgbOutSS, VOX_MAX_ALPHA, fLodRatio, fAlphaRefMin, fAlphaRefMax, nPredictionMode, fMultTriRT, (nTraceMode == SVO_TRACE_MODE_AIR), bApplyGlobalDensity, bSpecular, bUseLighting,
@@ -1202,12 +1328,20 @@ float4 ConeTraceTree(Ray rayForTree, const float fLodRatio, out float4 vPos0, ou
 #endif
 
 	float3 vSurfNormOffset = 0;
+	// Code Modification - BVH Hit Indirect Cost: The caller already found the offset of the shared origin.
+	if (hitConeOffset > 0.0f)
+	{
+		vSurfNormOffset = vSurfNorm * hitConeOffset;
+		rayForTree.startpoint += vSurfNormOffset;
+		vRayStartPos += vSurfNormOffset;
+	}
+	// End of Code Modification - BVH Hit Indirect Cost
 
 	// perform several insertions of rayForTree.startpoint into the octree
 #if %_RT_SAMPLE0 && !%_RT_SAMPLE5
-	for (int nDescentId = 0; nDescentId < 24; nDescentId++)
+	for (int nDescentId = hitConeOffset > 0.0f ? 1 : 0; nDescentId < 24; nDescentId++)
 #else
-	for (int nDescentId = 0; nDescentId < 64; nDescentId++)
+	for (int nDescentId = hitConeOffset > 0.0f ? 1 : 0; nDescentId < 64; nDescentId++)
 #endif
 	{
 		// tile XY
@@ -1238,54 +1372,14 @@ float4 ConeTraceTree(Ray rayForTree, const float fLodRatio, out float4 vPos0, ou
 		// start with root node or with good restart node
 		SNodeInfo curNode = rootNode;
 
-		bool bHasChilds = true;
+		// Code Modification - BVH Hit Indirect Cost: Resume normal descent once a cone leaves the shared starting voxel.
+		[branch]
+		if (hitConeOffset > 0.0f && nDescentId == 1)
+			curNode = hitConeStart;
+		else
+			curNode = SvoDescendConeTree(curNode, rayForTree.startpoint, nVoxMaxTreeDepth, fDistanceIn, fDistance, fLodRatio);
+		// End of Code Modification - BVH Hit Indirect Cost
 
-		// traverse tree
-		for (; curNode.nTreeLevel < nVoxMaxTreeDepth; curNode.nTreeLevel++)
-		{
-			// find child containg ray origin (even if empty)
-			uint3 vS = step((curNode.vMin.xyz + curNode.vMax.xyz) * 0.5f, rayForTree.startpoint);
-			int nFoundChildId = dot(vS, float3(4, 2, 1));
-
-			// update current bbox
-			float3 vBoxSize = (curNode.vMax - curNode.vMin) * .5f;
-			curNode.vMin.xyz = curNode.vMin.xyz + vBoxSize * vS;
-			curNode.vMax.xyz = curNode.vMin.xyz + vBoxSize;
-
-			// get child offset
-			int childPtr = ReadChildPtr(curNode.vTC, nFoundChildId);
-
-			[flatten] // required as workaround for AMD drivers version 18.8.2 bug
-			if (childPtr) // if child is not empty - continue recursion, otherwise skip empty space
-			{
-				// child node with data found - continue recursiuon into this node
-				curNode.nId = abs(childPtr);
-
-				// get node location
-				curNode.vTC = ComputeDataTC(curNode.nId);
-
-				// check if node has childs
-				bHasChilds = childPtr > 0 && (curNode.nTreeLevel != nVoxMaxTreeDepth - 1);
-
-				// process LOD
-				float fLodTransition = GetLodTransition(fDistanceIn, fDistance, (curNode.vMax.x - curNode.vMin.x), fLodRatio);
-
-				if ((fLodTransition >= 1 && (curNode.vMax.x - curNode.vMin.x) <= VOX_MAX_NODE_SIZE) || !bHasChilds)
-				{
-					// stop tree traversal and trace this node brick
-					break;
-				}
-			}
-			else
-			{
-				// this child is empty
-				// do not return any node for brick tracing
-				curNode.nId = -1;
-
-				// stop tree traversal
-				break;
-			}
-		}
 
 		bool bGoToNextNode = true;
 
@@ -1355,13 +1449,15 @@ float4 ConeTraceTree(Ray rayForTree, const float fLodRatio, out float4 vPos0, ou
 #if %_PS
 	if (nTraceMode == SVO_TRACE_MODE_GEOMETRY)
 	{
-		float fAmplifier = IsDiffuseMode() ? SvoParamsDiffuse.w : SvoParamsSpecular.w;
+		// Code Modification - BVH Hit Indirect: The hit gathers diffuse irradiance inside the specular permutation.
+		float fAmplifier = (IsDiffuseMode() || bUseDiffuseAmplifier) ? SvoParamsDiffuse.w : SvoParamsSpecular.w;
+		// End of Code Modification - BVH Hit Indirect
 		vRgbOut.xyz *= fAmplifier;
 	}
 #endif
 
 #if %_PS && %_RT_BLEND_WITH_TERRAIN_COLOR
-	if (!IsDiffuseMode() && nTraceMode == SVO_TRACE_MODE_GEOMETRY)
+	if (!IsDiffuseMode() && !bUseDiffuseAmplifier && nTraceMode == SVO_TRACE_MODE_GEOMETRY)
 	{
 		vRgbOut = lerp(vRgbOut, vRgbOutSS, ((fDistanceSS * .7) < fDistance) * (vRgbOutSS.a > .75) * saturate((fLodRatio - SvoParamsDiffuse.x) * 2));
 	}
