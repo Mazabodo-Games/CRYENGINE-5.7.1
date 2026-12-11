@@ -1,0 +1,1669 @@
+// Copyright 2004-2021 Crytek GmbH / Crytek Group. All rights reserved.
+
+// Code Modification - Strand Hair Stage: Whole file is new, see HairStrands.h for the purpose.
+// Rasterizes strand segments into per-pixel linked lists. One thread per segment walks the pixels along the segment
+// (major axis) and the span across its width, so the cost follows the covered area. Each fragment stores its shaded
+// color, its opacity (edge coverage x tip fade) and its view depth; HairStrands.cfx sorts and blends them.
+
+#include "Common.cfi"
+
+float Script : STANDARDSGLOBAL
+<
+	string Script =
+	"NoPreview;"
+	"ShaderType = Compute;"
+>;
+
+#define HAIR_GROUP_SIZE        64
+#define HAIR_LAST_SEGMENT_BIT  0x80000000u
+#define HAIR_LIST_END          0xFFFFFFFFu
+// Pixels walked along one segment at most; a closer segment is drawn in part instead of stalling the dispatch.
+#define HAIR_MAX_STEPS         1024
+// Code Modification - Strand Hair Raster Bounds: Margin (px) of the walk bounds against rounding.
+#define HAIR_BOUNDS_MARGIN     0.01f
+// Portion of the strand (by length) over which it fades out at the tip.
+#define HAIR_TIP_FADE_LENGTH   0.2f
+// Code Modification - Strand Hair Scalp Depth: Roots lie on the scalp, and where the animated head mesh bulges past the
+// skinned roots (the crown, as the head turns) the skin hid them and showed through as a dark patch. Near the root the
+// hair may lie this far (m) behind the scene depth; the tolerance fades out along the first part of the strand.
+#define HAIR_SCALP_DEPTH_TOLERANCE 0.012f
+#define HAIR_SCALP_FADE_LENGTH     0.2f
+// End of Code Modification - Strand Hair Scalp Depth
+
+cbuffer CBHairRaster : register(b8)
+{
+	float4 hairWorldRow[3];
+	float4 hairCameraPos;      // xyz, w = far plane (m)
+	float4 hairCameraRight;    // xyz, w = 1 / tan(half horizontal FOV)
+	float4 hairCameraUp;       // xyz, w = 1 / tan(half vertical FOV)
+	float4 hairCameraForward;  // xyz, w = near plane (m)
+	float4 hairScreen;         // x = width, y = height, z = fragment capacity, w = segment count
+	float4 hairCoverage;       // x = minimum width (px), y = 1 for the square-root edge, z = 1 to fade the tips, w = dispatch width (threads)
+	float4 hairScalpCentre;
+	float4 hairSunDirection;
+	float4 hairSunColor;
+	float4 hairSkyColor;
+	float4 hairParams;         // x = smoothness, y = reflectance, z = secondary width, w = secondary shift
+	float4 hairSecondaryColor; // rgb, w = diffuse wrap
+	float4 hairOpacityAxisX[2]; // Opacity maps: [0] seen from the sun, [1] seen from above. Texel = (dot(X, p), dot(Y, p))
+	float4 hairOpacityAxisY[2];
+	float4 hairOpacityAxisZ[2]; // Depth (m) from the near side of the hair bounds
+	float4 hairOpacityParams;   // x = resolution, y = texels per m, z = 1 sun shadows, w = 1 ambient occlusion
+	float4 hairShadingParams;   // x = shading model (0 Kajiya-Kay, 1 fiber scattering), y = debug view, z = sun cascade mask,
+	                            // w = strand width scale (fewer strands drawn by the quality tier or the LOD are wider)
+	float4 hairCascadeTexGen[16]; // Rows of the world -> shadow texture matrices of the 4 sun cascades
+	float4 hairCascadeDepthBias;
+	float4 hairCascadeInvFar;
+	// Code Modification - Strand Hair Local Lighting: x = 1 environment probes, y = 1 local lights, z = light tiles per row.
+	// w = density scale of the opacity maps, built from a share of the strands (Strand Hair Performance).
+	float4 hairLightingParams;
+	// End of Code Modification - Strand Hair Local Lighting
+	// Code Modification - Strand Hair Strand Motion: The points of the previous frame (hairPreviousPoints) to world, the
+	// previous view projection (rows, world -> clip) and x = 1 to store the motion of every fragment.
+	float4 hairPreviousWorldRow[3];
+	float4 hairPreviousViewProj[4];
+	float4 hairMotionParams;
+	// End of Code Modification - Strand Hair Strand Motion
+	// Code Modification - Strand Hair Soft Sun Shadows: Per cascade, shadow-map UV of penumbra radius per unit of depth gap
+	// (0 = the original 2x2 filter) and UV radius of the blocker search; softShadow is read by the scene shadow pass.
+	float4 hairCascadePenumbra;
+	float4 hairCascadeSearch;
+	float4 hairSoftShadow;
+	// End of Code Modification - Strand Hair Soft Sun Shadows
+	float4 hairShadeQuality; // Code Modification - Strand Hair Shading Quality: x = tap stride of the soft sun filter (1 all taps, 2 half)
+	float4 hairScreenRect;   // Code Modification - Strand Hair Screen Rect: pixels the hair may cover, left, top, right, bottom (exclusive)
+	// Code Modification - Strand Hair Tiled Raster: hairTiled = tiles per row, record capacity, bin capacity, k;
+	// hairTiledRect = first tile of the hair rectangle (x, y), tiles across and down it.
+	float4 hairTiled;
+	float4 hairTiledRect;
+	// End of Code Modification - Strand Hair Tiled Raster
+	// Code Modification - Strand Hair Opaque Cull: hairCullParams x = 1 to drop the fragments behind last frame's opaque
+	// hair, y = stamp of last frame's resolve, z = margin (m); hairCullRect = last frame's hair rectangle (px).
+	float4 hairCullParams;
+	float4 hairCullRect;
+	// End of Code Modification - Strand Hair Opaque Cull
+};
+
+struct SHairPoint
+{
+	float3 position;
+	float  radius;
+};
+
+struct SHairPointShade
+{
+	float3 color;
+	float  along;
+};
+
+StructuredBuffer<SHairPoint>      hairPoints   : register(t0);
+StructuredBuffer<SHairPointShade> hairShades   : register(t1);
+StructuredBuffer<uint>            hairSegments : register(t2);
+Texture2D<float>                  hairLinearDepth : register(t3);
+
+RWBuffer<uint>                    hairListHeads   : register(u0);
+RWBuffer<uint>                    hairListCounter : register(u1);
+RWStructuredBuffer<uint4>         hairListNodes   : register(u2);
+
+// Opacity maps, written by the opacity passes and read by the strands.
+Buffer<uint>                      hairOpacityFrontIn  : register(t4);
+Buffer<uint>                      hairOpacityLayersIn : register(t5);
+RWBuffer<uint>                    hairOpacityFront    : register(u3);
+RWBuffer<uint>                    hairOpacityLayers   : register(u4);
+
+Texture2D                         hairCascade0 : register(t6);
+Texture2D                         hairCascade1 : register(t7);
+Texture2D                         hairCascade2 : register(t8);
+Texture2D                         hairCascade3 : register(t9);
+SamplerComparisonState            hairCascadeSampler : register(s0);
+
+#define HAIR_OPACITY_LAYERS 4
+#define HAIR_OPACITY_EMPTY  0xFFFFFFFFu
+#define HAIR_OPACITY_FIXED  1024.0f
+// Self-shadow bias (m): a strand does not shadow itself.
+#define HAIR_OPACITY_BIAS   0.002f
+
+// Code Modification - Strand Hair Local Lighting: The lights and probes of the tiled shading, read as the forward
+// transparent passes read them (TiledShading.cfi TiledForwardShading): the transparent light mask lists every light of
+// an 8 x 8 pixel tile whatever its depth, probes first, then the regular lights.
+struct SHairTiledLight // STiledLightShadeInfo of shadeLib.cfi, which this compute-only file does not include
+{
+	uint     lightType;
+	uint     resIndex;
+	uint     shadowMaskIndex;
+	uint     stencilID;
+	float4   posRad;
+	float2   attenuationParams;
+	float2   shadowParams;
+	float4   color;
+	float4x4 projectorMatrix;
+	float4x4 shadowMatrix;
+};
+
+Buffer<uint>                        hairTileLightMask    : register(t10);
+StructuredBuffer<SHairTiledLight>   hairTiledLights      : register(t11);
+TextureCubeArray<float4>            hairSpecularProbes   : register(t12);
+TextureCubeArray<float4>            hairDiffuseProbes    : register(t13);
+Texture2DArray<float4>              hairProjectorTextures : register(t14);
+SamplerState                        hairTrilinearClamp   : register(s1);
+StructuredBuffer<SHairPoint>        hairPreviousPoints   : register(t15); // Code Modification - Strand Hair Strand Motion
+// Code Modification - Strand Hair Opaque Cull: Last frame's resolved hair depth and the points of the segments below
+// hairCullParams.w.
+Texture2D<float2>                   hairCullDepth          : register(t19); // y, see HairStrands.cfx SHairResolveOut
+StructuredBuffer<SHairPoint>        hairCullPreviousPoints : register(t20);
+// End of Code Modification - Strand Hair Opaque Cull
+
+#define HAIR_TILE_SIZE      8
+#define HAIR_MAX_LIGHTS     255
+// End of Code Modification - Strand Hair Local Lighting
+
+[numthreads(HAIR_GROUP_SIZE, 1, 1)]
+void HairStrandsClearCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+	// Constants of the clear pass: x = pixel count, y = dispatch width (threads).
+	const uint index = groupId.y * uint(hairWorldRow[0].y) + groupId.x * HAIR_GROUP_SIZE + threadId.x;
+	// Code Modification - Strand Hair Screen Rect: The pixels of the hair rectangle. z = left | width << 16, w = top |
+	// screen width << 16 (bits of uints).
+	const uint packedX = asuint(hairWorldRow[0].z);
+	const uint packedY = asuint(hairWorldRow[0].w);
+	const uint rectWidth = max(packedX >> 16, 1u);
+	if (index < uint(hairWorldRow[0].x))
+	{
+		const uint2 pixel = uint2((packedX & 0xFFFFu) + index % rectWidth, (packedY & 0xFFFFu) + index / rectWidth);
+		hairListHeads[pixel.y * (packedY >> 16) + pixel.x] = HAIR_LIST_END;
+	}
+	// End of Code Modification - Strand Hair Screen Rect
+	if (index == 0)
+		hairListCounter[0] = 0;
+}
+
+float3 HairToWorld(float3 position)
+{
+	return float3(dot(hairWorldRow[0], float4(position, 1.0f)), dot(hairWorldRow[1], float4(position, 1.0f)), dot(hairWorldRow[2], float4(position, 1.0f)));
+}
+
+// Code Modification - Strand Hair Strand Motion
+float3 HairPreviousToWorld(float3 position)
+{
+	return float3(dot(hairPreviousWorldRow[0], float4(position, 1.0f)), dot(hairPreviousWorldRow[1], float4(position, 1.0f)), dot(hairPreviousWorldRow[2], float4(position, 1.0f)));
+}
+
+float2 HairPreviousPixel(float3 previousWorld)
+{
+	const float4 position = float4(previousWorld, 1.0f);
+	const float4 clip = float4(dot(hairPreviousViewProj[0], position), dot(hairPreviousViewProj[1], position), dot(hairPreviousViewProj[2], position), dot(hairPreviousViewProj[3], position));
+	return (clip.xy / max(clip.w, 1e-4f) * float2(0.5f, -0.5f) + 0.5f) * hairScreen.xy;
+}
+
+// Code Modification - Strand Hair Opaque Cull: True when the fragment, put where it was last frame (camera, instance
+// and strand motion all undone), lies behind the depth where last frame's hair became opaque at that pixel. The dropped
+// fragments let at most the cull threshold of their pixel through, so the image keeps its look while the lists, and
+// the resolve walking them, get much shorter in dense hair.
+bool HairBehindOpaque(float3 previousWorld)
+{
+	const float4 position = float4(previousWorld, 1.0f);
+	const float4 clip = float4(dot(hairPreviousViewProj[0], position), dot(hairPreviousViewProj[1], position), dot(hairPreviousViewProj[2], position), dot(hairPreviousViewProj[3], position));
+	[branch] if (clip.w < 1e-3f)
+		return false;
+	const float2 pixel = (clip.xy / clip.w * float2(0.5f, -0.5f) + 0.5f) * hairScreen.xy;
+	[branch] if (any(pixel < hairCullRect.xy) || any(pixel >= hairCullRect.zw))
+		return false;
+	const uint stored = uint(hairCullDepth.Load(int3(pixel, 0)).y);
+	const uint millimetres = stored & 0xFFFFu;
+	return (stored >> 16) == uint(hairCullParams.y) && millimetres != 0 && clip.w > float(millimetres) * 0.001f + hairCullParams.z;
+}
+// End of Code Modification - Strand Hair Opaque Cull
+
+// Fragment motion (px): 2 x 12 bits of the signed square root of the motion in screen units, the curve and the range
+// (up to a whole screen) of the engine's own velocity encoding (EncodeMotionVector): fine for slow hair, coarse only
+// for very fast motion. 0 for a strand that did not move.
+uint HairPackMotion(float2 motion, bool bMoving)
+{
+	[branch] if (!bMoving)
+		return 0;
+	const float2 screenMotion = clamp(motion / hairScreen.xy, -1.0f, 1.0f);
+	const float2 curve = sqrt(abs(screenMotion)) * sign(screenMotion);
+	const uint2 fixedPoint = uint2(clamp(round(curve * 2047.0f) + 2048.0f, 1.0f, 4095.0f));
+	return fixedPoint.x | (fixedPoint.y << 12);
+}
+// End of Code Modification - Strand Hair Strand Motion
+
+// View space: x right, y up, z forward (m).
+float3 HairToView(float3 worldPos)
+{
+	const float3 offset = worldPos - hairCameraPos.xyz;
+	return float3(dot(offset, hairCameraRight.xyz), dot(offset, hairCameraUp.xyz), dot(offset, hairCameraForward.xyz));
+}
+
+float2 HairToPixel(float3 viewPos)
+{
+	const float2 ndc = float2(viewPos.x * hairCameraRight.w, viewPos.y * hairCameraUp.w) / viewPos.z;
+	return float2(ndc.x * 0.5f + 0.5f, 0.5f - ndc.y * 0.5f) * hairScreen.xy;
+}
+
+// KajiyaKayAnisotropic() of shadeLib.cfi, which this compute-only file does not include.
+float HairKajiyaKay(float3 T, float3 H, float exponent)
+{
+	const float TdotH = dot(T, H);
+	return pow(sqrt(max(1.0f - TdotH * TdotH, 0.01f)), exponent);
+}
+
+// Hair density layers behind the nearest hair of a texel (m): thin near the surface, where the shadow changes fastest.
+float HairLayerStart(uint layer)
+{
+	return layer == 0 ? 0.0f : (layer == 1 ? 0.005f : (layer == 2 ? 0.015f : 0.035f));
+}
+
+float HairLayerEnd(uint layer)
+{
+	return layer == 0 ? 0.005f : (layer == 1 ? 0.015f : (layer == 2 ? 0.035f : 0.08f));
+}
+
+float3 HairToOpacityMap(uint map, float3 worldPos)
+{
+	return float3(dot(hairOpacityAxisX[map], float4(worldPos, 1.0f)), dot(hairOpacityAxisY[map], float4(worldPos, 1.0f)), dot(hairOpacityAxisZ[map], float4(worldPos, 1.0f)));
+}
+
+// Hair density (sum of the fiber coverage of the texel) between the light and the depth.
+float HairOpacityDensity(uint map, int2 texel, float depth)
+{
+	const int resolution = int(hairOpacityParams.x);
+	if (any(texel < 0) || any(texel >= resolution))
+		return 0.0f;
+	const uint index = map * uint(resolution * resolution) + uint(texel.y * resolution + texel.x);
+	const uint frontBits = hairOpacityFrontIn[index];
+	if (frontBits == HAIR_OPACITY_EMPTY)
+		return 0.0f;
+	const float behind = depth - asfloat(frontBits);
+	float density = 0.0f;
+	[unroll]
+	for (uint layer = 0; layer < HAIR_OPACITY_LAYERS; ++layer)
+	{
+		const float layerDensity = float(hairOpacityLayersIn[index * HAIR_OPACITY_LAYERS + layer]) / HAIR_OPACITY_FIXED;
+		// The hair of a layer is spread over its depth range.
+		density += layerDensity * saturate((behind - HairLayerStart(layer)) / (HairLayerEnd(layer) - HairLayerStart(layer)));
+	}
+	return density;
+}
+
+// Light passing the hair of the map, filtered over 2x2 texels.
+float HairOpacityTransmittance(uint map, float3 worldPos)
+{
+	const float3 p = HairToOpacityMap(map, worldPos) - float3(0.5f, 0.5f, HAIR_OPACITY_BIAS);
+	const int2 base = int2(floor(p.xy));
+	const float2 f = p.xy - float2(base);
+	const float t00 = exp(-HairOpacityDensity(map, base, p.z));
+	const float t10 = exp(-HairOpacityDensity(map, base + int2(1, 0), p.z));
+	const float t01 = exp(-HairOpacityDensity(map, base + int2(0, 1), p.z));
+	const float t11 = exp(-HairOpacityDensity(map, base + int2(1, 1), p.z));
+	return lerp(lerp(t00, t10, f.x), lerp(t01, t11, f.x), f.y);
+}
+
+// Code Modification - Strand Hair Soft Sun Shadows: Taps of the contact-hardening sun filters of the hair, a Poisson
+// disc of radius 1. The first 8 also do the blocker search.
+static const float2 kHairSoftShadowTaps[12] =
+{
+	float2(-0.326f, -0.406f), float2(-0.840f, -0.074f), float2(-0.696f,  0.457f), float2(-0.203f,  0.621f),
+	float2( 0.962f, -0.195f), float2( 0.473f, -0.480f), float2( 0.519f,  0.767f), float2( 0.185f, -0.893f),
+	float2( 0.507f,  0.064f), float2( 0.896f,  0.412f), float2(-0.322f, -0.933f), float2(-0.792f, -0.598f)
+};
+// End of Code Modification - Strand Hair Soft Sun Shadows
+
+// Code Modification - Strand Hair Soft Sun Shadows: The contact-hardening filter of the scene's soft sun shadows on one
+// cascade: the mean depth of the occluders found around the point sets a penumbra that grows with the occluder-hair
+// gap, then 12 rotated comparison taps filter over it. The rotation comes from the world position, so it is stable on a
+// strand and differs between neighbours; the temporal resolve smooths what is left.
+float HairSoftCascadeVisibility(Texture2D cascade, uint index, float4 p, float3 worldPos)
+{
+	float width, height;
+	cascade.GetDimensions(width, height);
+	const float2 size = float2(width, height);
+	const float searchRadius = hairCascadeSearch[index];
+	const float angle = 6.2831853f * frac(52.9829189f * frac(dot(worldPos, float3(171.7f, 263.3f, 347.9f))));
+	float2 sc;
+	sincos(angle, sc.x, sc.y);
+	const float2x2 rotation = float2x2(sc.y, -sc.x, sc.x, sc.y);
+
+	float blockerSum = 0.0f, blockerCount = 0.0f;
+	const float centre = cascade.Load(int3(clamp(int2(p.xy * size), 0, int2(size) - 1), 0)).r;
+	if (centre < p.z)
+	{
+		blockerSum += centre;
+		blockerCount += 1.0f;
+	}
+	// Code Modification - Strand Hair Shading Quality: Below ultra every other tap, an even half of the disc; the
+	// temporal resolve and the per-strand rotation hide the extra noise at a fraction of the cost.
+	// Both tap counts are unrolled loops, as the original one, so ultra keeps its speed.
+	const bool bHalfTaps = hairShadeQuality.x > 1.5f;
+	const int tapStride = bHalfTaps ? 2 : 1;
+	[unroll]
+	for (int i = 0; i < 8; ++i)
+	{
+		[branch] if (bHalfTaps && (i & 1) != 0)
+			continue;
+		const float2 uv = p.xy + mul(rotation, kHairSoftShadowTaps[i]) * searchRadius;
+		const float depth = cascade.Load(int3(clamp(int2(uv * size), 0, int2(size) - 1), 0)).r;
+		if (depth < p.z)
+		{
+			blockerSum += depth;
+			blockerCount += 1.0f;
+		}
+	}
+	[branch] if (blockerCount < 0.5f)
+		return 1.0f;
+
+	const float radius = clamp((p.z - blockerSum / blockerCount) * hairCascadePenumbra[index], 0.75f / width, searchRadius);
+	float visibility = 0.0f;
+	[branch] if (bHalfTaps)
+	{
+		[unroll]
+		for (int t = 0; t < 12; t += 2)
+			visibility += cascade.SampleCmpLevelZero(hairCascadeSampler, p.xy + mul(rotation, kHairSoftShadowTaps[t]) * radius, p.z);
+	}
+	else
+	{
+		[unroll]
+		for (int t = 0; t < 12; ++t)
+			visibility += cascade.SampleCmpLevelZero(hairCascadeSampler, p.xy + mul(rotation, kHairSoftShadowTaps[t]) * radius, p.z);
+	}
+	return visibility * float(tapStride) / 12.0f;
+	// End of Code Modification - Strand Hair Shading Quality
+}
+// End of Code Modification - Strand Hair Soft Sun Shadows
+
+// One sun cascade, 2x2 comparison taps; false outside the cascade.
+bool HairSampleCascade(Texture2D cascade, uint index, float3 worldPos, out float visibility)
+{
+	visibility = 1.0f;
+	float4 p;
+	p.x = dot(hairCascadeTexGen[index * 4 + 0], float4(worldPos, 1.0f));
+	p.y = dot(hairCascadeTexGen[index * 4 + 1], float4(worldPos, 1.0f));
+	p.z = dot(hairCascadeTexGen[index * 4 + 2], float4(worldPos, 1.0f));
+	p.w = dot(hairCascadeTexGen[index * 4 + 3], float4(worldPos, 1.0f));
+	p.xy /= p.w;
+	p.z = p.z * hairCascadeInvFar[index] - hairCascadeDepthBias[index];
+	if (p.x < 0.0f || p.x > 1.0f || p.y < 0.0f || p.y > 1.0f || p.z > 1.0f)
+		return false;
+	// Code Modification - Strand Hair Soft Sun Shadows: The soft sun shadow modes filter like the scene.
+	[branch] if (hairCascadePenumbra[index] > 0.0f)
+	{
+		visibility = HairSoftCascadeVisibility(cascade, index, p, worldPos);
+		return true;
+	}
+	// End of Code Modification - Strand Hair Soft Sun Shadows
+	float width, height;
+	cascade.GetDimensions(width, height);
+	const float2 offset = 0.5f / float2(width, height);
+	visibility = 0.25f * (cascade.SampleCmpLevelZero(hairCascadeSampler, p.xy + float2(-offset.x, -offset.y), p.z)
+	                    + cascade.SampleCmpLevelZero(hairCascadeSampler, p.xy + float2( offset.x, -offset.y), p.z)
+	                    + cascade.SampleCmpLevelZero(hairCascadeSampler, p.xy + float2(-offset.x,  offset.y), p.z)
+	                    + cascade.SampleCmpLevelZero(hairCascadeSampler, p.xy + float2( offset.x,  offset.y), p.z));
+	return true;
+}
+
+// Sun visibility from the scene's sun cascades (the head and body shadow the hair), nearest cascade first.
+float HairSunCascadeVisibility(float3 worldPos)
+{
+	const uint mask = uint(hairShadingParams.z);
+	float visibility = 1.0f;
+	if ((mask & 1) && HairSampleCascade(hairCascade0, 0, worldPos, visibility))
+		return visibility;
+	if ((mask & 2) && HairSampleCascade(hairCascade1, 1, worldPos, visibility))
+		return visibility;
+	if ((mask & 4) && HairSampleCascade(hairCascade2, 2, worldPos, visibility))
+		return visibility;
+	if ((mask & 8) && HairSampleCascade(hairCascade3, 3, worldPos, visibility))
+		return visibility;
+	return 1.0f;
+}
+
+float HairGaussian(float width, float x)
+{
+	return exp(-0.5f * x * x / (width * width)) / (2.5066283f * width);
+}
+
+float HairFresnel(float cosAngle)
+{
+	const float f0 = 0.0465f; // Hair keratin, index of refraction 1.55
+	return f0 + (1.0f - f0) * pow(1.0f - saturate(cosAngle), 5.0f);
+}
+
+// Fiber scattering of a hair strand: reflection at the surface (R, white highlight shifted to the root), light through
+// the fiber (TT, strong when the hair is backlit, as at the thin tips) and light reflected inside it (TRT, the second
+// highlight, colored by the hair). Longitudinal lobes are gaussians around the shifted specular cone, azimuthal ones
+// fitted curves; absorption follows the hair color.
+float3 HairFiberScattering(float3 T, float3 V, float3 L, float3 albedo, float roughness)
+{
+	const float sinThetaL = clamp(dot(T, L), -1.0f, 1.0f);
+	const float sinThetaV = clamp(dot(T, V), -1.0f, 1.0f);
+	const float cosThetaD = max(cos(0.5f * abs(asin(sinThetaV) - asin(sinThetaL))), 0.1f);
+	const float3 Lp = L - sinThetaL * T;
+	const float3 Vp = V - sinThetaV * T;
+	const float cosPhi = dot(Lp, Vp) * rsqrt(dot(Lp, Lp) * dot(Vp, Vp) + 1e-4f);
+	const float cosHalfPhi = sqrt(saturate(0.5f + 0.5f * cosPhi));
+
+	// The cuticle scales tilt the highlights: R towards the root, TT and TRT towards the tip.
+	const float shift = 0.035f;
+	const float width = max(roughness * roughness, 0.02f);
+	const float sinSum = sinThetaL + sinThetaV;
+	const float mR = HairGaussian(width, sinSum + 2.0f * shift);
+	const float mTT = HairGaussian(0.5f * width, sinSum - shift);
+	const float mTRT = HairGaussian(2.0f * width, sinSum - 4.0f * shift);
+
+	const float fresnel = HairFresnel(cosThetaD);
+	const float nR = 0.25f * cosHalfPhi * HairFresnel(sqrt(saturate(0.5f + 0.5f * dot(L, V))));
+	const float nTT = exp(-3.65f * cosPhi - 3.98f);
+	const float nTRT = exp(17.0f * cosPhi - 16.78f);
+	const float3 absorbTT = pow(max(albedo, 1e-4f), 0.5f / cosThetaD);
+	const float3 absorbTRT = pow(max(albedo, 1e-4f), 0.8f / cosThetaD);
+	const float transmit = (1.0f - fresnel) * (1.0f - fresnel);
+
+	return mR * nR + mTT * nTT * transmit * absorbTT + mTRT * nTRT * transmit * fresnel * absorbTRT;
+}
+
+// Code Modification - Strand Hair Local Lighting: The per-light term, shared by the sun and the local lights.
+// Returns the diffuse factor; specular gets the highlight color (Kajiya-Kay as in Hair.cfx, or fiber scattering).
+float HairLightTerms(float3 normal, float3 tangent, float3 toCamera, float3 lightVec, float3 albedo, out float3 specular)
+{
+	const float3 halfVec = normalize(toCamera + lightVec);
+	const float NdotL = dot(normal, lightVec);
+	const float wrap = hairSecondaryColor.w;
+	const float wrapDenom = 1.0f + wrap;
+	const float diffuse = saturate((NdotL + wrap) / (wrapDenom * wrapDenom));
+	const float smoothness = hairParams.x;
+	if (hairShadingParams.x > 0.5f)
+	{
+		specular = HairFiberScattering(tangent, toCamera, lightVec, albedo, 1.0f - smoothness);
+	}
+	else
+	{
+		const float3 specColor = min(hairParams.y, 0.045f);
+		// ShiftVector() of Hair.cfx: the secondary highlight is shifted along the normal.
+		const float3 tangentSec = normalize(tangent + normal * hairParams.w);
+		specular = HairKajiyaKay(tangent, halfVec, exp2(10.0f * smoothness + 1.0f)) * specColor;
+		specular += HairKajiyaKay(tangentSec, halfVec, exp2(10.0f * max(smoothness / hairParams.z, 0.4f) + 1.0f)) * hairSecondaryColor.rgb * albedo;
+		specular *= saturate(NdotL);
+	}
+	return diffuse;
+}
+
+// GetAttenuation, GetPhysicalLightAttenuation and MapCubeToSphere of shadeLib.cfi.
+float HairProbeAttenuation(float3 L, float falloffMax)
+{
+	const float falloff = saturate(1.0f - dot(L, L));
+	const float x = saturate(falloff / falloffMax);
+	return x * x * (3.0f - 2.0f * x);
+}
+
+float HairPhysicalAttenuation(float distance, float radius, float bulbSize)
+{
+	const float fadeout = saturate((radius - distance) / (0.2f * radius));
+	const float denom = 1.0f + max(distance - bulbSize, 0.0f) / bulbSize;
+	return fadeout * fadeout / (denom * denom);
+}
+
+float3 HairMapCubeToSphere(float3 pos)
+{
+	const float3 pos2 = pos * pos;
+	return pos * sqrt(1.0f - 0.5f * (pos2.yzx + pos2.zxy) + (1.0f / 3.0f) * (pos2.yzx * pos2.zxy));
+}
+
+// Environment probes of the tile: diffuse irradiance along the shading normal and the reflection, blended by the probe
+// weights like the scene's surfaces. Returns the share of the light the probes covered (the rest is sky).
+float HairProbeLighting(uint tileOffset, float3 worldPos, float3 normal, float3 toCamera, out float3 diffuseAcc, out float3 specularAcc)
+{
+	diffuseAcc = 0.0f;
+	specularAcc = 0.0f;
+	float weightSum = 0.0f;
+	const float specularMip = (1.0f - hairParams.x) * 6.0f;
+	[loop] for (uint word = 0; word < 8 && weightSum < 1.0f; ++word)
+	{
+		uint mask = hairTileLightMask[tileOffset + word];
+		[loop] while (mask != 0 && weightSum < 1.0f)
+		{
+			const uint bit = firstbitlow(mask);
+			mask &= mask - 1;
+			const SHairTiledLight light = hairTiledLights[word * 32 + bit];
+			// Probes come first in the list: the first regular light ends them.
+			[branch] if (light.lightType > LIGHT_TYPE_AMBIENT_AREA)
+				return weightSum;
+			[branch] if (light.lightType != LIGHT_TYPE_PROBE)
+				continue;
+			const float3 lightVec = light.posRad.xyz - worldPos;
+			const float3 boxPos = float3(dot(light.projectorMatrix[0].xyz, lightVec), dot(light.projectorMatrix[1].xyz, lightVec), dot(light.projectorMatrix[2].xyz, lightVec));
+			[branch] if (any(abs(boxPos) >= 1.0f))
+				continue;
+			const float attenuation = HairProbeAttenuation(HairMapCubeToSphere(boxPos), light.attenuationParams.y) * light.attenuationParams.x;
+			const float weight = (1.0f - weightSum) * attenuation;
+			const uint index = light.resIndex & 0xFFFF;
+			const float mipDiffuse = float((light.resIndex >> 16) & 0xFF);
+			const float mipSpecular = float((light.resIndex >> 24) & 0xFF);
+			diffuseAcc += hairDiffuseProbes.SampleLevel(hairTrilinearClamp, float4(normal, index), mipDiffuse).rgb * light.color.rgb * weight;
+			const float3 reflected = reflect(-toCamera, normal);
+			specularAcc += hairSpecularProbes.SampleLevel(hairTrilinearClamp, float4(reflected, index), max(mipSpecular, specularMip)).rgb * light.color.rgb * (weight * light.color.a);
+			weightSum += weight;
+		}
+	}
+	return weightSum;
+}
+
+// Point, spot (projector texture) and cube-face lights of the tile, with the hair terms above. The local shadow maps are
+// not sampled: the caller dims these lights by the hair's own ambient occlusion instead.
+float3 HairLocalLights(uint tileOffset, float3 worldPos, float3 normal, float3 tangent, float3 toCamera, float3 albedo)
+{
+	float3 lighting = 0.0f;
+	[loop] for (uint word = 0; word < 8; ++word)
+	{
+		uint mask = hairTileLightMask[tileOffset + word];
+		[loop] while (mask != 0)
+		{
+			const uint bit = firstbitlow(mask);
+			mask &= mask - 1;
+			const SHairTiledLight light = hairTiledLights[word * 32 + bit];
+			[branch] if (light.lightType <= LIGHT_TYPE_AMBIENT_AREA || light.lightType > LIGHT_TYPE_REGULAR_AREA)
+				continue;
+			const float3 lightVec = light.posRad.xyz - worldPos;
+			const float distance = length(lightVec);
+			[branch] if (distance >= light.posRad.w)
+				continue;
+			float3 illuminance = light.color.rgb * HairPhysicalAttenuation(distance, light.posRad.w, light.attenuationParams.x);
+			[branch] if (light.lightType == LIGHT_TYPE_REGULAR_PROJECTOR)
+			{
+				float4 projected = mul(light.projectorMatrix, float4(worldPos, 1.0f));
+				projected.xy /= projected.w;
+				[branch] if (projected.w < 0.0f || min(projected.x, projected.y) < 0.0f || max(projected.x, projected.y) > 1.0f)
+					continue;
+				illuminance *= hairProjectorTextures.SampleLevel(hairTrilinearClamp, float3(projected.xy, light.resIndex & 0xFFFF), float((light.resIndex >> 16) & 0xFF)).x;
+			}
+			else if (light.lightType == LIGHT_TYPE_REGULAR_POINTFACE)
+			{
+				// A point light with a shadow cube is split into its 6 faces; each shades its own directions.
+				[branch] if (light.resIndex != selectCubeFace(lightVec))
+					continue;
+			}
+			float3 specular;
+			const float diffuse = HairLightTerms(normal, tangent, toCamera, lightVec / max(distance, 1e-4f), albedo, specular);
+			lighting += (diffuse * albedo + specular) * illuminance;
+		}
+	}
+	return lighting;
+}
+// End of Code Modification - Strand Hair Local Lighting
+
+// Kajiya-Kay as in Hair.cfx (Callback_ShadingDirect) for the sun, with the tangent of the curve instead of a flow map,
+// plus the sky as ambient. The light is the same for the whole segment, which is shorter than the shading varies.
+// Code Modification - Strand Hair Local Lighting: screenPixel selects the light tile.
+float3 HairShade(float3 worldPos, float3 tangent, float3 albedo, float2 screenPixel)
+// End of Code Modification - Strand Hair Local Lighting
+{
+	const float3 toCamera = normalize(hairCameraPos.xyz - worldPos);
+	// Hair cards light their surface by the scalp normal; strands use the direction away from the scalp centre, made
+	// perpendicular to the strand.
+	float3 normal = worldPos - hairScalpCentre.xyz;
+	normal = normal - tangent * dot(normal, tangent);
+	normal = dot(normal, normal) > 1e-8f ? normalize(normal) : toCamera;
+
+	const float3 lightVec = hairSunDirection.xyz;
+
+	// Sun: the scene's cascades times the hair in front of the strand. Light scattered inside the hair reaches farther
+	// than the specular, so the diffuse sees the square root of the hair transmittance.
+	float sunCascades = 1.0f, sunHair = 1.0f, skyHair = 1.0f;
+	if (hairOpacityParams.z > 0.5f)
+	{
+		sunCascades = HairSunCascadeVisibility(worldPos);
+		sunHair = HairOpacityTransmittance(0, worldPos);
+	}
+	if (hairOpacityParams.w > 0.5f)
+		skyHair = HairOpacityTransmittance(1, worldPos);
+	const uint debugView = uint(hairShadingParams.y);
+	if (debugView == 3)
+		return sunCascades * sunHair;
+	if (debugView == 4)
+		return skyHair;
+
+	// Code Modification - Strand Hair Local Lighting: The light terms are shared with the local lights.
+	float3 specular;
+	const float diffuse = HairLightTerms(normal, tangent, toCamera, lightVec, albedo, specular);
+	// End of Code Modification - Strand Hair Local Lighting
+
+	const float3 direct = (diffuse * albedo * sqrt(sunHair) + specular * sunHair) * sunCascades * hairSunColor.rgb;
+	// Sky light inside thick hair is blocked by the hair above it; scattering keeps some of it.
+	// Code Modification - Strand Hair Local Lighting: The environment probes light the hair like the rest of the scene,
+	// so hair in shadow is as bright as the body under it; the sky fills only what no probe covers.
+	const float ambientOcclusion = sqrt(skyHair);
+	float3 ambient = hairSkyColor.rgb * albedo * ambientOcclusion;
+	float3 local = 0.0f;
+	[branch] if (hairLightingParams.x > 0.5f || hairLightingParams.y > 0.5f)
+	{
+		const uint2 tile = uint2(clamp(screenPixel, 0.0f, hairScreen.xy - 1.0f)) / HAIR_TILE_SIZE;
+		const uint tileOffset = (tile.y * uint(hairLightingParams.z) + tile.x) * 8;
+		[branch] if (hairLightingParams.x > 0.5f)
+		{
+			float3 probeDiffuse, probeSpecular;
+			const float probeWeight = HairProbeLighting(tileOffset, worldPos, normal, toCamera, probeDiffuse, probeSpecular);
+			const float3 specColor = min(hairParams.y, 0.045f);
+			ambient = (probeDiffuse * albedo + probeSpecular * specColor + hairSkyColor.rgb * albedo * (1.0f - probeWeight)) * ambientOcclusion;
+		}
+		[branch] if (hairLightingParams.y > 0.5f)
+			local = HairLocalLights(tileOffset, worldPos, normal, tangent, toCamera, albedo) * ambientOcclusion;
+	}
+	return direct + ambient + local;
+	// End of Code Modification - Strand Hair Local Lighting
+}
+
+// Code Modification - Strand Hair Strand Motion: With motion vectors the node keeps the color as 11-11-10 bit floats, the
+// opacity in 8 bits and the motion in the remaining 24 bits (read by HairStrands.cfx); without, the original halves.
+void HairWriteFragment(uint2 pixel, float3 color, float opacity, float viewDepth, uint motion)
+// End of Code Modification - Strand Hair Strand Motion
+{
+	uint index;
+	InterlockedAdd(hairListCounter[0], 1, index);
+	if (index >= uint(hairScreen.z))
+		return;
+	uint previous;
+	InterlockedExchange(hairListHeads[pixel.y * uint(hairScreen.x) + pixel.x], index, previous);
+	// Code Modification - Strand Hair Strand Motion
+	[branch] if (hairMotionParams.x < 0.5f)
+	{
+		color = min(color, 60000.0f); // Stays inside the half-float range of the node
+		hairListNodes[index] = uint4(f32tof16(color.r) | (f32tof16(color.g) << 16), f32tof16(color.b) | (f32tof16(opacity) << 16), asuint(viewDepth), previous);
+		return;
+	}
+	const uint3 halves = f32tof16(clamp(color, 0.0f, 60000.0f)); // Inside the half-float range, as the 11-11-10 floats
+	const uint packedColor = ((halves.x >> 4) & 0x7FF) | (((halves.y >> 4) & 0x7FF) << 11) | (((halves.z >> 5) & 0x3FF) << 22);
+	const uint packedOpacity = uint(saturate(opacity) * 255.0f + 0.5f);
+	hairListNodes[index] = uint4(packedColor, packedOpacity | (motion << 8), asuint(viewDepth), previous);
+	// End of Code Modification - Strand Hair Strand Motion
+}
+
+[numthreads(HAIR_GROUP_SIZE, 1, 1)]
+void HairStrandsRasterCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+	const uint segmentIndex = groupId.y * uint(hairCoverage.w) + groupId.x * HAIR_GROUP_SIZE + threadId.x;
+	if (segmentIndex >= uint(hairScreen.w))
+		return;
+
+	const uint segment = hairSegments[segmentIndex];
+	const uint i0 = segment & 0x7FFFFFFFu; // Without the last-segment bit (the CryFX preprocessor drops a negated #define)
+	const bool bLastSegment = (segment & HAIR_LAST_SEGMENT_BIT) != 0;
+	const SHairPoint point0 = hairPoints[i0];
+	const SHairPoint point1 = hairPoints[i0 + 1];
+	const SHairPointShade shade0 = hairShades[i0];
+	const SHairPointShade shade1 = hairShades[i0 + 1];
+
+	const float3 world0 = HairToWorld(point0.position);
+	const float3 world1 = HairToWorld(point1.position);
+	float3 view0 = HairToView(world0);
+	float3 view1 = HairToView(world1);
+	// Code Modification - Strand Hair Strand Motion: Screen motion of both ends to the previous frame; a strand counts as
+	// moving when an end moved more than 1 mm in the world (camera motion alone is left to the depth reprojection).
+	float2 motion0 = 0.0f, motion1 = 0.0f;
+	bool bMoving = false;
+	[branch] if (hairMotionParams.x > 0.5f && view0.z > hairCameraForward.w && view1.z > hairCameraForward.w)
+	{
+		const float3 previous0 = HairPreviousToWorld(hairPreviousPoints[i0].position);
+		const float3 previous1 = HairPreviousToWorld(hairPreviousPoints[i0 + 1].position);
+		const float3 moved0 = previous0 - world0, moved1 = previous1 - world1;
+		bMoving = max(dot(moved0, moved0), dot(moved1, moved1)) > 1e-6f;
+		motion0 = HairPreviousPixel(previous0) - HairToPixel(view0);
+		motion1 = HairPreviousPixel(previous1) - HairToPixel(view1);
+	}
+	// End of Code Modification - Strand Hair Strand Motion
+	// Code Modification - Strand Hair LOD: Fewer strands drawn are widened so the hair keeps its coverage.
+	float radius0 = point0.radius * hairShadingParams.w, radius1 = point1.radius * hairShadingParams.w;
+	// End of Code Modification - Strand Hair LOD
+	float along0 = shade0.along, along1 = shade1.along;
+
+	// Code Modification - Strand Hair Opaque Cull: Where both ends were last frame; segments cut by the near plane are
+	// not culled (their parameter no longer matches the stored ends).
+	bool bCull = hairCullParams.x > 0.5f && float(segmentIndex) < hairCullParams.w;
+	float3 cullPrevious0 = 0.0f, cullPrevious1 = 0.0f;
+	[branch] if (bCull)
+	{
+		cullPrevious0 = HairPreviousToWorld(hairCullPreviousPoints[i0].position);
+		cullPrevious1 = HairPreviousToWorld(hairCullPreviousPoints[i0 + 1].position);
+	}
+	// End of Code Modification - Strand Hair Opaque Cull
+
+	// Clip against the near plane.
+	const float nearPlane = hairCameraForward.w;
+	if (view0.z < nearPlane && view1.z < nearPlane)
+		return;
+	if (view0.z < nearPlane || view1.z < nearPlane)
+	{
+		bCull = false; // Code Modification - Strand Hair Opaque Cull
+		const float t = (nearPlane - view0.z) / (view1.z - view0.z);
+		const float3 viewClip = lerp(view0, view1, t);
+		const float radiusClip = lerp(radius0, radius1, t);
+		const float alongClip = lerp(along0, along1, t);
+		if (view0.z < nearPlane) { view0 = viewClip; radius0 = radiusClip; along0 = alongClip; }
+		else                     { view1 = viewClip; radius1 = radiusClip; along1 = alongClip; }
+	}
+
+	const float2 pixel0 = HairToPixel(view0);
+	const float2 pixel1 = HairToPixel(view1);
+	// Projected half width (px) at both ends.
+	const float pixelsPerMeter = 0.5f * hairScreen.y * hairCameraUp.w;
+	const float halfWidth0 = radius0 * pixelsPerMeter / view0.z;
+	const float halfWidth1 = radius1 * pixelsPerMeter / view1.z;
+
+	// Strands thinner than the minimum width are drawn at the minimum width with lower opacity, so a strand covers the
+	// same amount of the pixel whatever its size: no flicker and no stair steps without anti-aliasing.
+	const float minHalfWidth = 0.5f * hairCoverage.x;
+	const float maxHalfWidth = max(max(halfWidth0, halfWidth1), minHalfWidth);
+
+	const float2 delta = pixel1 - pixel0;
+	const float lengthSq = max(dot(delta, delta), 1e-6f);
+	const float2 lo = min(pixel0, pixel1) - maxHalfWidth - 1.0f;
+	const float2 hi = max(pixel0, pixel1) + maxHalfWidth + 1.0f;
+	// Code Modification - Strand Hair Screen Rect: Only the pixels of the hair rectangle (the lists are cleared there).
+	const float2 rectMin = hairScreenRect.xy;
+	const float2 rectMax = hairScreenRect.zw;
+	if (hi.x < rectMin.x || hi.y < rectMin.y || lo.x >= rectMax.x || lo.y >= rectMax.y)
+		return;
+	// End of Code Modification - Strand Hair Screen Rect
+
+	// Shade once per segment, at its middle.
+	const float3 worldMid = 0.5f * (world0 + world1);
+	const float3 tangent = normalize(world1 - world0 + 1e-7f);
+	const float3 color = HairShade(worldMid, tangent, 0.5f * (shade0.color + shade1.color), 0.5f * (pixel0 + pixel1)); // Code Modification - Strand Hair Local Lighting
+
+	// Walk along the major axis, covering the span across the strand at each step.
+	const bool bMajorX = abs(delta.x) >= abs(delta.y);
+	const float slope = bMajorX ? delta.y / (abs(delta.x) > 1e-4f ? delta.x : 1e-4f) : delta.x / (abs(delta.y) > 1e-4f ? delta.y : 1e-4f);
+	// Code Modification - Strand Hair Raster Bounds: The walk visits only the pixels whose centres can pass the tests below
+	// (within the drawn half width of the segment's line, between its flat ends), instead of a box one pixel wider on every
+	// side: thin strands cover one or two pixels per step, and the old box tested about twice as many. The image is the
+	// same; the bounds keep a small margin so rounding never drops a pixel.
+	const float secant = sqrt(1.0f + slope * slope);
+	const float span = maxHalfWidth * secant;
+	const float capExtent = maxHalfWidth * abs(slope) / secant;
+	const float majorLo = bMajorX ? min(pixel0.x, pixel1.x) : min(pixel0.y, pixel1.y);
+	const float majorHi = bMajorX ? max(pixel0.x, pixel1.x) : max(pixel0.y, pixel1.y);
+	const int majorRectMin = int(bMajorX ? rectMin.x : rectMin.y);
+	const int majorRectMax = int(bMajorX ? rectMax.x : rectMax.y) - 1;
+	const int firstStep = max(int(ceil(majorLo - capExtent - 0.5f - HAIR_BOUNDS_MARGIN)), majorRectMin);
+	const int lastStep = min(min(int(floor(majorHi + capExtent - 0.5f + HAIR_BOUNDS_MARGIN)), majorRectMax), firstStep + HAIR_MAX_STEPS);
+	for (int major = firstStep; major <= lastStep; ++major)
+	{
+		const float majorCentre = major + 0.5f;
+		const float minorCentre = bMajorX ? pixel0.y + (majorCentre - pixel0.x) * slope : pixel0.x + (majorCentre - pixel0.y) * slope;
+		// Code Modification - Strand Hair Screen Rect
+		const int minorFirst = max(int(ceil(minorCentre - span - 0.5f - HAIR_BOUNDS_MARGIN)), int(bMajorX ? rectMin.y : rectMin.x));
+		const int minorLast = min(int(floor(minorCentre + span - 0.5f + HAIR_BOUNDS_MARGIN)), int(bMajorX ? rectMax.y : rectMax.x) - 1);
+		// End of Code Modification - Strand Hair Screen Rect
+	// End of Code Modification - Strand Hair Raster Bounds
+		for (int minor = minorFirst; minor <= minorLast; ++minor)
+		{
+			const uint2 pixel = bMajorX ? uint2(major, minor) : uint2(minor, major);
+			const float2 pixelCentre = float2(pixel) + 0.5f;
+
+			// Position along the segment; the end belongs to the next segment, except at the tip.
+			const float t = dot(pixelCentre - pixel0, delta) / lengthSq;
+			if (t < 0.0f || (t >= 1.0f && !(bLastSegment && t <= 1.0f)))
+				continue;
+			const float distance = length(pixelCentre - (pixel0 + delta * t));
+			const float halfWidth = lerp(halfWidth0, halfWidth1, t);
+			const float drawnHalfWidth = max(halfWidth, minHalfWidth);
+			if (distance >= drawnHalfWidth)
+				continue;
+
+			// View depth by perspective-correct interpolation.
+			const float viewDepth = 1.0f / lerp(1.0f / view0.z, 1.0f / view1.z, t);
+			const float sceneDepth = hairLinearDepth.Load(int3(pixel, 0)) * hairCameraPos.w;
+			// Code Modification - Strand Hair Scalp Depth
+			const float scalpTolerance = HAIR_SCALP_DEPTH_TOLERANCE * saturate(1.0f - lerp(along0, along1, t) / HAIR_SCALP_FADE_LENGTH);
+			if (viewDepth > sceneDepth + scalpTolerance)
+				continue;
+			// End of Code Modification - Strand Hair Scalp Depth
+
+			float coverage = 1.0f - distance / drawnHalfWidth;
+			if (hairCoverage.y > 0.5f)
+				coverage = sqrt(coverage);
+			coverage *= saturate(halfWidth / drawnHalfWidth);
+			if (hairCoverage.z > 0.5f)
+				coverage *= saturate((1.0f - lerp(along0, along1, t)) / HAIR_TIP_FADE_LENGTH);
+			if (coverage <= 1.0f / 255.0f)
+				continue;
+			// Code Modification - Strand Hair Opaque Cull: The screen parameter t, made perspective-correct, places the
+			// fragment on last frame's segment.
+			[branch] if (bCull && HairBehindOpaque(lerp(cullPrevious0, cullPrevious1, saturate(t * viewDepth / view1.z))))
+				continue;
+			// End of Code Modification - Strand Hair Opaque Cull
+
+			HairWriteFragment(pixel, color, coverage, viewDepth, HairPackMotion(lerp(motion0, motion1, t), bMoving)); // Code Modification - Strand Hair Strand Motion
+		}
+	}
+}
+
+// Code Modification - Strand Hair Tiled Raster: The strands drawn without global fragment lists. Every segment is
+// projected and shaded once into a screen-space record and binned into the 16 x 16 pixel tiles it may cover; then one
+// thread group per tile rasterizes its segments twice in group memory: first the k nearest depths of every pixel, then
+// the payload of those layers and the sum of every farther fragment (the tail), and blends them as HairStrands.cfx does.
+// Group memory replaces the per-fragment global allocation, list writes and the resolve's scattered reads, which cost
+// most of the hair time. The hair color, transmittance, opaque depth, fog depth and motion go to textures that the
+// composite and depth passes read; the list heads only mark the pixels with hair.
+#define HAIR_TILE         16
+#define HAIR_TILE_PIXELS  256
+#define HAIR_TILE_MAX_K   8
+#define HAIR_TILE_EMPTY   0xFFFFFFFFu
+// Fixed-point scales of the tail sums (group memory has no float atomics).
+#define HAIR_TAIL_COLOR_SCALE   256.0f
+#define HAIR_TAIL_OPACITY_SCALE 4096.0f
+#define HAIR_TAIL_DEPTH_SCALE   256.0f
+
+// Record of a projected segment, 3 x uint4: [0] both ends (px, float bits); [1] 1 / view depth of both ends (float
+// bits), half widths (px, 2 halves), along the strand (2 halves); [2] color (11-11-10 floats), motion of both ends (px,
+// 2 halves each), flags (bit 0 tip segment, bit 1 moving, bit 2 square-root edge, bit 3 tip fade) | minimum half width
+// (half, high 16 bits).
+RWStructuredBuffer<uint4> hairRecordsOut    : register(u5);
+RWBuffer<uint>            hairTiledCounters : register(u6); // [0] records, [1] binned entries
+RWBuffer<uint>            hairTileData      : register(u7); // Per tile: segment count, first bin entry, entries written
+RWBuffer<uint>            hairTileBinsOut   : register(u5); // Scatter pass: record index per bin entry
+StructuredBuffer<uint4>   hairRecords       : register(t16);
+Buffer<uint>              hairTileBins      : register(t17);
+Buffer<uint>              hairTileDataIn    : register(t18);
+// Tile pass outputs (the lists are not used: u0 only marks the pixels with hair).
+RWTexture2D<float4>       hairColorOut      : register(u1); // Premultiplied color, transmittance
+RWTexture2D<float>        hairDepthOut      : register(u2); // View depth (m) where the hair is half opaque, 0 when never
+RWTexture2D<float2>       hairMotionOut     : register(u3); // Screen motion (px) of that layer
+RWTexture2D<float>        hairFogDepthOut   : register(u4); // Depth (m) the fog is taken at
+
+// Tiles of a screen-space box (px), clamped to the hair rectangle.
+void HairTileRange(float2 lo, float2 hi, out int2 first, out int2 last)
+{
+	first = int2(floor(max(lo, hairScreenRect.xy) / HAIR_TILE));
+	last = int2(floor(min(hi, hairScreenRect.zw - 1.0f) / HAIR_TILE));
+}
+
+uint HairPackHalves(float a, float b)
+{
+	return f32tof16(a) | (f32tof16(b) << 16);
+}
+
+float2 HairUnpackHalves(uint packed)
+{
+	return float2(f16tof32(packed & 0xFFFF), f16tof32(packed >> 16));
+}
+
+uint HairPackColor(float3 color)
+{
+	const uint3 halves = f32tof16(clamp(color, 0.0f, 60000.0f));
+	return ((halves.x >> 4) & 0x7FF) | (((halves.y >> 4) & 0x7FF) << 11) | (((halves.z >> 5) & 0x3FF) << 22);
+}
+
+float3 HairUnpackColor(uint packed)
+{
+	return f16tof32(uint3((packed & 0x7FF) << 4, ((packed >> 11) & 0x7FF) << 4, ((packed >> 22) & 0x3FF) << 5));
+}
+
+// Projects, culls and shades one segment as HairStrandsRasterCS does, then stores its record and counts it in the tiles
+// its box covers.
+[numthreads(HAIR_GROUP_SIZE, 1, 1)]
+void HairStrandsBinCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+	const uint segmentIndex = groupId.y * uint(hairCoverage.w) + groupId.x * HAIR_GROUP_SIZE + threadId.x;
+	if (segmentIndex >= uint(hairScreen.w))
+		return;
+
+	const uint segment = hairSegments[segmentIndex];
+	const uint i0 = segment & 0x7FFFFFFFu;
+	const bool bLastSegment = (segment & HAIR_LAST_SEGMENT_BIT) != 0;
+	const SHairPoint point0 = hairPoints[i0];
+	const SHairPoint point1 = hairPoints[i0 + 1];
+	const SHairPointShade shade0 = hairShades[i0];
+	const SHairPointShade shade1 = hairShades[i0 + 1];
+
+	const float3 world0 = HairToWorld(point0.position);
+	const float3 world1 = HairToWorld(point1.position);
+	float3 view0 = HairToView(world0);
+	float3 view1 = HairToView(world1);
+	float2 motion0 = 0.0f, motion1 = 0.0f;
+	bool bMoving = false;
+	[branch] if (hairMotionParams.x > 0.5f && view0.z > hairCameraForward.w && view1.z > hairCameraForward.w)
+	{
+		const float3 previous0 = HairPreviousToWorld(hairPreviousPoints[i0].position);
+		const float3 previous1 = HairPreviousToWorld(hairPreviousPoints[i0 + 1].position);
+		const float3 moved0 = previous0 - world0, moved1 = previous1 - world1;
+		bMoving = max(dot(moved0, moved0), dot(moved1, moved1)) > 1e-6f;
+		motion0 = HairPreviousPixel(previous0) - HairToPixel(view0);
+		motion1 = HairPreviousPixel(previous1) - HairToPixel(view1);
+	}
+	float radius0 = point0.radius * hairShadingParams.w, radius1 = point1.radius * hairShadingParams.w;
+	float along0 = shade0.along, along1 = shade1.along;
+
+	const float nearPlane = hairCameraForward.w;
+	if (view0.z < nearPlane && view1.z < nearPlane)
+		return;
+	if (view0.z < nearPlane || view1.z < nearPlane)
+	{
+		const float t = (nearPlane - view0.z) / (view1.z - view0.z);
+		const float3 viewClip = lerp(view0, view1, t);
+		const float radiusClip = lerp(radius0, radius1, t);
+		const float alongClip = lerp(along0, along1, t);
+		if (view0.z < nearPlane) { view0 = viewClip; radius0 = radiusClip; along0 = alongClip; }
+		else                     { view1 = viewClip; radius1 = radiusClip; along1 = alongClip; }
+	}
+
+	const float2 pixel0 = HairToPixel(view0);
+	const float2 pixel1 = HairToPixel(view1);
+	const float pixelsPerMeter = 0.5f * hairScreen.y * hairCameraUp.w;
+	const float halfWidth0 = radius0 * pixelsPerMeter / view0.z;
+	const float halfWidth1 = radius1 * pixelsPerMeter / view1.z;
+	const float minHalfWidth = 0.5f * hairCoverage.x;
+	const float maxHalfWidth = max(max(halfWidth0, halfWidth1), minHalfWidth);
+	const float2 lo = min(pixel0, pixel1) - maxHalfWidth - 1.0f;
+	const float2 hi = max(pixel0, pixel1) + maxHalfWidth + 1.0f;
+	if (hi.x < hairScreenRect.x || hi.y < hairScreenRect.y || lo.x >= hairScreenRect.z || lo.y >= hairScreenRect.w)
+		return;
+
+	const float3 worldMid = 0.5f * (world0 + world1);
+	const float3 tangent = normalize(world1 - world0 + 1e-7f);
+	const float3 color = HairShade(worldMid, tangent, 0.5f * (shade0.color + shade1.color), 0.5f * (pixel0 + pixel1));
+
+	uint record;
+	InterlockedAdd(hairTiledCounters[0], 1, record);
+	if (record >= uint(hairTiled.y))
+		return;
+	const uint flags = (bLastSegment ? 1u : 0u) | (bMoving ? 2u : 0u) | (hairCoverage.y > 0.5f ? 4u : 0u) | (hairCoverage.z > 0.5f ? 8u : 0u);
+	hairRecordsOut[record * 3 + 0] = asuint(float4(pixel0, pixel1));
+	hairRecordsOut[record * 3 + 1] = uint4(asuint(1.0f / view0.z), asuint(1.0f / view1.z), HairPackHalves(halfWidth0, halfWidth1), HairPackHalves(along0, along1));
+	hairRecordsOut[record * 3 + 2] = uint4(HairPackColor(color), HairPackHalves(motion0.x, motion0.y), HairPackHalves(motion1.x, motion1.y), flags | (f32tof16(minHalfWidth) << 16));
+
+	// The tiles are counted from the stored (half precision) widths, so the scatter pass finds the same ones.
+	const float2 storedWidths = HairUnpackHalves(HairPackHalves(halfWidth0, halfWidth1));
+	const float storedMaxHalfWidth = max(max(storedWidths.x, storedWidths.y), f16tof32(f32tof16(minHalfWidth)));
+	int2 first, last;
+	HairTileRange(min(pixel0, pixel1) - storedMaxHalfWidth - 1.0f, max(pixel0, pixel1) + storedMaxHalfWidth + 1.0f, first, last);
+	for (int y = first.y; y <= last.y; ++y)
+	{
+		for (int x = first.x; x <= last.x; ++x)
+			InterlockedAdd(hairTileData[(uint(y) * uint(hairTiled.x) + uint(x)) * 3], 1);
+	}
+}
+
+// The shared tiled passes use the constants of the first instance drawn (hairTiled, hairTiledRect and the camera are the
+// same for every instance).
+uint HairTiledThread(uint3 groupId, uint3 threadId)
+{
+	return groupId.y * uint(hairCoverage.w) + groupId.x * HAIR_GROUP_SIZE + threadId.x;
+}
+
+uint HairRectTile(uint index)
+{
+	const uint across = uint(hairTiledRect.z);
+	return (uint(hairTiledRect.y) + index / across) * uint(hairTiled.x) + uint(hairTiledRect.x) + index % across;
+}
+
+// Empties the tiles of the hair rectangle and the counters.
+[numthreads(HAIR_GROUP_SIZE, 1, 1)]
+void HairStrandsTiledClearCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+	const uint index = HairTiledThread(groupId, threadId);
+	if (index < uint(hairTiledRect.z * hairTiledRect.w))
+	{
+		const uint tile = HairRectTile(index);
+		hairTileData[tile * 3 + 0] = 0;
+		hairTileData[tile * 3 + 1] = 0;
+		hairTileData[tile * 3 + 2] = 0;
+	}
+	if (index == 0)
+	{
+		hairTiledCounters[0] = 0;
+		hairTiledCounters[1] = 0;
+	}
+}
+
+// Gives every tile its range of bin entries; a tile that would pass the capacity is left empty.
+[numthreads(HAIR_GROUP_SIZE, 1, 1)]
+void HairStrandsTiledOffsetCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+	const uint index = HairTiledThread(groupId, threadId);
+	if (index >= uint(hairTiledRect.z * hairTiledRect.w))
+		return;
+	const uint tile = HairRectTile(index);
+	const uint count = hairTileData[tile * 3];
+	[branch] if (count == 0)
+		return;
+	uint first;
+	InterlockedAdd(hairTiledCounters[1], count, first);
+	if (first + count > uint(hairTiled.z))
+		hairTileData[tile * 3] = 0;
+	else
+		hairTileData[tile * 3 + 1] = first;
+}
+
+// Writes every record into the bins of the tiles it was counted in (the same box as the bin pass).
+[numthreads(HAIR_GROUP_SIZE, 1, 1)]
+void HairStrandsTiledScatterCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+	const uint record = HairTiledThread(groupId, threadId);
+	if (record >= min(hairTiledCounters[0], uint(hairTiled.y)))
+		return;
+	const float4 ends = asfloat(hairRecords[record * 3 + 0]);
+	const uint4 sizes = hairRecords[record * 3 + 1];
+	const uint flags = hairRecords[record * 3 + 2].w;
+	const float2 halfWidths = HairUnpackHalves(sizes.z);
+	const float maxHalfWidth = max(max(halfWidths.x, halfWidths.y), f16tof32(flags >> 16));
+	int2 first, last;
+	HairTileRange(min(ends.xy, ends.zw) - maxHalfWidth - 1.0f, max(ends.xy, ends.zw) + maxHalfWidth + 1.0f, first, last);
+	for (int y = first.y; y <= last.y; ++y)
+	{
+		for (int x = first.x; x <= last.x; ++x)
+		{
+			const uint tile = uint(y) * uint(hairTiled.x) + uint(x);
+			[branch] if (hairTileData[tile * 3] == 0)
+				continue;
+			uint slot;
+			InterlockedAdd(hairTileData[tile * 3 + 2], 1, slot);
+			[branch] if (slot >= hairTileData[tile * 3])
+				continue;
+			hairTileBinsOut[hairTileData[tile * 3 + 1] + slot] = record;
+		}
+	}
+}
+
+groupshared uint gsHairKeys[HAIR_TILE_PIXELS * HAIR_TILE_MAX_K];     // Nearest depths (float bits), sorted per pixel
+groupshared uint2 gsHairPayload[HAIR_TILE_PIXELS * HAIR_TILE_MAX_K]; // Color, opacity (8 bits) | motion (24 bits)
+groupshared uint gsHairTailColor[HAIR_TILE_PIXELS * 3];
+groupshared uint gsHairTailOpacity[HAIR_TILE_PIXELS];
+groupshared uint gsHairTailDensity[HAIR_TILE_PIXELS];             // Sum of -log(1 - opacity)
+groupshared uint gsHairTailDepth[HAIR_TILE_PIXELS];
+groupshared float gsHairSceneDepth[HAIR_TILE_PIXELS];
+
+// Rasterizes one record inside the tile: in the first phase each fragment is inserted into its pixel's nearest depths,
+// in the second it fills the layer of its depth or goes to the tail. Same coverage as HairStrandsRasterCS.
+void HairTileRecord(uint record, int2 tileMin, uint k, bool bPayload)
+{
+	const float4 ends = asfloat(hairRecords[record * 3 + 0]);
+	const uint4 sizes = hairRecords[record * 3 + 1];
+	const uint4 extra = hairRecords[record * 3 + 2];
+	const float2 pixel0 = ends.xy, pixel1 = ends.zw;
+	const float2 invDepth = asfloat(sizes.xy);
+	const float2 halfWidths = HairUnpackHalves(sizes.z);
+	const float2 along = HairUnpackHalves(sizes.w);
+	const uint flags = extra.w;
+	const bool bLastSegment = (flags & 1u) != 0;
+	const float minHalfWidth = f16tof32(flags >> 16);
+	const float maxHalfWidth = max(max(halfWidths.x, halfWidths.y), minHalfWidth);
+	const float2 motion0 = HairUnpackHalves(extra.y), motion1 = HairUnpackHalves(extra.z);
+
+	const float2 delta = pixel1 - pixel0;
+	const float lengthSq = max(dot(delta, delta), 1e-6f);
+	const float2 lo = max(min(pixel0, pixel1) - maxHalfWidth - 1.0f, float2(tileMin));
+	const float2 hi = min(max(pixel0, pixel1) + maxHalfWidth + 1.0f, float2(tileMin + HAIR_TILE - 1));
+	if (any(hi < lo))
+		return;
+	const bool bMajorX = abs(delta.x) >= abs(delta.y);
+	const float slope = bMajorX ? delta.y / (abs(delta.x) > 1e-4f ? delta.x : 1e-4f) : delta.x / (abs(delta.y) > 1e-4f ? delta.y : 1e-4f);
+	const float span = maxHalfWidth * sqrt(1.0f + slope * slope) + 1.0f;
+	const int firstStep = int(floor(bMajorX ? lo.x : lo.y));
+	const int lastStep = int(floor(bMajorX ? hi.x : hi.y));
+	const int minorLo = bMajorX ? tileMin.y : tileMin.x;
+	for (int major = firstStep; major <= lastStep; ++major)
+	{
+		const float majorCentre = major + 0.5f;
+		const float minorCentre = bMajorX ? pixel0.y + (majorCentre - pixel0.x) * slope : pixel0.x + (majorCentre - pixel0.y) * slope;
+		const int minorFirst = max(int(floor(minorCentre - span)), minorLo);
+		const int minorLast = min(int(floor(minorCentre + span)), minorLo + HAIR_TILE - 1);
+		for (int minor = minorFirst; minor <= minorLast; ++minor)
+		{
+			const int2 pixel = bMajorX ? int2(major, minor) : int2(minor, major);
+			const float2 pixelCentre = float2(pixel) + 0.5f;
+			const float t = dot(pixelCentre - pixel0, delta) / lengthSq;
+			if (t < 0.0f || (t >= 1.0f && !(bLastSegment && t <= 1.0f)))
+				continue;
+			const float distance = length(pixelCentre - (pixel0 + delta * t));
+			const float halfWidth = lerp(halfWidths.x, halfWidths.y, t);
+			const float drawnHalfWidth = max(halfWidth, minHalfWidth);
+			if (distance >= drawnHalfWidth)
+				continue;
+			const uint local = uint(pixel.y - tileMin.y) * HAIR_TILE + uint(pixel.x - tileMin.x);
+			const float viewDepth = 1.0f / lerp(invDepth.x, invDepth.y, t);
+			// Code Modification - Strand Hair Scalp Depth
+			const float scalpTolerance = HAIR_SCALP_DEPTH_TOLERANCE * saturate(1.0f - lerp(along.x, along.y, t) / HAIR_SCALP_FADE_LENGTH);
+			if (viewDepth > gsHairSceneDepth[local] + scalpTolerance)
+				continue;
+			// End of Code Modification - Strand Hair Scalp Depth
+			float coverage = 1.0f - distance / drawnHalfWidth;
+			if ((flags & 4u) != 0)
+				coverage = sqrt(coverage);
+			coverage *= saturate(halfWidth / drawnHalfWidth);
+			if ((flags & 8u) != 0)
+				coverage *= saturate((1.0f - lerp(along.x, along.y, t)) / HAIR_TIP_FADE_LENGTH);
+			if (coverage <= 1.0f / 255.0f)
+				continue;
+
+			uint key = asuint(viewDepth);
+			const uint base = local * HAIR_TILE_MAX_K;
+			[branch] if (!bPayload)
+			{
+				// Insertion of the depth among the k nearest: each slot keeps the smaller value and passes the larger on.
+				for (uint i = 0; i < k; ++i)
+				{
+					uint previous;
+					InterlockedMin(gsHairKeys[base + i], key, previous);
+					if (previous == HAIR_TILE_EMPTY)
+						break;
+					key = max(key, previous);
+				}
+				continue;
+			}
+			const float opacity = saturate(coverage);
+			[branch] if (key <= gsHairKeys[base + k - 1])
+			{
+				const uint motion = HairPackMotion(lerp(motion0, motion1, t), (flags & 2u) != 0);
+				const uint2 payload = uint2(extra.x, uint(opacity * 255.0f + 0.5f) | (motion << 8));
+				for (uint i = 0; i < k; ++i)
+				{
+					[branch] if (gsHairKeys[base + i] == key)
+					{
+						gsHairPayload[base + i] = payload;
+						break;
+					}
+				}
+				continue;
+			}
+			const float3 color = min(HairUnpackColor(extra.x), 255.0f);
+			InterlockedAdd(gsHairTailColor[local * 3 + 0], uint(color.r * opacity * HAIR_TAIL_COLOR_SCALE));
+			InterlockedAdd(gsHairTailColor[local * 3 + 1], uint(color.g * opacity * HAIR_TAIL_COLOR_SCALE));
+			InterlockedAdd(gsHairTailColor[local * 3 + 2], uint(color.b * opacity * HAIR_TAIL_COLOR_SCALE));
+			InterlockedAdd(gsHairTailOpacity[local], uint(opacity * HAIR_TAIL_OPACITY_SCALE));
+			InterlockedAdd(gsHairTailDensity[local], uint(-log(1.0f - min(opacity, 0.999f)) * HAIR_TAIL_OPACITY_SCALE));
+			InterlockedAdd(gsHairTailDepth[local], uint(min(viewDepth, 4096.0f) * opacity * HAIR_TAIL_DEPTH_SCALE));
+		}
+	}
+}
+
+[numthreads(HAIR_TILE, HAIR_TILE, 1)]
+void HairStrandsTiledCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+	const uint across = uint(hairTiledRect.z);
+	const int2 tile = int2(hairTiledRect.xy) + int2(groupId.x % across, groupId.x / across);
+	const uint tileIndex = uint(tile.y) * uint(hairTiled.x) + uint(tile.x);
+	const int2 tileMin = tile * HAIR_TILE;
+	const uint local = threadId.y * HAIR_TILE + threadId.x;
+	const int2 pixel = tileMin + int2(threadId.xy);
+	const bool bOnScreen = all(pixel < int2(hairScreen.xy));
+	const uint headIndex = uint(pixel.y) * uint(hairScreen.x) + uint(pixel.x);
+	const uint count = hairTileDataIn[tileIndex * 3];
+	const uint first = hairTileDataIn[tileIndex * 3 + 1];
+	[branch] if (count == 0)
+	{
+		if (bOnScreen)
+			hairListHeads[headIndex] = HAIR_LIST_END;
+		return;
+	}
+	const uint k = clamp(uint(hairTiled.w), 1u, HAIR_TILE_MAX_K);
+
+	gsHairSceneDepth[local] = bOnScreen ? hairLinearDepth.Load(int3(pixel, 0)) * hairCameraPos.w : 0.0f;
+	for (uint i = 0; i < HAIR_TILE_MAX_K; ++i)
+	{
+		gsHairKeys[local * HAIR_TILE_MAX_K + i] = HAIR_TILE_EMPTY;
+		gsHairPayload[local * HAIR_TILE_MAX_K + i] = 0;
+	}
+	gsHairTailColor[local * 3 + 0] = 0;
+	gsHairTailColor[local * 3 + 1] = 0;
+	gsHairTailColor[local * 3 + 2] = 0;
+	gsHairTailOpacity[local] = 0;
+	gsHairTailDensity[local] = 0;
+	gsHairTailDepth[local] = 0;
+	GroupMemoryBarrierWithGroupSync();
+
+	for (uint n = local; n < count; n += HAIR_TILE_PIXELS)
+		HairTileRecord(hairTileBins[first + n], tileMin, k, false);
+	GroupMemoryBarrierWithGroupSync();
+	for (uint m = local; m < count; m += HAIR_TILE_PIXELS)
+		HairTileRecord(hairTileBins[first + m], tileMin, k, true);
+	GroupMemoryBarrierWithGroupSync();
+
+	if (!bOnScreen)
+		return;
+	// Blend front to back as HairResolvePixel of HairStrands.cfx.
+	const uint base = local * HAIR_TILE_MAX_K;
+	float3 color = 0.0f;
+	float transmittance = 1.0f, opaqueDepth = 0.0f, fogDepth = 0.0f, seenWeight = 0.0f;
+	float2 motion = 0.0f;
+	uint layers = 0;
+	for (uint j = 0; j < k; ++j)
+	{
+		const uint key = gsHairKeys[base + j];
+		[branch] if (key == HAIR_TILE_EMPTY)
+			break;
+		const uint2 payload = gsHairPayload[base + j];
+		const float opacity = float(payload.y & 0xFF) / 255.0f;
+		const float depth = asfloat(key);
+		const float seen = transmittance * opacity;
+		color += seen * HairUnpackColor(payload.x);
+		fogDepth += seen * depth;
+		seenWeight += seen;
+		transmittance *= 1.0f - opacity;
+		[branch] if (opaqueDepth == 0.0f && transmittance < 0.5f)
+		{
+			opaqueDepth = depth;
+			const uint packedMotion = payload.y >> 8;
+			[branch] if (packedMotion != 0)
+			{
+				const float2 curve = (float2(packedMotion & 0xFFF, packedMotion >> 12) - 2048.0f) / 2047.0f;
+				motion = curve * curve * sign(curve) * hairScreen.xy;
+			}
+		}
+		++layers;
+	}
+	[branch] if (layers == 0)
+	{
+		hairListHeads[headIndex] = HAIR_LIST_END;
+		return;
+	}
+	const float tailOpacity = float(gsHairTailOpacity[local]) / HAIR_TAIL_OPACITY_SCALE;
+	[branch] if (tailOpacity > 0.0f)
+	{
+		const float tailTransmittance = exp(-float(gsHairTailDensity[local]) / HAIR_TAIL_OPACITY_SCALE);
+		const float3 tailColor = float3(gsHairTailColor[local * 3 + 0], gsHairTailColor[local * 3 + 1], gsHairTailColor[local * 3 + 2]) / HAIR_TAIL_COLOR_SCALE;
+		const float tailDepth = float(gsHairTailDepth[local]) / HAIR_TAIL_DEPTH_SCALE;
+		const float seen = transmittance * (1.0f - tailTransmittance);
+		color += seen * (tailColor / tailOpacity);
+		fogDepth += seen * (tailDepth / tailOpacity);
+		seenWeight += seen;
+		transmittance *= tailTransmittance;
+		[branch] if (opaqueDepth == 0.0f && transmittance < 0.5f)
+		{
+			const uint2 payload = gsHairPayload[base + layers - 1];
+			opaqueDepth = asfloat(gsHairKeys[base + layers - 1]);
+			const uint packedMotion = payload.y >> 8;
+			[branch] if (packedMotion != 0)
+			{
+				const float2 curve = (float2(packedMotion & 0xFFF, packedMotion >> 12) - 2048.0f) / 2047.0f;
+				motion = curve * curve * sign(curve) * hairScreen.xy;
+			}
+		}
+	}
+	hairListHeads[headIndex] = 0;
+	hairColorOut[pixel] = float4(color, transmittance);
+	hairDepthOut[pixel] = opaqueDepth;
+	hairMotionOut[pixel] = motion;
+	hairFogDepthOut[pixel] = seenWeight > 0.0f ? fogDepth / seenWeight : 0.0f;
+}
+// End of Code Modification - Strand Hair Tiled Raster
+
+// Code Modification - Strand Hair Hardware Raster: The strands drawn by the graphics card's rasterizer instead of one
+// compute thread walking every pixel of a segment (whose cost follows the longest, widest segments of a group and keeps
+// most threads idle). A compute pass projects and shades every segment once into a record (the same values the compute
+// raster computes); a draw then expands each record into a quad slightly wider than the strand, and the pixel shader
+// repeats the compute raster's per-pixel test, coverage and fragment write for the pixel centres the rasterizer finds,
+// so the lists, the resolve and the look stay the same.
+// Record, 4 x uint4: [0] both ends (px), [1] 1 / view depth of both ends, half widths (px), [2] along the strand at both
+// ends, color (halves r | g << 16, b | flags << 16), [3] motion of both ends (px). Flags: bit 0 tip segment, bit 1
+// moving. A negative first half width marks a segment that is not drawn.
+#define HAIR_HW_RECORD_SIZE 4
+// Margin (px) around the strand. The rasterizer tests the same pixel centres as the compute raster, and the quad with
+// the drawn half width at both ends already contains every centre it accepts (the drawn width is convex along the
+// segment), so only a rounding margin is added: every extra pixel costs a pixel shader quad on such thin triangles.
+// (The shader parser takes no comment after a #define.)
+#define HAIR_HW_PAD         0.02f
+
+RWStructuredBuffer<uint4> hairHwRecordsOut : register(u5);
+
+[numthreads(HAIR_GROUP_SIZE, 1, 1)]
+void HairStrandsHwPrepareCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+	const uint segmentIndex = groupId.y * uint(hairCoverage.w) + groupId.x * HAIR_GROUP_SIZE + threadId.x;
+	if (segmentIndex >= uint(hairScreen.w))
+		return;
+	const uint base = segmentIndex * HAIR_HW_RECORD_SIZE;
+	hairHwRecordsOut[base + 1] = uint4(0, 0, asuint(-1.0f), 0); // Not drawn unless it reaches the end
+
+	const uint segment = hairSegments[segmentIndex];
+	const uint i0 = segment & 0x7FFFFFFFu;
+	const bool bLastSegment = (segment & HAIR_LAST_SEGMENT_BIT) != 0;
+	const SHairPoint point0 = hairPoints[i0];
+	const SHairPoint point1 = hairPoints[i0 + 1];
+	const SHairPointShade shade0 = hairShades[i0];
+	const SHairPointShade shade1 = hairShades[i0 + 1];
+
+	const float3 world0 = HairToWorld(point0.position);
+	const float3 world1 = HairToWorld(point1.position);
+	float3 view0 = HairToView(world0);
+	float3 view1 = HairToView(world1);
+	float2 motion0 = 0.0f, motion1 = 0.0f;
+	bool bMoving = false;
+	[branch] if (hairMotionParams.x > 0.5f && view0.z > hairCameraForward.w && view1.z > hairCameraForward.w)
+	{
+		const float3 previous0 = HairPreviousToWorld(hairPreviousPoints[i0].position);
+		const float3 previous1 = HairPreviousToWorld(hairPreviousPoints[i0 + 1].position);
+		const float3 moved0 = previous0 - world0, moved1 = previous1 - world1;
+		bMoving = max(dot(moved0, moved0), dot(moved1, moved1)) > 1e-6f;
+		motion0 = HairPreviousPixel(previous0) - HairToPixel(view0);
+		motion1 = HairPreviousPixel(previous1) - HairToPixel(view1);
+	}
+	float radius0 = point0.radius * hairShadingParams.w, radius1 = point1.radius * hairShadingParams.w;
+	float along0 = shade0.along, along1 = shade1.along;
+
+	const float nearPlane = hairCameraForward.w;
+	if (view0.z < nearPlane && view1.z < nearPlane)
+		return;
+	if (view0.z < nearPlane || view1.z < nearPlane)
+	{
+		const float t = (nearPlane - view0.z) / (view1.z - view0.z);
+		const float3 viewClip = lerp(view0, view1, t);
+		const float radiusClip = lerp(radius0, radius1, t);
+		const float alongClip = lerp(along0, along1, t);
+		if (view0.z < nearPlane) { view0 = viewClip; radius0 = radiusClip; along0 = alongClip; }
+		else                     { view1 = viewClip; radius1 = radiusClip; along1 = alongClip; }
+	}
+
+	const float2 pixel0 = HairToPixel(view0);
+	const float2 pixel1 = HairToPixel(view1);
+	const float pixelsPerMeter = 0.5f * hairScreen.y * hairCameraUp.w;
+	const float halfWidth0 = radius0 * pixelsPerMeter / view0.z;
+	const float halfWidth1 = radius1 * pixelsPerMeter / view1.z;
+	const float minHalfWidth = 0.5f * hairCoverage.x;
+	const float maxHalfWidth = max(max(halfWidth0, halfWidth1), minHalfWidth);
+	const float2 lo = min(pixel0, pixel1) - maxHalfWidth - 1.0f;
+	const float2 hi = max(pixel0, pixel1) + maxHalfWidth + 1.0f;
+	if (hi.x < hairScreenRect.x || hi.y < hairScreenRect.y || lo.x >= hairScreenRect.z || lo.y >= hairScreenRect.w)
+		return;
+
+	const float3 worldMid = 0.5f * (world0 + world1);
+	const float3 tangent = normalize(world1 - world0 + 1e-7f);
+	const float3 color = min(HairShade(worldMid, tangent, 0.5f * (shade0.color + shade1.color), 0.5f * (pixel0 + pixel1)), 60000.0f);
+	const uint flags = (bLastSegment ? 1u : 0u) | (bMoving ? 2u : 0u);
+
+	hairHwRecordsOut[base + 0] = asuint(float4(pixel0, pixel1));
+	hairHwRecordsOut[base + 1] = uint4(asuint(1.0f / view0.z), asuint(1.0f / view1.z), asuint(halfWidth0), asuint(halfWidth1));
+	hairHwRecordsOut[base + 2] = uint4(asuint(along0), asuint(along1), f32tof16(color.r) | (f32tof16(color.g) << 16), f32tof16(color.b) | (flags << 16));
+	hairHwRecordsOut[base + 3] = asuint(float4(motion0, motion1));
+}
+
+struct SHairHwVertex
+{
+	float4 position : SV_Position;
+	nointerpolation uint record : TEXCOORD0;
+};
+
+// Six vertices per record: two triangles of a quad along the segment, each end as wide as the strand drawn there plus
+// the padding (the compute raster's ribbon around the same line).
+SHairHwVertex HairStrandsHwVS(uint vertexId : SV_VertexID)
+{
+	SHairHwVertex OUT;
+	OUT.record = vertexId / 6;
+	const uint base = OUT.record * HAIR_HW_RECORD_SIZE;
+	const float4 ends = asfloat(hairRecords[base + 0]);
+	const float4 depthsAndWidths = asfloat(hairRecords[base + 1]);
+	if (!(depthsAndWidths.z >= 0.0f))
+	{
+		OUT.position = float4(0.0f, 0.0f, -2.0f, 1.0f); // Outside the depth range: clipped
+		return OUT;
+	}
+	// Quad corners of the two triangles (0, 1, 2) and (2, 1, 3): bit 1 = far end, bit 0 = left side.
+	const uint corner = (0x312210u >> ((vertexId % 6) * 4)) & 0xFu;
+	const float minHalfWidth = 0.5f * hairCoverage.x;
+	const float2 delta = ends.zw - ends.xy;
+	const float segmentLength = length(delta);
+	const float2 direction = segmentLength > 1e-4f ? delta / segmentLength : float2(1.0f, 0.0f);
+	const float2 across = float2(-direction.y, direction.x);
+	const bool bFarEnd = corner >= 2;
+	const float extent = max(bFarEnd ? depthsAndWidths.w : depthsAndWidths.z, minHalfWidth) + HAIR_HW_PAD;
+	const float2 pixel = (bFarEnd ? ends.zw + direction * HAIR_HW_PAD : ends.xy - direction * HAIR_HW_PAD) + across * ((corner & 1) ? extent : -extent);
+	OUT.position = float4(pixel.x * (2.0f / hairScreen.x) - 1.0f, 1.0f - pixel.y * (2.0f / hairScreen.y), 0.5f, 1.0f);
+	return OUT;
+}
+
+// The per-pixel part of HairStrandsRasterCS, for one pixel centre of the quad.
+void HairStrandsHwPS(SHairHwVertex IN)
+{
+	const uint2 pixel = uint2(IN.position.xy);
+	const float2 pixelCentre = float2(pixel) + 0.5f;
+	if (any(float2(pixel) < hairScreenRect.xy) || any(float2(pixel) > hairScreenRect.zw - 1.0f))
+		return;
+	const uint base = IN.record * HAIR_HW_RECORD_SIZE;
+	const float4 ends = asfloat(hairRecords[base + 0]);
+	const float4 depthsAndWidths = asfloat(hairRecords[base + 1]);
+	const uint4 shading = hairRecords[base + 2];
+	const float2 pixel0 = ends.xy, pixel1 = ends.zw;
+	const float along0 = asfloat(shading.x), along1 = asfloat(shading.y);
+	const uint flags = shading.w >> 16;
+	const bool bLastSegment = (flags & 1u) != 0;
+
+	const float2 delta = pixel1 - pixel0;
+	const float lengthSq = max(dot(delta, delta), 1e-6f);
+	const float t = dot(pixelCentre - pixel0, delta) / lengthSq;
+	if (t < 0.0f || (t >= 1.0f && !(bLastSegment && t <= 1.0f)))
+		return;
+	const float distance = length(pixelCentre - (pixel0 + delta * t));
+	const float halfWidth = lerp(depthsAndWidths.z, depthsAndWidths.w, t);
+	const float minHalfWidth = 0.5f * hairCoverage.x;
+	const float drawnHalfWidth = max(halfWidth, minHalfWidth);
+	if (distance >= drawnHalfWidth)
+		return;
+
+	const float viewDepth = 1.0f / lerp(depthsAndWidths.x, depthsAndWidths.y, t);
+	const float sceneDepth = hairLinearDepth.Load(int3(pixel, 0)) * hairCameraPos.w;
+	const float scalpTolerance = HAIR_SCALP_DEPTH_TOLERANCE * saturate(1.0f - lerp(along0, along1, t) / HAIR_SCALP_FADE_LENGTH);
+	if (viewDepth > sceneDepth + scalpTolerance)
+		return;
+
+	float coverage = 1.0f - distance / drawnHalfWidth;
+	if (hairCoverage.y > 0.5f)
+		coverage = sqrt(coverage);
+	coverage *= saturate(halfWidth / drawnHalfWidth);
+	if (hairCoverage.z > 0.5f)
+		coverage *= saturate((1.0f - lerp(along0, along1, t)) / HAIR_TIP_FADE_LENGTH);
+	if (coverage <= 1.0f / 255.0f)
+		return;
+
+	const float3 color = f16tof32(uint3(shading.z & 0xFFFF, shading.z >> 16, shading.w & 0xFFFF));
+	const float4 motion = asfloat(hairRecords[base + 3]);
+	HairWriteFragment(pixel, color, coverage, viewDepth, HairPackMotion(lerp(motion.xy, motion.zw, t), (flags & 2u) != 0));
+}
+// End of Code Modification - Strand Hair Hardware Raster
+
+[numthreads(HAIR_GROUP_SIZE, 1, 1)]
+void HairStrandsOpacityClearCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+	// Constants of the clear pass: x = texel count of both maps, y = dispatch width (threads).
+	const uint index = groupId.y * uint(hairWorldRow[0].y) + groupId.x * HAIR_GROUP_SIZE + threadId.x;
+	if (index >= uint(hairWorldRow[0].x))
+		return;
+	hairOpacityFront[index] = HAIR_OPACITY_EMPTY;
+	[unroll]
+	for (uint layer = 0; layer < HAIR_OPACITY_LAYERS; ++layer)
+		hairOpacityLayers[index * HAIR_OPACITY_LAYERS + layer] = 0;
+}
+
+// Walks a segment through an opacity map: the depth pass keeps the nearest hair of every texel, the density pass adds the
+// fiber coverage (projected area / texel area) to the layer behind that nearest hair.
+void HairOpacityWalk(uint segmentIndex, uint map, bool bDensity)
+{
+	if (segmentIndex >= uint(hairScreen.w))
+		return;
+	const uint i0 = hairSegments[segmentIndex] & 0x7FFFFFFFu;
+	const SHairPoint point0 = hairPoints[i0];
+	const SHairPoint point1 = hairPoints[i0 + 1];
+	const float3 a = HairToOpacityMap(map, HairToWorld(point0.position));
+	const float3 b = HairToOpacityMap(map, HairToWorld(point1.position));
+
+	const uint resolution = uint(hairOpacityParams.x);
+	const float2 delta = b.xy - a.xy;
+	const float projectedLength = length(delta);
+	const uint steps = clamp(uint(ceil(max(abs(delta.x), abs(delta.y)) * 2.0f)), 1u, 256u);
+	// Fiber width in texels, at most the texel: a wider strand is still deposited into its centre texel.
+	// Code Modification - Strand Hair LOD: The widened strands of a reduced tier keep the shadow density too.
+	const float widthTexels = min((point0.radius + point1.radius) * hairShadingParams.w * hairOpacityParams.y, 1.0f);
+	// End of Code Modification - Strand Hair LOD
+	// Code Modification - Strand Hair Performance: The maps are built from a share of the drawn strands, each depositing
+	// for the strands it stands for (hairLightingParams.w).
+	const uint deposit = uint(saturate(widthTexels * (projectedLength + widthTexels) / float(steps)) * HAIR_OPACITY_FIXED * hairLightingParams.w + 0.5f);
+	// End of Code Modification - Strand Hair Performance
+	if (bDensity && deposit == 0)
+		return;
+
+	const uint mapOffset = map * resolution * resolution;
+	for (uint step = 0; step < steps; ++step)
+	{
+		const float3 p = lerp(a, b, (float(step) + 0.5f) / float(steps));
+		const int2 texel = int2(floor(p.xy));
+		if (any(texel < 0) || any(texel >= int(resolution)))
+			continue;
+		const uint index = mapOffset + uint(texel.y) * resolution + uint(texel.x);
+		const float depth = max(p.z, 0.0f);
+		if (!bDensity)
+		{
+			// Positive floats keep their order as uints.
+			InterlockedMin(hairOpacityFront[index], asuint(depth));
+		}
+		else
+		{
+			const float behind = depth - asfloat(hairOpacityFront[index]);
+			const uint layer = behind < HairLayerEnd(0) ? 0 : (behind < HairLayerEnd(1) ? 1 : (behind < HairLayerEnd(2) ? 2 : 3));
+			InterlockedAdd(hairOpacityLayers[index * HAIR_OPACITY_LAYERS + layer], deposit);
+		}
+	}
+}
+
+uint HairSegmentThread(uint3 groupId, uint3 threadId)
+{
+	return groupId.y * uint(hairCoverage.w) + groupId.x * HAIR_GROUP_SIZE + threadId.x;
+}
+
+[numthreads(HAIR_GROUP_SIZE, 1, 1)]
+void HairStrandsSunDepthCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+	HairOpacityWalk(HairSegmentThread(groupId, threadId), 0, false);
+}
+
+[numthreads(HAIR_GROUP_SIZE, 1, 1)]
+void HairStrandsSunDensityCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+	HairOpacityWalk(HairSegmentThread(groupId, threadId), 0, true);
+}
+
+[numthreads(HAIR_GROUP_SIZE, 1, 1)]
+void HairStrandsSkyDepthCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+	HairOpacityWalk(HairSegmentThread(groupId, threadId), 1, false);
+}
+
+[numthreads(HAIR_GROUP_SIZE, 1, 1)]
+void HairStrandsSkyDensityCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+	HairOpacityWalk(HairSegmentThread(groupId, threadId), 1, true);
+}
+
+technique HairStrandsOpacityClear
+{
+	pass p0
+	{
+		ComputeShader = HairStrandsOpacityClearCS();
+	}
+}
+
+technique HairStrandsSunDepth
+{
+	pass p0
+	{
+		ComputeShader = HairStrandsSunDepthCS();
+	}
+}
+
+technique HairStrandsSunDensity
+{
+	pass p0
+	{
+		ComputeShader = HairStrandsSunDensityCS();
+	}
+}
+
+technique HairStrandsSkyDepth
+{
+	pass p0
+	{
+		ComputeShader = HairStrandsSkyDepthCS();
+	}
+}
+
+technique HairStrandsSkyDensity
+{
+	pass p0
+	{
+		ComputeShader = HairStrandsSkyDensityCS();
+	}
+}
+
+technique HairStrandsClear
+{
+	pass p0
+	{
+		ComputeShader = HairStrandsClearCS();
+	}
+}
+
+technique HairStrandsRaster
+{
+	pass p0
+	{
+		ComputeShader = HairStrandsRasterCS();
+	}
+}
+
+// Code Modification - Strand Hair Tiled Raster
+technique HairStrandsBin
+{
+	pass p0
+	{
+		ComputeShader = HairStrandsBinCS();
+	}
+}
+
+technique HairStrandsTiledClear
+{
+	pass p0
+	{
+		ComputeShader = HairStrandsTiledClearCS();
+	}
+}
+
+technique HairStrandsTiledOffset
+{
+	pass p0
+	{
+		ComputeShader = HairStrandsTiledOffsetCS();
+	}
+}
+
+technique HairStrandsTiledScatter
+{
+	pass p0
+	{
+		ComputeShader = HairStrandsTiledScatterCS();
+	}
+}
+
+technique HairStrandsTiled
+{
+	pass p0
+	{
+		ComputeShader = HairStrandsTiledCS();
+	}
+}
+// End of Code Modification - Strand Hair Tiled Raster
+// Code Modification - Strand Hair Hardware Raster
+technique HairStrandsHwPrepare
+{
+	pass p0
+	{
+		ComputeShader = HairStrandsHwPrepareCS();
+	}
+}
+
+technique HairStrandsHw
+{
+	pass p0
+	{
+		VertexShader = HairStrandsHwVS();
+		PixelShader = HairStrandsHwPS();
+		CullMode = None;
+	}
+}
+// End of Code Modification - Strand Hair Hardware Raster
+// End of Code Modification - Strand Hair Stage

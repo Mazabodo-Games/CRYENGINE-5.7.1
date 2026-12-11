@@ -1,0 +1,660 @@
+// Copyright 2004-2021 Crytek GmbH / Crytek Group. All rights reserved.
+
+// Code Modification - Strand Hair Stage: Whole file is new, see HairStrands.h for the purpose.
+// Resolves the per-pixel hair fragment lists written by HairStrandsRaster.cfx. The nearest k fragments are kept sorted
+// front to back (k-buffer); every farther fragment is merged into one tail layer with the average color and the
+// product of the transmittances (TressFX "ShortCut" idea), so dense hair needs no unbounded sort. The output is
+// premultiplied: the stage blends it as hair + scene x transmittance.
+
+#include "Common.cfi"
+#include "ShadeLib.cfi"
+#include "PostEffectsLib.cfi"
+
+float Script : STANDARDSGLOBAL
+<
+	string Script =
+		"NoPreview;"
+		"LocalConstants;"
+		"ShaderDrawType = Custom;"
+		"ShaderType = PostProcess;"
+>;
+
+#define HAIR_MAX_K         16
+#define HAIR_LIST_END      0xFFFFFFFFu
+// Walking a list longer than this (budget exhausted by one pixel) would stall the GPU; the rest is ignored.
+#define HAIR_MAX_FRAGMENTS 512
+
+Buffer<uint>           hairListHeads : register(t0);
+StructuredBuffer<uint4> hairListNodes : register(t1);
+
+float4 g_HairProjRatio;     // xy = CV_ProjRatio of the view (normalized linear depth -> device depth)
+float4 g_HairResolveParams; // x = screen width, y = k, z = 1 for the layer count view, w = 1 / far plane (m)
+float4 g_HairMotionParams;  // x = 1 when the nodes carry the strand motion (Code Modification - Strand Hair Strand Motion)
+// Code Modification - Strand Hair Opaque Cull: x = 1 to store the cull depth, y = stamp of this frame (0..255), z = the
+// transmittance below which the hair hides everything behind it.
+float4 g_HairCullParams;
+#define HAIR_CULL_K 16
+// End of Code Modification - Strand Hair Opaque Cull
+
+// Code Modification - Strand Hair Performance: The kept fragments stay packed (color and opacity as 4 halves) until
+// they are blended. The k-buffer array is indexed dynamically, so it lives in scratch memory: 3 dwords per fragment
+// instead of 5 make the sort and the eviction search cheaper.
+struct SHairFragment
+{
+	float depth;
+	// rg, b + opacity, as halves.
+	// Code Modification - Strand Hair Strand Motion: With motion vectors (g_HairMotionParams.x): x = color (11-11-10 bit
+	// floats), y = opacity (8 bits) and the motion to the previous frame (2 x 12 bits, 1/8 px; 0 when the strand did not
+	// move), see HairStrandsRaster.cfx.
+	uint2 color;
+	// End of Code Modification - Strand Hair Strand Motion
+};
+
+SHairFragment HairUnpack(uint4 node)
+{
+	SHairFragment fragment;
+	fragment.color = node.xy;
+	fragment.depth = asfloat(node.z);
+	return fragment;
+}
+
+// Code Modification - Strand Hair Strand Motion: The packing of HairStrandsRaster.cfx HairWriteFragment.
+float4 HairFragmentColor(SHairFragment fragment)
+{
+	[branch] if (g_HairMotionParams.x < 0.5f)
+		return float4(f16tof32(fragment.color.x & 0xFFFF), f16tof32(fragment.color.x >> 16), f16tof32(fragment.color.y & 0xFFFF), f16tof32(fragment.color.y >> 16));
+	const uint packed = fragment.color.x;
+	const float3 color = f16tof32(uint3((packed & 0x7FF) << 4, ((packed >> 11) & 0x7FF) << 4, ((packed >> 22) & 0x3FF) << 5));
+	return float4(color, float(fragment.color.y & 0xFF) / 255.0f);
+}
+
+// Screen motion to the previous frame (px), zero for hair that did not move. Inverse of HairPackMotion.
+float2 HairFragmentMotion(SHairFragment fragment)
+{
+	const uint motion = g_HairMotionParams.x > 0.5f ? fragment.color.y >> 8 : 0;
+	[branch] if (motion == 0)
+		return 0.0f;
+	const float2 curve = (float2(motion & 0xFFF, motion >> 12) - 2048.0f) / 2047.0f;
+	return curve * curve * sign(curve) * CV_ScreenSize.xy;
+}
+// End of Code Modification - Strand Hair Strand Motion
+// End of Code Modification - Strand Hair Performance
+
+// Sorts and composites the list of one pixel. Returns false when the pixel has no hair.
+// opaqueDepth = view depth (m) at which the accumulated opacity passes 0.5, 0 when it never does.
+// Code Modification - Strand Hair Fog: fogDepth = view depth (m) of the hair weighted by how much each layer is seen.
+// Code Modification - Strand Hair Strand Motion: motion = screen motion (px) of the layer at opaqueDepth.
+// Code Modification - Strand Hair Opaque Cull: cullDepth = view depth (m) where the hair in front lets less than
+// g_HairCullParams.z through, 0 when it never does (or the cull is off).
+bool HairResolvePixel(uint2 pixel, out float3 color, out float transmittance, out float opaqueDepth, out uint total, out float fogDepth, out float2 motion, out float cullDepth)
+// End of Code Modification - Strand Hair Opaque Cull
+// End of Code Modification - Strand Hair Strand Motion
+// End of Code Modification - Strand Hair Fog
+{
+	color = 0.0f;
+	transmittance = 1.0f;
+	opaqueDepth = 0.0f;
+	total = 0;
+	fogDepth = 0.0f; // Code Modification - Strand Hair Fog
+	motion = 0.0f; // Code Modification - Strand Hair Strand Motion
+	cullDepth = 0.0f; // Code Modification - Strand Hair Opaque Cull
+	uint index = hairListHeads[pixel.y * uint(g_HairResolveParams.x) + pixel.x];
+	[branch] if (index == HAIR_LIST_END)
+		return false;
+
+	const uint k = uint(g_HairResolveParams.y);
+	SHairFragment nearest[HAIR_MAX_K];
+	uint count = 0;
+
+	float3 tailColor = 0.0f;
+	float  tailOpacity = 0.0f;
+	float  tailTransmittance = 1.0f;
+	float  tailDepth = 0.0f; // Code Modification - Strand Hair Fog: opacity-weighted sum
+	// Code Modification - Strand Hair Resolve Speed: The farthest kept fragment is remembered, so a fragment behind it (most
+	// of them once the k-buffer is full) goes to the tail without searching the k-buffer; it is searched only after a swap.
+	uint  farthest = 0;
+	float farthestDepth = 0.0f;
+	// End of Code Modification - Strand Hair Resolve Speed
+	// Code Modification - Strand Hair Opaque Cull: The nearest HAIR_CULL_K depths and opacities, kept apart from the
+	// k-buffer (which is smaller on the lower tiers), find where the hair becomes opaque. That depth only depends on the
+	// fragments in front of it, so it stays the same when next frame's raster drops the fragments behind it.
+	const bool bCull = g_HairCullParams.x > 0.5f;
+	float2 cullLayers[HAIR_CULL_K];
+	uint   cullCount = 0;
+	uint   cullFarthest = 0;
+	float  cullFarthestDepth = 0.0f;
+	// End of Code Modification - Strand Hair Opaque Cull
+
+	[loop] for (; index != HAIR_LIST_END && total < HAIR_MAX_FRAGMENTS; ++total)
+	{
+		const uint4 node = hairListNodes[index];
+		index = node.w;
+		SHairFragment fragment = HairUnpack(node);
+		// Code Modification - Strand Hair Opaque Cull
+		[branch] if (bCull)
+		{
+			[branch] if (cullCount < HAIR_CULL_K)
+			{
+				[flatten] if (fragment.depth >= cullFarthestDepth)
+				{
+					cullFarthest = cullCount;
+					cullFarthestDepth = fragment.depth;
+				}
+				cullLayers[cullCount++] = float2(fragment.depth, HairFragmentColor(fragment).a);
+			}
+			else [branch] if (fragment.depth < cullFarthestDepth)
+			{
+				cullLayers[cullFarthest] = float2(fragment.depth, HairFragmentColor(fragment).a);
+				cullFarthest = 0;
+				cullFarthestDepth = cullLayers[0].x;
+				[loop] for (uint c = 1; c < HAIR_CULL_K; ++c)
+				{
+					[flatten] if (cullLayers[c].x > cullFarthestDepth)
+					{
+						cullFarthest = c;
+						cullFarthestDepth = cullLayers[c].x;
+					}
+				}
+			}
+		}
+		// End of Code Modification - Strand Hair Opaque Cull
+
+		// Full k-buffer: the farthest of the kept and the new fragment goes to the tail.
+		[branch] if (count == k)
+		{
+			// Code Modification - Strand Hair Resolve Speed
+			[branch] if (fragment.depth < farthestDepth)
+			{
+				const SHairFragment evicted = nearest[farthest];
+				nearest[farthest] = fragment;
+				fragment = evicted;
+				farthest = 0;
+				farthestDepth = nearest[0].depth;
+				[loop] for (uint i = 1; i < k; ++i)
+				{
+					[flatten] if (nearest[i].depth > farthestDepth)
+					{
+						farthest = i;
+						farthestDepth = nearest[i].depth;
+					}
+				}
+			}
+			// End of Code Modification - Strand Hair Resolve Speed
+			// Code Modification - Strand Hair Performance: Unpacked only here and when blending.
+			const float4 tail = HairFragmentColor(fragment);
+			tailColor += tail.rgb * tail.a;
+			tailOpacity += tail.a;
+			tailTransmittance *= 1.0f - tail.a;
+			tailDepth += fragment.depth * tail.a; // Code Modification - Strand Hair Fog
+			// End of Code Modification - Strand Hair Performance
+		}
+		else
+		{
+			// Code Modification - Strand Hair Resolve Speed
+			[flatten] if (fragment.depth >= farthestDepth)
+			{
+				farthest = count;
+				farthestDepth = fragment.depth;
+			}
+			// End of Code Modification - Strand Hair Resolve Speed
+			nearest[count++] = fragment;
+		}
+	}
+
+	// Insertion sort of the kept fragments, front to back.
+	[loop] for (uint i = 1; i < count; ++i)
+	{
+		const SHairFragment current = nearest[i];
+		int j = int(i) - 1;
+		[loop] while (j >= 0 && nearest[j].depth > current.depth)
+		{
+			nearest[j + 1] = nearest[j];
+			--j;
+		}
+		nearest[j + 1] = current;
+	}
+
+	// Code Modification - Strand Hair Fog: Each layer's depth is weighted by the share of it that is seen.
+	float seenWeight = 0.0f;
+	[loop] for (uint n = 0; n < count; ++n)
+	{
+		const float4 layer = HairFragmentColor(nearest[n]); // Code Modification - Strand Hair Performance
+		const float seen = transmittance * layer.a;
+		color += seen * layer.rgb;
+		fogDepth += seen * nearest[n].depth;
+		seenWeight += seen;
+		transmittance *= 1.0f - layer.a;
+		[branch] if (opaqueDepth == 0.0f && transmittance < 0.5f)
+		{
+			opaqueDepth = nearest[n].depth;
+			motion = HairFragmentMotion(nearest[n]); // Code Modification - Strand Hair Strand Motion
+		}
+	}
+	[branch] if (tailOpacity > 0.0f)
+	{
+		const float seen = transmittance * (1.0f - tailTransmittance);
+		color += seen * (tailColor / tailOpacity);
+		fogDepth += seen * (tailDepth / tailOpacity);
+		seenWeight += seen;
+		transmittance *= tailTransmittance;
+		// The tail has no order; the farthest kept layer is the closest known depth for it.
+		[branch] if (opaqueDepth == 0.0f && transmittance < 0.5f && count > 0)
+		{
+			opaqueDepth = nearest[count - 1].depth;
+			motion = HairFragmentMotion(nearest[count - 1]); // Code Modification - Strand Hair Strand Motion
+		}
+	}
+	fogDepth = seenWeight > 0.0f ? fogDepth / seenWeight : 0.0f;
+	// End of Code Modification - Strand Hair Fog
+	// Code Modification - Strand Hair Opaque Cull: Sorted front to back, the depth where the transmittance drops below
+	// the threshold. Lists that never get there keep 0: nothing is culled behind them.
+	[branch] if (bCull)
+	{
+		[loop] for (uint i = 1; i < cullCount; ++i)
+		{
+			const float2 current = cullLayers[i];
+			int j = int(i) - 1;
+			[loop] while (j >= 0 && cullLayers[j].x > current.x)
+			{
+				cullLayers[j + 1] = cullLayers[j];
+				--j;
+			}
+			cullLayers[j + 1] = current;
+		}
+		float cullTransmittance = 1.0f;
+		[loop] for (uint n = 0; n < cullCount; ++n)
+		{
+			cullTransmittance *= 1.0f - cullLayers[n].y;
+			[branch] if (cullTransmittance < g_HairCullParams.z)
+			{
+				cullDepth = cullLayers[n].x;
+				break;
+			}
+		}
+	}
+	// End of Code Modification - Strand Hair Opaque Cull
+	return true;
+}
+
+// Code Modification - Strand Hair Fog: The fog stage ran before the hair, so the hair gets the fog between it and the
+// camera here, as the fog pass computes it (HDRPostProcess.cfx FogPassPS): xyz = in-scattered light, w = transmittance.
+Texture3D<float4>   hairVolFogTex      : register(t2);
+TextureCube<float4> hairVolFogProbe0   : register(t3);
+TextureCube<float4> hairVolFogProbe1   : register(t4);
+SamplerState        hairVolFogSampler  : register(s0);
+
+float4 g_HairFogParams; // x = 1 to fog the hair
+
+float4 HairFog(float2 pixel, float2 screenUV, float viewDepth)
+{
+	const float3 cameraToWorldPos = ReconstructWorldPos(int2(pixel), viewDepth * g_HairResolveParams.w, true);
+#if %_RT_VOLUMETRIC_FOG
+	VolumetricFogSampling vfs;
+	vfs.volumetricFogTex = hairVolFogTex;
+	vfs.globalEnvProbeTex0 = hairVolFogProbe0;
+	vfs.globalEnvProbeTex1 = hairVolFogProbe1;
+	vfs.trilinearClampSState = hairVolFogSampler;
+	const float len = length(cameraToWorldPos);
+	const VolumetricFogTexcoord vtc = GetVolumetricFogTexcoordParamByScreenTexcoordAndDepth(screenUV, viewDepth, false, len);
+	const float4 volumeFog = GetVolumetricFogValueJittered(vfs, vtc);
+	float4 fog = GetVolumetricFogAnalyticalColor(vfs, cameraToWorldPos, len);
+	fog = ClampFinalFogDensity(BlendVolumetricFogWithGlobalFog(volumeFog, fog, vtc));
+	return float4(fog.rgb, saturate(fog.a));
+#else
+	const float4 fog = GetVolumetricFogColor(cameraToWorldPos + vfViewPos.xyz, cameraToWorldPos);
+	const float transmittance = saturate(fog.a);
+	return float4(fog.rgb * (1.0f - transmittance), transmittance);
+#endif
+}
+// End of Code Modification - Strand Hair Fog
+
+// Code Modification - Strand Hair Performance: The resolve also stores the depth where the hair is mostly opaque (0
+// elsewhere), so the depth pass does not walk the list again. The blend (one, source alpha) keeps it as written.
+struct SHairResolveOut
+{
+	float4 color : SV_Target0;
+	float4 depth : SV_Target1;
+	float4 motion : SV_Target2; // Code Modification - Strand Hair Strand Motion: xy px, w 0 keeps the blend from adding
+};
+
+SHairResolveOut HairStrandsResolvePS(vtxOut IN)
+{
+	SHairResolveOut OUT;
+	float3 color;
+	float transmittance, opaqueDepth, fogDepth;
+	uint total;
+	float2 motion; // Code Modification - Strand Hair Strand Motion
+	float cullDepth; // Code Modification - Strand Hair Opaque Cull
+	[branch] if (!HairResolvePixel(uint2(IN.WPos.xy), color, transmittance, opaqueDepth, total, fogDepth, motion, cullDepth)) // Code Modification - Strand Hair Opaque Cull
+	{
+		discard;
+		OUT = (SHairResolveOut)0;
+		return OUT;
+	}
+	// Code Modification - Strand Hair Opaque Cull: y = stamp x 65536 + cull depth in mm (rounded up, 0 = no cull), an
+	// exact integer in a 32-bit float, read by next frame's raster; the stamp tells it which pixels were resolved last
+	// frame, so the target needs no clear.
+	const float cullMillimetres = cullDepth > 0.0f ? min(ceil(cullDepth * 1000.0f), 65535.0f) : 0.0f;
+	OUT.depth = float4(opaqueDepth, g_HairCullParams.y * 65536.0f + cullMillimetres, 0.0f, 0.0f);
+	// End of Code Modification - Strand Hair Opaque Cull
+	OUT.motion = float4(motion, 0.0f, 0.0f); // Code Modification - Strand Hair Strand Motion
+
+	[branch] if (g_HairResolveParams.z > 0.5f)
+	{
+		// Layer count: blue for one fragment, red for 16 and more.
+		const float layers = saturate((float(total) - 1.0f) / 15.0f);
+		OUT.color = float4(lerp(float3(0.0f, 0.2f, 1.0f), float3(1.0f, 0.0f, 0.0f), layers), 0.0f);
+		return OUT;
+	}
+	// Code Modification - Strand Hair Fog: Hair (premultiplied, coverage 1 - transmittance) seen through the fog.
+	[branch] if (g_HairFogParams.x > 0.5f && fogDepth > 0.0f)
+	{
+		const float4 fog = HairFog(IN.WPos.xy, IN.baseTC.xy, fogDepth);
+		color = color * fog.w + (1.0f - transmittance) * fog.xyz;
+	}
+	// End of Code Modification - Strand Hair Fog
+	OUT.color = float4(color, transmittance);
+	return OUT;
+}
+// End of Code Modification - Strand Hair Performance
+
+// Code Modification - Strand Hair Tiled Raster: The hair of the tiled raster (HairStrandsRaster.cfx HairStrandsTiledCS)
+// over the scene, with the fog of the resolve; the list heads only mark the pixels with hair.
+Texture2D<float4> hairTiledColor    : register(t5); // Premultiplied color, transmittance
+Texture2D<float>  hairTiledFogDepth : register(t6);
+
+float4 HairStrandsCompositePS(vtxOut IN) : SV_Target0
+{
+	const uint2 pixel = uint2(IN.WPos.xy);
+	[branch] if (hairListHeads[pixel.y * uint(g_HairResolveParams.x) + pixel.x] == HAIR_LIST_END)
+	{
+		discard;
+		return 0.0f;
+	}
+	const float4 hair = hairTiledColor.Load(int3(pixel, 0));
+	float3 color = hair.rgb;
+	const float fogDepth = hairTiledFogDepth.Load(int3(pixel, 0));
+	[branch] if (g_HairFogParams.x > 0.5f && fogDepth > 0.0f)
+	{
+		const float4 fog = HairFog(IN.WPos.xy, IN.baseTC.xy, fogDepth);
+		color = color * fog.w + (1.0f - hair.a) * fog.xyz;
+	}
+	return float4(color, hair.a);
+}
+// End of Code Modification - Strand Hair Tiled Raster
+
+// Writes the hair into the linear depth where it is more than half opaque, so fog, depth of field and motion blur
+// treat it like the surface it hides instead of the background behind it.
+// Code Modification - Strand Hair Performance: Reads the depth the resolve stored; pixels without hair this frame are
+// skipped by the list head, so the texture needs no clear.
+Texture2D<float> hairResolvedDepth : register(t2);
+
+bool HairOpaqueDepth(uint2 pixel, out float opaqueDepth)
+{
+	opaqueDepth = 0.0f;
+	[branch] if (hairListHeads[pixel.y * uint(g_HairResolveParams.x) + pixel.x] == HAIR_LIST_END)
+		return false;
+	opaqueDepth = hairResolvedDepth.Load(int3(pixel, 0));
+	return opaqueDepth > 0.0f;
+}
+// End of Code Modification - Strand Hair Performance
+
+// Code Modification - Strand Hair Velocity: Motion vector of the hair where it is mostly opaque, so motion blur and the
+// upscalers move it with the hair instead of with the background.
+// Code Modification - Strand Hair Strand Motion: The motion comes from the strands themselves (simulated, skinned or
+// moved with their instance), stored by the resolve for the layer at the opaque depth. Hair that did not move keeps the
+// cleared value, so the camera motion comes from the depth like the rest of the static scene (the motion blur scales
+// the camera part separately).
+Texture2D<float2> hairResolvedMotion : register(t3);
+
+float4 HairVelocity(uint2 pixel)
+{
+	const float2 motion = hairResolvedMotion.Load(int3(pixel, 0));
+	[branch] if (!any(motion))
+		return 0.0f;
+	const float2 currentUV = (float2(pixel) + 0.5f) / CV_ScreenSize.xy;
+	const float2 previousUV = (float2(pixel) + 0.5f + motion) / CV_ScreenSize.xy;
+	return float4(OutputVelocityRT(currentUV, previousUV), 0.0f, 0.0f);
+}
+// End of Code Modification - Strand Hair Strand Motion
+// End of Code Modification - Strand Hair Velocity
+
+struct SHairDepthOut
+{
+	float linearDepth : SV_Target0;
+	float deviceDepth : SV_Depth;
+};
+
+SHairDepthOut HairStrandsDepthPS(vtxOut IN)
+{
+	SHairDepthOut OUT;
+	float opaqueDepth;
+	[branch] if (!HairOpaqueDepth(uint2(IN.WPos.xy), opaqueDepth)) // Code Modification - Strand Hair Performance
+	{
+		discard;
+		OUT = (SHairDepthOut)0;
+		return OUT;
+	}
+	OUT.linearDepth = opaqueDepth * g_HairResolveParams.w;
+	OUT.deviceDepth = g_HairProjRatio.x + g_HairProjRatio.y / OUT.linearDepth;
+	return OUT;
+}
+
+// Code Modification - Strand Hair Velocity: The depth pass with the motion vectors of the hair.
+struct SHairDepthVelocityOut
+{
+	float  linearDepth : SV_Target0;
+	float4 velocity    : SV_Target1;
+	float  deviceDepth : SV_Depth;
+};
+
+SHairDepthVelocityOut HairStrandsDepthVelocityPS(vtxOut IN)
+{
+	SHairDepthVelocityOut OUT;
+	float opaqueDepth;
+	[branch] if (!HairOpaqueDepth(uint2(IN.WPos.xy), opaqueDepth))
+	{
+		discard;
+		OUT = (SHairDepthVelocityOut)0;
+		return OUT;
+	}
+	OUT.linearDepth = opaqueDepth * g_HairResolveParams.w;
+	OUT.deviceDepth = g_HairProjRatio.x + g_HairProjRatio.y / OUT.linearDepth;
+	OUT.velocity = HairVelocity(uint2(IN.WPos.xy)); // Code Modification - Strand Hair Strand Motion
+	return OUT;
+}
+// End of Code Modification - Strand Hair Velocity
+
+// Hair shadow on the scene: the sun opacity map of the hair (HairStrandsRaster.cfx) at every opaque pixel, written as
+// shadow into the sun slice of the shadow mask (kept at the darker of both by the blend).
+Texture2D<float> hairSceneDepth      : register(t3);
+Buffer<uint>     hairOpacityFrontIn  : register(t4);
+Buffer<uint>     hairOpacityLayersIn : register(t5);
+
+float4 g_HairCameraPos;      // xyz, w = far plane (m)
+float4 g_HairCameraRight;    // xyz, w = 1 / tan(half horizontal FOV)
+float4 g_HairCameraUp;       // xyz, w = 1 / tan(half vertical FOV)
+float4 g_HairCameraForward;  // xyz, w = near plane (m)
+float4 g_HairOpacityAxis[3]; // Sun opacity map: texel x, texel y, depth (m)
+float4 g_HairOpacityParams;  // x = resolution
+// Code Modification - Strand Hair Soft Sun Shadows: x = 1 for the soft sun shadow modes, y = penumbra radius (texels) per
+// metre between the hair and the receiver, z = smallest radius, w = blocker search radius (texels).
+float4 g_HairSoftShadow;
+// End of Code Modification - Strand Hair Soft Sun Shadows
+
+#define HAIR_OPACITY_LAYERS 4
+#define HAIR_OPACITY_EMPTY  0xFFFFFFFFu
+#define HAIR_OPACITY_FIXED  1024.0f
+
+// Same layers as HairStrandsRaster.cfx.
+float HairLayerStart(uint layer)
+{
+	return layer == 0 ? 0.0f : (layer == 1 ? 0.005f : (layer == 2 ? 0.015f : 0.035f));
+}
+
+float HairLayerEnd(uint layer)
+{
+	return layer == 0 ? 0.005f : (layer == 1 ? 0.015f : (layer == 2 ? 0.035f : 0.08f));
+}
+
+float HairSceneTransmittanceAt(int2 texel, float depth)
+{
+	const int resolution = int(g_HairOpacityParams.x);
+	if (any(texel < 0) || any(texel >= resolution))
+		return 1.0f;
+	const uint index = uint(texel.y * resolution + texel.x);
+	const uint frontBits = hairOpacityFrontIn[index];
+	if (frontBits == HAIR_OPACITY_EMPTY)
+		return 1.0f;
+	const float behind = depth - asfloat(frontBits);
+	float density = 0.0f;
+	[unroll]
+	for (uint layer = 0; layer < HAIR_OPACITY_LAYERS; ++layer)
+		density += float(hairOpacityLayersIn[index * HAIR_OPACITY_LAYERS + layer]) / HAIR_OPACITY_FIXED * saturate((behind - HairLayerStart(layer)) / (HairLayerEnd(layer) - HairLayerStart(layer)));
+	return exp(-density);
+}
+
+// Code Modification - Strand Hair Soft Sun Shadows: The original lookup, and the contact-hardening filter around it.
+float HairBilinearSceneTransmittance(float2 texel, float depth)
+{
+	const int2 base = int2(floor(texel));
+	const float2 f = texel - float2(base);
+	return lerp(lerp(HairSceneTransmittanceAt(base, depth), HairSceneTransmittanceAt(base + int2(1, 0), depth), f.x),
+	            lerp(HairSceneTransmittanceAt(base + int2(0, 1), depth), HairSceneTransmittanceAt(base + int2(1, 1), depth), f.x), f.y);
+}
+
+static const float2 kHairSoftShadowTaps[12] =
+{
+	float2(-0.326f, -0.406f), float2(-0.840f, -0.074f), float2(-0.696f,  0.457f), float2(-0.203f,  0.621f),
+	float2( 0.962f, -0.195f), float2( 0.473f, -0.480f), float2( 0.519f,  0.767f), float2( 0.185f, -0.893f),
+	float2( 0.507f,  0.064f), float2( 0.896f,  0.412f), float2(-0.322f, -0.933f), float2(-0.792f, -0.598f)
+};
+
+// The nearest hair along the sun (front depth of the opacity map) around the receiver gives the mean hair-receiver gap,
+// which sets the penumbra radius; 12 rotated bilinear lookups average the hair transmittance over it.
+float HairSoftSceneTransmittance(float3 p, int2 pixel)
+{
+	const int resolution = int(g_HairOpacityParams.x);
+	const float angle = 6.2831853f * frac(52.9829189f * frac(dot(float2(pixel), float2(0.06711056f, 0.00583715f))));
+	float2 sc;
+	sincos(angle, sc.x, sc.y);
+	const float2x2 rotation = float2x2(sc.y, -sc.x, sc.x, sc.y);
+	const float searchRadius = g_HairSoftShadow.w;
+
+	float gapSum = 0.0f, gapCount = 0.0f;
+	[unroll]
+	for (int i = 0; i < 9; ++i)
+	{
+		// Tap 0 is the receiver's own texel, so hair right above it is never missed by the sparse taps.
+		const float2 texel = i == 0 ? p.xy : p.xy + mul(rotation, kHairSoftShadowTaps[max(i - 1, 0)]) * searchRadius;
+		const int2 t = int2(floor(texel + 0.5f));
+		if (all(t >= 0) && all(t < resolution))
+		{
+			const uint frontBits = hairOpacityFrontIn[uint(t.y * resolution + t.x)];
+			const float gap = p.z - asfloat(frontBits);
+			if (frontBits != HAIR_OPACITY_EMPTY && gap > 0.0f)
+			{
+				gapSum += gap;
+				gapCount += 1.0f;
+			}
+		}
+	}
+	[branch] if (gapCount < 0.5f)
+		return 1.0f;
+
+	const float radius = clamp(gapSum / gapCount * g_HairSoftShadow.y, g_HairSoftShadow.z, searchRadius);
+	float transmittance = 0.0f;
+	[unroll]
+	for (int t = 0; t < 12; ++t)
+		transmittance += HairBilinearSceneTransmittance(p.xy + mul(rotation, kHairSoftShadowTaps[t]) * radius, p.z);
+	return transmittance / 12.0f;
+}
+// End of Code Modification - Strand Hair Soft Sun Shadows
+
+float4 HairStrandsSceneShadowPS(vtxOut IN) : SV_Target0
+{
+	const int2 pixel = int2(IN.WPos.xy);
+	float width, height;
+	hairSceneDepth.GetDimensions(width, height);
+	const float viewDepth = hairSceneDepth.Load(int3(pixel, 0)) * g_HairCameraPos.w;
+	const float2 ndc = float2((pixel.x + 0.5f) / width * 2.0f - 1.0f, 1.0f - (pixel.y + 0.5f) / height * 2.0f);
+	const float3 worldPos = g_HairCameraPos.xyz + viewDepth * (g_HairCameraForward.xyz + g_HairCameraRight.xyz * (ndc.x / g_HairCameraRight.w) + g_HairCameraUp.xyz * (ndc.y / g_HairCameraUp.w));
+
+	const float3 p = float3(dot(g_HairOpacityAxis[0], float4(worldPos, 1.0f)), dot(g_HairOpacityAxis[1], float4(worldPos, 1.0f)), dot(g_HairOpacityAxis[2], float4(worldPos, 1.0f))) - float3(0.5f, 0.5f, 0.0f);
+	const float resolution = g_HairOpacityParams.x;
+	[branch] if (p.x < -1.0f || p.y < -1.0f || p.x > resolution || p.y > resolution)
+	{
+		discard;
+		return 0.0f;
+	}
+	// Code Modification - Strand Hair Soft Sun Shadows: The soft sun shadow modes widen the hair shadow with the hair-receiver
+	// gap, like the scene's contact-hardening filter; mode 0 keeps the single bilinear lookup.
+	float transmittance;
+	[branch] if (g_HairSoftShadow.x > 0.5f)
+		transmittance = HairSoftSceneTransmittance(p, pixel);
+	else
+		transmittance = HairBilinearSceneTransmittance(p.xy, p.z);
+	// End of Code Modification - Strand Hair Soft Sun Shadows
+	const float shadow = 1.0f - transmittance;
+	[branch] if (shadow < 1.0f / 255.0f)
+	{
+		discard;
+		return 0.0f;
+	}
+	return shadow;
+}
+
+technique HairStrandsSceneShadow
+{
+	pass p0
+	{
+		VertexShader = FullscreenTriVS();
+		PixelShader = HairStrandsSceneShadowPS() HairStrandsPS;
+		CullMode = None;
+	}
+}
+
+technique HairStrandsDepth
+{
+	pass p0
+	{
+		VertexShader = FullscreenTriVS();
+		PixelShader = HairStrandsDepthPS() HairStrandsPS;
+		CullMode = None;
+	}
+}
+
+// Code Modification - Strand Hair Velocity
+technique HairStrandsDepthVelocity
+{
+	pass p0
+	{
+		VertexShader = FullscreenTriVS();
+		PixelShader = HairStrandsDepthVelocityPS() HairStrandsPS;
+		CullMode = None;
+	}
+}
+// End of Code Modification - Strand Hair Velocity
+
+technique HairStrandsResolve
+{
+	pass p0
+	{
+		VertexShader = FullscreenTriVS();
+		PixelShader = HairStrandsResolvePS() HairStrandsPS;
+		CullMode = None;
+	}
+}
+
+// Code Modification - Strand Hair Tiled Raster
+technique HairStrandsComposite
+{
+	pass p0
+	{
+		VertexShader = FullscreenTriVS();
+		PixelShader = HairStrandsCompositePS() HairStrandsPS;
+		CullMode = None;
+	}
+}
+// End of Code Modification - Strand Hair Tiled Raster
+// End of Code Modification - Strand Hair Stage
