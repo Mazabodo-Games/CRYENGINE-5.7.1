@@ -1,0 +1,135 @@
+// Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
+// Anyone interested is welcome to use and improve it.
+
+// Code Modification - SRC Reflection Field: split radiance cascades (r_GI 4) have no probe field, so their triangle-only
+// reflection hits read the SRC bounce cache when flag 32 of SVO_BvhHitEnvironment.w is set. The cache holds cascade 0
+// probe irradiance (E / pi, the diffuse irradiance convention of the hit) keyed by world-space probe cell; SRC ray hits read
+// it for multiple bounces. The lookup below is a port of SRCFindCachedIrradiance and SRCCachedIrradiance
+// (Engine/shaders/SRC/SplitRadianceCascades.hlsl) and must build the same keys: keep the two in step. It leaves out the
+// statistics counters and the optional key filter, which only skip probe chains that hold no entry.
+// The cache takes slot t46, free in the triangle-only permutation (the probe field is declared only by the field
+// permutation, the Surfel summary uses t45). The placement constants SRCReflectionPlacement and SRCReflectionLod are
+// declared in Total_Illumination.cfx with the other per-pass constants, and the hit reads them outside the !%_RT_ALPHABLEND
+// test and passes them in. Placement xyz = SRCCamera, w = SRCSpacing; lod x = SRCLodDistance, y = SRCLodBlend, z = SRCMaxLod,
+// w = SRCRayBias.
+#if %_RT_DEBUG3 && !%_RT_ALPHABLEND && %_PS
+StructuredBuffer<uint4> SRCReflectionBounceCache : register(t46); // hash 1, hash 2, half rg, half b | frame << 16
+
+// SRC_CACHE_STEPS and SRC_AXIS_OFFSET. The FX parser reads a #define to the end of its line, so no comment may follow it.
+#define SRC_REFLECTION_CACHE_STEPS 16u
+#define SRC_REFLECTION_AXIS_OFFSET 0.37f
+
+// SRCHashMix, SRCHash1, SRCHash2
+uint SRCReflectionHashMix(uint x)
+{
+	x ^= x >> 16u; x *= 0x7feb352du;
+	x ^= x >> 15u; x *= 0x846ca68bu;
+	return x ^ (x >> 16u);
+}
+uint SRCReflectionHash1(uint3 k) { return SRCReflectionHashMix(k.x ^ SRCReflectionHashMix(k.y ^ SRCReflectionHashMix(k.z + 0x9e3779b9u))) | 1u; }
+uint SRCReflectionHash2(uint3 k) { return SRCReflectionHashMix(k.z ^ SRCReflectionHashMix((k.x + 0x85ebca6bu) ^ SRCReflectionHashMix(k.y + 0xc2b2ae35u))) | 1u; }
+
+// SRCNormalClass: 0 +X, 1 -X, 2 +Y, 3 -Y, 4 +Z, 5 -Z.
+uint SRCReflectionNormalClass(float3 n)
+{
+	const float3 a = abs(n);
+	const uint axis = (a.x >= a.y && a.x >= a.z) ? 0u : (a.y >= a.z ? 1u : 2u);
+	return axis * 2u + (n[axis] < 0.0f ? 1u : 0u);
+}
+
+// SRCToLocal: (tangent 1, tangent 2, axis) coordinates for a class.
+float3 SRCReflectionToLocal(float3 p, uint cls)
+{
+	const uint axis = cls >> 1u;
+	return axis == 0u ? p.yzx : (axis == 1u ? p.zxy : p.xyz);
+}
+
+// The LOD part of SRCSelectLod.
+uint SRCReflectionSelectLod(float3 position, float3 camera, float lodDistance, uint maxLod)
+{
+	const float distance = length(position - camera);
+	const float level = max(log2(max(distance / max(lodDistance, 0.01f), 1.0e-4f)) + 1.0f, 0.0f);
+	return min(uint(level), maxLod);
+}
+
+// SRCPackKey
+uint3 SRCReflectionPackKey(int3 cell, uint cls, uint cascade, uint lod)
+{
+	return uint3(asuint(cell.x), asuint(cell.y),
+		(uint(cell.z) & 0x7ffffu) | (cls << 19u) | (cascade << 22u) | (lod << 25u));
+}
+
+// SRCFindCachedIrradiance without the key filter.
+bool SRCReflectionFindCachedIrradiance(uint3 key, uint mask, out float3 irradiance)
+{
+	irradiance = 0;
+	const uint h1 = SRCReflectionHash1(key), h2 = SRCReflectionHash2(key);
+	uint slot = h1 & mask;
+	[loop]
+	for (uint step = 0; step < SRC_REFLECTION_CACHE_STEPS; ++step)
+	{
+		const uint4 entry = SRCReflectionBounceCache[slot];
+		if (entry.x == 0u)
+			return false;
+		if (entry.x == h1 && entry.y == h2)
+		{
+			// SRCDecodeCacheIrradiance
+			irradiance = float3(f16tof32(entry.z & 0xffffu), f16tof32(entry.z >> 16u), f16tof32(entry.w & 0xffffu));
+			return true;
+		}
+		slot = (slot + 1u) & mask;
+	}
+	return false;
+}
+
+// SRCCachedIrradiance: bilinear over the four cascade 0 probes of the hit LOD, then the coarser and the finer LOD when
+// less than a quarter of the footprint is cached. Read like SRCShadeHit does, a ray bias off the surface; the hit has
+// only its shading normal, which also selects the class.
+// Code Modification - SRC Reflection Environment Fallback: w = cached share of the accepted footprint (0 = no entry), so
+// the caller can blend in the environment probes where the cache holds nothing (surfaces SRC never saw on screen).
+float4 SRCReflectionIrradiance(float3 position, float3 normal, float4 placement, float4 lod)
+// End of Code Modification - SRC Reflection Environment Fallback
+{
+	uint entries, stride;
+	SRCReflectionBounceCache.GetDimensions(entries, stride);
+	const uint mask = entries - 1u; // SRCBounceCacheMask: the entry count is a power of two
+	position += normal * lod.w;
+	const uint maxLod = (uint)lod.z;
+	const uint cls = SRCReflectionNormalClass(normal);
+	const float3 local = SRCReflectionToLocal(position, cls);
+	const uint hitLod = SRCReflectionSelectLod(position, placement.xyz, lod.x, maxLod);
+	[loop]
+	for (uint attempt = 0; attempt < 3u; ++attempt)
+	{
+		const int candidate = int(hitLod) + (attempt == 1u ? 1 : (attempt == 2u ? -1 : 0)); // current, coarser, finer
+		if (candidate < 0 || candidate > int(maxLod))
+			continue;
+		const float spacing = placement.w * exp2(float(candidate)); // SRCCascadeSpacing(0, candidate)
+		// SRCTangentNeighbors: probe (i, j) sits at ((i + 0.5) s, (j + 0.5) s).
+		const float2 u = local.xy / spacing - 0.5f;
+		const float2 f = floor(u);
+		const int2 base = int2(f);
+		const float2 fraction = u - f;
+		const int axisCell = int(floor(local.z / spacing + SRC_REFLECTION_AXIS_OFFSET)); // SRCAxisCell
+		float3 sum = 0;
+		float weightSum = 0;
+		[unroll]
+		for (uint corner = 0; corner < 4u; ++corner)
+		{
+			const int2 offset = int2(corner & 1u, corner >> 1u);
+			const float2 w2 = lerp(1.0f - fraction, fraction, float2(offset));
+			const float w = w2.x * w2.y;
+			float3 irradiance;
+			if (w > 0.0f && SRCReflectionFindCachedIrradiance(SRCReflectionPackKey(int3(base + offset, axisCell), cls, 0u, uint(candidate)), mask, irradiance))
+			{
+				sum += irradiance * w;
+				weightSum += w;
+			}
+		}
+		if (weightSum >= 0.25f)
+			return float4(sum / weightSum, saturate(weightSum)); // Code Modification - SRC Reflection Environment Fallback
+	}
+	return 0; // Code Modification - SRC Reflection Environment Fallback: no entry, coverage 0
+}
+#endif
+// End of Code Modification - SRC Reflection Field

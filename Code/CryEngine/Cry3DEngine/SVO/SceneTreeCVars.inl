@@ -1077,3 +1077,11 @@ const int svoTI_numStreamingThreads = 2;
 #endif
 
 REGISTER_CVAR_AUTO(int, e_svoTI_NumStreamingThreads, svoTI_numStreamingThreads, VF_NULL, "Set number of voxelization data streaming threads");
+
+// Code Modification - Split Radiance Cascades CVars: Probe GI method 3 settings live in their own file.
+#include "SceneTreeSRCCVars.inl"
+// End of Code Modification - Split Radiance Cascades CVars
+
+// Code Modification - GI CVar Aliases: Neutral names for the shared GI switches; registration only, no new members.
+#include "GICVars.inl"
+// End of Code Modification - GI CVar Aliases
