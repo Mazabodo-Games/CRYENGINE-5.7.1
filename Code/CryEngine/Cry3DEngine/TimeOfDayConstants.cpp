@@ -288,6 +288,46 @@ void TotalIllumImpl::ResetVariables()
 void TotalIllumImpl::Serialize(Serialization::IArchive& ar)
 {
 	SerializeSvoTi(ar, active, "Active", "Active");
+	// Code Modification - Probe GI Inspector: Show voxel preset settings only while a viewport consumer uses them.
+	const auto* pLevelEdit = ar.isEdit() ? ar.context<ITimeOfDay::SLevelIndirectLightingEdit>() : nullptr;
+	// Code Modification - Editor Overrides Console GI Selection: Toggling Active hands the GI choice back from r_GI.
+	if (pLevelEdit && pLevelEdit->available && ar.isInput() && active != activeBefore)
+	{
+		ReleaseConsoleGISelection("r_GI");
+		ReleaseConsoleGISelection("e_ti_ProbeGI_MethodOverride");
+	}
+	// End of Code Modification - Editor Overrides Console GI Selection
+	// Code Modification - GI Selector Renumber: The stock checkbox keeps its name and storage; cleared, it now selects the same Off as
+	// r_GI 0, which leaves the reflections to their own setting.
+	if (pLevelEdit && pLevelEdit->available)
+		ar.doc("Turns the global illumination on or off for the level. Cleared, no GI work runs (no voxelization, passes or allocations), like r_GI 0; "
+			"the Reflections setting keeps working on its own. r_GI and r_GI_Reflections override this for the session.");
+	// End of Code Modification - GI Selector Renumber
+	// Code Modification - GI Selector: Follow the effective GI and reflections, including a console selection.
+	const SEffectiveGI effective = pLevelEdit && pLevelEdit->available ? ResolveEffectiveGI(pLevelEdit->settings, active) // Code Modification - GI Selector Renumber
+		: SEffectiveGI{ 0, ITimeOfDay::EProbeGIMethod::VolumetricProbes, ITimeOfDay::EReflectionMethod::Default };
+	// Code Modification - GI Selector Renumber: With the GI off (Active cleared or r_GI 0) the voxel settings below do nothing. Only the
+	// Specular Amplifier still applies, to ray traced reflections, which run independently of the GI.
+	if (pLevelEdit && pLevelEdit->available && effective.diffuseMode == int(ITimeOfDay::EDiffuseGIMode::Off))
+	{
+		if (effective.reflections == ITimeOfDay::EReflectionMethod::RayTracing)
+			SerializeSvoTi(ar, specularAmplifier, 0.0f, 10.0f, "SpecularAmplifier", "Specular Amplifier");
+		return;
+	}
+	// End of Code Modification - GI Selector Renumber
+	if (pLevelEdit && pLevelEdit->available && ITimeOfDay::UsesProbeGIHost(effective.diffuseMode) // Code Modification - GI Integration Modes
+		&& effective.reflections != ITimeOfDay::EReflectionMethod::Voxel)
+	// End of Code Modification - GI Selector
+	{
+		// Code Modification - RT Reflection Specular Amplifier Visibility: The ray traced reflection pass only runs when
+		// e_svoTI_SpecularAmplifier is above zero, and the level still applies this preset value with Probe GI. Keep the
+		// field editable for Ray Tracing so a stored zero cannot silently disable the reflections.
+		if (effective.reflections == ITimeOfDay::EReflectionMethod::RayTracing) // Code Modification - GI Selector
+			SerializeSvoTi(ar, specularAmplifier, 0.0f, 10.0f, "SpecularAmplifier", "Specular Amplifier");
+		// End of Code Modification - RT Reflection Specular Amplifier Visibility
+		return;
+	}
+	// End of Code Modification - Probe GI Inspector
 	SerializeSvoTi(ar, injectionMultiplier, 0.0f, 32.0f, "InjectionMultiplier", "Injection Multiplier");
 	SerializeSvoTi(ar, skyColorMultiplier, 0.0f, 32.0f, "SkyColorMultiplier", "Sky Color Multiplier");
 	SerializeSvoTi(ar, useTodSkyColor, 0.0f, 1.0f, "UseTODSkyColor", "Use TOD Sky Color");

@@ -248,7 +248,7 @@ void CSvoRenderer::UpdateCompute(CRenderView* pRenderView)
 		vp_OPAC.Init(m_texInfo.pTexOpac);
 	}
 
-	if ((!(e_svoTI_Active && e_svoTI_Apply) && !e_svoDVR) || !m_texInfo.bSvoReady || !GetIntegratioMode())
+	if ((!(e_svoTI_Active && e_svoTI_Apply) && !e_svoDVR) || !m_texInfo.bSvoReady || !bUpdateVoxelLighting)
 		return;
 
 	// force sync shaders compiling
@@ -1241,6 +1241,68 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 	if (gEnv->IsEditor())
 		CRenderer::CV_r_shadersasynccompiling = 0;
 
+	// Code Modification - Probe GI: Keep legacy diffuse passes only when used for fallback or by legacy consumers.
+#if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D == 110 || CRY_RENDERER_DIRECT3D == 120)
+	// Code Modification - GI Shader Prewarm: Cache settings and background compiles are updated before any GI host runs.
+	if (!m_bTracingWaterVolume)
+		UpdateShaderPrewarm();
+	// End of Code Modification - GI Shader Prewarm
+	// Code Modification - GI Off Mode: No diffuse producer runs and none keeps its resources; the 3D engine publishes no probe snapshot
+	// in this mode, but the hosts are released here explicitly so a leftover never dispatches.
+	if (m_texInfo.bDiffuseGIOff)
+	{
+		if (!m_bTracingWaterVolume)
+		{
+			ReleaseSRCReflectionCache(); // Code Modification - SRC Reflection Field: also drops the hardware shade pass binding.
+			if ((m_probeGiHost || m_surfelGiHost) && m_pPasses)
+				m_pPasses->m_passBvhTrace.ClearProbeGIReflectionBindings();
+				m_pPasses->m_passBvhTraceRays.ClearProbeGIReflectionBindings(); // Code Modification - BVH Split Trace: same bindings as the fused trace pass
+			// Code Modification - Surfel Reflection Field: the hardware shade pass may also hold the Surfel summary.
+			if (m_surfelGiHost && m_pPasses)
+				m_pPasses->m_passBvhShadeHardware.ClearProbeGIReflectionBindings();
+			// End of Code Modification - Surfel Reflection Field
+			m_probeGiHost.reset();
+			m_surfelGiHost.reset();
+		}
+	}
+	else
+	// End of Code Modification - GI Off Mode
+	// Code Modification - Surfel GI: Method 4 owns the diffuse output; release the probe field so none of its work runs.
+	if (m_texInfo.pProbeGILights && m_texInfo.pProbeGILights->surfelGI && !m_bTracingWaterVolume)
+	{
+		ReleaseSRCReflectionCache(); // Code Modification - SRC Reflection Field: also drops the hardware shade pass binding.
+		if (m_probeGiHost && m_pPasses)
+			m_pPasses->m_passBvhTrace.ClearProbeGIReflectionBindings();
+			m_pPasses->m_passBvhTraceRays.ClearProbeGIReflectionBindings(); // Code Modification - BVH Split Trace: same bindings as the fused trace pass
+		m_probeGiHost.reset();
+		UpdateSurfelGI();
+	}
+	else
+	{
+		if (!m_bTracingWaterVolume)
+		{
+			// Code Modification - Surfel Reflection Field: drop the reflection binding before the Surfel buffer is released
+			// (software trace pass and hardware shade pass).
+			if (m_surfelGiHost && m_pPasses)
+			{
+				m_pPasses->m_passBvhTrace.ClearProbeGIReflectionBindings();
+				m_pPasses->m_passBvhTraceRays.ClearProbeGIReflectionBindings(); // Code Modification - BVH Split Trace: same bindings as the fused trace pass
+				m_pPasses->m_passBvhShadeHardware.ClearProbeGIReflectionBindings();
+			}
+			// End of Code Modification - Surfel Reflection Field
+			m_surfelGiHost.reset();
+		}
+		UpdateProbeGI();
+	}
+	// End of Code Modification - Surfel GI
+#endif
+	const bool needLegacyDiffuse = !m_texInfo.pProbeGILights && !m_texInfo.bDiffuseGIOff; // Code Modification - GI Off Mode
+	// End of Code Modification - Probe GI
+	// Code Modification - GI Off Mode: Return the voxel diffuse targets while no diffuse pass uses them.
+	if (m_texInfo.bDiffuseGIOff)
+		ReleaseDiffuseTargets();
+	// End of Code Modification - GI Off Mode
+
 	#ifdef FEATURE_SVO_GI_ALLOW_HQ
 	if (!m_bTracingWaterVolume && e_svoEnabled && e_svoTI_Active && e_svoTI_Apply && m_texInfo.bSvoReady && e_svoTI_Troposphere_Active && m_pRT_AIR_MIN)
 	{
@@ -2201,7 +2263,17 @@ bool CSvoRenderer::SetShaderParameters(float*& pSrc, uint32 paramType, UFloat4* 
 			sData[0].f[0] = pSR->e_svoTI_Specular_Sev;
 			sData[0].f[1] = pSR->m_texInfo.vSkyColorTop.z;
 			sData[0].f[2] = pSR->e_svoTI_Troposphere_Brightness * pSR->e_svoTI_Troposphere_Active;
-			sData[0].f[3] = (pSR->m_texInfo.bSvoReady && pSR->e_svoTI_NumberOfBounces) ? pSR->e_svoTI_SpecularAmplifier : 0;
+			// Code Modification - Probe GI Reflections: Preserve the selected specular intensity without voxel radiance.
+			const bool probeGISelected = pSR->m_texInfo.pProbeGILights && !pSR->m_bTracingWaterVolume;
+			// Code Modification - RT Reflections GI Off: With diffuse GI off neither a probe field nor a voxel tree exists, but the
+			// triangle reflections still run and scale every hit, miss and sky sample by this multiplier. Without this term
+			// it was 0 and the reflection targets came out black.
+			const bool triangleOnlyWithoutGI = pSR->m_texInfo.bDiffuseGIOff && !pSR->m_bTracingWaterVolume;
+			sData[0].f[3] = (probeGISelected || triangleOnlyWithoutGI || (pSR->m_texInfo.bSvoReady && pSR->e_svoTI_NumberOfBounces)
+				|| pSR->IsBvhReflectionVoxelWarming()) // Code Modification - RT Reflections Voxel Readiness
+				? pSR->e_svoTI_SpecularAmplifier : 0;
+			// End of Code Modification - RT Reflections GI Off
+			// End of Code Modification - Probe GI Reflections
 			break;
 		}
 
@@ -2743,8 +2815,59 @@ CTexture* CSvoRenderer::GetTracedSunShadowsRT()
 	return NULL;
 }
 
-CTexture* CSvoRenderer::GetDiffuseFinRT()
+// Code Modification - Probe GI Live Sky: Generate a cube only for a verified Probe GI consumer.
+bool CSvoRenderer::WantsProbeGILiveSky()
 {
+#if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D == 110 || CRY_RENDERER_DIRECT3D == 120)
+	if (!m_texInfo.pProbeGILights || !IsActive() || !e_svoEnabled || !e_svoRender || !e_svoTI_Active || m_texInfo.bSvoFreeze)
+		return false;
+	const auto* pLiveSky = gEnv->pConsole->GetCVar("e_ti_ProbeGI_LiveSky");
+	if (!pLiveSky || !pLiveSky->GetIVal())
+		return false;
+	const auto* pValidated = gEnv->pConsole->GetCVar("e_ti_ProbeGI_ValidatedScene");
+	const auto* pAllowSky = gEnv->pConsole->GetCVar("e_ti_ProbeGI_AllowSkyMiss");
+	const auto* pScale = gEnv->pConsole->GetCVar("e_ti_ProbeGI_SkyScale");
+	const auto* pDebug = gEnv->pConsole->GetCVar("e_ti_ProbeGI_DebugLighting");
+	return pValidated && pValidated->GetIVal() && pAllowSky && pAllowSky->GetIVal()
+		&& pScale && pScale->GetFVal() > 0.0f && (!pDebug || pDebug->GetIVal() <= 0);
+#else
+	return false;
+#endif
+}
+// End of Code Modification - Probe GI Live Sky
+
+// Code Modification - Probe GI Ambient Occlusion: Reject secondary views and renderers using legacy diffuse.
+bool CSvoRenderer::UsesProbeGIView(const CRenderView* pView)
+{
+#if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D == 110 || CRY_RENDERER_DIRECT3D == 120)
+	// The diffuse pass releases its temporary render-view pointer before AO and tiled shading.
+	// Code Modification - Surfel GI: The surfel output stands in for the probe field output of the same view.
+	if (!m_bTracingWaterVolume && IsActive() && m_surfelGiHost && pView
+		&& m_surfelGiHost->outputView == pView && m_surfelGiHost->outputFrame == gRenDev->GetRenderFrameID())
+		return true;
+	// End of Code Modification - Surfel GI
+	return !m_bTracingWaterVolume && IsActive() && m_probeGiHost && pView
+		&& m_probeGiHost->outputView == pView && m_probeGiHost->outputFrame == gRenDev->GetRenderFrameID();
+#else
+	return false;
+#endif
+}
+// End of Code Modification - Probe GI Ambient Occlusion
+
+CTexture* CSvoRenderer::GetDiffuseFinRT(const CRenderView* pForView)
+{
+#if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D == 110 || CRY_RENDERER_DIRECT3D == 120)
+	if (!m_bTracingWaterVolume && m_probeGiHost && pForView && m_probeGiHost->outputView == pForView &&
+	    m_probeGiHost->outputFrame == gRenDev->GetRenderFrameID())
+		return m_probeGiHost->output;
+	// Code Modification - Surfel GI: Same contract as the probe field output.
+	if (!m_bTracingWaterVolume && m_surfelGiHost && pForView && m_surfelGiHost->outputView == pForView &&
+	    m_surfelGiHost->outputFrame == gRenDev->GetRenderFrameID())
+		return m_surfelGiHost->output;
+	// End of Code Modification - Surfel GI
+#endif
+	if (m_texInfo.pProbeGILights || m_texInfo.bDiffuseGIOff) // Code Modification - GI Off Mode: No diffuse GI target exists.
+		return nullptr; // Code Modification - Probe GI: Stale voxel diffuse targets are not a fallback.
 	return m_pPasses->m_tsDiff.pRT_FIN_OUT_0;
 }
 

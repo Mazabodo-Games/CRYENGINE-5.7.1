@@ -1722,6 +1722,14 @@ void C3DEngine::RenderScene(const int nRenderFlags, const SRenderingPassInfo& pa
 
 		if (GetCVars()->e_ObjectsTreeBBoxes >= 3)
 			m_pObjectsTree->RenderDebug();
+#if defined(FEATURE_SVO_GI)
+		// Code Modification - Probe GI Sphere Debug: Probe spheres as real geometry in the main view only.
+		{
+			extern void RenderProbeGIDebugSpheres(const SRenderingPassInfo& passInfo);
+			RenderProbeGIDebugSpheres(passInfo);
+		}
+		// End of Code Modification - Probe GI Sphere Debug
+#endif
 
 		passInfo.GetRendItemSorter().IncreaseGroupCounter();
 	}

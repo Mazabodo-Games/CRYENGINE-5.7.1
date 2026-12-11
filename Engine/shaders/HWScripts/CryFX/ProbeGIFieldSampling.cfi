@@ -1,0 +1,367 @@
+// Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
+// Anyone interested is welcome to use and improve it.
+
+#ifndef PROBE_GI_FIELD_SAMPLING_CFI
+#define PROBE_GI_FIELD_SAMPLING_CFI
+// Code Modification - Probe GI: Share visibility and interpolation between the two field consumers.
+float3 PGSafeNormal(float3 v)
+{
+    return dot(v, v) > 1.0e-20f ? v * rsqrt(dot(v, v)) : float3(0, 0, 1);
+}
+
+float2 PGSignNonzero(float2 v)
+{
+    return float2(v.x < 0 ? -1 : 1, v.y < 0 ? -1 : 1);
+}
+
+// Equal-area square-to-sphere mapping; all sample cells have equal solid angle.
+float3 PGDirectionFromUV(float2 uv)
+{
+    float2 q = uv * 2.0f - 1.0f;
+    float d = 1.0f - abs(q.x) - abs(q.y);
+    float r = 1.0f - abs(d);
+    float angle = r > 1.0e-12f ? PG_PI * 0.25f * ((abs(q.y) - abs(q.x)) / r + 1.0f) : 0;
+    float radius = r * sqrt(max(2.0f - r * r, 0));
+    float2 xy = radius * float2(cos(angle), sin(angle)) * PGSignNonzero(q);
+    return float3(xy, (d < 0 ? -1.0f : 1.0f) * (1.0f - r * r));
+}
+
+float2 PGUVFromDirection(float3 direction)
+{
+    float3 n = PGSafeNormal(direction);
+    float r = sqrt(saturate(1.0f - abs(n.z)));
+    float angle = atan2(abs(n.y), max(abs(n.x), 1.0e-20f)) * (2.0f / PG_PI);
+    float2 q = float2(r * (1.0f - angle), r * angle);
+    if (n.z < 0) q = 1.0f - q.yx;
+    return q * PGSignNonzero(n.xy) * 0.5f + 0.5f;
+}
+
+// The one-texel bilinear footprint reflects at a square edge and reverses its
+// other coordinate. This joins the four south-pole corners without a seam.
+uint2 PGWrapTexel(int2 p, uint resolution)
+{
+    int n = (int)resolution;
+    if (p.x < 0) { p.x = -p.x - 1; p.y = n - p.y - 1; }
+    if (p.x >= n) { p.x = 2 * n - p.x - 1; p.y = n - p.y - 1; }
+    if (p.y < 0) { p.y = -p.y - 1; p.x = n - p.x - 1; }
+    if (p.y >= n) { p.y = 2 * n - p.y - 1; p.x = n - p.x - 1; }
+    return (uint2)clamp(p, int2(0, 0), int2(n - 1, n - 1));
+}
+
+uint PGTexelAddress(uint slot, int2 p, uint resolution)
+{
+    uint2 wrapped = PGWrapTexel(p, resolution);
+    return slot * resolution * resolution + wrapped.y * resolution + wrapped.x;
+}
+
+float3 PGReadIrradiance(uint slot, float3 normal)
+{
+    float2 p = PGUVFromDirection(normal) * PGIrradianceResolution - 0.5f;
+    int2 base = (int2)floor(p);
+    float2 f = frac(p);
+    float3 a = PGIrradiance[PGTexelAddress(slot, base, PGIrradianceResolution)].rgb;
+    float3 b = PGIrradiance[PGTexelAddress(slot, base + int2(1, 0), PGIrradianceResolution)].rgb;
+    float3 c = PGIrradiance[PGTexelAddress(slot, base + int2(0, 1), PGIrradianceResolution)].rgb;
+    float3 d = PGIrradiance[PGTexelAddress(slot, base + int2(1, 1), PGIrradianceResolution)].rgb;
+    return max(lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y), 0);
+}
+
+float2 PGReadMoments(uint slot, float3 direction)
+{
+    float2 p = PGUVFromDirection(direction) * PGOcclusionResolution - 0.5f;
+    int2 base = (int2)floor(p);
+    float2 f = frac(p);
+    float2 a = PGMoments[PGTexelAddress(slot, base, PGOcclusionResolution)];
+    float2 b = PGMoments[PGTexelAddress(slot, base + int2(1, 0), PGOcclusionResolution)];
+    float2 c = PGMoments[PGTexelAddress(slot, base + int2(0, 1), PGOcclusionResolution)];
+    float2 d = PGMoments[PGTexelAddress(slot, base + int2(1, 1), PGOcclusionResolution)];
+    return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
+}
+
+bool PGSlotValid(uint slot)
+{
+    if (slot == PG_INVALID || slot >= PGCapacity) return false;
+    PGProbe probe = PGProbes[slot];
+    uint4 meta = PGMetadata[slot];
+    return (probe.flags & PG_ALLOCATED) != 0 && meta.z != 0
+        && probe.generation == meta.x && probe.epoch == meta.y;
+}
+
+uint PGFindSlot(uint clipmapIndex, int3 cell)
+{
+    PGClipmap clip = PGClipmaps[clipmapIndex];
+    int3 local = cell - clip.minCell;
+    if (any(local < 0) || any(local >= (int)clip.resolution)) return PG_INVALID;
+    uint n = clip.resolution;
+    uint index = clip.indirectionOffset + (uint)local.x + n * ((uint)local.y + n * (uint)local.z);
+    uint slot = PGIndirection[index];
+    if (slot >= PGCapacity) return PG_INVALID;
+    PGProbe probe = PGProbes[slot];
+    if (probe.clipmap != clipmapIndex || any(probe.worldCell != cell)) return PG_INVALID;
+    return slot;
+}
+
+float PGVisibility(float distance, float2 moments)
+{
+    if (distance <= moments.x) return 1;
+    float variance = max(moments.y - moments.x * moments.x, PGMinVariance);
+    float delta = distance - moments.x;
+    float bound = variance / (variance + delta * delta);
+    return bound * bound * bound;
+}
+
+// Code Modification - Probe Local Lighting History: The second atlas carries the exact local epoch in float storage.
+// Code Modification - Probe Local Lighting Groups: Sample the requested atlas only if its history is current.
+float3 PGReadLocalIrradiance(uint slot, float3 normal, uint atlas, uint epoch)
+{
+    if (epoch == 0) return 0;
+    const uint offset = atlas * PGCapacity * PGIrradianceResolution * PGIrradianceResolution;
+    const float2 p = PGUVFromDirection(normal) * PGIrradianceResolution - 0.5f;
+    const int2 base = (int2)floor(p);
+    const float2 f = frac(p);
+    const float4 a = PGIrradiance[offset + PGTexelAddress(slot, base, PGIrradianceResolution)];
+    if (a.w != float(epoch)) return 0;
+    const float3 b = PGIrradiance[offset + PGTexelAddress(slot, base + int2(1, 0), PGIrradianceResolution)].rgb;
+    const float3 c = PGIrradiance[offset + PGTexelAddress(slot, base + int2(0, 1), PGIrradianceResolution)].rgb;
+    const float3 d = PGIrradiance[offset + PGTexelAddress(slot, base + int2(1, 1), PGIrradianceResolution)].rgb;
+    return max(lerp(lerp(a.rgb, b, f.x), lerp(c, d, f.x), f.y), 0);
+}
+// End of Code Modification - Probe Local Lighting Groups
+// End of Code Modification - Probe Local Lighting History
+
+struct PGFieldSample
+{
+    float3 irradiance;
+    float3 localIrradiance; // Code Modification - Probe Local Lighting History
+    float3 secondaryLocalIrradiance; // Code Modification - Probe Local Lighting Groups
+    float confidence;
+};
+
+// Code Modification - Probe GI Smooth Weights: Trilinear weights follow the grid, so with coarse spacing the lighting shows the
+// cell pattern and bands along the cell faces. Here every probe within 1.35 cells contributes with the smooth falloff
+// 2t^3 - 3t^2 + 1 of its actual (possibly relocated) distance, about ten overlapping probes per sample. The direction and
+// visibility terms are the same as the trilinear path. Callers that do not define the switch keep the trilinear path.
+#ifndef PGSmoothProbeWeights
+#define PGSmoothProbeWeights false
+#endif
+PGFieldSample PGSampleClipmapSmooth(uint clipmapIndex, float3 position, float3 samplePosition, float3 normal)
+{
+    PGFieldSample result;
+    result.irradiance = 0;
+    result.secondaryLocalIrradiance = 0;
+    result.localIrradiance = 0;
+    result.confidence = 0;
+    const PGClipmap clip = PGClipmaps[clipmapIndex];
+    const int3 center = (int3)round(samplePosition / clip.cellSize);
+    if (any(center - 1 < clip.minCell) || any(center + 1 >= clip.minCell + (int)clip.resolution)) return result;
+    const float radius = 1.35f * clip.cellSize;
+    // Integral of the falloff over a unit lattice: 4 pi R^3 / 15 with R in cells. It keeps coverage and the weight
+    // thresholds on the scale of the trilinear weights, which sum to one.
+    const float latticeSum = 0.8378f * 1.35f * 1.35f * 1.35f;
+    float3 rootSum = 0, localRootSum = 0, secondaryRootSum = 0;
+    float weightSum = 0, coverage = 0;
+    [loop]
+    for (uint i = 0; i < 27; ++i)
+    {
+        const int3 offset = int3(int(i % 3u), int((i / 3u) % 3u), int(i / 9u)) - 1;
+        const uint slot = PGFindSlot(clipmapIndex, center + offset);
+        if (!PGSlotValid(slot)) continue;
+        const PGProbe probe = PGProbes[slot];
+        const float3 towardProbe = probe.position - samplePosition;
+        const float distance = length(towardProbe);
+        const float t = distance / radius;
+        if (t >= 1.0f) continue;
+        float spatial = (2.0f * t - 3.0f) * t * t + 1.0f;
+        float wrap = dot(PGSafeNormal(probe.position - position), normal) * 0.5f + 0.5f;
+        float weight = wrap * wrap + 0.2f;
+        float visibility = PGVisibility(distance, PGReadMoments(slot, -towardProbe));
+        weight *= max(visibility, PGVisibilityFloor);
+        if (weight < 0.2f) weight *= weight * weight / 0.04f;
+#if defined(PROBE_GI_FADE_NEW_PROBES)
+        if (PGPublicationFadeFrames != 0u)
+        {
+            const uint age = (PGFrameIndex - (PGMetadata[slot].z >> 1u)) & 0x7fffffffu;
+            spatial *= smoothstep(0.0f, float(PGPublicationFadeFrames), float(age) + 1.0f);
+        }
+#endif
+        spatial /= latticeSum;
+        weight *= spatial;
+        rootSum += sqrt(PGReadIrradiance(slot, normal)) * weight;
+        localRootSum += sqrt(PGReadLocalIrradiance(slot, normal, 1, PGLocalEpoch)) * weight;
+        secondaryRootSum += sqrt(PGReadLocalIrradiance(slot, normal, 2, PGSecondaryLocalEpoch)) * weight;
+        weightSum += weight;
+        coverage += spatial;
+    }
+    if (weightSum > 1.0e-6f)
+    {
+        const float3 mean = rootSum / weightSum;
+        result.irradiance = mean * mean;
+        const float3 localMean = localRootSum / weightSum;
+        result.localIrradiance = localMean * localMean;
+        const float3 secondaryMean = secondaryRootSum / weightSum;
+        result.secondaryLocalIrradiance = secondaryMean * secondaryMean;
+        result.confidence = saturate(coverage) * smoothstep(0.0002f, 0.012f, weightSum);
+    }
+    return result;
+}
+// End of Code Modification - Probe GI Smooth Weights
+
+PGFieldSample PGSampleClipmap(uint clipmapIndex, float3 position, float3 samplePosition, float3 normal)
+{
+    [branch] if (PGSmoothProbeWeights) return PGSampleClipmapSmooth(clipmapIndex, position, samplePosition, normal); // Code Modification - Probe GI Smooth Weights
+    PGFieldSample result;
+    result.irradiance = 0;
+    result.secondaryLocalIrradiance = 0; // Code Modification - Probe Local Lighting Groups
+    result.localIrradiance = 0; // Code Modification - Probe Local Lighting History
+    result.confidence = 0;
+    PGClipmap clip = PGClipmaps[clipmapIndex];
+    float3 coordinate = samplePosition / clip.cellSize;
+    int3 corner = (int3)floor(coordinate);
+    float3 alpha = frac(coordinate);
+    if (any(corner < clip.minCell) || any(corner + 1 >= clip.minCell + (int)clip.resolution)) return result;
+    float3 rootSum = 0;
+    float3 secondaryRootSum = 0; // Code Modification - Probe Local Lighting Groups
+    float3 localRootSum = 0; // Code Modification - Probe Local Lighting History
+    float weightSum = 0;
+    float coverage = 0;
+    [unroll]
+    for (uint i = 0; i < 8; ++i)
+    {
+        int3 offset = int3(i & 1u, (i >> 1u) & 1u, (i >> 2u) & 1u);
+        uint slot = PGFindSlot(clipmapIndex, corner + offset);
+        if (!PGSlotValid(slot)) continue;
+        PGProbe probe = PGProbes[slot];
+        float3 towardProbe = probe.position - samplePosition;
+        float distance = length(towardProbe);
+        float wrap = dot(PGSafeNormal(probe.position - position), normal) * 0.5f + 0.5f;
+        float weight = wrap * wrap + 0.2f;
+        float visibility = PGVisibility(distance, PGReadMoments(slot, -towardProbe));
+        weight *= max(visibility, PGVisibilityFloor);
+        if (weight < 0.2f) weight *= weight * weight / 0.04f;
+        float3 axisWeight = float3(offset.x ? alpha.x : 1 - alpha.x,
+                                  offset.y ? alpha.y : 1 - alpha.y,
+                                  offset.z ? alpha.z : 1 - alpha.z);
+        float trilinear = axisWeight.x * axisWeight.y * axisWeight.z;
+        // Code Modification - Probe Publication Fade: Blend in newly valid world-space samples without reprojecting screen history.
+#if defined(PROBE_GI_FADE_NEW_PROBES)
+        if (PGPublicationFadeFrames != 0u)
+        {
+            const uint age = (PGFrameIndex - (PGMetadata[slot].z >> 1u)) & 0x7fffffffu;
+            trilinear *= smoothstep(0.0f, float(PGPublicationFadeFrames), float(age) + 1.0f);
+        }
+#endif
+        // End of Code Modification - Probe Publication Fade
+        weight *= trilinear;
+        rootSum += sqrt(PGReadIrradiance(slot, normal)) * weight;
+        localRootSum += sqrt(PGReadLocalIrradiance(slot, normal, 1, PGLocalEpoch)) * weight; // Code Modification - Probe Local Lighting History
+        secondaryRootSum += sqrt(PGReadLocalIrradiance(slot, normal, 2, PGSecondaryLocalEpoch)) * weight; // Code Modification - Probe Local Lighting Groups
+        weightSum += weight;
+        coverage += trilinear;
+    }
+    // Code Modification - Probe Coverage: Fade weak visibility support into the next cascade before it disappears.
+    if (weightSum > 1.0e-6f)
+    {
+        float3 mean = rootSum / weightSum;
+        result.irradiance = mean * mean;
+        const float3 localMean = localRootSum / weightSum; // Code Modification - Probe Local Lighting History
+        result.localIrradiance = localMean * localMean;
+        // Code Modification - Probe Local Lighting Groups: Keep nonlinear interpolation independent of the other local group.
+        float3 secondaryMean = secondaryRootSum / weightSum;
+        result.secondaryLocalIrradiance = secondaryMean * secondaryMean;
+        // End of Code Modification - Probe Local Lighting Groups
+        result.confidence = saturate(coverage) * smoothstep(0.0002f, 0.012f, weightSum);
+    }
+    // End of Code Modification - Probe Coverage
+    return result;
+}
+
+// Code Modification - Probe Distance Transition: Widen the display crossfade across the near clipmap extents.
+float PGClipmapBlendAtPosition(float3 position, bool cameraBlend)
+{
+    const float width = max(PGClipmapBlendCells, 1.0f);
+    if (PGDistanceBlend == 0 || width <= 1.0f)
+        return width;
+    if (!cameraBlend || PGClipmapCount == 0)
+        return 1.0f;
+
+    const PGClipmap finest = PGClipmaps[0];
+    const float nearExtent = (finest.resolution - 1u) * finest.cellSize;
+    const float distance = length(position - PGCameraPosition);
+    return lerp(1.0f, width, smoothstep(nearExtent, nearExtent * 2.0f, distance));
+}
+// End of Code Modification - Probe Distance Transition
+
+// Code Modification - Probe Scroll Transition: Fade through the shared bounds of adjacent layouts.
+float PGClipmapEdge(PGClipmap clip, float3 local, bool cameraBlend)
+{
+    const float maximum = float(clip.resolution - 1u);
+    float3 lower = local;
+    float3 upper = maximum - local;
+    if (cameraBlend && PGDistanceBlend != 0)
+    {
+        const uint halfGrid = clip.resolution / 2u;
+        const float margin = float(clip.scrollMargin); // Code Modification - Probe Clipmap Anchoring
+        const float3 offset = PGCameraPosition / clip.cellSize - (float3)clip.minCell - float(halfGrid);
+        if (margin == 0.0f)
+        {
+            lower -= saturate(offset);
+            upper -= 1.0f - saturate(offset);
+        }
+        else
+        {
+            // Match the integer center hysteresis so an entering or leaving slab has zero weight.
+            const float3 forwardRamp = saturate(offset - margin);
+            const float3 backwardRamp = saturate(1.0f - margin - offset);
+            const float3 forwardOverlap = saturate(1.0f - abs(offset - margin));
+            const float3 backwardOverlap = saturate(1.0f - abs(offset - (1.0f - margin)));
+            lower -= max(forwardRamp, backwardOverlap);
+            upper -= max(backwardRamp, forwardOverlap);
+        }
+    }
+    const float3 edge = min(lower, upper);
+    return min(edge.x, min(edge.y, edge.z));
+}
+// End of Code Modification - Probe Scroll Transition
+
+PGFieldSample PGSampleField(float3 position, float3 normal, float3 towardViewer, bool useViewBias,
+                           bool cameraBlend) // Code Modification - Probe Distance Transition
+{
+    PGFieldSample result;
+    result.irradiance = 0;
+    result.secondaryLocalIrradiance = 0; // Code Modification - Probe Local Lighting Groups
+    result.localIrradiance = 0; // Code Modification - Probe Local Lighting History
+    result.confidence = 0;
+    const float transitionCells = PGClipmapBlendAtPosition(position, cameraBlend); // Code Modification - Probe Distance Transition
+    [loop]
+    for (uint clipIndex = 0; clipIndex < PGClipmapCount; ++clipIndex)
+    {
+        PGClipmap clip = PGClipmaps[clipIndex];
+        float viewScale = useViewBias ? saturate(length(towardViewer) / clip.cellSize) * PGViewBias : 0;
+        float3 bias = (normal * PGNormalBias + PGSafeNormal(towardViewer) * viewScale) * clip.cellSize;
+        PGFieldSample fine = PGSampleClipmap(clipIndex, position, position + bias, normal);
+        float3 local = (position + bias) / clip.cellSize - (float3)clip.minCell;
+        float maximum = (float)(clip.resolution - 1u);
+        const float edge = PGClipmapEdge(clip, local, cameraBlend); // Code Modification - Probe Scroll Transition
+        // Code Modification - Probe Coverage: Accumulate from fine to coarse without a binary cascade switch.
+        // Code Modification - Probe Cascade Transition: Limit the blend width on grids with little interior space.
+        // Code Modification - Probe Outer Cascade: Widen crossfades only when a coarser cache can receive the remaining weight.
+        const bool hasCoarserClipmap = clipIndex + 1u < PGClipmapCount;
+        const bool useOuterFade = cameraBlend && PGDistanceBlend != 0 && !hasCoarserClipmap;
+        const float blendCells = min(useOuterFade ? 1.0f : transitionCells, maximum * 0.5f);
+        // End of Code Modification - Probe Outer Cascade
+        float weight = fine.confidence * smoothstep(0.0f, blendCells, edge) * (1.0f - result.confidence);
+        result.irradiance += fine.irradiance * weight;
+        result.localIrradiance += fine.localIrradiance * weight; // Code Modification - Probe Local Lighting History
+        result.secondaryLocalIrradiance += fine.secondaryLocalIrradiance * weight; // Code Modification - Probe Local Lighting Groups
+        result.confidence += weight;
+        if (result.confidence > 0.995f) break;
+        // End of Code Modification - Probe Coverage
+    }
+    result.irradiance /= max(result.confidence, 1.0e-6f);
+    result.localIrradiance /= max(result.confidence, 1.0e-6f); // Code Modification - Probe Local Lighting History
+    result.secondaryLocalIrradiance /= max(result.confidence, 1.0e-6f); // Code Modification - Probe Local Lighting Groups
+    return result;
+}
+
+// End of Code Modification - Probe GI
+#endif

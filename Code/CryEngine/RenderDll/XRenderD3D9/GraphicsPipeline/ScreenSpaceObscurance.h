@@ -20,8 +20,11 @@ public:
 		, m_passAlbedoDownsample2(&graphicsPipeline)
 		, m_passAlbedoBlur(&graphicsPipeline) {}
 
-	bool IsColorBleeding() const { return CRendererCVars::CV_r_ssdoColorBleeding != 0; }
-	bool IsObscuring() const { return CRendererCVars::CV_r_ssdo != 0; }
+	bool    IsColorBleeding() const { return CRendererCVars::CV_r_ssdoColorBleeding != 0; }
+	// Code Modification - Probe GI Ambient Occlusion: Let the main-view AO use a separate preset.
+	bool    IsObscuring() const;
+	EMethod GetMethod() const;
+	// End of Code Modification - Probe GI Ambient Occlusion
 
 	bool IsStageActive(EShaderRenderingFlags flags) const final
 	{

@@ -350,7 +350,44 @@ void CSvoManager::Render(bool bSyncUpdate, const SRenderingPassInfo* pPassInfo)
 		}
 	}
 
-	if (GetCVars()->e_svoLoadTree)
+    // Code Modification - Probe GI: Only an explicitly selected voxel reflection method needs the voxel tree.
+    // Code Modification - GI Off Mode: Ray traced reflections with GI off use the same triangle-only path, without the probe host.
+    // Code Modification - GI Off Voxel Fallback: With GI Off, ray traced reflections with r_RT_Reflections_VoxelFallback above 0
+    // keep the voxel tree too, so the voxel reflection fills in where the trace fades out with distance.
+    const auto reflectionMethod = ITimeOfDay::ResolveReflectionMethod(GetCVars()->e_svoTI_ReflectionMethod, GetCVars()->e_svoTI_IntegrationMode);
+    const bool giOffVoxelFallback = IsDiffuseGIOff() && !CSvoEnv::IsProbeGIRequested()
+        && reflectionMethod == ITimeOfDay::EReflectionMethod::RayTracing && GetCVars()->e_svoTI_BVH_VoxelFallback > 0.0f;
+    const bool probeOnly = !bSyncUpdate && !CVoxelSegment::m_bExportMode && (CSvoEnv::IsProbeGIRequested() || IsDiffuseGIOff())
+    // End of Code Modification - GI Off Mode
+        && reflectionMethod != ITimeOfDay::EReflectionMethod::Voxel && !giOffVoxelFallback;
+    // End of Code Modification - GI Off Voxel Fallback
+    if (probeOnly && GetCVars()->e_svoRender)
+    {
+        GetCVars()->e_svoEnabled = 1;
+        CheckAllocateGlobalCloud();
+        if (gSvoEnv)
+        {
+            gSvoEnv->m_probeOnlyMode = true;
+            gSvoEnv->m_svoFreezeTime = -1;
+            // Code Modification - GI Mode Switch Async Voxelization: Probe-only frames never ran the first-frame synchronous update,
+            // so the flag survived until the first SVOGI frame after a mode switch and froze the main thread there.
+            if (GetCVars()->e_svoTI_AsyncModeSwitchVoxelization && !m_bLevelLoadingInProgress)
+                gSvoEnv->m_bFirst_SvoFreezeTime = false;
+            // End of Code Modification - GI Mode Switch Async Voxelization
+            gSvoEnv->Render(pPassInfo);
+        }
+        return;
+    }
+    if (gSvoEnv && gSvoEnv->m_probeOnlyMode)
+        gSvoEnv->m_probeOnlyMode = false;
+    // End of Code Modification - Probe GI
+
+	// Code Modification - Independent Indirect Lighting: Recreate the tree only when the brick layout or its source changes.
+	const bool specularOnlyRadiance = CVoxelSegment::IsSpecularOnlyRadianceRequested();
+	const bool layoutChanged = gSvoEnv && GetCVars()->e_svoTI_Active && !CVoxelSegment::m_bExportMode
+		&& (gSvoEnv->m_specularOnlyRadiance != specularOnlyRadiance
+			|| gSvoEnv->m_voxelSubSetsNum != CVoxelSegment::GetRequestedSubSetsNum(specularOnlyRadiance));
+	if (GetCVars()->e_svoLoadTree || layoutChanged)
 	{
 		CRY_PROFILE_SECTION(PROFILE_LOADING_ONLY, "SVO Load Tree");
 		const int apply = GetCVars()->e_svoTI_Apply;

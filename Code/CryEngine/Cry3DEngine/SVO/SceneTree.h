@@ -158,6 +158,11 @@ public:
 	void DetectMovement_StaticGeom();
 	void DetectMovement_StatLights();
 	void CollectLights();
+	void CollectProbeGILights(bool requested);
+	static bool IsProbeGIRequested(); // Code Modification - Probe GI
+	static bool IsRayTracedAORequested(); // Code Modification - RTAO: r_ssdoMethod 4 needs the triangle scene on its own
+	static bool IsRayTracedSunShadowRequested(); // Code Modification - RT Sun Shadows: r_ShadowsSunMode 2 needs the triangle scene on its own
+	bool m_probeOnlyMode = false;
 	void CollectAnalyticalOccluders();
 	void AddAnalyticalOccluder(IRenderNode* pRN, Vec3 camPos);
 	void GetGlobalEnvProbeProperties(_smart_ptr<ITexture>& specEnvCM, float& mult);

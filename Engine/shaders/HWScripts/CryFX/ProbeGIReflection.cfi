@@ -1,0 +1,36 @@
+// Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
+// Anyone interested is welcome to use and improve it.
+
+#if %_RT_ALPHABLEND && %_PS
+// Code Modification - Probe GI: Reflected hits sample the same world-space field as the main view.
+#include "ProbeGIFieldData.cfi"
+
+float4 ProbeGIReflectionLayout;
+float4 ProbeGIReflectionBias;
+float4 ProbeGIReflectionLighting; // Code Modification - Probe Local Lighting History
+#define PGLocalEpoch ((uint)ProbeGIReflectionLighting.x)
+// Code Modification - Probe Local Lighting Groups: Reflection constants carry the epoch for the second atlas.
+#define PGSecondaryLocalEpoch ((uint)ProbeGIReflectionLighting.y)
+// Code Modification - Probe Cascade Transition: Match the diffuse blend width.
+#define PGClipmapBlendCells ProbeGIReflectionLighting.z
+// Code Modification - Probe Distance Transition: Match the camera origin and mode used by the gather.
+#define PGDistanceBlend ((uint)ProbeGIReflectionLighting.w)
+#define PGCameraPosition PS_WorldViewPos.xyz
+#define PGCapacity ((uint)ProbeGIReflectionLayout.x)
+#define PGClipmapCount ((uint)ProbeGIReflectionLayout.y)
+#define PGIrradianceResolution ((uint)ProbeGIReflectionLayout.z)
+#define PGOcclusionResolution ((uint)ProbeGIReflectionLayout.w)
+#define PGNormalBias ProbeGIReflectionBias.x
+#define PGViewBias ProbeGIReflectionBias.y
+#define PGVisibilityFloor ProbeGIReflectionBias.z
+#define PGMinVariance ProbeGIReflectionBias.w
+
+StructuredBuffer<PGProbe> PGProbes : register(t40);
+StructuredBuffer<PGClipmap> PGClipmaps : register(t43);
+StructuredBuffer<uint> PGIndirection : register(t44);
+StructuredBuffer<float4> PGIrradiance : register(t45);
+StructuredBuffer<float2> PGMoments : register(t46);
+StructuredBuffer<uint4> PGMetadata : register(t47);
+#include "ProbeGIFieldSampling.cfi"
+// End of Code Modification - Probe GI
+#endif
