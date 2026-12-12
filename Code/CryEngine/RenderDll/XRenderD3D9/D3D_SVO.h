@@ -364,7 +364,8 @@ public:
 
 	void                 FillForwardParams(SForwardParams& svogiParams, bool enable = true) const;
 
-	void                 BeginFrame(CGraphicsPipeline* pGraphicsPipeline)
+	// Code Modification - RTAO: Ray traced ambient occlusion of the SSDO stage (r_ssdoMethod 4), traced against the triangle BVH.
+	struct SRayTracedAOFrame
 	{
 		CTexture* pLinearDepth;   // full resolution linear depth / far
 		CTexture* pNormals;       // GBuffer A

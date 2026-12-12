@@ -46,7 +46,9 @@ void CScreenSpaceObscuranceStage::Init()
 
 void CScreenSpaceObscuranceStage::Update()
 {
-	if (CRendererCVars::CV_r_ssdo)
+	// Code Modification - RTAO: Leaving the ray traced method frees its targets only when asked to; keeping them makes
+	// switching back instant.
+	if (m_bRayTracedActive && (!IsObscuring() || GetMethod() != eMethod_RayTraced))
 	{
 		m_bRayTracedActive = false;
 #if defined(FEATURE_SVO_GI)
@@ -251,6 +253,11 @@ void CScreenSpaceObscuranceStage::Execute()
 	{
 		PostProcessUtils().StretchRect(CRendererResources__s_ptexSceneSpecular, m_graphicsPipelineResources.m_pTexSceneNormalsBent);
 	}
+
+	// Code Modification - RTAO Hybrid Partner: with SSDO underneath, the rays combine with its filtered result.
+	if (method == eMethod_RayTraced && screenMethod == eMethod_SSDO)
+		ExecuteRayTraced(true);
+	// End of Code Modification - RTAO Hybrid Partner
 
 	if (IsColorBleeding())
 	{
