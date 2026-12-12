@@ -492,6 +492,11 @@ void CStandardGraphicsPipeline::Execute()
 
 			// CRenderOutput->m_pColorTarget
 			GetStage<CSceneForwardStage>()->ExecuteAfterPostProcessLDR();
+
+			// Code Modification - GTDO: Show the occlusion debug output after scene composition.
+			if (GetStage<CScreenSpaceObscuranceStage>()->IsDebugViewActive())
+				GetStage<CScreenSpaceObscuranceStage>()->ExecuteDebugView(pRenderView->GetRenderOutput()->GetColorTarget());
+			// End of Code Modification - GTDO
 		}
 
 		if (GetStage<CSceneCustomStage>()->IsSelectionHighlightEnabled())

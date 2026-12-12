@@ -315,7 +315,18 @@ void CTiledShadingStage::Execute()
 		m_passCullingShading.SetConstant(sunColorName, m_pRenderView->GetSunLightColor());
 
 		static CCryNameR ssdoParamsName("SSDOParams");
-		Vec4 ssdoParams(CRenderer::CV_r_ssdoAmountDirect, CRenderer::CV_r_ssdoAmountAmbient, CRenderer::CV_r_ssdoAmountReflection, 0);
+		// Code Modification - Independent Screen AO: the renderer strengths in every GI mode; no GI mode scales or replaces them.
+		const Vec4 ssdoParams(CRenderer::CV_r_ssdoAmountDirect, CRenderer::CV_r_ssdoAmountAmbient, CRenderer::CV_r_ssdoAmountReflection,
+		                      clamp_tpl(CRendererCVars::CV_r_ssdoDirectLightAO, 0.0f, 1.0f)); // Code Modification - Screen AO Direct Light: w
+		// End of Code Modification - Independent Screen AO
+		// Code Modification - Probe GI Ambient Occlusion: Skip the AO strengths when the stage does not run.
+		const Vec4 ssdoNullParams(0, 0, 0, 0);
+		m_passCullingShading.SetConstant(ssdoParamsName, ssObscurance->IsObscuring() ? ssdoParams : ssdoNullParams);
+		// End of Code Modification - Probe GI Ambient Occlusion
+		// Code Modification - Live Sky Global Probe: x = atlas slot read from the live sky instead (-1 = none).
+		static CCryNameR liveSkyProbeName("LiveSkyProbeParams");
+		m_passCullingShading.SetConstant(liveSkyProbeName, Vec4(float(liveSkyProbeIndex), 0.0f, 0.0f, 0.0f));
+		// End of Code Modification - Live Sky Global Probe
 #if defined(FEATURE_SVO_GI)
 		// Code Modification - RT Reflections Compose In Shading: The values the skipped compose pass would have used.
 		if (bComposeInShading)
@@ -327,8 +338,6 @@ void CTiledShadingStage::Execute()
 		}
 		// End of Code Modification - RT Reflections Compose In Shading
 #endif
-		Vec4 ssdoNullParams(0, 0, 0, 0);
-		m_passCullingShading.SetConstant(ssdoParamsName, CRenderer::CV_r_ssdo ? ssdoParams : ssdoNullParams);
 	}
 
 	if (m_graphicsPipeline.GetVrProjectionManager()->IsMultiResEnabledStatic())

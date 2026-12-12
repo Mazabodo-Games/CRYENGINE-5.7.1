@@ -782,6 +782,52 @@ public:
 	static float CV_r_ssdoAmountDirect;
 	static float CV_r_ssdoAmountAmbient;
 	static float CV_r_ssdoAmountReflection;
+	// Code Modification - GTDO: Expose the method and its tuning to the SSDO stage.
+	static int   CV_r_ssdoMethod;
+	static int   CV_r_ssdoDebug;
+	static int   CV_r_ssdoGTQuality;
+	static int   CV_r_ssdoGTRays;
+	static int   CV_r_ssdoGTPattern;
+	static int   CV_r_ssdoGTOverlap;
+	static int   CV_r_ssdoGTTemporal;
+	static int   CV_r_ssdoGTTemporalFrames;
+	static int   CV_r_ssdoCTAOStableHistory; // Code Modification - CTAO Stable History
+	static int   CV_r_ssdoGTMotionHistory; // Code Modification - Screen AO Motion History
+	static float CV_r_ssdoDirectLightAO; // Code Modification - Screen AO Direct Light
+	static float CV_r_ssdoGTDetail;
+	static float CV_r_ssdoGTRadius;
+	static float CV_r_ssdoGTMaxScreenRadius;
+	static float CV_r_ssdoGTMinScreenRadius; // Code Modification - Screen AO Min Screen Radius
+	static float CV_r_ssdoGTBackfaceBoost;
+	static float CV_r_ssdoRefThickness;
+	static int   CV_r_ssdoRefFrames;
+	// End of Code Modification - GTDO
+	// Code Modification - RTAO: Controls of the ray traced ambient occlusion (r_ssdoMethod 4).
+	static int   CV_r_RTAO_Quality;
+	static float CV_r_RTAO_Radius;
+	static float CV_r_RTAO_FarRadius; // Code Modification - RTAO Far Field
+	static int   CV_r_RTAO_ScreenTraces;
+	static int   CV_r_RTAO_Denoiser;
+	static int   CV_r_RTAO_AdaptiveRays; // Code Modification - RTAO Adaptive Rays
+	static int   CV_r_RTAO_ScreenDetail; // Code Modification - RTAO Screen Detail
+	static int   CV_r_RTAO_NormalDetail; // Code Modification - RTAO Normal Detail
+	static int   CV_r_RTAO_FarFallback; // Code Modification - RTAO Far Fallback
+	static float CV_r_RTAO_MaxDistance; // Code Modification - RTAO Max Distance
+	static float CV_r_RTAO_MaxDistanceFade; // Code Modification - RTAO Max Distance
+	// Code Modification - RTAO Panel Controls
+	static float CV_r_RTAO_Power;
+	static float CV_r_RTAO_Bias;
+	static int   CV_r_RTAO_RaysPerPixel;
+	static int   CV_r_RTAO_TemporalFrames;
+	static int   CV_r_RTAO_MotionResponse; // Code Modification - RTAO Motion Response
+	static float CV_r_RTAO_NormalDetailStrength;
+	static float CV_r_RTAO_CombinedStrength;
+	// End of Code Modification - RTAO Panel Controls
+	static int   CV_r_RTAO_Backend;
+	static int   CV_r_RTAO_ReleaseOnDisable;
+	static int   CV_r_RTAO_ActiveState; // Code Modification - Display Info Lighting Status: read-only, published by the render thread
+	static int   CV_r_RTAO_Debug;
+	// End of Code Modification - RTAO
 
 	static int   CV_r_CustomResMaxSize;
 	static int   CV_r_CustomResWidth;

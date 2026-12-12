@@ -391,6 +391,52 @@ float CRendererCVars::CV_r_ssdoRadiusMax;
 float CRendererCVars::CV_r_ssdoAmountDirect;
 float CRendererCVars::CV_r_ssdoAmountAmbient;
 float CRendererCVars::CV_r_ssdoAmountReflection;
+// Code Modification - GTDO: Keep the upstream controls alongside the native SSDO controls.
+int CRendererCVars::CV_r_ssdoMethod;
+int CRendererCVars::CV_r_ssdoDebug;
+int CRendererCVars::CV_r_ssdoGTQuality;
+int CRendererCVars::CV_r_ssdoGTRays;
+int CRendererCVars::CV_r_ssdoGTPattern;
+int CRendererCVars::CV_r_ssdoGTOverlap;
+int CRendererCVars::CV_r_ssdoGTTemporal;
+int CRendererCVars::CV_r_ssdoGTTemporalFrames;
+int CRendererCVars::CV_r_ssdoCTAOStableHistory; // Code Modification - CTAO Stable History
+int CRendererCVars::CV_r_ssdoGTMotionHistory; // Code Modification - Screen AO Motion History
+float CRendererCVars::CV_r_ssdoDirectLightAO; // Code Modification - Screen AO Direct Light
+float CRendererCVars::CV_r_ssdoGTDetail;
+float CRendererCVars::CV_r_ssdoGTRadius;
+float CRendererCVars::CV_r_ssdoGTMaxScreenRadius;
+float CRendererCVars::CV_r_ssdoGTMinScreenRadius; // Code Modification - Screen AO Min Screen Radius
+float CRendererCVars::CV_r_ssdoGTBackfaceBoost;
+float CRendererCVars::CV_r_ssdoRefThickness;
+int CRendererCVars::CV_r_ssdoRefFrames;
+// End of Code Modification - GTDO
+// Code Modification - RTAO: Controls of the ray traced ambient occlusion (r_ssdoMethod 4).
+int CRendererCVars::CV_r_RTAO_Quality;
+float CRendererCVars::CV_r_RTAO_Radius;
+float CRendererCVars::CV_r_RTAO_FarRadius; // Code Modification - RTAO Far Field
+int CRendererCVars::CV_r_RTAO_ScreenTraces;
+int CRendererCVars::CV_r_RTAO_Denoiser;
+int CRendererCVars::CV_r_RTAO_AdaptiveRays; // Code Modification - RTAO Adaptive Rays
+int CRendererCVars::CV_r_RTAO_ScreenDetail; // Code Modification - RTAO Screen Detail
+int CRendererCVars::CV_r_RTAO_NormalDetail; // Code Modification - RTAO Normal Detail
+int CRendererCVars::CV_r_RTAO_FarFallback; // Code Modification - RTAO Far Fallback
+float CRendererCVars::CV_r_RTAO_MaxDistance; // Code Modification - RTAO Max Distance
+float CRendererCVars::CV_r_RTAO_MaxDistanceFade; // Code Modification - RTAO Max Distance
+// Code Modification - RTAO Panel Controls
+float CRendererCVars::CV_r_RTAO_Power;
+float CRendererCVars::CV_r_RTAO_Bias;
+int CRendererCVars::CV_r_RTAO_RaysPerPixel;
+int CRendererCVars::CV_r_RTAO_TemporalFrames;
+int CRendererCVars::CV_r_RTAO_MotionResponse; // Code Modification - RTAO Motion Response
+float CRendererCVars::CV_r_RTAO_NormalDetailStrength;
+float CRendererCVars::CV_r_RTAO_CombinedStrength;
+// End of Code Modification - RTAO Panel Controls
+int CRendererCVars::CV_r_RTAO_Backend;
+int CRendererCVars::CV_r_RTAO_ReleaseOnDisable;
+int CRendererCVars::CV_r_RTAO_ActiveState = -1; // Code Modification - Display Info Lighting Status
+int CRendererCVars::CV_r_RTAO_Debug;
+// End of Code Modification - RTAO
 
 int CRendererCVars::CV_r_dof;
 int CRendererCVars::CV_r_DofMode;
@@ -1726,7 +1772,9 @@ void CRendererCVars::InitCVars()
 	               "1 - Use lower resolution depth\n"
 	               "2 - Low res depth except for small camera FOVs to avoid artifacts\n"
 	               "3 - Half resolution output");
-	REGISTER_CVAR3("r_ssdoColorBleeding", CV_r_ssdoColorBleeding, 1, VF_NULL,
+	// Code Modification - Screen AO Direct Light: off by default; it cuts up to 70% of the occlusion on bright surfaces, so
+	// the lit image showed only a fraction of what the AO view (and the ray traced AO) computes. 1 is the original behaviour.
+	REGISTER_CVAR3("r_ssdoColorBleeding", CV_r_ssdoColorBleeding, 0, VF_NULL,
 	               "Enables AO color bleeding to avoid overly dark occlusion on bright surfaces (requires tiled deferred shading)\n"
 	               "Usage: r_ssdoColorBleeding [0/1]\n");
 	REGISTER_CVAR3("r_ssdoRadius", CV_r_ssdoRadius, 1.2f, VF_NULL, "SSDO radius");
@@ -1735,6 +1783,251 @@ void CRendererCVars::InitCVars()
 	REGISTER_CVAR3("r_ssdoAmountDirect", CV_r_ssdoAmountDirect, 2.0f, VF_NULL, "Strength of occlusion applied to light sources");
 	REGISTER_CVAR3("r_ssdoAmountAmbient", CV_r_ssdoAmountAmbient, 1.0f, VF_NULL, "Strength of occlusion applied to probe irradiance");
 	REGISTER_CVAR3("r_ssdoAmountReflection", CV_r_ssdoAmountReflection, 1.5f, VF_NULL, "Strength of occlusion applied to probe specular");
+	// Code Modification - GTDO: Select the sampling method independently of the existing SSDO switch.
+	// Code Modification - Independent Screen AO: SSDO (0) by default in every GI mode; GT-SSDO stays an option the user picks.
+	REGISTER_CVAR3("r_ssdoMethod", CV_r_ssdoMethod, 0, VF_NULL,
+	               "Selects how the directional occlusion is computed (requires r_ssdo)\n"
+	               "0 - SSDO (default)\n"
+	               // Code Modification - Single Screen Space AO: one occluder based method; 2 loads it for levels saved with the removed one.
+	               "1 - GT-SSDO: circular occluders traced with a ray mask\n"
+	               "2 - Same as 1 (the analytic occluder method was removed;\n"
+	               "    kept so saved values still load)\n"
+	               // End of Code Modification - Single Screen Space AO
+	               "3 - Reference: brute force ray marching accumulated over frames\n"
+	               "    (measurements only, needs AA disabled)\n"
+	               // Code Modification - RTAO: The ray traced method shares the output of the screen space methods.
+	               "4 - RTAO: rays traced against the triangle BVH near the camera,\n"
+	               "    GT-SSDO beyond it (see r_RTAO_*)");
+	               // End of Code Modification - RTAO
+	REGISTER_CVAR3("r_ssdoDebug", CV_r_ssdoDebug, 0, VF_NULL,
+	               "Replaces the final image with the directional occlusion buffer\n"
+	               "1 - Visibility as applied to the ambient lighting\n"
+	               "2 - Occlusion direction\n"
+	               "3/4/5 - World position: high, middle and low byte\n"
+	               "        of a 24 bit fixed point value (4096 m range)\n"
+	               "6 - World space normal as stored in the GBuffer\n"
+	               "9 - Constant 0.5 (calibration)");
+	REGISTER_CVAR3("r_ssdoGTQuality", CV_r_ssdoGTQuality, 2, VF_NULL,
+	               "Samples per pixel for r_ssdoMethod 1 (GT-SSDO)\n"
+	               "0 - 8 samples\n"
+	               "1 - 12 samples\n"
+	               "2 - 16 samples\n"
+	               "3 - 24 samples\n"
+	               "4 - 32 samples");
+	REGISTER_CVAR3("r_ssdoGTRays", CV_r_ssdoGTRays, 32, VF_NULL,
+	               "Unused: drove the removed analytic occluder method\n"
+	               "(kept so saved configs still load)"); // Code Modification - Single Screen Space AO
+	REGISTER_CVAR3("r_ssdoGTPattern", CV_r_ssdoGTPattern, 0, VF_NULL,
+	               "Interleaved sampling pattern for r_ssdoMethod 1 (GT-SSDO)\n"
+	               "0 - Automatic (4x4 with r_ssdoGTTemporal, otherwise 16x16)\n"
+	               "1 - 4x4 pattern with one filter pass\n"
+	               "2 - 16x16 pattern with two filter passes");
+	// Code Modification - Single Screen Space AO: the analytic occluder method that read this was removed.
+	REGISTER_CVAR3("r_ssdoGTOverlap", CV_r_ssdoGTOverlap, 2, VF_NULL,
+	               "Unused: drove the removed analytic occluder method\n"
+	               "(kept so saved configs still load)");
+	REGISTER_CVAR3("r_ssdoGTTemporal", CV_r_ssdoGTTemporal, 1, VF_NULL,
+	               "Accumulates r_ssdoMethod 1 (GT-SSDO) over frames,\n"
+	               "reprojected with the depth buffer (works without temporal AA)\n"
+	               "Usage: r_ssdoGTTemporal [0/1]");
+	REGISTER_CVAR3("r_ssdoGTTemporalFrames", CV_r_ssdoGTTemporalFrames, 16, VF_NULL,
+	               "Length of the temporal accumulation in frames [1..64].\n"
+	               "Longer is smoother, but reacts slower to moving objects");
+	// Code Modification - CTAO Stable History: the ray count of GT-SSDO varies strongly from frame to frame, so a still view of
+	// the same history length shimmered. 0 keeps the original history length.
+	REGISTER_CVAR3("r_ssdoCTAOStableHistory", CV_r_ssdoCTAOStableHistory, 1, VF_NULL,
+	               "Accumulates r_ssdoMethod 1 (GT-SSDO) over twice\n"
+	               "r_ssdoGTTemporalFrames while the view holds still,\n"
+	               "back to r_ssdoGTTemporalFrames as it moves\n"
+	               "(removes the shimmer of a still view)\n"
+	               "Usage: r_ssdoCTAOStableHistory [0/1]");
+	// End of Code Modification - CTAO Stable History
+	// Code Modification - Screen AO Motion History: the camera-only reprojection left the history of whatever was at a place
+	// before on moving objects, and the contact shadow of an object trailed behind it. 0 returns to that behaviour.
+	// Code Modification - Screen AO Direct Light: the final image darkens like the AO view; 0 is the original look.
+	REGISTER_CVAR3("r_ssdoDirectLightAO", CV_r_ssdoDirectLightAO, 1.0f, VF_NULL,
+	               "How much the screen space AO also darkens direct lights and the sun,\n"
+	               "with the r_ssdoAmountAmbient curve [0..1]\n"
+	               "0 - Original: direct lights only lose the light that comes\n"
+	               "    from the direction of the occluders\n"
+	               "1 - Direct light is darkened like the indirect light,\n"
+	               "    so the final image matches the AO view (default)");
+	// End of Code Modification - Screen AO Direct Light
+	REGISTER_CVAR3("r_ssdoGTMotionHistory", CV_r_ssdoGTMotionHistory, 1, VF_NULL,
+	               "History of r_ssdoMethod 1 (GT-SSDO) under motion\n"
+	               "0 - Camera-only reprojection and depth test (previous behaviour)\n"
+	               "1 - Also follows moving objects through the velocity buffer\n"
+	               "    and clips the history to the neighbourhood of the current frame,\n"
+	               "    which removes the trails of moving objects\n"
+	               "    and their contact shadows");
+	// End of Code Modification - Screen AO Motion History
+	REGISTER_CVAR3("r_ssdoGTDetail", CV_r_ssdoGTDetail, 2.0f, VF_NULL,
+	               "Occlusion of the detail in normal maps for r_ssdoMethod 1 (GT-SSDO)\n"
+	               "A surface whose shading normal is tilted against the geometry\n"
+	               "sees less of the hemisphere, the geometry itself covers the rest.\n"
+	               "1 = the analytic amount\n"
+	               "2 = about as strong as what the native SSDO shows\n"
+	               "0 = turns it off");
+	// Code Modification - Independent Screen AO: 3 m keeps distant contacts visible; the original default was 1.5.
+	REGISTER_CVAR3("r_ssdoGTRadius", CV_r_ssdoGTRadius, 3.0f, VF_NULL, "World space radius in meters for r_ssdoMethod 1 to 3");
+	REGISTER_CVAR3("r_ssdoGTMaxScreenRadius", CV_r_ssdoGTMaxScreenRadius, 0.2f, VF_NULL,
+	               "Max radius on screen as a fraction of the screen height\n"
+	               "for r_ssdoMethod 1 to 3");
+	// Code Modification - Screen AO Min Screen Radius: 0 keeps the original behaviour.
+	REGISTER_CVAR3("r_ssdoGTMinScreenRadius", CV_r_ssdoGTMinScreenRadius, 0.0f, VF_NULL,
+	               "Min radius on screen as a fraction of the screen height\n"
+	               "for r_ssdoMethod 1, keeps distant geometry shaded\n"
+	               "0 = none");
+	// End of Code Modification - Screen AO Min Screen Radius
+	REGISTER_CVAR3("r_ssdoGTBackfaceBoost", CV_r_ssdoGTBackfaceBoost, 0.5f, VF_NULL,
+	               "Enlarges back facing occluders to reduce light leaking\n"
+	               "through thin geometry [0..1]");
+	REGISTER_CVAR3("r_ssdoRefThickness", CV_r_ssdoRefThickness, 1.0f, VF_NULL,
+	               "Assumed thickness in meters of the surfaces in the depth buffer\n"
+	               "for r_ssdoMethod 3");
+	REGISTER_CVAR3("r_ssdoRefFrames", CV_r_ssdoRefFrames, 256, VF_NULL, "Number of frames r_ssdoMethod 3 accumulates (16 rays per frame)");
+	// End of Code Modification - GTDO
+
+	// Code Modification - RTAO: All runtime switches; the defaults leave r_ssdoMethod 0 to 3 untouched.
+	REGISTER_CVAR3("r_RTAO_Quality", CV_r_RTAO_Quality, 1, VF_NULL,
+	               "Ray density of r_ssdoMethod 4\n"
+	               "0 - Half resolution checkerboard (one ray per 8 pixels)\n"
+	               "1 - Half resolution (one ray per 4 pixels, default)\n"
+	               "2 - Full resolution");
+	// Code Modification - RTAO Panel Defaults: radius, power, bias, fade and history length are the values the user picked
+	// in the Performance Debug menu (2026-12-12).
+	REGISTER_CVAR3("r_RTAO_Radius", CV_r_RTAO_Radius, 2.5f, VF_NULL,
+	               "Length of the ambient occlusion rays of r_ssdoMethod 4\n"
+	               "in meters (up to 250).\n"
+	               "An occluder darkens by (1 - t / radius)^2 of its distance t,\n"
+	               "so long rays give broad soft darkening.\n"
+	               "Rays only find what the BVH holds (e_svoTI_BVH_MaxDistCam)");
+	// End of Code Modification - RTAO Panel Defaults
+	// Code Modification - RTAO Far Field: A second, long ray per traced cell (one cell in four per frame) beyond the near
+	// radius, so long-range darkening does not cost the sharp contact occlusion of a short near ray.
+	REGISTER_CVAR3("r_RTAO_FarRadius", CV_r_RTAO_FarRadius, 0.0f, VF_NULL,
+	               "Far-field occlusion of r_ssdoMethod 4\n"
+	               "Length in meters (up to 250) of a second ray\n"
+	               "that starts where the r_RTAO_Radius ray ends.\n"
+	               "Its visibility multiplies the near one.\n"
+	               "0 - Off (default): no far rays, no far targets");
+	// End of Code Modification - RTAO Far Field
+	REGISTER_CVAR3("r_RTAO_ScreenTraces", CV_r_RTAO_ScreenTraces, 1, VF_NULL,
+	               "1 = marches a few depth buffer steps before each BVH ray\n"
+	               "    of r_ssdoMethod 4 and skips the BVH ray\n"
+	               "    when they find an occluder\n"
+	               "    (covers characters missing from the BVH and fine contact)\n"
+	               "0 = traces the BVH only");
+	REGISTER_CVAR3("r_RTAO_Denoiser", CV_r_RTAO_Denoiser, 1, VF_NULL,
+	               "Denoiser of r_ssdoMethod 4\n"
+	               "0 - None (temporal accumulation only)\n"
+	               "1 - Temporal reprojection with an edge aware spatial filter (default)");
+	// Code Modification - RTAO Adaptive Rays: Off by default so the measured path stays the default until compared.
+	REGISTER_CVAR3("r_RTAO_AdaptiveRays", CV_r_RTAO_AdaptiveRays, 0, VF_NULL,
+	               "Ray budget of r_ssdoMethod 4\n"
+	               "0 - One ray per traced pixel every frame\n"
+	               "1 - Converged pixels of fully open or fully occluded tiles\n"
+	               "    trace every fourth frame; a change restores every ray");
+	// End of Code Modification - RTAO Adaptive Rays
+	// Code Modification - RTAO Screen Detail: Off by default: it costs one GT-SSDO pass per frame on top of the rays.
+	REGISTER_CVAR3("r_RTAO_ScreenDetail", CV_r_RTAO_ScreenDetail, 0, VF_NULL,
+	               "Small contact detail of r_ssdoMethod 4\n"
+	               "A screen space method under the rays, the darker of both is kept\n"
+	               "0 - Rays only once their history exists (GT-SSDO is skipped)\n"
+	               "1 - GT-SSDO underneath (costs one GT-SSDO pass)\n"
+	               "2 - SSDO underneath (costs one SSDO pass)\n"
+	               "3 - Same as 1 (GT-SSDO was named CTAO before)");  // Code Modification - Single Screen Space AO
+	// End of Code Modification - RTAO Screen Detail
+	// Code Modification - RTAO Normal Detail: Off by default so the look of r_ssdoMethod 4 stays as it was.
+	REGISTER_CVAR3("r_RTAO_NormalDetail", CV_r_RTAO_NormalDetail, 0, VF_NULL,
+	               "Normal map relief for r_ssdoMethod 4 (the rays see the triangles only)\n"
+	               "0 - Off\n"
+	               "1 - The normal map term of GT-SSDO, strength r_ssdoGTDetail\n"
+	               "    (a few depth reads per pixel)");
+	// End of Code Modification - RTAO Normal Detail
+	// Code Modification - RTAO Far Fallback: Off by default: it costs one GT-SSDO pass per frame, also where nothing is far.
+	REGISTER_CVAR3("r_RTAO_FarFallback", CV_r_RTAO_FarFallback, 0, VF_NULL,
+	               "Occlusion beyond the BVH reach for r_ssdoMethod 4\n"
+	               "0 - Only the depth buffer steps there\n"
+	               "    (GT-SSDO is skipped once the rays have a history)\n"
+	               "1 - GT-SSDO keeps running and takes over beyond the reach\n"
+	               "    (costs one GT-SSDO pass)");
+	// End of Code Modification - RTAO Far Fallback
+	// Code Modification - RTAO Max Distance
+	REGISTER_CVAR3("r_RTAO_MaxDistance", CV_r_RTAO_MaxDistance, 0.0f, VF_NULL,
+	               "Distance from the camera (m) up to which r_ssdoMethod 4 casts rays\n"
+	               "0 - The whole BVH reach\n"
+	               "    (r_RT_Reflections_MaxCameraDistance + MaxRayDistance - radius)\n"
+	               "Larger values are limited to that reach");
+	REGISTER_CVAR3("r_RTAO_MaxDistanceFade", CV_r_RTAO_MaxDistanceFade, 0.3f, VF_NULL,
+	               "Part of the r_ssdoMethod 4 distance over which the rays fade out\n"
+	               "at its end (0.01 - 1)");
+	// End of Code Modification - RTAO Max Distance
+	// Code Modification - RTAO Panel Controls: the defaults are the values the passes used before they had controls.
+	REGISTER_CVAR3("r_RTAO_Power", CV_r_RTAO_Power, 0.7f, VF_NULL,
+	               "Contrast of the r_ssdoMethod 4 occlusion\n"
+	               "The visibility is raised to this power\n"
+	               "1 = leaves it as traced");
+	REGISTER_CVAR3("r_RTAO_Bias", CV_r_RTAO_Bias, 0.1f, VF_NULL,
+	               "Distance (m) a r_ssdoMethod 4 ray skips before it can hit\n"
+	               "Larger values ignore more self occlusion");
+	REGISTER_CVAR3("r_RTAO_RaysPerPixel", CV_r_RTAO_RaysPerPixel, 1, VF_NULL,
+	               "BVH rays per traced pixel for r_ssdoMethod 4 (1, 2 or 4)\n"
+	               "Less noise, each ray adds its trace cost");
+	REGISTER_CVAR3("r_RTAO_TemporalFrames", CV_r_RTAO_TemporalFrames, 1, VF_NULL,
+	               "Frames the r_ssdoMethod 4 history accumulates (1 - 64)\n"
+	               "Fewer react faster and show more noise");
+	// Code Modification - RTAO Motion Response: with the camera moving the full history lagged behind and new surfaces
+	// built up from single rays; 0 keeps that original path.
+	REGISTER_CVAR3("r_RTAO_MotionResponse", CV_r_RTAO_MotionResponse, 1, VF_NULL,
+	               "Makes the r_ssdoMethod 4 history follow camera motion\n"
+	               "0 - Original history\n"
+	               "1 - Default\n"
+	               "The history shortens with the screen motion of each pixel,\n"
+	               "rejects history from another surface with a depth test\n"
+	               "that is tighter on surfaces facing the camera,\n"
+	               "and a pixel without enough history averages the rays\n"
+	               "of its neighbours on the same surface instead of using one ray.\n"
+	               "A still camera keeps the full r_RTAO_TemporalFrames history");
+	// End of Code Modification - RTAO Motion Response
+	REGISTER_CVAR3("r_RTAO_NormalDetailStrength", CV_r_RTAO_NormalDetailStrength, 2.0f, VF_NULL,
+	               "Strength of the normal map term of r_RTAO_NormalDetail\n"
+	               "(2 is the r_ssdoGTDetail default it used before)");
+	REGISTER_CVAR3("r_RTAO_CombinedStrength", CV_r_RTAO_CombinedStrength, 1.0f, VF_NULL,
+	               "How much the screen space partner of r_RTAO_ScreenDetail\n"
+	               "darkens on top of the rays (0 - 1)\n"
+	               "1 = keeps the darker of both");
+	// End of Code Modification - RTAO Panel Controls
+	REGISTER_CVAR3("r_RTAO_Backend", CV_r_RTAO_Backend, -1, VF_NULL,
+	               "Ray tracing backend of r_ssdoMethod 4\n"
+	               "-1 - Follow r_RT_Reflections_Backend (default)\n"
+	               "0 - Software BVH walk (not available yet: screen traces with GT-SSDO)\n"
+	               "1 - DXR inline ray queries (DX12)");
+	// Code Modification - Display Info Lighting Status: What r_ssdoMethod 4 really ran last frame, for r_DisplayInfo and menus.
+	REGISTER_CVAR3("r_RTAO_ActiveState", CV_r_RTAO_ActiveState, -1, VF_READONLY,
+	               "State of r_ssdoMethod 4 in the last frame (read-only)\n"
+	               "-1 - Not requested or not on DX12\n"
+	               "1 - DXR passes still compiling, GT-SSDO shown\n"
+	               "2 - DXR passes not available, GT-SSDO shown\n"
+	               "3 - Triangle BVH not ready, depth buffer steps with GT-SSDO\n"
+	               "4 - DXR ray queries against the triangle BVH, GT-SSDO beyond them");
+	// End of Code Modification - Display Info Lighting Status
+	REGISTER_CVAR3("r_RTAO_ReleaseOnDisable", CV_r_RTAO_ReleaseOnDisable, 0, VF_NULL,
+	               "1 = frees the targets of r_ssdoMethod 4\n"
+	               "    as soon as another method is selected\n"
+	               "0 = keeps them so switching back is instant");
+	REGISTER_CVAR3("r_RTAO_Debug", CV_r_RTAO_Debug, 0, VF_NULL,
+	               "Writes a diagnostic of r_ssdoMethod 4 into the occlusion buffer\n"
+	               "(view it with r_ssdoDebug 1)\n"
+	               "1 - Raw ray results\n"
+	               "2 - Denoised ray traced visibility without the GT-SSDO fade\n"
+	               "3 - Pixels that cast a BVH ray (dark)\n"
+	               "4 - BVH state: dark while it is not ready\n"
+	               "5 - Tile classification: open bright, occluded black,\n"
+	               "    filtered (mixed) grey\n"
+	               "6 - The screen space partner alone (r_RTAO_ScreenDetail),\n"
+	               "    before it is combined"); // Code Modification - RTAO Debug Screen Space
+	// End of Code Modification - RTAO
 
 	REGISTER_CVAR3("r_DepthOfField", CV_r_dof, DOF_DEFAULT_VAL, VF_NULL,
 	               "Enables depth of field.\n"
