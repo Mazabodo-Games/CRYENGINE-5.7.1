@@ -130,6 +130,15 @@ hlsl_cbuffer_register(PerViewGlobalConstantBuffer, register (b6), 6) //eConstant
 
 	hlsl_matrix44(CV_ProjMatr);
 	hlsl_matrix44(CV_ProjMatrUnjittered);
+	// Code Modification - Local Light Material Self Shadows: Absolute world positions and radii of the selected Light Entities; radius zero disables a slot.
+	hlsl_float4(CV_SelfShadowLocalLightPos0);
+	hlsl_float4(CV_SelfShadowLocalLightPos1);
+	// End of Code Modification - Local Light Material Self Shadows
+	// Code Modification - DLSS Detail Recovery: x = mip bias added to explicit material LODs (POM/relief), y = animation time
+	// of the previous frame for the vegetation velocity, z = 1 while vegetation velocity is written, w unused.
+	// Outside DLSS x = 0, y = current animation time and z = 0, so the shaders behave as before.
+	hlsl_float4(CV_DLSSParams);
+	// End of Code Modification - DLSS Detail Recovery
 };
 
 hlsl_cbuffer_register(VrProjectionConstantBuffer, register (b7), 7) // eConstantBufferShaderSlot_VrProjection

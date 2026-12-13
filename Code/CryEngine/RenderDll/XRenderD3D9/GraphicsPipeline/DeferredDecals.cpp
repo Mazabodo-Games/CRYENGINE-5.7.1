@@ -16,6 +16,13 @@ struct SDecalConstants
 	Vec4     mipLevels;
 	Vec4     generalParams;
 	Vec4     opacityParams;
+	// Code Modification - Decal POM Self Shadows: POM parameters for deferred decals.
+	// x = PomDisplacement, y = HeightBias, z = SelfShadowStrength, w = PomNormalStrength
+	Vec4     pomParams;
+	// Code Modification - POM Step Control: x stores the maximum view-dependent step count.
+	Vec4     pomQualityParams;
+	// End of Code Modification - POM Step Control
+	// End of Code Modification - Decal POM Self Shadows
 };
 
 
@@ -116,6 +123,17 @@ void CDeferredDecalsStage::SetupDecalPrimitive(const SDeferredDecal& decal, CRen
 		}
 	}
 
+	// Code Modification - Decal POM Self Shadows: Load height map for POM.
+	ITexture* pHeightMap = TextureHelpers::LookupTexDefault(EFTT_HEIGHT);
+	if (SEfResTexture* pHeightRes = shaderItem.m_pShaderResources->GetTexture(EFTT_HEIGHT))
+	{
+		if (m_graphicsPipelineResources.m_pTexSceneSelfShadow && pHeightRes->m_Sampler.m_pITex)
+		{
+			pHeightMap = pHeightRes->m_Sampler.m_pITex;
+			rtFlags |= g_HWSR_MaskBit[HWSR_SAMPLE2];
+		}
+	}
+	// End of Code Modification - Decal POM Self Shadows
 	if (decal.fGrowAlphaRef > 0.0f)
 		rtFlags |= g_HWSR_MaskBit[HWSR_SAMPLE0];
 
@@ -157,6 +175,9 @@ void CDeferredDecalsStage::SetupDecalPrimitive(const SDeferredDecal& decal, CRen
 
 	bool bCameraInVolume;
 
+	// Code Modification - Decal POM Self Shadows: Bind height map at slot 6.
+	primitive.SetTexture(6, (CTexture*)pHeightMap);
+	// End of Code Modification - Decal POM Self Shadows
 	// Update constants
 	{
 		auto& constantManager = primitive.GetConstantManager();
@@ -217,6 +238,36 @@ void CDeferredDecalsStage::SetupDecalPrimitive(const SDeferredDecal& decal, CRen
 			0.0f,  0.0f, 1.0f / (zNear - zFar), zNear / (zNear - zFar),
 			0.0f,  0.0f, 0.0f,                  1.0f);
 		
+		// Code Modification - Decal POM Self Shadows: Read POM parameters from material.
+		Vec4 pomParams(0.05f, 0.5f, 0.0f, 0.0f); // defaults: displacement, heightBias, selfShadowStr, POM normal strength
+		for (uint32 j = 0, sj = shaderParams.size(); j < sj; ++j)
+		{
+			const char* pname = shaderParams[j].m_Name;
+			if (strcmp(pname, "PomDisplacement") == 0)
+				pomParams.x = shaderParams[j].m_Value.m_Float;
+			else if (strcmp(pname, "HeightBias") == 0)
+				pomParams.y = shaderParams[j].m_Value.m_Float;
+			else if (strcmp(pname, "SelfShadowStrength") == 0)
+				pomParams.z = shaderParams[j].m_Value.m_Float;
+			else if (strcmp(pname, "PomNormalStrength") == 0)
+				pomParams.w = shaderParams[j].m_Value.m_Float;
+		}
+		constants->pomParams = pomParams;
+		// End of Code Modification - Decal POM Self Shadows
+
+		// Code Modification - POM Step Control: Deferred projected decals bypass the regular
+		// material constant binding, so transport the shared slider explicitly.
+		Vec4 pomQualityParams(24.0f, 0.0f, 0.0f, 0.0f);
+		for (uint32 j = 0, sj = shaderParams.size(); j < sj; ++j)
+		{
+			if (strcmp(shaderParams[j].m_Name, "PomSteps") == 0)
+			{
+				pomQualityParams.x = clamp_tpl(shaderParams[j].m_Value.m_Float, 4.0f, 128.0f);
+				break;
+			}
+		}
+		constants->pomQualityParams = pomQualityParams;
+		// End of Code Modification - POM Step Control
 		// Transformation from world coords to decal texture coords
 		constants->matVolumeProj = matTextureAndDepth * decal.projMatrix.GetInverted();
 		constants->matInvVolumeProj = constants->matVolumeProj.GetInverted();
@@ -308,6 +359,9 @@ void CDeferredDecalsStage::Execute()
 	m_decalPass.SetRenderTarget(0, m_graphicsPipelineResources.m_pTexSceneNormalsMap);
 	m_decalPass.SetRenderTarget(1, m_graphicsPipelineResources.m_pTexSceneDiffuse);
 	m_decalPass.SetRenderTarget(2, m_graphicsPipelineResources.m_pTexSceneSpecular);
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+	m_decalPass.SetRenderTarget(3, m_graphicsPipelineResources.m_pTexSceneSelfShadow);
+// End of Code Modification - Overlay POM
 	m_decalPass.SetDepthTarget(RenderView()->GetDepthTarget());
 
 	m_decalPass.SetViewport(RenderView()->GetViewport());

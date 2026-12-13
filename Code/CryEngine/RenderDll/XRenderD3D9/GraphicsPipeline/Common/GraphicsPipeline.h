@@ -66,6 +66,9 @@ public:
 	CTexture* m_pTexSceneDiffuse = nullptr;
 	CTexture* m_pTexSceneNormalsMap = nullptr;                                              // RT with normals for deferred shading
 	CTexture* m_pTexSceneSpecular = nullptr;
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+	CTexture* m_pTexSceneSelfShadow = nullptr;
+// End of Code Modification - Overlay POM
 	CTexture* m_pTexVelocityObjects[CCamera::eEye_eCount] = { nullptr, nullptr };           // CSceneGBufferStage, Dynamic object velocity (for left and right eye)
 	CTexture* m_pTexLinearDepth = nullptr;
 	CTexture* m_pTexHDRTarget = nullptr;

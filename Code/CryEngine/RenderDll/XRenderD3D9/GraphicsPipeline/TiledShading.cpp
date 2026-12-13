@@ -258,6 +258,9 @@ void CTiledShadingStage::Execute()
 		m_passCullingShading.SetTexture(10, pTexGiDiff);
 		m_passCullingShading.SetTexture(11, pTexGiSpec);
 		m_passCullingShading.SetTexture(12, pTexCaustics);
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+		m_passCullingShading.SetTexture(13, m_graphicsPipelineResources.m_pTexSceneSelfShadow ? m_graphicsPipelineResources.m_pTexSceneSelfShadow : CRendererResources::s_ptexBlack);
+// End of Code Modification - Overlay POM
 		
 		m_passCullingShading.SetBuffer(16, bSeparateCullingPass ? tiledLights->GetTiledOpaqueLightMaskBuffer() : tiledLights->GetLightCullInfoBuffer());
 		m_passCullingShading.SetBuffer(17, tiledLights->GetLightShadeInfoBuffer());

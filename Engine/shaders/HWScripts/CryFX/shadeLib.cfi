@@ -1133,6 +1133,24 @@ SilMapRes SilhouetteMap(in const float3 wsTriPos[3], in const float3 wsTriDispl[
 	return res;
 }
 
+// Code Modification - POM Step Control: Treat the material slider as the maximum sample
+// budget and retain the proven view-dependent behavior used by the improved decal POM.
+int GetPomStepCount(in float viewDirZ, in float maximumSteps)
+{
+	const int maxSteps = (int)(clamp(maximumSteps, 4.0, 128.0) + 0.5);
+	const int minSteps = max(4, (maxSteps + 1) / 2);
+	const float grazingFactor = 1.0 - saturate(abs(viewDirZ));
+	return (int)(lerp((float)minSteps, (float)maxSteps, grazingFactor) + 0.5);
+}
+
+// Terrain covers large screen regions whose tangent-space view angle changes continuously.
+// Keep its integer step count uniform per material to prevent visible discretization bands.
+int GetTerrainPomStepCount(in float steps)
+{
+	return (int)(clamp(steps, 4.0, 128.0) + 0.5);
+}
+// End of Code Modification - POM Step Control
+
 float3 ParallaxOcclusionMap(in float2 baseTC, in float lod, in float3 viewDirNrm, in int numSteps, in float displacement, in float bias, in float blendLayerFactor, in float blendLayer2Tiling)
 {
 	float step =  1.0 / numSteps;
