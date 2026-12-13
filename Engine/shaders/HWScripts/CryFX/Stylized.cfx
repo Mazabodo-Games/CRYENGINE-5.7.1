@@ -1,0 +1,783 @@
+// Code Modification - Stylized Material Shader: Independent forward shader for art-directed
+// ambient, wrapped cel diffuse, rim lighting, and isotropic or anisotropic painted specular.
+
+#include "Common.cfi"
+
+float Script : STANDARDSGLOBAL
+<
+	string Script =
+		"Public;"
+	#if %VERTCOLORS
+		"VertexColors;"
+	#endif
+		"SupportsAttrInstancing;"
+		"ForceZpass;"
+		"SupportsDeferredShading;"
+		"ShaderDrawType = Light;"
+		"ShaderType = General;"
+>;
+
+struct CustomForwardShadingAttribs
+{
+	float3 geometryNormalWS;
+	float3 mappedNormalWS;
+	float3 strandDirectionWS;
+	// Code Modification - Anime Local Light Shadows: Light Entity shadow visibility written per light by
+	// TiledForwardShading (-1 = already inside the illuminance).
+	half localShadowVisibility;
+	// End of Code Modification - Anime Local Light Shadows
+};
+
+// Code Modification - Anime Local Light Shadows: Enables the per-light visibility hand-off in TiledShading.cfi.
+#define FORWARD_LOCAL_SHADOW_VISIBILITY 1
+// End of Code Modification - Anime Local Light Shadows
+
+#include "ShadeLib.cfi"
+#include "VertexLib.cfi"
+
+EMITTANCEMAP
+ENVIRONMENTCUBEMAP
+DISSOLVE_NOISE_MAP
+
+// Code Modification - Stylized Diffuse: Controls for wrapped, quantized direct illumination.
+float DiffuseWrap
+<
+	register = REG_PM_PARAM_0.x;
+	string UIName = "Diffuse Wrap";
+	string UIDescription = "Carries normal-based diffuse lighting around silhouettes. 0 uses regular N.L and 1 reaches farthest onto back-facing surfaces.";
+	string UIWidget = "slider";
+	float UIMin = 0.0;
+	float UIMax = 1.0;
+	float UIStep = 0.01;
+> = 0.4;
+
+float CelThreshold
+<
+	register = REG_PM_PARAM_0.y;
+	string UIName = "Cel Threshold";
+	string UIDescription = "Moves the primary transition between the stylized diffuse bands.";
+	string UIWidget = "slider";
+	float UIMin = 0.0;
+	float UIMax = 1.0;
+	float UIStep = 0.01;
+> = 0.45;
+
+float CelSoftness
+<
+	register = REG_PM_PARAM_0.z;
+	string UIName = "Cel Softness";
+	string UIDescription = "Controls antialiasing and softness at every diffuse-band boundary.";
+	string UIWidget = "slider";
+	float UIMin = 0.001;
+	float UIMax = 0.5;
+	float UIStep = 0.005;
+> = 0.04;
+
+float CelSteps
+<
+	register = REG_PM_PARAM_0.w;
+	string UIName = "Cel Steps";
+	string UIDescription = "Selects one to five evenly distributed diffuse bands.";
+	string UIWidget = "slider";
+	float UIMin = 1.0;
+	float UIMax = 5.0;
+	float UIStep = 1.0;
+> = 2.0;
+
+float CelStepSpacing
+<
+	register = REG_PM_PARAM_1.x;
+	string UIName = "Cel Step Spacing";
+	string UIDescription = "Controls the angular distance between additional diffuse bands.";
+	string UIWidget = "slider";
+	float UIMin = 0.0;
+	float UIMax = 0.5;
+	float UIStep = 0.005;
+> = 0.18;
+
+float LocalLightStrength
+<
+	register = REG_PM_PARAM_1.y;
+	string UIName = "Local Light Strength";
+	string UIDescription = "Scales Point, Projector, and Area Light Entity contributions without changing the Sun.";
+	string UIWidget = "slider";
+	float UIMin = 0.0;
+	float UIMax = 4.0;
+	float UIStep = 0.01;
+> = 1.0;
+
+float NormalMapDiffuseStrength
+<
+	register = REG_PM_PARAM_1.z;
+	string UIName = "Normal Map Diffuse Strength";
+	string UIDescription = "Controls normal-map detail in wrapped diffuse and cel-band placement.";
+	string UIWidget = "slider";
+	float UIMin = 0.0;
+	float UIMax = 1.0;
+	float UIStep = 0.01;
+> = 0.35;
+
+float BaseColorSaturation
+<
+	register = REG_PM_PARAM_1.w;
+	string UIName = "Base Color Saturation";
+	string UIDescription = "Controls saturation after diffuse texture, material tint, and vertex color are combined.";
+	string UIWidget = "slider";
+	float UIMin = 0.0;
+	float UIMax = 2.0;
+	float UIStep = 0.01;
+> = 1.0;
+
+float4 DiffuseShadowTint
+<
+	register = REG_PM_PARAM_2;
+	string UIName = "Diffuse Shadow Tint";
+	string UIDescription = "Colors the lowest wrapped-diffuse band before multiplication by albedo and light color.";
+	string UIWidget = "color";
+> = { 0.28, 0.31, 0.38, 1.0 };
+
+float4 DiffuseLightTint
+<
+	register = REG_PM_PARAM_3;
+	string UIName = "Diffuse Light Tint";
+	string UIDescription = "Colors the brightest wrapped-diffuse band before multiplication by albedo and light color.";
+	string UIWidget = "color";
+> = { 1.0, 1.0, 1.0, 1.0 };
+// End of Code Modification - Stylized Diffuse
+
+// Code Modification - Stylized Fake Ambient: Texture-free material ambient independent from
+// direct lights, cascades, scene probes, and SVOGI.
+float4 FakeAmbientColor
+<
+	register = REG_PM_PARAM_4;
+	string UIName = "Fake Ambient Color";
+	string UIDescription = "Tints the material-local ambient term before multiplication by albedo.";
+	string UIWidget = "color";
+> = { 0.34, 0.37, 0.44, 1.0 };
+
+float FakeAmbientStrength
+<
+	register = REG_PM_PARAM_5.x;
+	string UIName = "Fake Ambient Strength";
+	string UIDescription = "Controls the texture-free ambient floor. 0 disables it and skips its pixel-shader arithmetic.";
+	string UIWidget = "slider";
+	float UIMin = 0.0;
+	float UIMax = 4.0;
+	float UIStep = 0.01;
+> = 0.3;
+
+float FakeAmbientHemisphere
+<
+	register = REG_PM_PARAM_5.y;
+	string UIName = "Fake Ambient Hemisphere";
+	string UIDescription = "Blends from constant ambient coverage at 0 to a world-up hemispherical gradient at 1.";
+	string UIWidget = "slider";
+	float UIMin = 0.0;
+	float UIMax = 1.0;
+	float UIStep = 0.01;
+> = 0.35;
+
+float NormalMapSpecularStrength
+<
+	register = REG_PM_PARAM_5.z;
+	string UIName = "Normal Map Specular Strength";
+	string UIDescription = "Controls normal-map detail in painted specular highlights.";
+	string UIWidget = "slider";
+	float UIMin = 0.0;
+	float UIMax = 1.0;
+	float UIStep = 0.01;
+> = 1.0;
+
+float SceneProbeDiffuseStrength
+<
+	register = REG_PM_PARAM_5.w;
+	string UIName = "Scene Probe Diffuse Strength";
+	string UIDescription = "Scales diffuse ambience from scene Environment Probes. Use 0 for the exact fake-ambient composition and 1 for normal scene-probe diffuse.";
+	string UIWidget = "slider";
+	float UIMin = 0.0;
+	float UIMax = 1.0;
+	float UIStep = 0.01;
+> = 0.0;
+// End of Code Modification - Stylized Fake Ambient
+
+// Code Modification - Stylized Rim Lighting: Per-light rim with independent color and shape.
+float4 RimLightColor
+<
+	register = REG_PM_PARAM_6;
+	string UIName = "Rim Light Color";
+	string UIDescription = "Tints the rim while retaining each affecting light's color and attenuation.";
+	string UIWidget = "color";
+> = { 0.75, 0.82, 1.0, 1.0 };
+
+float RimLightStrength
+<
+	register = REG_PM_PARAM_7.x;
+	string UIName = "Rim Light Strength";
+	string UIDescription = "Controls the light-driven rim. 0 disables it and skips the rim calculations.";
+	string UIWidget = "slider";
+	float UIMin = 0.0;
+	float UIMax = 4.0;
+	float UIStep = 0.01;
+> = 0.25;
+
+float RimLightWidth
+<
+	register = REG_PM_PARAM_7.y;
+	string UIName = "Rim Light Width";
+	string UIDescription = "Controls how far the rim extends inward from grazing view angles.";
+	string UIWidget = "slider";
+	float UIMin = 0.0;
+	float UIMax = 1.0;
+	float UIStep = 0.01;
+> = 0.22;
+
+float RimLightSoftness
+<
+	register = REG_PM_PARAM_7.z;
+	string UIName = "Rim Light Softness";
+	string UIDescription = "Softens the inner rim boundary without changing its width.";
+	string UIWidget = "slider";
+	float UIMin = 0.001;
+	float UIMax = 0.5;
+	float UIStep = 0.005;
+> = 0.04;
+
+float RimLightDirectionality
+<
+	register = REG_PM_PARAM_7.w;
+	string UIName = "Rim Light Directionality";
+	string UIDescription = "0 produces a view-only rim and 1 restricts the rim to the side facing each light.";
+	string UIWidget = "slider";
+	float UIMin = 0.0;
+	float UIMax = 1.0;
+	float UIStep = 0.01;
+> = 0.65;
+// End of Code Modification - Stylized Rim Lighting
+
+// Code Modification - Stylized Painted Specular: Quantized highlight with an optional
+// Kajiya-Kay anisotropic mode aligned to the mesh UV axes.
+float4 StylizedSpecularColor
+<
+	register = REG_PM_PARAM_8;
+	string UIName = "Stylized Specular Color";
+	string UIDescription = "Defines the independent painted highlight color.";
+	string UIWidget = "color";
+> = { 1.0, 1.0, 1.0, 1.0 };
+
+float StylizedSpecularSize
+<
+	register = REG_PM_PARAM_9.x;
+	string UIName = "Stylized Specular Size";
+	string UIDescription = "Controls the angular size of the painted highlight.";
+	string UIWidget = "slider";
+	float UIMin = 0.001;
+	float UIMax = 1.0;
+	float UIStep = 0.005;
+> = 0.18;
+
+float StylizedSpecularSoftness
+<
+	register = REG_PM_PARAM_9.y;
+	string UIName = "Stylized Specular Softness";
+	string UIDescription = "Controls softness at every painted highlight boundary.";
+	string UIWidget = "slider";
+	float UIMin = 0.001;
+	float UIMax = 0.5;
+	float UIStep = 0.005;
+> = 0.035;
+
+float StylizedSpecularSteps
+<
+	register = REG_PM_PARAM_9.z;
+	string UIName = "Stylized Specular Steps";
+	string UIDescription = "Selects one to five nested painted highlight bands.";
+	string UIWidget = "slider";
+	float UIMin = 1.0;
+	float UIMax = 5.0;
+	float UIStep = 1.0;
+> = 1.0;
+
+float StylizedSpecularStepSpacing
+<
+	register = REG_PM_PARAM_9.w;
+	string UIName = "Stylized Specular Step Spacing";
+	string UIDescription = "Controls the angular distance between nested highlight bands.";
+	string UIWidget = "slider";
+	float UIMin = 0.0;
+	float UIMax = 0.5;
+	float UIStep = 0.005;
+> = 0.1;
+
+float StylizedSpecularStrength
+<
+	register = REG_PM_PARAM_10.x;
+	string UIName = "Stylized Specular Strength";
+	string UIDescription = "Controls the independent painted specular. 0 disables it and skips isotropic and anisotropic calculations.";
+	string UIWidget = "slider";
+	float UIMin = 0.0;
+	float UIMax = 4.0;
+	float UIStep = 0.01;
+> = 0.01;
+
+float StylizedSpecularAnisotropy
+<
+	register = REG_PM_PARAM_10.y;
+	string UIName = "Stylized Specular Anisotropy";
+	string UIDescription = "Blends from an isotropic N.H highlight at 0 to a Kajiya-Kay highlight following the mesh UV flow at 1.";
+	string UIWidget = "slider";
+	float UIMin = 0.0;
+	float UIMax = 1.0;
+	float UIStep = 0.01;
+> = 0.0;
+
+float StylizedSpecularDirection
+<
+	register = REG_PM_PARAM_10.z;
+	string UIName = "Anisotropy Direction";
+	string UIDescription = "Rotates the anisotropic strand axis from UV-V/binormal at 0 to UV-U/tangent at 1.";
+	string UIWidget = "slider";
+	float UIMin = 0.0;
+	float UIMax = 1.0;
+	float UIStep = 0.01;
+> = 0.0;
+
+float StylizedSpecularInShadow
+<
+	register = REG_PM_PARAM_10.w;
+	string UIName = "Stylized Specular In Shadow";
+	string UIDescription = "Controls how much painted specular remains in the lowest diffuse band and received shadows.";
+	string UIWidget = "slider";
+	float UIMin = 0.0;
+	float UIMax = 1.0;
+	float UIStep = 0.01;
+> = 0.1;
+// End of Code Modification - Stylized Painted Specular
+
+// Code Modification - Stylized Surface Integration: Conventional probe and fixed-cubemap
+// reflections use a separately controlled surface normal while direct NPR terms retain their own.
+float EnvironmentCubemapStrength
+<
+	register = REG_PM_PARAM_11.x;
+	string UIName = "Environment Cubemap Strength";
+	string UIDescription = "Scales the fixed cubemap assigned to the Environment texture slot. Scene probe reflections remain independent.";
+	string UIWidget = "slider";
+	float UIMin = 0.0;
+	float UIMax = 4.0;
+	float UIStep = 0.01;
+> = 1.0;
+
+float NormalMapSurfaceStrength
+<
+	register = REG_PM_PARAM_11.y;
+	string UIName = "Normal Map Surface Strength";
+	string UIDescription = "Controls normal-map influence on scene probes and fixed environment reflections.";
+	string UIWidget = "slider";
+	float UIMin = 0.0;
+	float UIMax = 1.0;
+	float UIStep = 0.01;
+> = 1.0;
+// End of Code Modification - Stylized Surface Integration
+
+vert2FragGeneral StylizedVS(app2vertGeneral IN)
+{
+	vert2FragGeneral OUT = (vert2FragGeneral)0;
+	streamPos vertPassPos = (streamPos)0;
+	vs_shared_output(IN, OUT, vertPassPos, true);
+	return OUT;
+}
+
+void GatherStylizedMaterial(
+	float3x3 tangentToWorld,
+	float3 geometryNormalWS,
+	float2 baseTC,
+	half4 vertexColor,
+	out MaterialAttribsCommon attribs,
+	out float3 mappedNormalWS)
+{
+	attribs = MaterialAttribsDefault();
+
+	half3 normalTS = half3(0.0h, 0.0h, 1.0h);
+#if %NORMAL_MAP
+	normalTS = GetNormalMap(normalsTex, baseTC).xyz;
+#endif
+	mappedNormalWS = normalize(mul(normalTS, tangentToWorld));
+
+	attribs.Albedo = MatDifColor.rgb * GetDiffuseTex(diffuseTex, baseTC).rgb;
+#if %VERTCOLORS
+	attribs.Albedo *= vertexColor.rgb;
+#endif
+	const half baseLuminance = dot(attribs.Albedo, half3(0.2126h, 0.7152h, 0.0722h));
+	attribs.Albedo = max(lerp(baseLuminance.xxx, attribs.Albedo, BaseColorSaturation), 0.0h);
+
+	attribs.Reflectance = MatSpecColor.rgb;
+#if %SPECULAR_MAP
+	attribs.Reflectance *= GetSpecularTex(specularTex, baseTC).rgb;
+#endif
+	attribs.Smoothness = MatSpecColor.w * GetSmoothnessTex(smoothnessTex, baseTC);
+
+#if %NORMAL_MAP
+	attribs.NormalWorld = normalize(lerp(
+		geometryNormalWS,
+		mappedNormalWS,
+		saturate(NormalMapSurfaceStrength)));
+#else
+	attribs.NormalWorld = geometryNormalWS;
+	mappedNormalWS = geometryNormalWS;
+#endif
+}
+
+half ComputeStylizedDiffuseCoordinate(float3 normalWS, float3 lightDirectionWS)
+{
+	const half normalLight = dot(normalWS, lightDirectionWS);
+	const half diffuseWrap = saturate(DiffuseWrap);
+	[branch]
+	if (diffuseWrap <= 0.0001h)
+		return saturate(normalLight);
+
+	// The coordinate is quantized into cel bands, so preserving a front-facing value of one is
+	// more useful than the continuous BRDF energy normalization used by the Hair shader.
+	return saturate((normalLight + diffuseWrap) / (1.0h + diffuseWrap));
+}
+
+half ComputeStylizedDiffuseMask(float3 normalWS, float3 lightDirectionWS)
+{
+	const half normalLight = ComputeStylizedDiffuseCoordinate(normalWS, lightDirectionWS);
+	const int stepCount = clamp((int)floor(CelSteps + 0.5f), 1, 5);
+	const half softness = max(CelSoftness, fwidth(normalLight) * 0.5h);
+
+	[branch]
+	if (stepCount == 1)
+		return smoothstep(CelThreshold - softness, CelThreshold + softness, normalLight);
+
+	const half bandCenter = ((half)stepCount - 1.0h) * 0.5h;
+	half accumulatedBands = 0.0h;
+	[unroll]
+	for (int bandIndex = 0; bandIndex < 5; ++bandIndex)
+	{
+		if (bandIndex < stepCount)
+		{
+			const half centeredIndex = (half)bandIndex - bandCenter;
+			const half threshold = saturate(CelThreshold + centeredIndex * CelStepSpacing);
+			accumulatedBands += smoothstep(threshold - softness, threshold + softness, normalLight);
+		}
+	}
+	return accumulatedBands / (half)stepCount;
+}
+
+half ComputeStylizedSpecularMask(
+	float3 normalWS,
+	float3 strandDirectionWS,
+	float3 viewDirectionWS,
+	float3 lightDirectionWS)
+{
+	const float3 halfVector = normalize(viewDirectionWS + lightDirectionWS + float3(0.0f, 0.0f, 1e-5f));
+	half specularCoordinate = saturate(dot(normalWS, halfVector));
+	const half anisotropy = saturate(StylizedSpecularAnisotropy);
+
+	[branch]
+	if (anisotropy > 0.0001h)
+	{
+		const float3 projectedStrand = strandDirectionWS
+			- normalWS * dot(strandDirectionWS, normalWS);
+		const float projectedLengthSq = dot(projectedStrand, projectedStrand);
+		const float3 fallbackAxis = abs(normalWS.z) < 0.999f
+			? float3(0.0f, 0.0f, 1.0f)
+			: float3(0.0f, 1.0f, 0.0f);
+		const float3 safeStrand = projectedLengthSq > 1e-6f
+			? projectedStrand * rsqrt(projectedLengthSq)
+			: normalize(cross(fallbackAxis, normalWS));
+		const half strandDotHalf = dot(safeStrand, halfVector);
+		const half anisotropicCoordinate = sqrt(saturate(1.0h - strandDotHalf * strandDotHalf));
+		specularCoordinate = lerp(specularCoordinate, anisotropicCoordinate, anisotropy);
+	}
+
+	const int stepCount = clamp((int)floor(StylizedSpecularSteps + 0.5f), 1, 5);
+	const half primaryThreshold = saturate(1.0h - StylizedSpecularSize);
+	const half softness = max(StylizedSpecularSoftness, fwidth(specularCoordinate) * 0.5h);
+	half accumulatedBands = 0.0h;
+	[unroll]
+	for (int bandIndex = 0; bandIndex < 5; ++bandIndex)
+	{
+		if (bandIndex < stepCount)
+		{
+			const half threshold = saturate(
+				primaryThreshold - (half)bandIndex * StylizedSpecularStepSpacing);
+			accumulatedBands += smoothstep(
+				threshold - softness,
+				threshold + softness,
+				specularCoordinate);
+		}
+	}
+	return accumulatedBands / (half)stepCount;
+}
+
+void Callback_ShadingDirect(
+	in ForwardShadingAttribs attribs,
+	in ForwardLightParams light,
+	out float3 diffuseAcc,
+	out float3 specularAcc)
+{
+	const float3 viewDirectionWS = normalize(-attribs.worldPos);
+#if %NORMAL_MAP
+	const float3 diffuseNormalWS = normalize(lerp(
+		attribs.custom.geometryNormalWS,
+		attribs.custom.mappedNormalWS,
+		saturate(NormalMapDiffuseStrength)));
+	const float3 specularNormalWS = normalize(lerp(
+		attribs.custom.geometryNormalWS,
+		attribs.custom.mappedNormalWS,
+		saturate(NormalMapSpecularStrength)));
+#else
+	const float3 diffuseNormalWS = attribs.custom.geometryNormalWS;
+	const float3 specularNormalWS = diffuseNormalWS;
+#endif
+
+	half diffuseMask = ComputeStylizedDiffuseMask(diffuseNormalWS, light.lightVec);
+	// Code Modification - Anime Local Light Shadows: A shadowed texel takes the authored shadow tint instead of
+	// losing the light; the cut at half visibility matches the cel band of the diffuse mask.
+	if (light.type != LIGHT_TYPE_SUN && attribs.custom.localShadowVisibility >= 0.0h)
+		diffuseMask = min(diffuseMask, smoothstep(0.4h, 0.6h, saturate(attribs.custom.localShadowVisibility)));
+	// End of Code Modification - Anime Local Light Shadows
+
+	const half localLightMultiplier = light.type == LIGHT_TYPE_SUN ? 1.0h : LocalLightStrength;
+	const half3 diffuseTint = lerp(DiffuseShadowTint.rgb, DiffuseLightTint.rgb, diffuseMask);
+	diffuseAcc = diffuseTint * light.illuminance * localLightMultiplier;
+	specularAcc = 0.0f;
+
+	[branch]
+	if (StylizedSpecularStrength > 0.0001h)
+	{
+		const half specularMask = ComputeStylizedSpecularMask(
+			specularNormalWS,
+			attribs.custom.strandDirectionWS,
+			viewDirectionWS,
+			light.lightVec);
+		const half shadowMask = lerp(
+			StylizedSpecularInShadow,
+			1.0h,
+			diffuseMask);
+		specularAcc += StylizedSpecularColor.rgb * specularMask * shadowMask
+			* StylizedSpecularStrength * light.illuminance * localLightMultiplier;
+	}
+
+	[branch]
+	if (RimLightStrength > 0.0001h)
+	{
+		const half rimView = 1.0h - saturate(dot(attribs.normal, viewDirectionWS));
+		const half rimStart = saturate(1.0h - RimLightWidth);
+		const half rimShape = smoothstep(
+			rimStart - RimLightSoftness,
+			rimStart + RimLightSoftness,
+			rimView);
+		const half lightFacing = saturate(dot(attribs.normal, light.lightVec) * 0.5h + 0.5h);
+		const half directionalMask = lerp(
+			1.0h,
+			lightFacing,
+			saturate(RimLightDirectionality));
+		specularAcc += RimLightColor.rgb * rimShape * directionalMask
+			* RimLightStrength * light.illuminance * localLightMultiplier;
+	}
+}
+
+#include "ForwardShading.cfi"
+
+pixout StylizedPS(vert2FragGeneral IN)
+{
+	pixout OUT = (pixout)0;
+
+#if %_RT_ALPHATEST
+	const half diffuseAlpha = GetAlphaTex(diffuseTex, IN.baseTC.xy);
+	clip(diffuseAlpha - Get_MaterialAlphaTest());
+#endif
+
+	const float3 geometryNormalWS = normalize(
+		cross(IN.vTangent.xyz, IN.vBinormal.xyz) * IN.vTangent.w);
+	const float3x3 tangentToWorld = float3x3(
+		IN.vTangent.xyz,
+		IN.vBinormal.xyz,
+		geometryNormalWS);
+	half4 vertexColor = half4(1.0h, 1.0h, 1.0h, 1.0h);
+#if %VERTCOLORS
+	vertexColor = IN.Color;
+#endif
+
+	MaterialAttribsCommon commonAttribs;
+	float3 mappedNormalWS;
+	GatherStylizedMaterial(
+		tangentToWorld,
+		geometryNormalWS,
+		IN.baseTC.xy,
+		vertexColor,
+		commonAttribs,
+		mappedNormalWS);
+
+	ForwardShadingAttribs forwardAttribs = (ForwardShadingAttribs)0;
+	forwardAttribs.screenUV = IN.screenProj.xy / IN.screenProj.w;
+	forwardAttribs.worldPos = IN.vView.xyz;
+	forwardAttribs.custom.geometryNormalWS = geometryNormalWS;
+	forwardAttribs.custom.mappedNormalWS = mappedNormalWS;
+	forwardAttribs.custom.localShadowVisibility = -1.0h; // Code Modification - Anime Local Light Shadows: set per light
+	forwardAttribs.custom.strandDirectionWS = IN.vBinormal.xyz;
+	[branch]
+	if (StylizedSpecularStrength > 0.0001h
+		&& StylizedSpecularAnisotropy > 0.0001h
+		&& StylizedSpecularDirection > 0.0001h)
+	{
+		forwardAttribs.custom.strandDirectionWS = normalize(lerp(
+			IN.vBinormal.xyz,
+			IN.vTangent.xyz,
+			saturate(StylizedSpecularDirection)));
+	}
+
+	// Code Modification - Stylized Forward Lighting: The engine's opaque helper has no control for
+	// scene-probe diffuse, so the main view evaluates Sun, probes/GI and local lights separately and
+	// scales only the probe/GI diffuse by Scene Probe Diffuse Strength. The material constant is read
+	// here, outside render-flag branches, so the per-pass constant scan keeps it.
+	bool bSecondaryView = false;
+	#if %_RT_SECONDARY_VIEW
+		bSecondaryView = true;
+	#endif
+	const half sceneProbeDiffuseStrength = saturate(SceneProbeDiffuseStrength);
+	// Voxel specular (mode 2) or traced reflections (resolve 2/3) replace the probe specular; the material
+	// cubemap is then skipped so reflections are not counted twice.
+	bool bGIOwnsSpecular = false;
+	#if FEATURE_SVO_GI
+		if (!bSecondaryView && cbSVOGI.IntegrationMode.y >= 0.0f)
+		{
+			const int giMode = (int)cbSVOGI.IntegrationMode.y;
+			const int giSpecularResolve = (int)(4.0f * frac(cbSVOGI.IntegrationMode.y));
+			bGIOwnsSpecular = (giMode == 2 && giSpecularResolve != 1) || giSpecularResolve >= 2;
+		}
+	#endif
+
+	half3 diffuseAccumulation = 0.0h;
+	half3 specularAccumulation = 0.0h;
+	[branch]
+	if (bSecondaryView)
+	{
+		// Recursive views (cubemap captures, planar reflections) keep the engine's opaque path.
+		Fwd_StandardOpaqueShading(commonAttribs, forwardAttribs, diffuseAccumulation, specularAccumulation);
+	}
+	else
+	{
+		forwardAttribs.normal = commonAttribs.NormalWorld;
+		forwardAttribs.normalSpecProbe = commonAttribs.NormalWorld;
+		forwardAttribs.reflectance = commonAttribs.Reflectance;
+		forwardAttribs.albedo = commonAttribs.Albedo;
+		forwardAttribs.smoothness = commonAttribs.Smoothness;
+		forwardAttribs.areaAttribs = (AreaLightShadingAttribs)0;
+
+		const half shadowMask = (half)Fwd_SunShadowMask.Load(int4(forwardAttribs.screenUV * CV_ScreenSize.xy, 0, 0)).r;
+		ForwardLightParams sunLight;
+		sunLight.type = LIGHT_TYPE_SUN;
+		sunLight.lightVec = CV_SunLightDir.xyz;
+		sunLight.illuminance = CV_SunColor.xyz * (1.0f - shadowMask);
+		float3 sunDiffuse = 0.0f;
+		float3 sunSpecular = 0.0f;
+		Callback_ShadingDirect(forwardAttribs, sunLight, sunDiffuse, sunSpecular);
+
+		// Probes, SSDO and GI integration (including composed reflections) on their own accumulators.
+		float3 probeDiffuse = 0.0f;
+		float3 probeSpecular = 0.0f;
+		// Deferred-matching composition: GI/RT specular, SSDO, SSR and receiver Fresnel as on Illum surfaces.
+		TiledForwardShading(forwardAttribs, probeDiffuse, probeSpecular, ssFwdBilinearWrap, ssFwdComparison,
+			true, true, false, false, true, 1.0f, 1.5f, false, TILED_SHADING_MAX_NUM_LIGHTS, 0, true, true);
+
+		float3 localDiffuse = 0.0f;
+		float3 localSpecular = 0.0f;
+		TiledForwardShading(forwardAttribs, localDiffuse, localSpecular, ssFwdBilinearWrap, ssFwdComparison,
+			// Opaque lookup keeps the filtered screen-space local-light shadows; GI was applied by the probe call.
+			true, false, true, false, true, 1.0f, 1.5f, false, TILED_SHADING_MAX_NUM_LIGHTS, commonAttribs.SelfShadowingLocal, false, false,
+			cbPlanarReflection.Params3.y > 0.5f); // Code Modification - Anime Local Light Shadows: follows r_AnimeSharpReceivedShadows
+
+		diffuseAccumulation = (sunDiffuse + probeDiffuse * sceneProbeDiffuseStrength + localDiffuse)
+			* commonAttribs.Albedo * saturate(1.0h - GetLuminance(commonAttribs.Reflectance));
+		specularAccumulation = sunSpecular + probeSpecular + localSpecular;
+	}
+	// End of Code Modification - Stylized Forward Lighting
+
+	// Compose the fake ambient once per pixel, outside the per-light callback. This prevents the
+	// ambient term from growing with overlapping Light Entities.
+	[branch]
+	if (FakeAmbientStrength > 0.0001h)
+	{
+		const half worldUpFactor = saturate(geometryNormalWS.z * 0.5h + 0.5h);
+		const half hemisphereFactor = lerp(
+			1.0h,
+			worldUpFactor,
+			saturate(FakeAmbientHemisphere));
+		const half diffuseEnergy = saturate(1.0h - GetLuminance(commonAttribs.Reflectance));
+		diffuseAccumulation += commonAttribs.Albedo * FakeAmbientColor.rgb
+			* FakeAmbientStrength * hemisphereFactor * diffuseEnergy;
+	}
+
+#if %ENVIRONMENT_MAP
+	[branch]
+	if (EnvironmentCubemapStrength > 0.0001h && !bGIOwnsSpecular) // Code Modification - Stylized Forward Lighting
+	{
+		const float3 viewDirectionWS = normalize(-forwardAttribs.worldPos);
+		const float3 reflectionDirectionWS = reflect(
+			-viewDirectionWS,
+			commonAttribs.NormalWorld);
+		const half normalView = saturate(dot(commonAttribs.NormalWorld, viewDirectionWS));
+		const half3 fresnel = GetEnvmapFresnel(
+			commonAttribs.Reflectance,
+			commonAttribs.Smoothness,
+			normalView);
+		// Code Modification - Stylized Material Shader: This engine version takes an explicit sampler.
+		const half3 environmentReflection = GetEnvironmentCMap(
+			envCubeTex,
+			ssMaterialTrilinearClamp,
+			reflectionDirectionWS,
+			commonAttribs.Smoothness).rgb;
+		// End of Code Modification - Stylized Material Shader
+		specularAccumulation += environmentReflection * fresnel * EnvironmentCubemapStrength;
+	}
+#endif
+
+	half3 emittance = MatEmissiveColor.xyz * MatEmissiveColor.w * (1000.0h / 10000.0h);
+	if (GetLuminance(emittance) > 0.0h)
+		emittance *= GetEmittanceTex(emittanceTex, IN.baseTC.xy).rgb;
+
+	OUT.Color = half4(diffuseAccumulation + specularAccumulation + emittance, 1.0h);
+#if %_RT_ALPHABLEND
+	OUT.Color.a = MatDifColor.a * GetAlphaTex(diffuseTex, IN.baseTC.xy) * vertexColor.a;
+#endif
+
+	const float3 worldPosition = IN.vView.xyz + GetWorldViewPos();
+	Fwd_ApplyFog(worldPosition, IN.vView.xyz, IN.WPos, OUT.Color.rgb);
+	return OUT;
+}
+
+technique General
+<
+	string Script =
+		"TechniqueZ=ZPass;"
+		"TechniqueZPrepass=ZPrePass;"
+		"TechniqueMotionBlur=MotionBlurPass;"
+		"TechniqueCustomRender=CustomRenderPass;"
+		"TechniqueShadowGen=ShadowGen;"
+		"TechniqueDebug=DebugPass;"
+>
+{
+	pass p0
+	{
+		VertexShader = StylizedVS() StylizedVS;
+		GeometryShader = $AutoGS_MultiRes();
+		PixelShader = StylizedPS() StylizedPS;
+		ZEnable = true;
+		ZWriteEnable = true;
+		ZFunc = LEqual;
+		CullMode = Back;
+	}
+}
+
+#include "CommonZPass.cfi"
+#include "CommonZPrePass.cfi"
+#include "CommonMotionBlurPass.cfi"
+#include "CommonViewsPass.cfi"
+#include "ShadowCommon.cfi"
+#include "CommonShadowGenPass.cfi"
+#include "CommonDebugPass.cfi"
+
+// End of Code Modification - Stylized Material Shader

@@ -1,0 +1,55 @@
+////////////////////////////////////////////////////////////////////////////
+//
+//  Shader extension for the independent Stylized material.
+//
+////////////////////////////////////////////////////////////////////////////
+
+// Code Modification - Stylized Material Shader: Editor generation properties for normal maps,
+// reflectance maps, fixed cubemaps, and vertex-painted albedo.
+
+Version (1.00)
+
+UsesCommonGlobalFlags
+
+Property
+{
+	Name = %NORMAL_MAP
+	Mask = 0x1
+	Property    (Normal map)
+	Description (Use the normal-map texture)
+	DependencySet = $TEX_Normals
+	DependencyReset = $TEX_Normals
+	Hidden
+}
+
+Property
+{
+	Name = %SPECULAR_MAP
+	Mask = 0x10
+	Property    (Specular map)
+	Description (Use the specular-map texture)
+	DependencySet = $TEX_Specular
+	DependencyReset = $TEX_Specular
+	Hidden
+}
+
+Property
+{
+	Name = %ENVIRONMENT_MAP
+	Mask = 0x4
+	Property    (Environment map)
+	Description (Use the material Environment cubemap as a fixed reflection source)
+	DependencySet = $TEX_EnvCM
+	DependencyReset = $TEX_EnvCM
+	Hidden
+}
+
+Property
+{
+	Name = %VERTCOLORS
+	Mask = 0x400000
+	Property    (Vertex Colors)
+	Description (Multiply the diffuse texture by vertex colors)
+}
+
+// End of Code Modification - Stylized Material Shader

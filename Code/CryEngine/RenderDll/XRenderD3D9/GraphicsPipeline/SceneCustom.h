@@ -6,6 +6,9 @@
 #include "Common/GraphicsPipelineStateSet.h"
 #include "Common/SceneRenderPass.h"
 #include "Common/FullscreenPass.h"
+// Code Modification - Anime Outline Model Color: The resolve copies the scene before sampling it.
+#include "Common/UtilityPasses.h"
+// End of Code Modification - Anime Outline Model Color
 #include "SceneGBuffer.h"
 
 struct SGraphicsPipelineStateDescription;
@@ -36,6 +39,10 @@ public:
 		ePass_DebugViewOverdraw,
 		ePass_SelectionIDs, // draw highlighted objects from editor
 		ePass_Silhouette,
+		// Code Modification - Anime Outline Pipeline: Reserve an isolated pass index so mask PSOs
+		// cannot alias editor selection or custom-vision states.
+		ePass_AnimeOutlineMask,
+		// End of Code Modification - Anime Outline Pipeline
 
 		ePass_Count
 	};
@@ -69,6 +76,10 @@ public:
 	void ExecuteHelpers();
 	bool ExecuteDebugger();
 	void ExecuteSelectionHighlight();
+	// Code Modification - Anime Outline Pipeline: Resolve entry point used immediately before PostAA
+	// (or its disabled fallback) so the outline receives the selected anti-aliasing.
+	void ExecuteAnimeOutline(CTexture* pOutputTarget);
+	// End of Code Modification - Anime Outline Pipeline
 
 	bool CreatePipelineStates(DevicePipelineStatesArray* pStateArray, const SGraphicsPipelineStateDescription& stateDesc, CGraphicsPipelineStateLocalCache* pStateCache);
 	bool CreatePipelineState(const SGraphicsPipelineStateDescription& desc, EPass passID, CDeviceGraphicsPSOPtr& outPSO);
@@ -90,6 +101,17 @@ private:
 	CSceneRenderPass         m_silhouetteMaskPass;
 	CFullscreenPass          m_highlightPass;
 	CFullscreenPass          m_resolvePass;
+	// Code Modification - Anime Outline Pipeline: These resources are isolated from editor
+	// selection and custom vision so their formats, lifetime, and enable state cannot interfere.
+	CSceneRenderPass         m_animeOutlineMaskPass;
+	CFullscreenPass          m_animeOutlineResolvePass;
+	CStretchRectPass         m_animeOutlineModelColorCopyPass;
+	_smart_ptr<CTexture>     m_pAnimeOutlineMask;
+	// Code Modification - Anime Outline DLSS HDR: Frame already composited, so a second call site in the same frame
+	// (output-size DLSS HDR target first, render-size post chain after) neither redraws the mask nor the line.
+	int                      m_animeOutlineCompositedFrameId = -1;
+	// End of Code Modification - Anime Outline DLSS HDR
+	// End of Code Modification - Anime Outline Pipeline
 
 	CGpuBuffer               m_overdrawCount;
 	CGpuBuffer               m_overdrawDepth;

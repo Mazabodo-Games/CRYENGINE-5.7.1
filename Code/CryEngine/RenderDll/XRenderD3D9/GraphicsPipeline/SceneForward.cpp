@@ -15,6 +15,9 @@
 #include "GraphicsPipeline/ClipVolumes.h"
 #include "GraphicsPipeline/TiledShading.h"
 #include "GraphicsPipeline/ShadowMap.h"
+// Code Modification - Forward Material Screen Space Reflections
+#include "GraphicsPipeline/ScreenSpaceReflections.h"
+// End of Code Modification - Forward Material Screen Space Reflections
 #include "GraphicsPipeline/PlanarReflections/OceanPlanarReflections/OceanPlanarReflectionPass.h"
 #include "GraphicsPipeline/PlanarReflections/OceanPlanarReflections/OceanPlanarReflectionFog.h"
 
@@ -743,6 +746,22 @@ bool CSceneForwardStage::UpdatePerPassResources(bool bOnInit, bool bShadowMask, 
 	}
 	// End of Code Modification - Hair Cloud Shadows
 
+	// Code Modification - Forward Material Screen Space Reflections: Tiled deferred shading applies SSR only to
+	// deferred pixels, and forward opaque materials overwrite their own pixels afterwards. Expose the same
+	// half-resolution SSR result to the main forward view so materials that opt in (Anime, Stylized) receive it.
+	// Recursive views and frames without the SSR stage bind a transparent texture and clear the flag, so no
+	// material samples it.
+	bool bForwardScreenSpaceReflections = false;
+	if (!bOnInit && pRenderView && !pRenderView->IsRecursive() && CScreenSpaceReflectionsStage::IsRequested())
+	{
+		auto* pSsrStage = m_graphicsPipeline.GetStage<CScreenSpaceReflectionsStage>();
+		const auto ssrFlags = EShaderRenderingFlags(m_graphicsPipeline.GetPipelineDescription().shaderFlags);
+		bForwardScreenSpaceReflections = pSsrStage && pSsrStage->IsStageActive(ssrFlags)
+			&& CTexture::IsTextureExist(m_graphicsPipelineResources.m_pTexHDRTargetMaskedScaled[0][0]);
+	}
+	CTexture* pForwardSsr = bForwardScreenSpaceReflections ? m_graphicsPipelineResources.m_pTexHDRTargetMaskedScaled[0][0] : CRendererResources::s_ptexBlackAlpha;
+	// End of Code Modification - Forward Material Screen Space Reflections
+
 #if defined(FEATURE_SVO_GI)
 	// Code Modification - Water Volume Planar SVOGI: Screen-space GI belongs to the main
 	// camera. Keep the reflected view on probes until it has its own GI targets.
@@ -787,6 +806,16 @@ bool CSceneForwardStage::UpdatePerPassResources(bool bOnInit, bool bShadowMask, 
 		cb->cbPlanarReflection.Params3 = Vec4(0.0f);
 		cb->cbPlanarReflection.Params4 = Vec4(0.0f);
 		cb->cbPlanarReflection.ClipPlane = Vec4(0.0f);
+		// Code Modification - Anime Sharp Received Shadows: Params3.y/z are otherwise idle components
+		// of the forward constant buffer. They carry the Anime sharp-shadow switch and its spatial
+		// stability amount without growing the shared layout; only Anime.cfx reads them.
+		const bool bAnimeSharpReceivedShadows = CRenderer::CV_r_AnimeSharpReceivedShadows != 0;
+		cb->cbPlanarReflection.Params3.y = bAnimeSharpReceivedShadows ? 1.0f : 0.0f;
+		cb->cbPlanarReflection.Params3.z = bAnimeSharpReceivedShadows ? clamp_tpl(CRenderer::CV_r_AnimeShadowStability, 0.0f, 1.0f) : 0.0f;
+		// Code Modification - Forward Material Screen Space Reflections: Params3.w marks a valid SSR texture at t58.
+		cb->cbPlanarReflection.Params3.w = bForwardScreenSpaceReflections ? 1.0f : 0.0f;
+		// End of Code Modification - Forward Material Screen Space Reflections
+		// End of Code Modification - Anime Sharp Received Shadows
 		if (pRenderView)
 		{
 			const bool bOceanPlanar = pRenderView->IsViewFlag(SRenderViewInfo::eFlags_OceanPlanarReflection);
@@ -885,7 +914,25 @@ bool CSceneForwardStage::UpdatePerPassResources(bool bOnInit, bool bShadowMask, 
 			resources.SetTexture(38, pShadowMask, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
 			resources.SetTexture(39, CRendererResources::s_ptexNoise3D, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
 			resources.SetTexture(40, CRendererResources::s_ptexEnvironmentBRDF, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
-			resources.SetTexture(45, (pRenderView && pRenderView->IsRecursive()) ? CRendererResources::s_ptexBlackCM : CRendererResources::s_ptexDefaultProbeCM, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
+			// Code Modification - Preview Environment Probe: A secondary viewport that submits its own environment probe
+			// (DLF_DEFERRED_CUBEMAPS with a loaded specular cubemap) is lit by that cubemap instead of the engine default.
+			// Asset previews use this to get studio lighting that does not depend on the open level or its environment
+			// preset. Views that submit no probe, which is every existing caller, keep binding the default probe unchanged.
+			CTexture* pGlobalProbe = (pRenderView && pRenderView->IsRecursive()) ? CRendererResources::s_ptexBlackCM : CRendererResources::s_ptexDefaultProbeCM;
+			if (!bOnInit && pRenderView && !pRenderView->IsRecursive() && (pRenderView->GetShaderRenderingFlags() & SHDF_SECONDARY_VIEWPORT))
+			{
+				for (const SRenderLight& probe : pRenderView->GetLightsArray(eDLT_DeferredCubemap))
+				{
+					CTexture* pProbeTexture = static_cast<CTexture*>(probe.GetSpecularCubemap());
+					if (!(probe.m_Flags & DLF_DISABLED) && CTexture::IsTextureExist(pProbeTexture))
+					{
+						pGlobalProbe = pProbeTexture;
+						break;
+					}
+				}
+			}
+			resources.SetTexture(45, pGlobalProbe, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
+			// End of Code Modification - Preview Environment Probe
 
 			if (includeTransparentPassResources) // Transparent pass only: allow writing motion vectors
 			{
@@ -972,6 +1019,9 @@ bool CSceneForwardStage::UpdatePerPassResources(bool bOnInit, bool bShadowMask, 
 
 			resources.SetTexture(48, CRendererResources::s_ptexLTC1, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
 			resources.SetTexture(49, CRendererResources::s_ptexLTC2, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
+			// Code Modification - Forward Material Screen Space Reflections: Same slot in every forward resource set.
+			resources.SetTexture(58, pForwardSsr, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
+			// End of Code Modification - Forward Material Screen Space Reflections
 
 			// Overwrite resources for transparent pass (need to be careful that the layout is still the same)
 			if (includeForwardShadowResources)
@@ -1529,10 +1579,13 @@ void CSceneForwardStage::ExecuteMinimumTransparent(CTexture* pColorTex, CTexture
 	// controls particle submission, but the minimum recursive pipeline must explicitly
 	// consume the half-resolution particle list or the submitted items never reach the RT.
 	const bool bOceanPlanarReflection = OceanPlanarReflections::IsRenderView(pRenderView);
+	// Code Modification - Water Reflections: Ocean and water-volume captures read their own particle
+	// switch; other planar views (material mirrors) keep reading the water-volume switch as before.
 	const bool bPlanarParticles = bPlanarReflection &&
 		(bOceanPlanarReflection
 			? CRendererCVars::CV_r_oceanplanarreflection_particles > 0
 			: CRendererCVars::CV_r_watervolumeplanarreflection_particles > 0);
+	// End of Code Modification - Water Reflections
 	if (bPlanarParticles)
 		m_forwardTransparentRecursivePass.DrawRenderItems(pRenderView, EFSLIST_HALFRES_PARTICLES);
 	// End of Code Modification - Ocean Planar Reflection Particles

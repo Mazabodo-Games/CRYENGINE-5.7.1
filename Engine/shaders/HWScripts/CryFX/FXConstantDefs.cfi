@@ -50,6 +50,21 @@
 #define REG_PM_PARAM_10 c70
 // End of Code Modification - Water Material Controls
 
+// Code Modification - Anime Face Material Controls: Reserve explicit per-material registers for
+// the Anime rim, multi-band cel, painted specular, normal-map and painted subsurface controls.
+// Leaving them undefined lets the CryFX parser assign overlapping locations, which Direct3D then
+// rejects with X4019. Shaders that do not reference them keep their original buffer size.
+#define REG_PM_PARAM_11 c71
+#define REG_PM_PARAM_12 c72
+#define REG_PM_PARAM_13 c73
+#define REG_PM_PARAM_14 c74
+#define REG_PM_PARAM_15 c75
+#define REG_PM_PARAM_16 c76
+#define REG_PM_PARAM_17 c77
+#define REG_PM_PARAM_18 c78
+#define REG_PM_PARAM_19 c79
+// End of Code Modification - Anime Face Material Controls
+
 float4   MatDifColor               : PM_MatDiffuseColor             < register = REG_PM_DIFFUSE_COL; >;
 float4   MatSpecColor                : PM_MatSpecularColor            < register = REG_PM_SPECULAR_COL; >;
 float4   MatEmissiveColor            : PM_MatEmissiveColor            < register = REG_PM_EMISSIVE_COL; >;
@@ -160,6 +175,10 @@ cbuffer CBPerViewGlobal : register(b6)
 	float4    CV_SelfShadowLocalLightPos0;
 	float4    CV_SelfShadowLocalLightPos1;
 	// End of Code Modification - Local Light Material Self Shadows
+	// Code Modification - DLSS Detail Recovery: Keep the HLSL per-view layout synchronized with its C++ counterpart.
+	// x = explicit material LOD bias, y = previous frame animation time, z = vegetation velocity flag.
+	float4    CV_DLSSParams;
+	// End of Code Modification - DLSS Detail Recovery
 };
 
 cbuffer CBPerPassShadowGen : register(b5)

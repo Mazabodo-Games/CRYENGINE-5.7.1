@@ -1275,6 +1275,10 @@ bool CShaderManBin::ParseBinFX_Global_Annotations(CParserBin& Parser, SParserFra
 		FX_TOKEN(EyeOverlay)
 		FX_TOKEN(WrinkleBlending)
 		FX_TOKEN(Billboard)
+		// Code Modification - Anime Outline Parser Token: Map the registered directive to a stable
+		// token so the parser can set the material flag below.
+		FX_TOKEN(AnimeOutline)
+		// End of Code Modification - Anime Outline Parser Token
 	FX_END_TOKENS
 
 	int nIndex;
@@ -1390,6 +1394,15 @@ bool CShaderManBin::ParseBinFX_Global_Annotations(CParserBin& Parser, SParserFra
 				break;
 			ef->m_Flags2 |= EF2_FORCE_ZPASS;
 			break;
+
+		// Code Modification - Anime Outline Marking: A shader-level opt-in lets rigid props,
+		// skinned characters, and independently transformed body parts share the same path.
+		case eT_AnimeOutline:
+			if (!ef)
+				break;
+			ef->m_Flags2 |= EF2_ANIME_OUTLINE;
+			break;
+		// End of Code Modification - Anime Outline Marking
 
 		case eT_ForceWaterPass:
 			if (!ef)

@@ -500,7 +500,14 @@ const char* RenderListNames[] =
 	"NEAREST",
 	"CUSTOM",
 	"HIGHLIGHT",
+	// Code Modification - Anime Outline Render List: DrawRenderItems indexes this table with every list id,
+	// so the anime silhouette list needs its own entry.
+	"ANIME_OUTLINE",
+	// End of Code Modification - Anime Outline Render List
 };
+// Code Modification - Anime Outline Render List: Catch a future list added without a name.
+static_assert(CRY_ARRAY_COUNT(RenderListNames) == EFSLIST_NUM, "RenderListNames must match ERenderListID");
+// End of Code Modification - Anime Outline Render List
 
 void CSceneRenderPass::DrawRenderItems(CRenderView* pRenderView, ERenderListID renderList, int listStart, int listEnd)
 {
