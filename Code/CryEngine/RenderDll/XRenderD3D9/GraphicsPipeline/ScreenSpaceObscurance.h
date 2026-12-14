@@ -18,9 +18,16 @@ public:
 	enum EMethod
 	{
 		eMethod_SSDO      = 0, // Original SSDO sampling and filter
-		eMethod_CTAO      = 1, // Circular occluder ray-traced AO (CORTAO port)
-		eMethod_GTSSDO    = 2, // Analytic occluder caps of SSDO with the ray mask of CTAO resolving their overlap
+		// Code Modification - Single Screen Space AO: One occluder based method is left. The circular occluder method (CORTAO
+		// port, formerly shown as CTAO) carries the GT-SSDO name; the analytic occluder caps that used value 2 were removed.
+		// 2 stays reserved as an alias of 1, so levels and configs that saved it load the remaining method.
+		eMethod_GTSSDO    = 1, // Circular occluders traced with a ray mask (CORTAO port)
+		eMethod_LegacyAnalyticOccluders = 2, // Removed method: resolved to eMethod_GTSSDO by GetMethod()
+		// End of Code Modification - Single Screen Space AO
 		eMethod_Reference = 3, // Brute force screen space ray marching, accumulated over frames (for measurements only)
+		// Code Modification - RTAO: Rays against the triangle BVH near the camera, GT-SSDO beyond it and as the fallback.
+		eMethod_RayTraced = 4,
+		// End of Code Modification - RTAO
 	};
 	// End of Code Modification - GTDO
 
@@ -35,7 +42,6 @@ public:
 		// Code Modification - GTDO: Bind the added fullscreen passes to this pipeline.
 		, m_passPack(&graphicsPipeline)
 		, m_passCtaoSampling(&graphicsPipeline)
-		, m_passGTSampling(&graphicsPipeline)
 		, m_passDebugView(&graphicsPipeline)
 	{
 		for (auto& pass : m_passPackMips)
@@ -55,8 +61,6 @@ public:
 	// Code Modification - Probe GI Ambient Occlusion: Let the main-view AO use a separate preset.
 	bool    IsObscuring() const;
 	EMethod GetMethod() const;
-	int     GetProbeAOOverride() const;
-	float   GetProbeAOStrength() const;
 	// End of Code Modification - Probe GI Ambient Occlusion
 
 	bool IsStageActive(EShaderRenderingFlags flags) const final
@@ -76,7 +80,7 @@ public:
 // Code Modification - GTDO: Manage targets on demand for the occluder-based and reference passes.
 private:
 	static const int kMaxPackedMips = 8;
-	static const int kNumRayCounts = 3;  // 16, 32 and 64 rays
+	static const int kNumRayCounts = 1;  // Code Modification - Single Screen Space AO: 16 rays; 32 and 64 served only the removed analytic occluders
 
 	bool PrepareOccluderResources(int width, int height, int rayCountIndex);
 	bool PrepareReferenceResources(int width, int height);
@@ -85,6 +89,11 @@ private:
 	void ExecuteOccluderMethods(EMethod method, CTexture* pTempTex, float radius);
 	void ExecuteReference(const Vec4& screenSize, const Vec4& unprojectParams, const Vec4& projectParams, const Vec4& radiusParams, float farClipPlane, const Matrix44& viewProjMatrix);
 // End of Code Modification - GTDO
+	// Code Modification - RTAO: Replaces the GT-SSDO result near the camera; only called with r_ssdoMethod 4.
+	// False when the rays did not write the output; bScreenAOValid tells them whether GT-SSDO ran this frame.
+	bool ExecuteRayTraced(bool bScreenAOValid);
+	bool m_bRayTracedActive = false;
+	// End of Code Modification - RTAO
 
 private:
 	CFullscreenPass   m_passObscurance;
@@ -100,7 +109,6 @@ private:
 	std::array<CFullscreenPass, 2>                   m_passOccluderFilter;
 
 	CFullscreenPass m_passCtaoSampling;
-	CFullscreenPass m_passGTSampling;
 	std::array<CFullscreenPass, 2> m_passRefSampling;  // One per accumulation target
 	std::array<CFullscreenPass, 2> m_passRefResolve;
 	std::array<CFullscreenPass, 2> m_passTemporal;     // One per history target
@@ -110,7 +118,7 @@ private:
 	_smart_ptr<CTexture> m_pTexOccluderLUT[kNumRayCounts]; // Blocked rays for an occluder direction and radius
 	_smart_ptr<CTexture> m_pTexRefAccum[2];               // Running average of the reference (ping-pong)
 
-	// Temporal accumulation of CTAO and GT-SSDO
+	// Temporal accumulation of GT-SSDO
 	_smart_ptr<CTexture> m_pTexTemporalCurrent;     // Spatially filtered result of the current frame
 	_smart_ptr<CTexture> m_pTexTemporalHistory[2];  // Accumulated result (ping-pong), more precise than the 8 bit output
 	_smart_ptr<CTexture> m_pTexTemporalDepth;       // Linear depth of the previous frame, to detect disocclusions

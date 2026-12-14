@@ -17,40 +17,26 @@ struct ObscuranceConstants
 	Vec4 hmaoParams;
 };
 
-// Code Modification - Probe GI Ambient Occlusion: Share the existing AO passes while isolating the probe preset.
-static float ReadProbeAOSetting(const char* name, float fallback)
-{
-	const ICVar* pCVar = gEnv->pConsole ? gEnv->pConsole->GetCVar(name) : nullptr;
-	return pCVar ? pCVar->GetFVal() : fallback;
-}
-
-int CScreenSpaceObscuranceStage::GetProbeAOOverride() const
-{
-#if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D == 110 || CRY_RENDERER_DIRECT3D == 120) && defined(FEATURE_SVO_GI)
-	if (CSvoRenderer::GetInstance()->UsesProbeGIView(RenderView()))
-		return clamp_tpl(static_cast<int>(ReadProbeAOSetting("e_ti_ProbeGI_NativeAO", 1.0f)), -1, 1);
-#endif
-	return -1;
-}
-
+// Code Modification - Independent Screen AO: The screen-space AO follows only the renderer settings (r_ssdo, r_ssdoMethod,
+// r_ssdoRadius, r_ssdoGTRadius, r_RTAO_*) in every GI mode. No GI mode switches it, selects its method or scales its radius
+// and strength, so the AO and the GI can be chosen apart.
 bool CScreenSpaceObscuranceStage::IsObscuring() const
 {
-	const int probeOverride = GetProbeAOOverride();
-	return probeOverride < 0 ? CRendererCVars::CV_r_ssdo != 0 : probeOverride > 0;
+	return CRendererCVars::CV_r_ssdo != 0;
 }
 
 CScreenSpaceObscuranceStage::EMethod CScreenSpaceObscuranceStage::GetMethod() const
 {
-	const int method = GetProbeAOOverride() > 0
-		? static_cast<int>(ReadProbeAOSetting("e_ti_ProbeGI_AOMethod", 1.0f)) : CRendererCVars::CV_r_ssdoMethod;
+	const int method = CRendererCVars::CV_r_ssdoMethod;
+	if (method == eMethod_RayTraced)
+		return eMethod_RayTraced;
+	// Code Modification - Single Screen Space AO: The removed analytic occluder method (2) runs the remaining GT-SSDO (1).
+	if (method == eMethod_LegacyAnalyticOccluders)
+		return eMethod_GTSSDO;
+	// End of Code Modification - Single Screen Space AO
 	return EMethod(clamp_tpl<int>(method, eMethod_SSDO, eMethod_Reference));
 }
-
-float CScreenSpaceObscuranceStage::GetProbeAOStrength() const
-{
-	return clamp_tpl(ReadProbeAOSetting("e_ti_ProbeGI_AOStrength", 1.65f), 0.0f, 4.0f);
-}
-// End of Code Modification - Probe GI Ambient Occlusion
+// End of Code Modification - Independent Screen AO
 
 void CScreenSpaceObscuranceStage::Init()
 {
@@ -60,6 +46,18 @@ void CScreenSpaceObscuranceStage::Init()
 
 void CScreenSpaceObscuranceStage::Update()
 {
+	// Code Modification - RTAO: Leaving the ray traced method frees its targets only when asked to; keeping them makes
+	// switching back instant.
+	if (m_bRayTracedActive && (!IsObscuring() || GetMethod() != eMethod_RayTraced))
+	{
+		m_bRayTracedActive = false;
+#if defined(FEATURE_SVO_GI)
+		if (CRendererCVars::CV_r_RTAO_ReleaseOnDisable && CSvoRenderer::GetInstance())
+			CSvoRenderer::GetInstance()->ReleaseRayTracedAO();
+#endif
+	}
+	// End of Code Modification - RTAO
+
 	if (IsObscuring())
 	{
 		// Code Modification - GTDO: Only the original SSDO supports half-resolution output.
@@ -76,13 +74,22 @@ void CScreenSpaceObscuranceStage::Execute()
 
 	// Code Modification - GTDO: Choose the output size before dispatching either sampling path.
 	const EMethod method = GetMethod();
+	// Code Modification - RTAO Hybrid Partner: the screen space method under the rays. r_RTAO_ScreenDetail picks it
+	// (1 GT-SSDO, 2 SSDO, 3 the old name of GT-SSDO); without it GT-SSDO is the seed and the fallback. The other methods run themselves.
+	EMethod screenMethod = method;
+	if (method == eMethod_RayTraced)
+		screenMethod = CRendererCVars::CV_r_RTAO_ScreenDetail == 2 ? eMethod_SSDO : eMethod_GTSSDO; // Code Modification - Single Screen Space AO: 1 and 3 run the same method
+	// End of Code Modification - RTAO Hybrid Partner
 	// Code Modification - Probe GI Ambient Occlusion: Keep a world-space radius across camera distances.
-	const bool useProbeProfile = GetProbeAOOverride() > 0;
-	const float configuredRadius = method == eMethod_SSDO ? CRenderer::CV_r_ssdoRadius : CRendererCVars::CV_r_ssdoGTRadius;
-	const float worldRadius = useProbeProfile ? clamp_tpl(ReadProbeAOSetting("e_ti_ProbeGI_AORadius", 1.35f), 0.05f, 5.0f) : configuredRadius;
-	if (method != m_previousMethod || worldRadius != m_previousRadius)
+	// Code Modification - Independent Screen AO: the radius is the renderer value in every GI mode.
+	const float worldRadius = screenMethod == eMethod_SSDO ? CRenderer::CV_r_ssdoRadius : CRendererCVars::CV_r_ssdoGTRadius;
+	// End of Code Modification - Independent Screen AO
+	// Code Modification - RTAO: The ray traced method runs GT-SSDO underneath, so switching between both keeps its history.
+	const int historyMethod = int(screenMethod); // Code Modification - RTAO Hybrid Partner: the partner keeps its own history
+	// End of Code Modification - RTAO
+	if (historyMethod != m_previousMethod || worldRadius != m_previousRadius) // Code Modification - RTAO: historyMethod
 	{
-		m_previousMethod = method;
+		m_previousMethod = historyMethod; // Code Modification - RTAO: historyMethod
 		m_previousRadius = worldRadius;
 		m_temporalLastFrameID = -100;
 	}
@@ -98,9 +105,21 @@ void CScreenSpaceObscuranceStage::Execute()
 
 	// Obscurance generation
 	// Code Modification - GTDO: Keep the packed depth, lookup tables and temporal passes out of native SSDO.
-	if (method != eMethod_SSDO)
+	if (screenMethod != eMethod_SSDO) // Code Modification - RTAO Hybrid Partner: SSDO as the partner takes the original path
 	{
-		ExecuteOccluderMethods(method, CRendererResources__s_ptexSceneSpecular, worldRadius);
+		// Code Modification - RTAO: GT-SSDO first: the fallback beyond the BVH, the seed of new history and the whole
+		// result until the rays are ready. Once the rays run with the BVH and a history it is skipped, and only computed
+		// after all when the rays could not produce the frame.
+		bool bScreenAO = true;
+#if defined(FEATURE_SVO_GI)
+		if (method == eMethod_RayTraced && CSvoRenderer::GetInstance() && CSvoRenderer::GetInstance()->CanSkipScreenAO(RenderView()->GetFrameId()))
+			bScreenAO = false;
+#endif
+		if (bScreenAO)
+			ExecuteOccluderMethods(screenMethod, CRendererResources__s_ptexSceneSpecular, worldRadius); // Code Modification - RTAO Hybrid Partner
+		if (method == eMethod_RayTraced && !ExecuteRayTraced(bScreenAO) && !bScreenAO)
+			ExecuteOccluderMethods(eMethod_GTSSDO, CRendererResources__s_ptexSceneSpecular, worldRadius); // Code Modification - Single Screen Space AO: the remaining GT-SSDO
+		// End of Code Modification - RTAO
 	}
 	else
 	// End of Code Modification - GTDO
@@ -155,11 +174,9 @@ void CScreenSpaceObscuranceStage::Execute()
 			constants->screenSize = Vec4((float)m_graphicsPipelineResources.m_pTexLinearDepth->GetWidth(), (float)m_graphicsPipelineResources.m_pTexLinearDepth->GetHeight(), 1.0f / (float)CRendererResources__s_ptexSceneSpecular->GetWidth(), 1.0f / (float)CRendererResources__s_ptexSceneSpecular->GetHeight());
 			constants->nearFarClipDist = Vec4(viewInfo[0].nearClipPlane, viewInfo[0].farClipPlane, 0, 0);
 
-			float radius = worldRadius / viewInfo[0].farClipPlane;
-#if defined(FEATURE_SVO_GI)
-			if (!useProbeProfile && CSvoRenderer::GetInstance()->IsActive())
-				radius *= CSvoRenderer::GetInstance()->GetSsaoAmount();
-#endif
+			// Code Modification - Independent Screen AO: the voxel GI no longer scales the radius (e_svoTI_SSAOAmount).
+			const float radius = worldRadius / viewInfo[0].farClipPlane;
+			// End of Code Modification - Independent Screen AO
 			constants->ssdoParams = Vec4(radius * 0.5f * viewInfo[0].projMatrix.m00, radius * 0.5f * viewInfo[0].projMatrix.m11,
 			                             CRenderer::CV_r_ssdoRadiusMin, CRenderer::CV_r_ssdoRadiusMax);
 
@@ -191,7 +208,7 @@ void CScreenSpaceObscuranceStage::Execute()
 
 	// Filtering pass
 	// Code Modification - GTDO: Occluder-based methods resolve their result before the native filter.
-	if (method != eMethod_SSDO)
+	if (screenMethod != eMethod_SSDO) // Code Modification - RTAO Hybrid Partner: screenMethod
 	{
 		// The occluder based methods filter their own output
 	}
@@ -237,6 +254,11 @@ void CScreenSpaceObscuranceStage::Execute()
 		PostProcessUtils().StretchRect(CRendererResources__s_ptexSceneSpecular, m_graphicsPipelineResources.m_pTexSceneNormalsBent);
 	}
 
+	// Code Modification - RTAO Hybrid Partner: with SSDO underneath, the rays combine with its filtered result.
+	if (method == eMethod_RayTraced && screenMethod == eMethod_SSDO)
+		ExecuteRayTraced(true);
+	// End of Code Modification - RTAO Hybrid Partner
+
 	if (IsColorBleeding())
 	{
 		// Generate low frequency scene albedo for color bleeding (convolution not gamma correct but acceptable)
@@ -249,8 +271,8 @@ void CScreenSpaceObscuranceStage::Execute()
 
 //////////////////////////////////////////////////////////////////////////
 // Code Modification - GTDO: Run the upstream occluder methods within the existing SSDO stage.
-// Occluder based methods: CTAO, GT-SSDO and the ray marched reference
-// CTAO is based on the CORTAO reference implementation by Daniel Isheden (MIT License, https://github.com/theagentd/CORTAO)
+// Occluder based methods: GT-SSDO (formerly named CTAO) and the ray marched reference
+// GT-SSDO is based on the CORTAO reference implementation by Daniel Isheden (MIT License, https://github.com/theagentd/CORTAO)
 //////////////////////////////////////////////////////////////////////////
 
 namespace
@@ -267,8 +289,7 @@ struct SOccluderLUTDesc
 const SOccluderLUTDesc s_occluderLUTs[] =
 {
 	{ 16, 24, 16, eTF_R16,          "$SsdoOccluderLUT16" },
-	{ 32, 24, 16, eTF_R16G16,       "$SsdoOccluderLUT32" },
-	{ 64, 32, 24, eTF_R16G16B16A16, "$SsdoOccluderLUT64" },
+	// Code Modification - Single Screen Space AO: the 32 and 64 ray tables served only the removed analytic occluders.
 };
 
 // For every occluder direction (sphere mapped, tangent space) and occluder radius, precompute the mask of rays blocked by it.
@@ -450,10 +471,9 @@ void CScreenSpaceObscuranceStage::ExecuteOccluderMethods(EMethod method, CTextur
 	const int width = pLinearDepthTex->GetWidth();
 	const int height = pLinearDepthTex->GetHeight();
 
-	// Only GT-SSDO supports more than 16 rays
-	int rayCountIndex = 0;
-	if (method == eMethod_GTSSDO)
-		rayCountIndex = CRendererCVars::CV_r_ssdoGTRays >= 64 ? 2 : (CRendererCVars::CV_r_ssdoGTRays >= 32 ? 1 : 0);
+	// Code Modification - Single Screen Space AO: GT-SSDO counts 16 rays; r_ssdoGTRays only drove the removed analytic occluders.
+	const int rayCountIndex = 0;
+	// End of Code Modification - Single Screen Space AO
 
 	if (!PrepareOccluderResources(width, height, rayCountIndex))
 		return;
@@ -487,7 +507,6 @@ void CScreenSpaceObscuranceStage::ExecuteOccluderMethods(EMethod method, CTextur
 	static CCryNameR occluderParamsName("CTAO_OccluderParams");
 	static CCryNameR patternParamsName("CTAO_PatternParams");
 	static CCryNameR hmaoParamsName("CTAO_HMAOParams");
-	static CCryNameR gtParamsName("SSDOGT_Params");
 
 	// Pack linear depth and view space normals
 	{
@@ -564,6 +583,12 @@ void CScreenSpaceObscuranceStage::ExecuteOccluderMethods(EMethod method, CTextur
 
 	const float maxScreenRadius = clamp_tpl(CRendererCVars::CV_r_ssdoGTMaxScreenRadius, 0.01f, 0.5f);
 	const float maxApparentRadius = invProjY * maxScreenRadius * 2.0f;
+	// Code Modification - Screen AO Min Screen Radius: like r_ssdoRadiusMin of the original SSDO, a lower bound on the screen
+	// size keeps distant rocks and trees shaded instead of shrinking the sphere to a few pixels. 0 (the default) adds no bound.
+	const float minScreenRadius = min(clamp_tpl(CRendererCVars::CV_r_ssdoGTMinScreenRadius, 0.0f, 0.5f), maxScreenRadius);
+	const float minApparentRadius = invProjY * minScreenRadius * 2.0f;
+	const float minRadiusCoefficient = minApparentRadius / sqrtf(minApparentRadius * minApparentRadius + 1.0f);
+	// End of Code Modification - Screen AO Min Screen Radius
 	const float mipBias = -4.0f;
 
 	const Vec4 radiusParams(
@@ -580,7 +605,7 @@ void CScreenSpaceObscuranceStage::ExecuteOccluderMethods(EMethod method, CTextur
 
 	// 16x16 interleaved pattern with two filter passes, or 4x4 with a single pass.
 	// Measured without temporal AA, the 16 strata of the 4x4 pattern leave about 2.5 times the noise of the 16x16 pattern
-	// behind, for the analytic occluders of GT-SSDO as much as for the ray counting of CTAO.
+	// behind for the ray counting of GT-SSDO.
 	// With the temporal accumulation the 4x4 pattern is enough per frame: its 16 strata are extended to the full 256
 	// by stepping through the second level over 16 frames, which needs a much smaller spatial filter.
 	const bool bLargePattern = CRendererCVars::CV_r_ssdoGTPattern == 0 ? !bTemporal : (CRendererCVars::CV_r_ssdoGTPattern >= 2);
@@ -596,8 +621,7 @@ void CScreenSpaceObscuranceStage::ExecuteOccluderMethods(EMethod method, CTextur
 
 	// Occluder sampling
 	{
-		const bool bGT = method == eMethod_GTSSDO;
-		CFullscreenPass& pass = bGT ? m_passGTSampling : m_passCtaoSampling;
+		CFullscreenPass& pass = m_passCtaoSampling; // Code Modification - Single Screen Space AO: the only occluder sampling pass
 
 		// Samples per pixel: 8, 12, 16, 24, 32
 		const int quality = clamp_tpl(CRendererCVars::CV_r_ssdoGTQuality, 0, 4);
@@ -607,8 +631,6 @@ void CScreenSpaceObscuranceStage::ExecuteOccluderMethods(EMethod method, CTextur
 		rtMask |= (quality & 2) ? g_HWSR_MaskBit[HWSR_SAMPLE1] : 0;
 		rtMask |= (quality & 4) ? g_HWSR_MaskBit[HWSR_SAMPLE3] : 0;
 		rtMask |= bHMAOEnabled ? g_HWSR_MaskBit[HWSR_SAMPLE2] : 0;
-		rtMask |= (rayCountIndex & 1) ? g_HWSR_MaskBit[HWSR_SAMPLE4] : 0;
-		rtMask |= (rayCountIndex & 2) ? g_HWSR_MaskBit[HWSR_SAMPLE5] : 0;
 
 		// The height map AO stage only provides its textures once the level has a height map AO frustum, and switches
 		// them with r_HeightMapAO. Until then it hands out a white texture, so the pass has to follow those changes.
@@ -620,11 +642,10 @@ void CScreenSpaceObscuranceStage::ExecuteOccluderMethods(EMethod method, CTextur
 		if (pass.IsDirty(rtMask, m_pTexPackedData->GetTextureID(), pSamplingTex->GetTextureID(), width, height, hmaoDepthTexID, hmaoTexID))
 		{
 			static CCryNameTSCRC techCtaoSampling("CTAO_Sampling");
-			static CCryNameTSCRC techGTSampling("SSDOGT_Sampling");
 
 			pass.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_PS);
 			pass.SetPrimitiveType(CRenderPrimitive::ePrim_ProceduralTriangle);
-			pass.SetTechnique(pShader, bGT ? techGTSampling : techCtaoSampling, rtMask);
+			pass.SetTechnique(pShader, techCtaoSampling, rtMask);
 			pass.SetRenderTarget(0, pSamplingTex);
 			pass.SetState(GS_NODEPTHTEST);
 			pass.SetRequirePerViewConstantBuffer(true);
@@ -653,10 +674,7 @@ void CScreenSpaceObscuranceStage::ExecuteOccluderMethods(EMethod method, CTextur
 		pass.SetConstant(projectParamsName, projectParams, eHWSC_Pixel);
 		pass.SetConstant(radiusParamsName, radiusParams, eHWSC_Pixel);
 		pass.SetConstant(occluderParamsName, occluderParams, eHWSC_Pixel);
-		pass.SetConstant(patternParamsName, Vec4(bLargePattern ? 1.0f : 0.0f, coarseStratum, 0.0f, 0.0f), eHWSC_Pixel);
-
-		if (bGT)
-			pass.SetConstant(gtParamsName, Vec4(float(clamp_tpl(CRendererCVars::CV_r_ssdoGTOverlap, 0, 2)), 0.0f, 0.0f, 0.0f), eHWSC_Pixel);
+		pass.SetConstant(patternParamsName, Vec4(bLargePattern ? 1.0f : 0.0f, coarseStratum, minRadiusCoefficient, 0.0f), eHWSC_Pixel); // Code Modification - Screen AO Min Screen Radius: z
 
 		if (bHMAOEnabled)
 		{
@@ -723,7 +741,14 @@ void CScreenSpaceObscuranceStage::ExecuteOccluderMethods(EMethod method, CTextur
 		CTexture* pNewHistoryTex = m_pTexTemporalHistory[dstIndex];
 		auto& pass = m_passTemporal[dstIndex];
 
-		if (pass.IsDirty(pFilteredTex->GetTextureID(), pHistoryTex->GetTextureID(), pNewHistoryTex->GetTextureID(), pTargetTex->GetTextureID(), width, height))
+		// Code Modification - Screen AO Motion History: the object velocity written by the GBuffer stage (zero where only the
+		// camera moved), the same buffer temporal AA and the GI reprojection read.
+		CTexture* pVelocityTex = m_graphicsPipelineResources.m_pTexVelocityObjects[0];
+		if (!CTexture::IsTextureExist(pVelocityTex))
+			pVelocityTex = CRendererResources::s_ptexBlack;
+		// End of Code Modification - Screen AO Motion History
+
+		if (pass.IsDirty(pFilteredTex->GetTextureID(), pHistoryTex->GetTextureID(), pNewHistoryTex->GetTextureID(), pTargetTex->GetTextureID(), width, height, pVelocityTex->GetTextureID())) // Code Modification - Screen AO Motion History: velocity
 		{
 			static CCryNameTSCRC techTemporal("CTAO_Temporal");
 
@@ -739,6 +764,7 @@ void CScreenSpaceObscuranceStage::ExecuteOccluderMethods(EMethod method, CTextur
 			pass.SetTexture(5, pHistoryTex);
 			pass.SetTexture(6, m_pTexTemporalDepth);
 			pass.SetTexture(7, m_graphicsPipelineResources.m_pTexSceneNormalsMap);
+			pass.SetTexture(8, pVelocityTex); // Code Modification - Screen AO Motion History
 			pass.SetSampler(2, EDefaultSamplerStates::LinearClamp);
 		}
 
@@ -751,7 +777,16 @@ void CScreenSpaceObscuranceStage::ExecuteOccluderMethods(EMethod method, CTextur
 
 		pass.BeginConstantUpdate();
 		pass.SetConstant(temporalParamsName, Vec4(currentWeight, depthTolerance, bHistoryValid ? 1.0f : 0.0f, viewInfo[0].farClipPlane), eHWSC_Pixel);
-		pass.SetConstant(detailParamsName, Vec4(detailStrength, 0.0f, 0.0f, 0.0f), eHWSC_Pixel);
+		// Code Modification - CTAO Stable History: GT-SSDO counts blocked rays, whose result changes strongly between the strata of
+		// the pattern; with the same exponential window the still view kept a visible shimmer.
+		// y is the weight of a window twice as long, which the shader uses while the view holds and leaves as it moves (0: off).
+		const float stillWeight = (method == eMethod_GTSSDO && CRendererCVars::CV_r_ssdoCTAOStableHistory != 0) ? 2.0f / (min(frames * 2.0f, 64.0f) + 1.0f) : 0.0f; // Code Modification - Single Screen Space AO: eMethod_GTSSDO
+		// Code Modification - Screen AO Motion History: z = 1 follows moving objects through the velocity buffer and clips the
+		// history to the neighbourhood of this frame; 0 keeps the camera-only reprojection.
+		const float motionHistory = CRendererCVars::CV_r_ssdoGTMotionHistory != 0 ? 1.0f : 0.0f;
+		pass.SetConstant(detailParamsName, Vec4(detailStrength, stillWeight, motionHistory, 0.0f), eHWSC_Pixel);
+		// End of Code Modification - Screen AO Motion History
+		// End of Code Modification - CTAO Stable History
 		pass.Execute();
 
 		// Keep the depth for the disocclusion test of the next frame
@@ -855,6 +890,51 @@ void CScreenSpaceObscuranceStage::ExecuteReference(const Vec4& screenSize, const
 		pass.Execute();
 	}
 }
+
+// Code Modification - RTAO: Hands the view to the ray traced ambient occlusion of the SVO renderer, which overwrites the
+// GT-SSDO result in the output where it has rays.
+bool CScreenSpaceObscuranceStage::ExecuteRayTraced(bool bScreenAOValid)
+{
+	m_bRayTracedActive = true;
+#if defined(FEATURE_SVO_GI)
+	CSvoRenderer* pSvoRenderer = CSvoRenderer::GetInstance();
+	if (!pSvoRenderer)
+		return false;
+
+	SRenderViewInfo viewInfo[CCamera::eEye_eCount];
+	m_graphicsPipeline.GenerateViewInfo(viewInfo);
+
+	CTexture* pLinearDepthTex = m_graphicsPipelineResources.m_pTexLinearDepth;
+
+	CSvoRenderer::SRayTracedAOFrame frame;
+	frame.pLinearDepth = pLinearDepthTex;
+	frame.pNormals = m_graphicsPipelineResources.m_pTexSceneNormalsMap;
+	frame.pDiffuse = m_graphicsPipelineResources.m_pTexSceneDiffuse;
+	frame.pScreenAO = m_graphicsPipelineResources.m_pTexSceneNormalsBent;
+	frame.viewProj = viewInfo[0].cameraProjMatrix.GetTransposed();
+	frame.prevViewProj = viewInfo[0].prevCameraProjMatrix.GetTransposed();
+	frame.cameraPos = viewInfo[0].cameraOrigin;
+	frame.farClip = viewInfo[0].farClipPlane;
+	frame.bScreenAOValid = bScreenAOValid;
+	frame.frameId = RenderView()->GetFrameId();
+	frame.radius = CRendererCVars::CV_r_RTAO_Radius; // Code Modification - Independent Screen AO: the renderer radius in every GI mode
+
+	// The basis of CV_ScreenToWorldBasis, for the linear depth / far stored in the depth target.
+	Vec4r vWBasisX, vWBasisY, vWBasisZ, vCamPos;
+	CShadowUtils::ProjectScreenToWorldExpansionBasis(Matrix44(IDENTITY), *viewInfo[0].pCamera, RenderView()->m_vProjMatrixSubPixoffset,
+	                                                 float(pLinearDepthTex->GetWidth()), float(pLinearDepthTex->GetHeight()),
+	                                                 vWBasisX, vWBasisY, vWBasisZ, vCamPos, true);
+	frame.screenToWorld.SetColumn(0, Vec3(float(vWBasisX.x), float(vWBasisX.y), float(vWBasisX.z)));
+	frame.screenToWorld.SetColumn(1, Vec3(float(vWBasisY.x), float(vWBasisY.y), float(vWBasisY.z)));
+	frame.screenToWorld.SetColumn(2, Vec3(float(vWBasisZ.x), float(vWBasisZ.y), float(vWBasisZ.z)));
+	frame.screenToWorld.SetColumn(3, viewInfo[0].cameraOrigin);
+
+	return pSvoRenderer->RenderRayTracedAO(frame);
+#else
+	return false;
+#endif
+}
+// End of Code Modification - RTAO
 
 void CScreenSpaceObscuranceStage::ExecuteDebugView(CTexture* pOutputTex)
 {
