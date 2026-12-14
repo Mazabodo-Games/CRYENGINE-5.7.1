@@ -9,6 +9,8 @@
 
 #include "GraphicsPipeline/Fog.h"
 #include "GraphicsPipeline/VolumetricFog.h"
+// Code Modification - Hair Cloud Shadows: Use the cloud volume produced by this forward view's pipeline.
+#include "GraphicsPipeline/VolumetricClouds.h"
 #include "GraphicsPipeline/TiledLightVolumes.h"
 #include "GraphicsPipeline/ClipVolumes.h"
 #include "GraphicsPipeline/TiledShading.h"
@@ -429,10 +431,9 @@ bool CSceneForwardStage::CreatePipelineState(const SGraphicsPipelineStateDescrip
 	}
 	else
 	{
-		const int32 shaderFlags = ((CShader*)desc.shaderItem.m_pShader)->GetFlags();
-		const int32 shaderFlags2 = ((CShader*)desc.shaderItem.m_pShader)->GetFlags2();
-		const bool bAlphaBlended = desc.shaderItem.m_pShaderResources && desc.shaderItem.m_pShaderResources->IsTransparent();
-		const bool bOpaquePass = !bAlphaBlended && (desc.shaderItem.m_nPreprocessFlags & FB_TILED_FORWARD);
+		CShader* const pShader = static_cast<CShader*>(desc.shaderItem.m_pShader);
+		const int32 shaderFlags = pShader->GetFlags();
+		const int32 shaderFlags2 = pShader->GetFlags2();
 		const bool bOverlay = (objectFlags & (FOB_TERRAIN_LAYER | FOB_DECAL)) || (shaderFlags & EF_DECAL);
 		const bool bHair = (shaderFlags2 & EF2_HAIR) != 0;
 		const bool bEyeOverlay = (shaderFlags2 & EF2_EYE_OVERLAY) != 0;
@@ -565,6 +566,14 @@ bool CSceneForwardStage::CreatePipelineState(const SGraphicsPipelineStateDescrip
 				psoDesc.m_RenderState |= GS_DEPTHFUNC_LEQUAL;
 				psoDesc.m_RenderState |= GS_BLEND(BS_SRC1_ALPHA, BS_INV_SRC1_ALPHA, BS_OP_ADD, BS_ONE, BS_ONE, BS_OP_MIN);
 			}
+			// Code Modification - Hair Blended GBuffer: Only solid strands write depth, so an equal test would drop every blended
+			// strand when the HDR target has no alpha channel. Blend with the same opacity and skip the missing channel.
+			else if (shaderFlags2 & EF2_DEPTH_FIXUP)
+			{
+				psoDesc.m_RenderState |= GS_DEPTHFUNC_LEQUAL | GS_NOCOLMASK_A;
+				psoDesc.m_RenderState |= GS_BLEND(BS_SRC1_ALPHA, BS_INV_SRC1_ALPHA, BS_OP_ADD, BS_ONE, BS_ONE, BS_OP_MIN);
+			}
+			// End of Code Modification - Hair Blended GBuffer
 			else
 			{
 				psoDesc.m_RenderState |= GS_DEPTHFUNC_EQUAL;
@@ -781,6 +790,73 @@ bool CSceneForwardStage::UpdatePerPassResources(bool bOnInit, bool bShadowMask, 
 
 	auto resourceSetsToBuild = GetResourceSetsToBuild();
 
+	// Code Modification - Hair Cloud Shadows: Bind a 3D resource even when cloud shadows are unavailable.
+	CTexture* pHairCloudShadow = nullptr;
+	if (!bOnInit && pRenderView && gcpRendD3D->m_bShadowsEnabled && gcpRendD3D->m_bVolumetricCloudsEnabled)
+	{
+		auto* pClouds = m_graphicsPipeline.GetStage<CVolumetricCloudsStage>();
+		const auto flags = EShaderRenderingFlags(m_graphicsPipeline.GetPipelineDescription().shaderFlags);
+		if (pClouds && pClouds->IsStageActive(flags) && pClouds->m_pTexVolCloudShadow && CTexture::IsTextureExist(pClouds->m_pTexVolCloudShadow))
+			pHairCloudShadow = pClouds->m_pTexVolCloudShadow.get();
+	}
+	// End of Code Modification - Hair Cloud Shadows
+
+	// Code Modification - Planar Reflection Shadows: t59 is part of every forward resource set of every pipeline, so
+	// it always needs a texture whose device resource exists when the set is updated; a binding without one leaves the
+	// set invalid and its descriptors unfilled. The placeholder is a depth 2D array like the capture's cascade array,
+	// created once and never recreated, so the descriptor dimension stays the same in every update. The capture's
+	// array is bound only into this stage's opaque set, only for the recursive view whose minimum pipeline rendered and
+	// copied its cascades this frame (CopyPlanarSunShadowCascades succeeded). Each call to this function rebinds the
+	// slot, so the set never keeps the array beyond the pass that uses it. Params2.x below follows the same result, so
+	// the shader compares only against the copied cascades.
+	const bool bPlanarPipeline = (m_graphicsPipeline.GetRenderFlags() & SHDF_PLANAR_REFLECTION) != 0;
+	CTexture* pPlanarSunShadowPlaceholder = GetPlanarSunShadowPlaceholder();
+	const bool bPlanarSunShadowCascades = bPlanarPipeline && !bOnInit && m_bPlanarSunShadowCascades &&
+		pRenderView && pRenderView->IsRecursive() && CTexture::IsTextureExist(m_pPlanarSunShadowCascades);
+	// End of Code Modification - Planar Reflection Shadows
+
+	// Code Modification - Forward Material Screen Space Reflections: Tiled deferred shading applies SSR only to
+	// deferred pixels, and forward opaque materials overwrite their own pixels afterwards. Expose the same
+	// half-resolution SSR result to the main forward view so materials that opt in (Anime, Stylized) receive it.
+	// Recursive views and frames without the SSR stage bind a transparent texture and clear the flag, so no
+	// material samples it.
+	bool bForwardScreenSpaceReflections = false;
+	if (!bOnInit && pRenderView && !pRenderView->IsRecursive() && CScreenSpaceReflectionsStage::IsRequested())
+	{
+		auto* pSsrStage = m_graphicsPipeline.GetStage<CScreenSpaceReflectionsStage>();
+		const auto ssrFlags = EShaderRenderingFlags(m_graphicsPipeline.GetPipelineDescription().shaderFlags);
+		bForwardScreenSpaceReflections = pSsrStage && pSsrStage->IsStageActive(ssrFlags)
+			&& CTexture::IsTextureExist(m_graphicsPipelineResources.m_pTexHDRTargetMaskedScaled[0][0]);
+	}
+	CTexture* pForwardSsr = bForwardScreenSpaceReflections ? m_graphicsPipelineResources.m_pTexHDRTargetMaskedScaled[0][0] : CRendererResources::s_ptexBlackAlpha;
+	// End of Code Modification - Forward Material Screen Space Reflections
+
+#if defined(FEATURE_SVO_GI)
+	// Code Modification - Water Volume Planar SVOGI: Screen-space GI belongs to the main
+	// camera. Keep the reflected view on probes until it has its own GI targets.
+	auto* pSVOGIStage = bOnInit ? nullptr : CSvoRenderer::GetInstance();
+	const bool bWaterVolumePlanarView = pRenderView &&
+		pRenderView->IsViewFlag(SRenderViewInfo::eFlags_WaterVolumePlanarReflection);
+	const bool bSVOGIActive = pSVOGIStage && pSVOGIStage->IsActive();
+	CTexture* pGiDiffuse = nullptr;
+	CTexture* pGiSpecular = nullptr;
+	if (bSVOGIActive)
+	{
+		if (bWaterVolumePlanarView)
+		{
+			pGiDiffuse = pSVOGIStage->GetWaterVolumePlanarDiffuse(pRenderView);
+			pGiSpecular = pSVOGIStage->GetWaterVolumePlanarSpecular(pRenderView);
+		}
+		else
+		{
+			pGiDiffuse = pSVOGIStage->GetDiffuseFinRT(pRenderView);
+			pGiSpecular = pSVOGIStage->GetSpecularFinRT();
+		}
+	}
+	const bool bUseForwardSVOGI = bSVOGIActive && (!bWaterVolumePlanarView || pGiDiffuse);
+	// End of Code Modification - Water Volume Planar SVOGI
+#endif
+
 	if (!bOnInit)
 	{
 		PREFAST_SUPPRESS_WARNING(6263)
@@ -790,6 +866,63 @@ bool CSceneForwardStage::UpdatePerPassResources(bool bOnInit, bool bShadowMask, 
 			CShadowUtils::GetShadowCascadesSamplingInfo(cb->cbShadowSampling, pRenderView);
 
 		FillCloudShadingParams(cb->cbClouds, true);
+		// Code Modification - Hair Cloud Shadows: The spare component indicates a valid volume without changing the cbuffer layout.
+		cb->cbClouds.CloudShadingColorSun.w = pHairCloudShadow ? 1.0f : 0.0f;
+
+		// Code Modification - Planar Reflection Forward Policy: Feed independent ocean/water-volume feature switches to every reflected forward material.
+		cb->cbPlanarReflection.Params = Vec4(0.0f);
+		cb->cbPlanarReflection.Params2 = Vec4(0.0f);
+		cb->cbPlanarReflection.Params3 = Vec4(0.0f);
+		cb->cbPlanarReflection.Params4 = Vec4(0.0f);
+		cb->cbPlanarReflection.ClipPlane = Vec4(0.0f);
+		// Code Modification - Anime Sharp Received Shadows: Params3.y/z are otherwise idle components
+		// of the forward constant buffer. They carry the Anime sharp-shadow switch and its spatial
+		// stability amount without growing the shared layout; only Anime.cfx reads them.
+		const bool bAnimeSharpReceivedShadows = CRenderer::CV_r_AnimeSharpReceivedShadows != 0;
+		cb->cbPlanarReflection.Params3.y = bAnimeSharpReceivedShadows ? 1.0f : 0.0f;
+		cb->cbPlanarReflection.Params3.z = bAnimeSharpReceivedShadows ? clamp_tpl(CRenderer::CV_r_AnimeShadowStability, 0.0f, 1.0f) : 0.0f;
+		// Code Modification - Forward Material Screen Space Reflections: Params3.w marks a valid SSR texture at t58.
+		cb->cbPlanarReflection.Params3.w = bForwardScreenSpaceReflections ? 1.0f : 0.0f;
+		// End of Code Modification - Forward Material Screen Space Reflections
+		// End of Code Modification - Anime Sharp Received Shadows
+		if (pRenderView)
+		{
+			const bool bOceanPlanar = pRenderView->IsViewFlag(SRenderViewInfo::eFlags_OceanPlanarReflection);
+			const bool bWaterVolumePlanar = pRenderView->IsViewFlag(SRenderViewInfo::eFlags_WaterVolumePlanarReflection);
+			if (bOceanPlanar || bWaterVolumePlanar)
+			{
+				cb->cbPlanarReflection.Params.y =
+					(bOceanPlanar ? CRendererCVars::CV_r_oceanplanarreflection_ssdo : CRendererCVars::CV_r_watervolumeplanarreflection_ssdo) > 0 ? 1.0f : 0.0f;
+				cb->cbPlanarReflection.Params.z = 1.0f;
+				// Code Modification - Planar Reflection SSDO: The recursive forward path
+				// consumes its reflection-local bent-normal texture directly because Sun
+				// lighting is evaluated before tiled probes. Preserve the authored main-view
+				// direct and ambient strengths instead of using a hard-coded AO multiplier.
+				cb->cbPlanarReflection.Params.w = CRendererCVars::CV_r_ssdoAmountAmbient;
+				cb->cbPlanarReflection.Params3.x = CRendererCVars::CV_r_ssdoAmountDirect;
+				cb->cbPlanarReflection.Params4.x = CRendererCVars::CV_r_ssdoAmountReflection;
+				// End of Code Modification - Planar Reflection SSDO
+				cb->cbPlanarReflection.Params2.z =
+					(bOceanPlanar ? CRendererCVars::CV_r_oceanplanarreflection_scene_probes : CRendererCVars::CV_r_watervolumeplanarreflection_scene_probes) > 0 ? 1.0f : 0.0f;
+				// Code Modification - Planar Reflection Shadows: Params2.x tells reflected materials that t59 holds this
+				// capture's sun cascades, which cbShadowSampling above describes from the same render view. Every other
+				// pass keeps it at 0 and binds the placeholder.
+				cb->cbPlanarReflection.Params2.x = bPlanarSunShadowCascades ? 1.0f : 0.0f;
+				// End of Code Modification - Planar Reflection Shadows
+				cb->cbPlanarReflection.Params4.y =
+					(bOceanPlanar ? CRendererCVars::CV_r_oceanplanarreflection_light_entities : CRendererCVars::CV_r_watervolumeplanarreflection_light_entities) > 0 ? 1.0f : 0.0f;
+				// Code Modification - Planar Reflection Scene Probes: Reflected objects walk the linear light list built for
+				// this exact RenderView instead of the main view's screen-space tile mask, which has a different resolution.
+				cb->cbPlanarReflection.Params4.z = float(pTiledLights->GetValidLightCount());
+				// End of Code Modification - Planar Reflection Scene Probes
+				// Code Modification - Ocean Planar Reflection Terrain Fog: Preserve the 5.5 runtime signal identifying clip mode 1 as the forward voxel-fog owner for terrain base and detail receivers.
+				cb->cbPlanarReflection.Params2.w =
+					((bOceanPlanar && OceanPlanarReflections::UsesClippedDepthForFogInjection()) ||
+					 (bWaterVolumePlanar && CRendererCVars::CV_r_watervolumeplanarreflection_clip_plane == 1)) ? 1.0f : 0.0f;
+				// End of Code Modification - Ocean Planar Reflection Terrain Fog
+			}
+		}
+		// End of Code Modification - Planar Reflection Forward Policy
 
 		if (pFogStage)    pFogStage   ->FillForwardParams(cb->cbFog, bFog);
 		if (pVolFogStage) pVolFogStage->FillForwardParams(cb->cbVoxelFog, bFog);
@@ -959,6 +1092,8 @@ bool CSceneForwardStage::UpdatePerPassResources(bool bOnInit, bool bShadowMask, 
 				resources.SetTexture(29, cascades.pShadowMap[3], EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
 				resources.SetTexture(30, CRendererResources::s_ptexWhite, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
 				resources.SetTexture(31, CRendererResources::s_ptexShadowJitterMap, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
+				// Code Modification - Hair Cloud Shadows: Keep the slot stable across forward pipeline state creation and drawing.
+				resources.SetTexture(57, pHairCloudShadow ? pHairCloudShadow : CRendererResources::s_ptexWhite3D, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
 			}
 
 			{

@@ -42,6 +42,9 @@ public:
 		ePass_DepthBufferFill  = 1,
 		ePass_AttrGBufferFill  = 2,
 		ePass_MicroGBufferFill = 3,
+		// Code Modification - Hair Buffer Visualization: Draws blended hair into the r_DebugGBuffer view.
+		ePass_HairBufferView   = 4,
+		// End of Code Modification - Hair Buffer Visualization
 
 		ePass_Count
 	};
@@ -81,6 +84,9 @@ private:
 	void ExecuteDepthPrepass();
 	void ExecuteSceneOpaque();
 	void ExecuteSceneOverlays();
+	// Code Modification - Hair Buffer Visualization
+	void ExecuteHairBufferVisualization();
+	// End of Code Modification - Hair Buffer Visualization
 
 public:
 	// Code Modification - Planar Reflection Clip Plane Depth: Supplies the water-surface plane
@@ -102,6 +108,9 @@ private:
 	CSceneRenderPass         m_opaqueVelocityPass;
 	CSceneRenderPass         m_overlayPass;
 	CSceneRenderPass         m_microGBufferPass;
+	// Code Modification - Hair Buffer Visualization: Submitted only while r_DebugGBuffer is active.
+	CSceneRenderPass         m_hairBufferViewPass;
+	// End of Code Modification - Hair Buffer Visualization
 
 	CFullscreenPass          m_passBufferVisualization;
 };

@@ -81,6 +81,13 @@ void CSceneGBufferStage::Init()
 	m_microGBufferPass.SetFlags(CSceneRenderPass::ePassFlags_ReverseDepth);
 	m_microGBufferPass.SetPassResources(m_pResourceLayout, m_pPerPassResourceSet);
 	m_microGBufferPass.SetRenderTargets(pDummyDepthTexture, pDummyColorTexture);
+
+	// Code Modification - Hair Buffer Visualization: One colour target, the r_DebugGBuffer view itself.
+	m_hairBufferViewPass.SetLabel("HAIR_BUFFER_VIEW");
+	m_hairBufferViewPass.SetFlags(CSceneRenderPass::ePassFlags_ReverseDepth | CSceneRenderPass::ePassFlags_RenderNearest);
+	m_hairBufferViewPass.SetPassResources(m_pResourceLayout, m_pPerPassResourceSet);
+	m_hairBufferViewPass.SetRenderTargets(pDummyDepthTexture, pDummyColorTexture);
+	// End of Code Modification - Hair Buffer Visualization
 }
 
 bool CSceneGBufferStage::CreatePipelineState(const SGraphicsPipelineStateDescription& desc, EPass passID, CDeviceGraphicsPSOPtr& outPSO)
@@ -95,6 +102,11 @@ bool CSceneGBufferStage::CreatePipelineState(const SGraphicsPipelineStateDescrip
 	CShaderResources* pRes = static_cast<CShaderResources*>(desc.shaderItem.m_pShaderResources);
 	if (pRes->IsTransparent() && !(pShader->m_Flags2 & EF2_HAIR))
 		return true;
+
+	// Code Modification - Hair Buffer Visualization: Every other shader already fills the GBuffer or is not part of the view.
+	if (passID == ePass_HairBufferView && !(pShader->m_Flags2 & EF2_HAIR))
+		return true;
+	// End of Code Modification - Hair Buffer Visualization
 
 	const uint64 objectFlags = desc.objectFlags;
 	CSceneRenderPass* pSceneRenderPass = (passID == ePass_DepthBufferFill) ? &m_depthPrepass : &m_opaquePass;
@@ -173,6 +185,18 @@ bool CSceneGBufferStage::CreatePipelineState(const SGraphicsPipelineStateDescrip
 		psoDesc.m_ShaderFlags_RT &= ~g_HWSR_MaskBit[HWSR_MOTION_BLUR];
 	}
 
+	// Code Modification - Hair Buffer Visualization: Hair is alpha blended, so opaque GBuffer writes cannot show it. Test
+	// against the scene depth without changing depth or stencil, and blend by strand opacity.
+	if (passID == ePass_HairBufferView)
+	{
+		psoDesc.m_RenderState &= ~(GS_BLEND_MASK | GS_DEPTHWRITE | GS_DEPTHFUNC_MASK | GS_STENCIL);
+		psoDesc.m_RenderState |= GS_DEPTHFUNC_LEQUAL | GS_BLSRC_SRCALPHA | GS_BLDST_ONEMINUSSRCALPHA;
+		psoDesc.m_ShaderFlags_RT &= ~(g_HWSR_MaskBit[HWSR_MOTION_BLUR] | g_HWSR_MaskBit[HWSR_VERTEX_VELOCITY]);
+		psoDesc.m_ShaderFlags_RT |= g_HWSR_MaskBit[HWSR_ALPHABLEND];
+		pSceneRenderPass = &m_hairBufferViewPass;
+	}
+	// End of Code Modification - Hair Buffer Visualization
+
 	psoDesc.m_RenderState = ReverseDepthHelper::ConvertDepthFunc(psoDesc.m_RenderState);
 	psoDesc.m_pRenderPass = pSceneRenderPass->GetRenderPass();
 
@@ -198,6 +222,9 @@ bool CSceneGBufferStage::CreatePipelineStates(DevicePipelineStatesArray* pStateA
 	bFullyCompiled &= CreatePipelineState(_stateDesc, ePass_FullGBufferFill, stageStates[ePass_FullGBufferFill]);
 	bFullyCompiled &= CreatePipelineState(_stateDesc, ePass_MicroGBufferFill, stageStates[ePass_MicroGBufferFill]);
 	bFullyCompiled &= CreatePipelineState(_stateDesc, ePass_AttrGBufferFill, stageStates[ePass_AttrGBufferFill]);
+	// Code Modification - Hair Buffer Visualization
+	bFullyCompiled &= CreatePipelineState(_stateDesc, ePass_HairBufferView, stageStates[ePass_HairBufferView]);
+	// End of Code Modification - Hair Buffer Visualization
 
 	_stateDesc.technique = TTYPE_ZPREPASS;
 	bFullyCompiled &= CreatePipelineState(_stateDesc, ePass_DepthBufferFill, stageStates[ePass_DepthBufferFill]);
@@ -258,7 +285,9 @@ bool CSceneGBufferStage::UpdatePerPassResources(bool bOnInit)
 		if (!bOnInit && m_pPerPassConstantBuffer)
 		{
 			CTypedConstantBuffer<HLSL_PerPassConstantBuffer_Custom, 256> cb(m_pPerPassConstantBuffer);
-			cb->CP_Custom_ViewMode = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
+			// Code Modification - Hair Buffer Visualization: The hair view pass needs the selected mode. No other shader of this stage reads it.
+			cb->CP_Custom_ViewMode = Vec4((float)CRenderer::CV_r_DeferredShadingDebugGBuffer, 0.0f, 0.0f, 0.0f);
+			// End of Code Modification - Hair Buffer Visualization
 			cb->CP_PlanarReflectionClipPlane = m_bPlanarReflectionClipPlane ? m_planarReflectionClipPlane : Vec4(0.0f, 0.0f, 0.0f, 0.0f);
 			cb.CopyToDevice();
 		}
@@ -383,6 +412,16 @@ void CSceneGBufferStage::Update()
 			// Color 0
 			m_graphicsPipelineResources.m_pTexSceneNormalsMap
 		);
+
+		// Code Modification - Hair Buffer Visualization
+		m_hairBufferViewPass.SetViewport(viewport);
+		m_hairBufferViewPass.SetRenderTargets(
+			// Depth
+			pZTexture,
+			// Color 0
+			m_graphicsPipelineResources.m_pTexSceneDiffuseTmp
+		);
+		// End of Code Modification - Hair Buffer Visualization
 	}
 }
 
@@ -410,6 +449,9 @@ bool CSceneGBufferStage::UpdateRenderPasses()
 		result &= m_opaqueVelocityPass.UpdateDeviceRenderPass();
 		result &= m_overlayPass.UpdateDeviceRenderPass();
 		result &= m_microGBufferPass.UpdateDeviceRenderPass();
+		// Code Modification - Hair Buffer Visualization
+		result &= m_hairBufferViewPass.UpdateDeviceRenderPass();
+		// End of Code Modification - Hair Buffer Visualization
 	}
 
 	return result;
@@ -559,7 +601,36 @@ void CSceneGBufferStage::ExecuteGBufferVisualization()
 	m_passBufferVisualization.SetConstant(paramName, Vec4((float)CRenderer::CV_r_DeferredShadingDebugGBuffer, 0, 0, 0), eHWSC_Pixel);
 
 	m_passBufferVisualization.Execute();
+
+	// Code Modification - Hair Buffer Visualization
+	ExecuteHairBufferVisualization();
+	// End of Code Modification - Hair Buffer Visualization
 }
+
+// Code Modification - Hair Buffer Visualization: Forward-only and semi-transparent hair is missing from the GBuffer, so its attributes
+// were not inspectable. Draw it over the finished view with its real opacity. Called only while r_DebugGBuffer is active.
+void CSceneGBufferStage::ExecuteHairBufferVisualization()
+{
+	PROFILE_LABEL_SCOPE("HAIR_BUFFER_VIEW");
+
+	CRenderView* pRenderView = RenderView();
+	auto& rendItemDrawer = pRenderView->GetDrawer();
+
+	m_hairBufferViewPass.PrepareRenderPassForUse(GetDeviceObjectFactory().GetCoreCommandList());
+
+	rendItemDrawer.InitDrawSubmission();
+
+	m_hairBufferViewPass.BeginExecution(m_graphicsPipeline);
+	m_hairBufferViewPass.SetupDrawContext(StageID, ePass_HairBufferView, TTYPE_Z, FB_GENERAL);
+	m_hairBufferViewPass.DrawRenderItems(pRenderView, EFSLIST_TRANSP_BW);
+	m_hairBufferViewPass.DrawRenderItems(pRenderView, EFSLIST_TRANSP_AW);
+	m_hairBufferViewPass.DrawRenderItems(pRenderView, EFSLIST_TRANSP_NEAREST);
+	m_hairBufferViewPass.EndExecution();
+
+	rendItemDrawer.JobifyDrawSubmission();
+	rendItemDrawer.WaitForDrawSubmission();
+}
+// End of Code Modification - Hair Buffer Visualization
 
 void CSceneGBufferStage::ExecuteMicroGBuffer()
 {

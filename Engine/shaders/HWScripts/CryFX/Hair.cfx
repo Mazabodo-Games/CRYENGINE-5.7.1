@@ -1,24 +1,22 @@
 // Copyright 2005-2021 Crytek GmbH / Crytek Group. All rights reserved.
-
 #include "Common.cfi"
 #include "ShadowCommon.cfi"
 
 float Script : STANDARDSGLOBAL
 <
   string Script =           
-           "Public;"    
-         #if !%THIN_HAIR
-					 "ForceZpass;"
-				 #else
-				   "DepthFixup;"
-         #endif
-					 "AlphaBlendShadows;"
-           "Hair;"
-           "NoPreview;"           
-           "SupportsAttrInstancing;"
-					#if %WIND_BENDING
-					 "VT_WindBending;"
-					#endif
+           "Public;"
+           #if !%THIN_HAIR
+			"ForceZpass;"
+		 #endif
+			"DepthFixup;"
+			"AlphaBlendShadows;"
+            "Hair;"
+            "NoPreview;"
+            "SupportsAttrInstancing;"
+		#if %WIND_BENDING
+			"VT_WindBending;"
+		#endif
            "ShaderDrawType = Light;"
            "ShaderType = General;"
            "Cull = NONE;"  
@@ -44,7 +42,6 @@ struct CustomForwardShadingAttribs
 	float3    tangentSec;
 	float4    dirOcc;
 };
-
 #include "ShadeLib.cfi"
 
 //////////////////////////////// Common vertex shader ////////////////
@@ -67,8 +64,6 @@ sampler2D avgLumSampler = sampler_state
  AddressU = Clamp;
  AddressV = Clamp;
 };
-
-Texture2DArray<float4> sunShadowMask = TS_ShadowMask;
 
 Texture2D DirectionTex : register(t4)
 <
@@ -132,11 +127,10 @@ float4 SecondaryHighlightColor
 
 	string UIWidget = "color";
 > = {0.7, 0.7, 0.7, 1.0};
-
 half ShiftVariation
 <  
   register = REG_PM_PARAM_2.x;
-  string UIHelp = "Set highlight shifting variation based on the direction map";                     
+  string UIHelp = "Set highlight shifting variation based on the direction map";
   string UIName = "Shift Variation";    
   string UIGroup = "Highlights.Shift";
   string UIOrder = "2";          
@@ -146,11 +140,10 @@ half ShiftVariation
   float UIMax = 4.0;
   float UIStep = 0.001;
 > = 0.0;
-
 half DiffuseWrap
 <
   register = REG_PM_PARAM_2.y;
-  string UIHelp = "Set diffuse wrapping to reduce harsh lighting";                   
+  string UIHelp = "Set diffuse wrapping to reduce harsh lighting";
   string UIName = "Diffuse Wrap";    
   
   string UIWidget = "slider";
@@ -175,7 +168,7 @@ half DiffuseWrap
 	float ThinHairThreshold
 	<
 	  register = REG_PM_PARAM_2.w;
-	  string UIName = "Thin Hair Threshold";  
+	  string UIName = "Thin Hair Threshold";
 	  string UIWidget = "slider";
 	  float UIMin = 0.0;
 	  float UIMax = 1.0;
@@ -183,15 +176,67 @@ half DiffuseWrap
 	> = 0.05;
 #endif
 
+
+// -----------------------------------------------------------------------
+// Cubemap / environment probe: controls how much the environment probe
+// contributes to the specular highlight and diffuse colour of the hair.
+// 1.0 = full engine contribution (default behaviour)
+// 0.0 = probe ignored completely
+// Use values below 1.0 if hair looks too dark or overly bright
+// when a cubemap is present in the scene.
+// -----------------------------------------------------------------------
+static const float Hair_CubemapSpecularStrength   = 0.0f;
+static const float Hair_CubemapDiffuseStrength    = 0.0f;
+
+// -----------------------------------------------------------------------
+// SVOTI specular multiplier: increase if hair looks dim/flat with SVOTI on.
+// 1.0 = no change.
+// -----------------------------------------------------------------------
+static const float SVOTI_SpecularBoost         = 1.0f;
+
+// Fill light strength in shadow areas.
+// 1.0 = same specular intensity as the material in full sun.
+// 0.5 = half of that. 0.0 = disabled.
+// Runs through the full Kajiya-Kay model so it looks like a real light.
+#define HAIR_SHADOW_FILL_STRENGTH 0.002
+#define HAIR_SHADOW_FILL_STRENGTH_SVOGIOFF 0.002
+
+// Global albedo multiplier - brightens the hair texture before all lighting.
+// 1.0 = no change. 1.2 = 20% brighter. 2.0 = double.
+#define HAIR_ALBEDO_MULTIPLY 2.6
+// Glossiness multiplier for the fill highlight in shadow areas.
+// 1.0 = same glossiness as the material. 0.9 = slightly broader. 0.5 = very soft.
+#define HAIR_SHADOW_FILL_GLOSSINESS 0.8
+
+// Code Modification - Hair Blended GBuffer: Opacity from which a strand counts as solid. Only solid strands write the
+// GBuffer and depth. Anything more transparent is blended by the forward pass, so the deferred lighting of the hair
+// itself can no longer show through it as a pale layer.
+#define HAIR_SOLID_OPACITY 0.9
+// End of Code Modification - Hair Blended GBuffer
+
+// -----------------------------------------------------------------------
+// SVOTI diffuse blend: controls how much the GI darkens/tints the hair colour.
+// Applies to the indirect light only, the sun is never replaced.
+// 1.0 = full indirect light from GI
+// 0.0 = GI does not affect colour
+// -----------------------------------------------------------------------
+static const float SVOTI_DiffuseBlend          = 0.5f;
+
+// -----------------------------------------------------------------------
+// SVOTI diffuse brightness: multiplies the final diffuse colour when SVOTI
+// is active. Use to compensate for hair darkening caused by GI.
+// 1.0 = no change
+// 1.5 = hair 50% brighter with SVOTI on
+// -----------------------------------------------------------------------
+static const float SVOTI_DiffuseBrightness     = 1.0f;
+
 struct vert2FragHair
 {
 	vert2FragGeneral Common;
-
-#if %THIN_HAIR && THIN_HAIR_SHADOWS && THIN_HAIR_VS_SHADOWS
+	#if %THIN_HAIR && THIN_HAIR_SHADOWS && THIN_HAIR_VS_SHADOWS
 	float SunShadow : TEXCOORDN;
 #endif
 };
-
 float3 GetViewAlignmentDelta(streamPos vertPassPos, float3 worldTangentT)
 {
 	float3 expansionDir = normalize( cross( worldTangentT, vertPassPos.WorldPos.xyz - g_VS_WorldViewPos.xyz ) );
@@ -205,8 +250,7 @@ float3 GetViewAlignmentDelta(streamPos vertPassPos, float3 worldTangentT)
 vert2FragHair HairVS(app2vertGeneral IN)
 {
   vert2FragHair OUT = (vert2FragHair)0;
-  
-	streamPos vertPassPos = (streamPos)0;
+  streamPos vertPassPos = (streamPos)0;
   vs_shared_output( IN, OUT.Common, vertPassPos, false );
     
   float3 worldTangentS = OUT.Common.vTangent.xyz;
@@ -219,12 +263,11 @@ vert2FragHair HairVS(app2vertGeneral IN)
 #endif
     
   // Support for double sided lighting    
-  float3 vEye = normalize( -OUT.Common.vView.xyz );        
+  float3 vEye = normalize( -OUT.Common.vView.xyz );
   float eyeTangentDot = dot(vEye.xyz, worldTangentN.xyz)*0.8 + 0.2;
   OUT.Common.vTangent.w *= eyeTangentDot;// * OUT.vTangent.w;
  
   OUT.Common.vBinormal.w = 1.0 / 0.5;// AlphaTest.w;
-
 #if %THIN_HAIR && THIN_HAIR_SHADOWS && THIN_HAIR_VS_SHADOWS
 	OUT.SunShadow = 1 - Fwd_SampleSunShadowMaps(vertPassPos.WorldPos);
 #endif
@@ -238,38 +281,30 @@ vert2FragHair HairVS(app2vertGeneral IN)
 void Callback_ShadingDirect(in ForwardShadingAttribs attribs, in ForwardLightParams light, out float3 diffuseAcc, out float3 specularAcc)
 {
 	half3 vHalf = normalize(-normalize(attribs.worldPos) + light.lightVec);
-                          
 	half NdotL = dot(attribs.normal, light.lightVec);
 	half NdotLVertex = dot(attribs.custom.vertexNormal, light.lightVec);
-	
 	// Wrapped diffuse, using normalization factor of (1 + DiffuseWrap) to be energy-conserving
 	half wrapDenom = 1 + DiffuseWrap;
 	half fNdotLDiffuse = saturate(((NdotL + NdotLVertex) * 0.5 + DiffuseWrap) / (wrapDenom * wrapDenom));
-
 	// Diffuse term - wrapped diffuse
 	half3 cDiffuse = fNdotLDiffuse;
 	
 	half3 specCol = min(attribs.reflectance, 0.045);
-	
 	// Primary highlight (specular surface reflection) 
 	half3 cSpecular = KajiyaKayAnisotropic(attribs.custom.tangent, vHalf, exp2(10.0 * attribs.smoothness + 1.0)) * specCol;
-
 	// Secondary highlight (reflected back after entering underneath surface)   
 	cSpecular.xyz += KajiyaKayAnisotropic(attribs.custom.tangentSec.xyz, vHalf.xyz, exp2(10.0 * max(attribs.smoothness / SecondaryHighlightWidth, 0.4) + 1.0)) * SecondaryHighlightColor.xyz * attribs.albedo;
 	cSpecular.xyz *= saturate(NdotL);
-		
-	if (attribs.custom.bOpaquePass)
-	{
-		half fOcclusion = max( 1.0 - saturate( dot( float4( light.lightVec, 0 ), attribs.custom.dirOcc ) ), 0.3 );
-		cDiffuse.xyz *= fOcclusion;
-		cSpecular.xyz *= fOcclusion;
-	}
 
 	diffuseAcc.xyz = cDiffuse.xyz * light.illuminance;
 	specularAcc.xyz = cSpecular.xyz * light.illuminance;
 }
 
 #include "ForwardShading.cfi"
+
+// Code Modification - Hair Cloud Shadows: Read the volume at the strand rather than a composite screen mask.
+Texture3D<float4> Fwd_HairVolCloudShadow : register(t57);
+// End of Code Modification - Hair Cloud Shadows
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -282,97 +317,115 @@ struct pixoutHair
 struct pixoutHair2
 {
   half4 Color  : SV_Target0;
-#if %THIN_HAIR
   half4 BlendFactors : SV_Target1;
-#endif
 };
 
-float4 HairShading(vert2FragHair IN, bool bOpaquePass)
+//Here we can change and control how things are when we have 2 modes combiation (Alpha Blend + Alpha Blend)
+// Code Modification - Shadow System: Hybrid approach with direct light cloud shadow strength
+float4 HairShading(vert2FragHair IN)
 {
 	half4 diffuseMap =  GetDiffuseTex(diffuseTex, IN.Common.baseTC.xy);
-	
 	half fAlpha = saturate(diffuseMap.w * AlphaBlendMultiplier);
-#if !%THIN_HAIR
-	if (!bOpaquePass)
-		clip(fAlpha - 0.05);
+#if %_RT_ALPHATEST
+	clip(fAlpha - Get_MaterialAlphaTest());
+#elif !%THIN_HAIR
+	clip(fAlpha - 0.05f);
 #endif
-	
+
 	half3 vNormal = cross(IN.Common.vTangent.xyz, IN.Common.vBinormal.xyz) * IN.Common.vTangent.w;
 	half3x3 matTangentToWS = float3x3(IN.Common.vTangent.xyz, IN.Common.vBinormal.xyz, vNormal);
 
 	ForwardShadingAttribs attribs;
 	attribs.screenUV = IN.Common.screenProj.xy / IN.Common.screenProj.w;
 	attribs.worldPos = IN.Common.vView.xyz;
-	attribs.custom.bOpaquePass = bOpaquePass;
 	attribs.custom.vertexNormal = vNormal.xyz;
-	attribs.custom.dirOcc = 0;
+
+	// Fix Vector Truncation: Explicitly define float4 for dirOcc
+	attribs.custom.dirOcc = half4(0.0, 0.0, 0.0, 0.0);
 
 	attribs.albedo = diffuseMap.rgb * MatDifColor.xyz;
 #if %VERTCOLORS
-	attribs.albedo *= IN.Common.Color.rgb;  // Vertex alpha is reserved for wind bending
+	attribs.albedo *= IN.Common.Color.rgb;
+	// Vertex alpha is reserved for wind bending.
 #endif
-	attribs.reflectance = GetSpecularTex(specularTex, IN.Common.baseTC.xy) * MatSpecColor.xyz;
+
+	// Fix Vector Truncation: Explicitly extract rgb from texture sample
+	attribs.albedo *= HAIR_ALBEDO_MULTIPLY;
+	attribs.reflectance = GetSpecularTex(specularTex, IN.Common.baseTC.xy).rgb * MatSpecColor.xyz;
+	attribs.reflectance *= saturate(diffuseMap.w * 4.0);
+
 	attribs.smoothness = clamp(MatSpecColor.w, 0.5, 0.9);
 
-	half3 normalMap = GetNormalMap(normalsTex, IN.Common.baseTC.xy);
+	// Fix Vector Truncation: Explicitly extract xyz
+	half3 normalMap = GetNormalMap(normalsTex, IN.Common.baseTC.xy).xyz;
 	attribs.normal = normalize(mul(normalMap.xyz, matTangentToWS));
 	attribs.normalSpecProbe = attribs.normal;
-	
 	half shiftAmount = 0;
 	half3 hairDir = IN.Common.vBinormal.xyz;
 #if %DIRECTION_MAP
-	half3 vDirection = GetNormalMap(DirectionTex, IN.Common.baseTC.xy);
+	// Fix Vector Truncation: Explicitly extract xyz
+	half3 vDirection = GetNormalMap(DirectionTex, IN.Common.baseTC.xy).xyz;
 	hairDir = mul(vDirection.xyz, matTangentToWS);
 	shiftAmount = vDirection.z * ShiftVariation;
 #endif
 
 	const half PrimarySpecShift = 0;
-	attribs.custom.tangent = ShiftVector(hairDir.xyz, attribs.normal.xyz * IN.Common.vTangent.w, shiftAmount + PrimarySpecShift);
-	attribs.custom.tangentSec = ShiftVector(hairDir.xyz, attribs.normal.xyz * IN.Common.vTangent.w, shiftAmount + SecondaryHighlightShiftAmount);
+	// Fix Vector Truncation: Added .xyz to ShiftVector results
+	attribs.custom.tangent = ShiftVector(hairDir.xyz, attribs.normal.xyz * IN.Common.vTangent.w, shiftAmount + PrimarySpecShift).xyz;
+	attribs.custom.tangentSec = ShiftVector(hairDir.xyz, attribs.normal.xyz * IN.Common.vTangent.w, shiftAmount + SecondaryHighlightShiftAmount).xyz;
 	
-	// Soft intersection
 	if (SoftIntersection > 0)
 	{
 		float2 tcProj = (IN.Common.screenProj.xy / IN.Common.screenProj.w);
 		int3 vPixCoord = int3(max(min(tcProj * CV_ScreenSize.xy, CV_ScreenSize.xy - float2(1.0f, 1.0f)), float2(0.0f, 0.0f)), 0);
 		float fDepth = Fwd_SceneDepth.Load(vPixCoord).x * CV_NearFarClipDist.y;
 		float depthDiff = abs(IN.Common.screenProj.w - fDepth);
-		fAlpha *= saturate(lerp(1, saturate(depthDiff * 100), SoftIntersection));
+		fAlpha *= saturate(lerp(1.0f, saturate(depthDiff * 100.0f), SoftIntersection));
 	}
 	
-	half3 diffuseAcc = 0;
-	half3 specularAcc = 0;
-	
-	// Handle direct lighting from sun
+	half3 diffuseAcc = half3(0.0, 0.0, 0.0);
+	half3 specularAcc = half3(0.0, 0.0, 0.0);
+	half fSavedCascadeOccl = 0;
+	half fCloudOccl = 0; // cloud-only occlusion, used to dim GI+probes (not light entities)
+
+	// Code Modification - Hair Cloud Shadows: A separate visibility keeps local lights independent of cloud shadows.
 	{
-		half shadowOccl = 0;
-
-	#if %THIN_HAIR && THIN_HAIR_SHADOWS
-		#if THIN_HAIR_VS_SHADOWS
-			if (!bOpaquePass)
-				shadowOccl = IN.SunShadow;
-		#else
-			shadowOccl = Fwd_SampleSunShadowMaps(IN.Common.vView.xyz + GetWorldViewPos());
-		#endif
-	#else
-		if (bOpaquePass)
+		const float3 worldPos = attribs.worldPos + GetWorldViewPos();
+		fSavedCascadeOccl = Fwd_SampleSunShadowMaps(worldPos);
+		float cloudVisibility = 1.0f;
+		if (cbClouds.CloudShadingColorSun.w > 0.0f)
 		{
-			int4 vPixCoord = int4(attribs.screenUV * CV_ScreenSize.xy, 0, 0);
-			shadowOccl = Fwd_SunShadowMask.Load(vPixCoord).r;
+			cloudVisibility = GetVolumetricCloudShadow(Fwd_HairVolCloudShadow, ssMaterialTrilinearBorder, worldPos,
+				CV_SunLightDir.xyz, cbShadowSampling.CloudShadowParams, cbShadowSampling.CloudShadowAnimParams);
 		}
-		else
-		{
-			shadowOccl = Fwd_SampleSunShadowMaps(IN.Common.vView.xyz + GetWorldViewPos());
-		}
-	#endif
-
+		fCloudOccl = 1.0f - cloudVisibility;
+		const float shadowOccl = 1.0f - (1.0f - fSavedCascadeOccl) * cloudVisibility;
+		// End of Code Modification - Hair Cloud Shadows
 		ForwardLightParams lightParams;
-        lightParams.type = LIGHT_TYPE_SUN;
+		lightParams.type = LIGHT_TYPE_SUN;
 		lightParams.lightVec = CV_SunLightDir.xyz;
-		lightParams.illuminance = CV_SunColor.xyz * (1 - shadowOccl);
-		
+		lightParams.illuminance = CV_SunColor.xyz * (1.0h - shadowOccl);
+
 		Callback_ShadingDirect(attribs, lightParams, diffuseAcc, specularAcc);
 	}
+
+
+	// SVOTI OFF fill: cbSVOGI.IntegrationMode.y < 0 means GI is disabled at runtime.
+	// Separate strength so both modes can be tuned independently.
+#if FEATURE_SVO_GI
+	if (cbSVOGI.IntegrationMode.y < 0.f && fSavedCascadeOccl > 0.01h)
+	{
+		half3 fillDiffuseOff = 0, fillSpecularOff = 0;
+		ForwardLightParams fillLightOff;
+		fillLightOff.type        = LIGHT_TYPE_SUN;
+		fillLightOff.lightVec    = CV_SunLightDir.xyz;
+		fillLightOff.illuminance = CV_SunColor.xyz * fSavedCascadeOccl * HAIR_SHADOW_FILL_STRENGTH_SVOGIOFF;
+		ForwardShadingAttribs fillAttribsOff = attribs;
+		fillAttribsOff.smoothness = attribs.smoothness * HAIR_SHADOW_FILL_GLOSSINESS;
+		Callback_ShadingDirect(fillAttribsOff, fillLightOff, fillDiffuseOff, fillSpecularOff);
+		specularAcc += fillSpecularOff * SVOTI_SpecularBoost;
+	}
+#endif
 
 #if %_RT_TILED_SHADING
 	const bool highQualityShadowFiltering = false;
@@ -382,35 +435,101 @@ float4 HairShading(vert2FragHair IN, bool bOpaquePass)
 	#else
 		const bool applyLights = false;
 	#endif
-	
-	TiledForwardShading(attribs, diffuseAcc, specularAcc, ssFwdBilinearWrap, ssFwdComparison, highQualityShadowFiltering, true, applyLights, true);
+
+	// PASS 1: Probes/cubemap only — local light entities are NOT included here
+	half3 diffuseBeforeTiled  = diffuseAcc;
+	half3 specularBeforeTiled = specularAcc;
+	TiledForwardShading(attribs, diffuseAcc, specularAcc, ssFwdBilinearWrap, ssFwdComparison, highQualityShadowFiltering, true, false, true);
+
+	// Code Modification - Hair Indirect Lighting: GI replaces or scales whatever it receives. Passing the sun together with the
+	// probes removed most of the direct highlight and half of the direct diffuse, so hair turned dark and flat with GI enabled.
+	// Keep the direct light apart and let GI modify the indirect part only, which leaves the highlight equal to the GI-off look.
+	// The probe contribution is still scaled by the hair-specific factors.
+	float3 indirectDiffuse  = (diffuseAcc  - diffuseBeforeTiled)  * Hair_CubemapDiffuseStrength;
+	float3 indirectSpecular = (specularAcc - specularBeforeTiled) * Hair_CubemapSpecularStrength;
+
+#if FEATURE_SVO_GI
+	int hairGiMode = min((int)(cbSVOGI.IntegrationMode.y), 1);
+	const float3 probeDiffuse = indirectDiffuse;
+	ApplyGI(indirectSpecular, indirectDiffuse, probeDiffuse,
+		int2(attribs.screenUV * CV_ScreenSize.xy),
+		attribs.smoothness,
+		attribs.reflectance,
+		Fwd_GiDiffuseRT, Fwd_GiSpecularRT,
+		ssFwdBilinearWrap,
+		hairGiMode,
+		cbSVOGI.IntegrationMode);
+
+	if (cbSVOGI.IntegrationMode.y >= 0.f)
+	{
+		indirectDiffuse = lerp(probeDiffuse, indirectDiffuse, SVOTI_DiffuseBlend) * SVOTI_DiffuseBrightness;
+		indirectSpecular *= SVOTI_SpecularBoost;
+	}
+#endif
+
+	diffuseAcc  = diffuseBeforeTiled  + indirectDiffuse;
+	specularAcc = specularBeforeTiled + indirectSpecular;
+	// End of Code Modification - Hair Indirect Lighting
+
+#if FEATURE_SVO_GI
+	if (cbSVOGI.IntegrationMode.y >= 0.f)
+	{
+		// SVOTI-based shadow fill: uses the GI specular level as illuminance
+		// so fill brightness tracks SVOTI output, not the sun.
+		if (fSavedCascadeOccl > 0.01h)
+		{
+			half3 fillDiffuse = 0, fillSpecular = 0;
+			ForwardLightParams fillLight;
+			fillLight.type        = LIGHT_TYPE_SUN;
+			fillLight.lightVec    = CV_SunLightDir.xyz;
+			fillLight.illuminance = CV_SunColor.xyz * fSavedCascadeOccl * HAIR_SHADOW_FILL_STRENGTH;
+			ForwardShadingAttribs fillAttribs = attribs;
+			fillAttribs.smoothness = attribs.smoothness * HAIR_SHADOW_FILL_GLOSSINESS;
+			Callback_ShadingDirect(fillAttribs, fillLight, fillDiffuse, fillSpecular);
+			specularAcc += fillSpecular;
+		}
+	}
+#endif
+
+	// Apply cloud shadow to the ambient/GI/probe portion BEFORE light entities are added.
+	// fCloudOccl is zero under object shadows (cascadeOccl subtracts them), so GI in
+	// shadow areas is not darkened — only actual cloud-shadow regions are affected.
+	// Light entities (Pass 2) are intentionally not affected by cloud shadows.
+	{
+		float fCloudFactor = saturate(1.0f - fCloudOccl);
+		diffuseAcc  *= fCloudFactor;
+		specularAcc *= fCloudFactor;
+	}
+
+	// PASS 2: Local light entities only — added AFTER GI and cloud factor, so they are
+	// never replaced by ApplyGI mode 1 and are not attenuated by cloud shadows.
+	TiledForwardShading(attribs, diffuseAcc, specularAcc, ssFwdBilinearWrap, ssFwdComparison, highQualityShadowFiltering, false, applyLights, false);
+
 #endif
 	
-	// Final composition
 	half4 cFinal = half4(diffuseAcc * attribs.albedo.rgb + specularAcc, fAlpha);
-
 	Fwd_ApplyFog(IN.Common.vView.xyz + GetWorldViewPos(), IN.Common.vView.xyz, IN.Common.WPos, cFinal.xyz);
 
 	return cFinal;
 }
-
-pixoutHair HairOpaquePS(vert2FragHair IN)
-{
-	pixoutHair OUT = (pixoutHair) 0;  
-  OUT.Color = HairShading(IN, true);
-  return OUT;  
-}
+// End of Code Modification - Shadow System
 
 pixoutHair2 HairPS(vert2FragHair IN)
 {
 	pixoutHair2 OUT = (pixoutHair2) 0;
   
-	OUT.Color = HairShading(IN, false);
+	OUT.Color = HairShading(IN);
+	OUT.BlendFactors.a = OUT.Color.a;
 	
 #if %THIN_HAIR
-	OUT.BlendFactors.a = OUT.Color.a;
 	float fZ = IN.Common.WPos.w * CV_NearFarClipDist.w;
 	OUT.Color.a = (OUT.Color.a > ThinHairThreshold) ? -fZ : 1;
+#else
+	// Code Modification - Hair Blended GBuffer: Blended strands are absent from the depth buffer, so hand their depth to
+	// the transparent depth fixup. Solid strands keep the more precise depth written by the GBuffer pass.
+	const float blendedDepth = IN.Common.WPos.w * CV_NearFarClipDist.w;
+	OUT.Color.a = (OUT.Color.a < HAIR_SOLID_OPACITY) ? -blendedDepth : 1;
+	// End of Code Modification - Hair Blended GBuffer
 #endif
 	
   return OUT;
@@ -419,10 +538,13 @@ pixoutHair2 HairPS(vert2FragHair IN)
 pixoutHair2 ThinHairDepthPS(vert2FragHair IN)
 {
 	pixoutHair2 OUT = (pixoutHair2)0;
-	
 	float fOpacity = saturate(GetAlphaTex(diffuseTex, IN.Common.baseTC) * AlphaBlendMultiplier);
+#if %_RT_ALPHATEST
+	clip(fOpacity - Get_MaterialAlphaTest());
+#else
 	clip(fOpacity - ThinHairThreshold);
-	
+#endif
+
 	return OUT;
 }
 
@@ -432,55 +554,30 @@ pixoutHair2 ThinHairDepthPS(vert2FragHair IN)
 technique General
 <
   string Script =     
-        "TechniqueZ=ZPass;"      
+        "TechniqueZ=ZPass;"
         "TechniqueZPrepass=ZPrePass;"      
         "TechniqueMotionBlur=MotionBlurHair;"
         "TechniqueCustomRender=CustomRenderHair;"
         "TechniqueShadowGen=ShadowGenHair;"
+        "TechniqueDebug=DebugPass;"
 >
 {
-	
-#if !%THIN_HAIR
-	pass opaque_pass
-  {
-    VertexShader = HairVS() HairVS;
-    PixelShader = HairOpaquePS() HairPS;
-    
-    ZEnable = true;
-    ZWriteEnable = true;
-    //ZFunc = Equal;
-
-    CullMode = None;
-   // IgnoreMaterialState = true;
-  }
-
-	pass front_pass
-  {
-    VertexShader = HairVS() HairVS;
-    PixelShader = HairPS() HairPS;
-    
-    ZEnable = true;
-    ZWriteEnable = false;
-    ZFunc = Less;
-    CullMode = Front;
-    IgnoreMaterialState = true;
-  }
-#endif
-
-  pass back_pass
+  // THIN_HAIR OFF: same visual as THIN_HAIR ON (blend + alpha test via clip in shader)
+  // THIN_HAIR ON: pure alpha blend with depth trick
+  pass front_pass
   {
     VertexShader = HairVS() HairVS;
     PixelShader = HairPS() HairPS;
     
     ZEnable = true;
     ZWriteEnable = false; 
-    ZFunc = Less;
-    CullMode = Back;
+    ZFunc = LEqual;
+    CullMode = None;
     IgnoreMaterialState = true;
   }
 
 #if %THIN_HAIR
-	pass depth_pass
+  pass depth_pass
   {
     VertexShader = HairVS() HairVS;
     PixelShader = ThinHairDepthPS() HairPS;
@@ -488,14 +585,12 @@ technique General
     ZEnable = true;
     ZWriteEnable = true;
     ZFunc = Less;
-    CullMode = Back;
+    CullMode = None;
     IgnoreMaterialState = true;
-		ColorWriteEnable = 0;
+    ColorWriteEnable = 0;
   }
 #endif
 }
-
-
 //////////////////////////////// Common techniques ////////////////
 
 //#include "CommonZPass.cfi"
@@ -503,7 +598,7 @@ technique General
 
 //////////////////////////////////////////////////////////////////
 // Custom Zpass for Hair:
-//	- avoid poluting even further common zpass with yet aditional permutation
+//	- avoid polluting even further common zpass with yet additional permutation
 
 ///////////////// vertex input/output //////////////////
 
@@ -521,7 +616,6 @@ struct vert2fragZ_C
 	float4 baseTC    : TEXCOORDN;
 	half4 vTangent   : TEXCOORDN;	
 	half4 vBinormal  : TEXCOORDN;
-
 #if %_RT_MOTION_BLUR && !%_RT_ALPHABLEND
 	float3 HPosPrev  : TEXCOORDN;
 #endif
@@ -532,7 +626,6 @@ struct vert2fragZ_C
 vert2fragZPre_C ZPrePassVS(app2vertZGeneral IN)
 {
 	vert2fragZPre_C OUT = (vert2fragZPre_C)0;
-
 	streamPos vertPassPos = (streamPos)0;
 	streamPos_FromZ(IN, vertPassPos);
 
@@ -545,9 +638,8 @@ vert2fragZPre_C ZPrePassVS(app2vertZGeneral IN)
 	float3 worldTangentS = normalize( mul((const float3x3)vertPassPos.InstMatrix, vertPassPos.ObjToTangentSpace[0]) );
 	float3 worldTangentT = normalize( mul((const float3x3)vertPassPos.InstMatrix, vertPassPos.ObjToTangentSpace[1]) );
 	float3 worldTangentN = normalize( mul((const float3x3)vertPassPos.InstMatrix, vertPassPos.ObjToTangentSpace[2]) );
-	
 #if %VIEW_ALIGNED_STRANDS
-	// Use exactly the same math as for the the General pass, otherwise there will be precision issues
+	// Use exactly the same math as the General pass, otherwise there will be precision issues
 	vertPassPos.WorldPos.xyz += g_VS_WorldViewPos.xyz;
 	vertPassPos.WorldPos.xyz += GetViewAlignmentDelta(vertPassPos, worldTangentT);
 	OUT.HPosition = mul( g_VS_ViewProjZeroMatr, float4( vertPassPos.WorldPos.xyz - g_VS_WorldViewPos.xyz, 1) );
@@ -562,7 +654,7 @@ vert2fragZPre_C ZPrePassVS(app2vertZGeneral IN)
 	_TCModify(baseTC, OUT.baseTC, vertPassPos.Position, vertPassPos.ObjToTangentSpace[2], TS_DIFFUSE);
 
 	#if %_RT_ALPHATEST || %_RT_DISSOLVE
-		OUT.baseTC.wz = float2(Get_MaterialAlphaTest(),Get_SPI_Dissolve());
+		OUT.baseTC.wz = float2(Get_MaterialAlphaTest(), Get_SPI_Dissolve());
 	#endif
 #endif
 
@@ -577,7 +669,6 @@ vert2fragZ_C ZPassVS(app2vertGBuffer IN)
 	streamPos_FromGBuffer(IN, vertPassPos);
 
 	streamPos vertPassPosPrev = (streamPos) vertPassPos;
-
 	OUT.HPosition = Pos_VS_General(g_VS_ViewProjZeroMatr, vertPassPos);
 
 #if %_RT_MOTION_BLUR && !%_RT_ALPHABLEND
@@ -589,9 +680,8 @@ vert2fragZ_C ZPassVS(app2vertGBuffer IN)
 	float3 worldTangentS = normalize( mul((const float3x3)vertPassPos.InstMatrix, vertPassPos.ObjToTangentSpace[0]) );
 	float3 worldTangentT = normalize( mul((const float3x3)vertPassPos.InstMatrix, vertPassPos.ObjToTangentSpace[1]) );
 	float3 worldTangentN = normalize( mul((const float3x3)vertPassPos.InstMatrix, vertPassPos.ObjToTangentSpace[2]) );
-	
 #if %VIEW_ALIGNED_STRANDS
-	// Use exactly the same math as for the the General pass, otherwise there will be precision issues
+	// Use exactly the same math as for the General pass, otherwise there will be precision issues
 	vertPassPos.WorldPos.xyz += g_VS_WorldViewPos.xyz;
 	vertPassPos.WorldPos.xyz += GetViewAlignmentDelta(vertPassPos, worldTangentT);
 	OUT.HPosition = mul( g_VS_ViewProjZeroMatr, float4( vertPassPos.WorldPos.xyz - g_VS_WorldViewPos.xyz, 1) );
@@ -604,19 +694,17 @@ vert2fragZ_C ZPassVS(app2vertGBuffer IN)
 	float3 viewVector = normalize(-vertPassPos.WorldPos.xyz );
 	float fFlipNormal = min( dot(viewVector, worldTangentN) +0.1,1.f);
 	vertPassPos.Tangent.w *= fFlipNormal;
-
 	OUT.vTangent = float4(worldTangentS, vertPassPos.Tangent.w); 
 	OUT.vBinormal.xyz = worldTangentT;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////
-	// Output uv coordinates
+	// Output UV coordinates
  
 	float4 baseTC = vertPassPos.baseTC;
 
 	_TCModify(baseTC, OUT.baseTC, vertPassPos.Position, vertPassPos.ObjToTangentSpace[2], TS_DIFFUSE);
-
 	#if %_RT_ALPHATEST || %_RT_DISSOLVE
-		OUT.baseTC.wz = float2(Get_MaterialAlphaTest(),Get_SPI_Dissolve());
+		OUT.baseTC.wz = float2(Get_MaterialAlphaTest(), Get_SPI_Dissolve());
 	#endif
 
 	return OUT; 
@@ -627,7 +715,6 @@ vert2fragZ_C ZPassVS(app2vertGBuffer IN)
 pixout_zpre ZPrePassPS(vert2fragZPre_C IN)
 {
 	pixout_zpre OUT = (pixout_zpre) 0;
-	
 	////////////////////////////////////////////////////////////////////////////////////////////////
 	// Depth and alpha test processing
 
@@ -644,20 +731,69 @@ pixout_zpre ZPrePassPS(vert2fragZPre_C IN)
 	return OUT;
 }
 
+// Code Modification - Hair Buffer Visualization: Colour shown by r_DebugGBuffer for one strand. The modes match
+// DebugGBufferPS. The result is blended over the finished view, which leaves the GBuffer itself untouched.
+half3 GetHairBufferViewColor(half3 normalWorld, half smoothness, half3 reflectance, half3 albedo)
+{
+	const int viewMode = (int)CP_Custom_ViewMode.x;
+
+	if (viewMode == 1)  // Normals
+		return normalWorld * 0.5 + 0.5;
+	if (viewMode == 2)  // Smoothness
+		return smoothness.xxx;
+	if (viewMode == 3 || viewMode == 4)  // Reflectance, Albedo
+	{
+		const float3 col = (viewMode == 3) ? reflectance : albedo;
+		return (col < 0.0031308) ? 12.92 * col : 1.055 * pow(abs(col), 1.0 / 2.4) - 0.055;
+	}
+	if (viewMode == 5)  // Lighting model: standard
+		return half3(0.5, 0.5, 0.5);
+	if (viewMode == 7)  // Sun self-shadowing: none
+		return half3(1, 1, 1);
+	if (viewMode == 9)  // Specular validation overlay
+	{
+		const half minComp = min(min(reflectance.r, reflectance.g), reflectance.b);
+		const half maxComp = max(max(reflectance.r, reflectance.g), reflectance.b);
+		if (maxComp < 0.019)
+			return half3(0, 0, 1);
+		if (maxComp > 0.05 && GetLuminance(reflectance) < 0.5)
+			return half3(1, 0.5, 0);
+		if (maxComp <= 0.05 && maxComp - minComp > 0.005)
+			return half3(1, 0, 0.5);
+		return half3(0.1, 0.1, 0.1);
+	}
+
+	return half3(0, 0, 0);  // Translucency, Subsurface scattering: none
+}
+// End of Code Modification - Hair Buffer Visualization
+
 pixout_gbuffer ZPassPS(vert2fragZ_C IN)
 {
 	pixout_gbuffer OUT = (pixout_gbuffer) 0;
-	
 	////////////////////////////////////////////////////////////////////////////////////////////////
 	// Depth and alpha test processing
 
-#if %_RT_ALPHATEST	
-	half fDiffuseAlpha = GetAlphaTex(diffuseTex, IN.baseTC.xy);
-	#if %_RT_MSAA_QUALITY || %_RT_MSAA_QUALITY1
-		GetAlphaCoverageMask(diffuseTex, IN.baseTC.xy, IN.baseTC.w, fDiffuseAlpha, OUT.uCoverageMask);
-	#endif
-	clip(fDiffuseAlpha - IN.baseTC.w);
+	// Code Modification - Hair Blended GBuffer: Use the same opacity as the forward pass, then keep solid strands only.
+	// The visualization pass (%_RT_ALPHABLEND) shows every visible strand, so it stops at the forward pass cutoff.
+	const half4 diffuseMap = GetDiffuseTex(diffuseTex, IN.baseTC.xy);
+	const half fOpacity = saturate(diffuseMap.w * AlphaBlendMultiplier);
+
+	half fMinOpacity = 0.05;
+#if %THIN_HAIR
+	fMinOpacity = 0;
 #endif
+#if %_RT_ALPHATEST
+	fMinOpacity = IN.baseTC.w;
+	#if %_RT_MSAA_QUALITY || %_RT_MSAA_QUALITY1
+		half fCoverageAlpha = diffuseMap.w;
+		GetAlphaCoverageMask(diffuseTex, IN.baseTC.xy, IN.baseTC.w, fCoverageAlpha, OUT.uCoverageMask);
+	#endif
+#endif
+#if !%_RT_ALPHABLEND
+	fMinOpacity = max(fMinOpacity, HAIR_SOLID_OPACITY);
+#endif
+	clip(fOpacity - fMinOpacity);
+	// End of Code Modification - Hair Blended GBuffer
 
 //	ApplyDissolve(IN.baseTC.z, (int2)IN.WPos.xy);
 
@@ -668,7 +804,6 @@ pixout_gbuffer ZPassPS(vert2fragZ_C IN)
 	
 	half4 cOutNormal = 0;
 	half3 vNormalTS = half3(0,0,1);
-
 	half3x3 mTangentToWS = half3x3(IN.vTangent.xyz, IN.vBinormal.xyz, cross(IN.vTangent.xyz, IN.vBinormal.xyz)*IN.vTangent.w);  
 	half3 vNormal = normalize(mTangentToWS[2]);
 	#if %NORMAL_MAP
@@ -682,13 +817,24 @@ pixout_gbuffer ZPassPS(vert2fragZ_C IN)
 	////////////////////////////////////////////////////////////////////////////////////////////////
 	// Output to GBuffer
 	
-	attribs.Albedo = half3(0.5, 0.5, 0.5);
-	
-#if %_RT_SAMPLE0
+	// Code Modification - Hair Blended GBuffer: A constant grey made the hair light up as a pale solid shape in the
+	// deferred lighting and in the albedo view. Store the material colour instead.
+	attribs.Albedo = diffuseMap.rgb * MatDifColor.xyz;
+	// End of Code Modification - Hair Blended GBuffer
+	#if %_RT_SAMPLE0
 	EncodeMicroGBuffer(attribs, OUT.GBufferA, IN.WPos.xy);
 #else		
 	EncodeGBuffer( attribs, OUT.GBufferA, OUT.GBufferB, OUT.GBufferC );
 #endif
+
+	// Code Modification - Hair Buffer Visualization: Only the r_DebugGBuffer hair pass sets %_RT_ALPHABLEND here. It has
+	// a single colour target, which receives the view colour weighted by the opacity of the strand.
+#if %_RT_ALPHABLEND
+	const half3 viewReflectance = GetSpecularTex(specularTex, IN.baseTC.xy).rgb * MatSpecColor.xyz;
+	OUT.GBufferA.xyz = GetHairBufferViewColor(attribs.NormalWorld, attribs.Smoothness, viewReflectance, attribs.Albedo);
+	OUT.GBufferA.w = fOpacity;
+#endif
+	// End of Code Modification - Hair Buffer Visualization
 
 #if %_RT_MOTION_BLUR && !%_RT_ALPHABLEND
 	OUT.VelocityRT = OutputVelocityRT(IN.WPos.xy * (CV_ScreenSize.zw * 2), IN.HPosPrev.xy/IN.HPosPrev.z);
@@ -708,7 +854,6 @@ technique ZPrePass
 
 		ZEnable = true;
 		ZWriteEnable = true;
-
 		CullMode = None;
 	}
 }
@@ -722,7 +867,6 @@ technique ZPass
 
 		ZEnable = true;
 		ZWriteEnable = true;
-
 		CullMode = None;
 	}
 }
@@ -777,17 +921,72 @@ v2f_sh HairSG_VS(app2vertGeneral IN)
   return OUT;
 }
 
+// Code Modification - Hair Shadow Alpha: Honor the authored alpha test and let blended strands cast a shadow.
+pixout_shadow HairSG_PS(v2f_sh IN)
+{
+	pixout_shadow OUT = (pixout_shadow)0;
+
+#if %_RT_SAMPLE0
+		float fSlopeScale = CP_ShadowGen_FrustumInfo.z;
+		float fSlopeClamp = 0.001;
+		OUT.Depth = IN.Depth + min( fSlopeScale * max( abs(ddx(IN.Depth)), abs(ddy(IN.Depth)) ), fSlopeClamp);
+#elif %_RT_CUBEMAP0
+		OUT.Depth = IN.Depth;
+#endif
+
+#if %_RT_ALPHATEST || %_RT_ALPHABLEND || %_RT_SAMPLE4
+	#if !%TEMP_TERRAIN
+		half4 baseColor = GetDiffuseTex(diffuseTex, IN.baseTC.xy);
+	#else
+		half4 baseColor = GetTerrainTex(terrainBaseTex, IN.baseTC.xy);
+	#endif
+#endif
+
+#if %_RT_ALPHATEST
+	// Code Modification - Hair Alpha Test: Alpha-tested hair shadows must use the same
+	// material threshold as the visible and depth passes.
+	clip(saturate(baseColor.a * AlphaBlendMultiplier) - Get_MaterialAlphaTest());
+	// End of Code Modification - Hair Alpha Test
+#elif %_RT_ALPHABLEND
+	clip(baseColor.a - 0.15f);
+#endif
+
+#if (!ENABLE_TESSELLATION || %_RT_NO_TESSELLATION) && %_RT_SAMPLE4
+	#if !%TEMP_TERRAIN
+		OUT.Color.rgb = baseColor.rgb * MatDifColor.rgb;
+	#else
+		OUT.Color.rgb = baseColor.rgb;
+	#endif
+
+	#if %TEMP_VEGETATION
+		OUT.Color.a = CP_ShadowGen_VegetationAlphaClamp.x;
+	#else
+		OUT.Color.a = 1.f;
+	#endif
+
+	OUT.Normal.xyz = normalize(half3(IN.Normal.xyz))*.5h+.5h;
+	OUT.Normal.w = 1;
+#endif
+
+#if %_RT_DISSOLVE
+	half fNoise = GetDissolveTex(dissolveNoiseTex, IN.baseTC.xy*6.h).x;
+	clip(fNoise - Get_SPI_Dissolve());
+#endif
+
+	return OUT;
+}
+// End of Code Modification - Hair Shadow Alpha
+
 technique ShadowGenHair
 {
 	pass p0
 	{
 		VertexShader = HairSG_VS() ShadowGenVS;
-
 		ZEnable = true;
 		ZWriteEnable = true;
-		CullMode = Back;
+		CullMode = None;
 
-		PixelShader = Common_SG_PS() ShadowGenPS;
+		PixelShader = HairSG_PS() ShadowGenPS;
 
 #if %GRASS || %LEAVES || %HAIR_PASS || %SKIN_PASS
 		CullMode = None;
@@ -836,7 +1035,6 @@ vert2fragMotionBlur Hair_MotionBlurPassVS(app2vertMotionBlur IN)
 pixout Hair_MotionBlurPassPS(vert2fragMotionBlur IN)
 {
 	pixout OUT = (pixout)1;
-
 	float fOpacity = saturate(GetAlphaTex(diffuseTex, IN.baseTC) * AlphaBlendMultiplier);
 
 	#if !%THIN_HAIR
@@ -866,7 +1064,6 @@ pass p0
 		ZEnable = true;
 		ZWriteEnable = false;
 		CullMode = None;
-
 		ZFunc = LEqual;
 		IgnoreMaterialState = true;
 	}
@@ -890,18 +1087,14 @@ vert2fragCustomRender Hair_CustomRenderPassVS(app2vertCustomViews IN)
 
 	OUT.HPosition = Pos_VS_General(g_VS_ViewProjZeroMatr, vertPassPos);
 	OUT.vView.xyz = vertPassPos.WorldPos.xyz;
-
 	// reminder for Andrey, texture modifiers should work on all cases
 	_TCModify(vertPassPos.baseTC, OUT.baseTC, vertPassPos.Position, vertPassPos.ObjToTangentSpace[2], TS_DIFFUSE);
 
 	OUT.baseTC.z = OUT.HPosition.w;
-
 	float3 worldPos = float3(vertPassPos.InstMatrix[0].w, vertPassPos.InstMatrix[1].w, vertPassPos.InstMatrix[2].w);
 	OUT.baseTC.w = frac( length( worldPos.xyz + g_VS_WorldViewPos.xyz) ) + 0.01;
-
 	// Output the screen-space texture coordinates - for shadows and general projections
 	OUT.screenProj = HPosToScreenTC(OUT.HPosition);
-
 #if %VIEW_ALIGNED_STRANDS
 	float3 worldTangentT = normalize( mul((const float3x3)vertPassPos.InstMatrix, vertPassPos.ObjToTangentSpace[1]) );
 #endif
@@ -937,9 +1130,9 @@ pass p0
 		ZEnable = true;
 		ZWriteEnable = false;
 		CullMode = None;
-
 		ZFunc = LEqual;
 		IgnoreMaterialState = true;
 	}
 }
 
+#include "CommonDebugPass.cfi"
