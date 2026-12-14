@@ -1,0 +1,763 @@
+// Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
+// Anyone interested is welcome to use and improve it.
+
+// Code Modification - Strand Hair Simulation: Whole file is new, see HairStrands.h for the purpose.
+// Simulates the guide strands of one hair instance and moves every other strand with its guide.
+//  - grid passes: the guide velocities are averaged in a coarse grid around the hair; each guide is pulled towards the
+//    average of its cell, so neighbouring strands move together like real hair (friction between strands).
+//  - simulate (one thread per guide): Verlet integration with gravity, drag towards the wind and air damping; the first
+//    two points are pinned to the head, so the root keeps its direction. Then a few iterations of: follow-the-leader
+//    length constraint, a local shape constraint (each segment turns towards its styled direction) and the collision
+//    capsules of the body. A global shape pull, strong at the root and weak at the tip, keeps the hairstyle.
+//  - follow (one thread per point): every point moves by the displacement of its guide at the same position along it.
+// Positions are in world space, so moving the head gives the hair its inertia without extra terms.
+
+#include "Common.cfi"
+
+float Script : STANDARDSGLOBAL
+<
+	string Script =
+		"NoPreview;"
+		"ShaderType = Compute;"
+>;
+
+#define HAIR_GROUP_SIZE       64
+#define HAIR_MAX_GUIDE_POINTS 64
+#define HAIR_MAX_CAPSULES     8
+#define HAIR_GRID_SIZE        32
+#define HAIR_GRID_FIXED       1000.0f
+#define HAIR_ITERATIONS       4
+
+cbuffer CBHairSimulate : register(b8)
+{
+	float4 simWorldRow[3];                 // Object to world this frame
+	float4 simParams;                      // x = time step (s), y = velocity kept per step, z = 1 to restart from the rest shape, w = guide count
+	float4 simStiffness;                   // x = global shape at the root, y = global shape at the tip, z = local shape, w = grid friction
+	float4 simWind;                        // xyz m/s, w = drag (1/s)
+	float4 simGravity;                     // xyz m/s^2, w = collision margin (m)
+	float4 simGrid;                        // xyz grid origin (m), w = cell size (m)
+	float4 simCounts;                      // x = point count, y = guide point count, z = capsule count, w = dispatch width (threads)
+	float4 simFlowing;                     // Code Modification - Strand Hair Flowing Physics: x = sub-steps, y = velocity kept per second, z = shaped share of the strand, w = velocity correction
+	float4 simCapsuleA[HAIR_MAX_CAPSULES]; // xyz, w = radius (m)
+	float4 simCapsuleB[HAIR_MAX_CAPSULES];
+	float4 simDrawn; // Code Modification - Strand Hair Simulation Draw Counts: x = segments drawn this frame
+};
+
+struct SHairPoint
+{
+	float3 position;
+	float  radius;
+};
+
+StructuredBuffer<SHairPoint>   simRestPoints  : register(t0);
+StructuredBuffer<uint4>        simGuides      : register(t1); // first point, simulated points, first simulated point, unused
+StructuredBuffer<uint2>        simPointGuides : register(t2); // guide, position along the guide in points (float bits)
+Buffer<int>                    simGridIn      : register(t3);
+
+RWStructuredBuffer<float4>     simPositions   : register(u0);
+RWStructuredBuffer<float4>     simPrevious    : register(u1);
+RWBuffer<int>                  simGridOut     : register(u2);
+RWStructuredBuffer<SHairPoint> simDeformed    : register(u3);
+
+uint SimThread(uint3 groupId, uint3 threadId)
+{
+	return groupId.y * uint(simCounts.w) + groupId.x * HAIR_GROUP_SIZE + threadId.x;
+}
+
+float3 SimToWorld(float3 position)
+{
+	return float3(dot(simWorldRow[0], float4(position, 1.0f)), dot(simWorldRow[1], float4(position, 1.0f)), dot(simWorldRow[2], float4(position, 1.0f)));
+}
+
+int SimGridCell(float3 position)
+{
+	const int3 cell = int3(floor((position - simGrid.xyz) / simGrid.w));
+	if (any(cell < 0) || any(cell >= HAIR_GRID_SIZE))
+		return -1;
+	return (cell.z * HAIR_GRID_SIZE + cell.y) * HAIR_GRID_SIZE + cell.x;
+}
+
+[numthreads(HAIR_GROUP_SIZE, 1, 1)]
+void HairStrandsGridClearCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+	const uint index = SimThread(groupId, threadId);
+	if (index < HAIR_GRID_SIZE * HAIR_GRID_SIZE * HAIR_GRID_SIZE * 4)
+		simGridOut[index] = 0;
+}
+
+// Adds the velocity of every guide point of the last step to its grid cell (xyz sum, w count).
+[numthreads(HAIR_GROUP_SIZE, 1, 1)]
+void HairStrandsGridSplatCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+	const uint index = SimThread(groupId, threadId);
+	if (index >= uint(simCounts.y) || simParams.z > 0.5f)
+		return;
+	const float3 position = simPositions[index].xyz;
+	const int cell = SimGridCell(position);
+	if (cell < 0)
+		return;
+	const float3 velocity = (position - simPrevious[index].xyz) / simParams.x;
+	InterlockedAdd(simGridOut[cell * 4 + 0], int(clamp(velocity.x, -50.0f, 50.0f) * HAIR_GRID_FIXED));
+	InterlockedAdd(simGridOut[cell * 4 + 1], int(clamp(velocity.y, -50.0f, 50.0f) * HAIR_GRID_FIXED));
+	InterlockedAdd(simGridOut[cell * 4 + 2], int(clamp(velocity.z, -50.0f, 50.0f) * HAIR_GRID_FIXED));
+	InterlockedAdd(simGridOut[cell * 4 + 3], 1);
+}
+
+float3 SimPushOutOfCapsules(float3 position)
+{
+	const uint capsuleCount = uint(simCounts.z);
+	for (uint c = 0; c < capsuleCount; ++c)
+	{
+		const float3 a = simCapsuleA[c].xyz;
+		const float3 ab = simCapsuleB[c].xyz - a;
+		const float t = saturate(dot(position - a, ab) / max(dot(ab, ab), 1e-8f));
+		const float3 closest = a + ab * t;
+		const float3 offset = position - closest;
+		const float distance = length(offset);
+		const float minDistance = simCapsuleA[c].w + simGravity.w;
+		if (distance < minDistance && distance > 1e-6f)
+			position = closest + offset * (minDistance / distance);
+	}
+	return position;
+}
+
+[numthreads(HAIR_GROUP_SIZE, 1, 1)]
+void HairStrandsSimulateCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+	const uint guideIndex = SimThread(groupId, threadId);
+	if (guideIndex >= uint(simParams.w))
+		return;
+	const uint4 guide = simGuides[guideIndex];
+	const uint count = min(guide.y, HAIR_MAX_GUIDE_POINTS);
+	const uint simFirst = guide.z;
+
+	// Reset: start from the styled shape at rest.
+	if (simParams.z > 0.5f)
+	{
+		for (uint i = 0; i < count; ++i)
+		{
+			const float3 target = SimToWorld(simRestPoints[guide.x + i].position);
+			simPositions[simFirst + i] = float4(target, 0.0f);
+			simPrevious[simFirst + i] = float4(target, 0.0f);
+		}
+		return;
+	}
+
+	const float dt = simParams.x;
+	float3 p[HAIR_MAX_GUIDE_POINTS];
+	float3 q[HAIR_MAX_GUIDE_POINTS];
+	for (uint i = 0; i < count; ++i)
+	{
+		p[i] = simPositions[simFirst + i].xyz;
+		q[i] = simPrevious[simFirst + i].xyz;
+	}
+
+	// Integrate the free points.
+	const float invLast = 1.0f / max(float(count) - 1.0f, 1.0f);
+	for (uint i = 2; i < count; ++i)
+	{
+		const float along = float(i) * invLast;
+		float3 velocity = (p[i] - q[i]) / dt;
+		const int cell = SimGridCell(p[i]);
+		if (cell >= 0)
+		{
+			const int samples = simGridIn[cell * 4 + 3];
+			if (samples > 1)
+			{
+				const float3 average = float3(simGridIn[cell * 4 + 0], simGridIn[cell * 4 + 1], simGridIn[cell * 4 + 2]) / (HAIR_GRID_FIXED * float(samples));
+				velocity = lerp(velocity, average, simStiffness.w);
+			}
+		}
+		// Air drag pushes the strand towards the wind speed, across the strand only; the tips are lighter.
+		const float3 tangent = normalize(p[i] - p[i - 1] + 1e-7f);
+		float3 relative = simWind.xyz - velocity;
+		relative -= tangent * dot(relative, tangent);
+		const float3 acceleration = simGravity.xyz + relative * simWind.w * (0.5f + along);
+		q[i] = p[i];
+		p[i] = p[i] + velocity * simParams.y * dt + acceleration * dt * dt;
+	}
+
+	// The root and the first point follow the head exactly.
+	float3 target[HAIR_MAX_GUIDE_POINTS];
+	for (uint i = 0; i < count; ++i)
+		target[i] = SimToWorld(simRestPoints[guide.x + i].position);
+	q[0] = p[0]; p[0] = target[0];
+	q[1] = p[1]; p[1] = target[1];
+
+	// Hairstyle: pull towards the styled position, strongly at the root.
+	for (uint i = 2; i < count; ++i)
+	{
+		const float along = float(i) * invLast;
+		p[i] = lerp(p[i], target[i], lerp(simStiffness.x, simStiffness.y, along));
+	}
+
+	for (uint iteration = 0; iteration < HAIR_ITERATIONS; ++iteration)
+	{
+		for (uint i = 2; i < count; ++i)
+		{
+			const float3 restSegment = target[i] - target[i - 1];
+			const float restLength = length(restSegment);
+			const float3 current = p[i] - p[i - 1];
+			// Local shape: the segment turns towards its styled direction, which keeps curls and waves.
+			const float3 direction = normalize(lerp(current / max(length(current), 1e-6f), restSegment / max(restLength, 1e-6f), simStiffness.z) + 1e-7f);
+			float3 corrected = p[i - 1] + direction * restLength;
+			corrected = SimPushOutOfCapsules(corrected);
+			// Most of the correction is removed from the velocity too, so the constraints do not inject energy.
+			q[i] += (corrected - p[i]) * 0.9f;
+			p[i] = corrected;
+		}
+	}
+
+	for (uint i = 0; i < count; ++i)
+	{
+		simPositions[simFirst + i] = float4(p[i], 0.0f);
+		simPrevious[simFirst + i] = float4(q[i], 0.0f);
+	}
+}
+
+// Every point, guide or follower, moves by the displacement of its guide at the same position along it.
+[numthreads(HAIR_GROUP_SIZE, 1, 1)]
+void HairStrandsFollowCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+	const uint index = SimThread(groupId, threadId);
+	if (index >= uint(simCounts.x))
+		return;
+	const uint2 pointGuide = simPointGuides[index];
+	const uint4 guide = simGuides[pointGuide.x];
+	const float coordinate = asfloat(pointGuide.y);
+	const uint last = max(min(guide.y, HAIR_MAX_GUIDE_POINTS), 1u) - 1;
+	const uint i0 = min(uint(coordinate), last);
+	const uint i1 = min(i0 + 1, last);
+	const float t = saturate(coordinate - float(i0));
+	const float3 displacement0 = simPositions[guide.z + i0].xyz - SimToWorld(simRestPoints[guide.x + i0].position);
+	const float3 displacement1 = simPositions[guide.z + i1].xyz - SimToWorld(simRestPoints[guide.x + i1].position);
+
+	const SHairPoint rest = simRestPoints[index];
+	SHairPoint deformed;
+	deformed.position = SimToWorld(rest.position) + lerp(displacement0, displacement1, t);
+	deformed.radius = rest.radius;
+	simDeformed[index] = deformed;
+}
+
+// Code Modification - Strand Hair Flowing Physics: r_HairStrands_Simulation 2, soft hair that swings along its length.
+//  - the step is split in fixed sub-steps (1/120 s); the pinned root moves smoothly over them, so a fast head turn
+//    reaches the strand gradually instead of in one jump.
+//  - the hairstyle pull acts only on the first part of the strand (simFlowing.z of the length) and fades out fast;
+//    the bending stiffness fades from the root to a quarter at the tip, so the lengths and tips flow.
+//  - follow-the-leader damping: each point gets back as velocity the opposite of the correction of the point after
+//    it, instead of losing most of its own correction, which kept the strand stiff.
+StructuredBuffer<uint4> simPointBlends : register(t6); // Three guides (index 24 bits, weight 8 bits), share of the length (float bits)
+
+[numthreads(HAIR_GROUP_SIZE, 1, 1)]
+void HairStrandsSimulateFlowingCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+	const uint guideIndex = SimThread(groupId, threadId);
+	if (guideIndex >= uint(simParams.w))
+		return;
+	const uint4 guide = simGuides[guideIndex];
+	const uint count = min(guide.y, HAIR_MAX_GUIDE_POINTS);
+	const uint simFirst = guide.z;
+
+	float3 target[HAIR_MAX_GUIDE_POINTS];
+	for (uint i = 0; i < count; ++i)
+		target[i] = SimToWorld(simRestPoints[guide.x + i].position);
+	if (simParams.z > 0.5f)
+	{
+		for (uint i = 0; i < count; ++i)
+		{
+			simPositions[simFirst + i] = float4(target[i], 0.0f);
+			simPrevious[simFirst + i] = float4(target[i], 0.0f);
+		}
+		return;
+	}
+
+	float3 p[HAIR_MAX_GUIDE_POINTS];
+	float3 q[HAIR_MAX_GUIDE_POINTS];
+	float3 correction[HAIR_MAX_GUIDE_POINTS];
+	for (uint i = 0; i < count; ++i)
+	{
+		p[i] = simPositions[simFirst + i].xyz;
+		q[i] = simPrevious[simFirst + i].xyz;
+	}
+	const float3 rootStart = p[0];
+	const float3 firstStart = p[1];
+	const uint subSteps = max(uint(simFlowing.x), 1u);
+	const float h = simParams.x / float(subSteps);
+	const float velocityKept = pow(saturate(simFlowing.y), h);
+	const float globalShape = 1.0f - pow(saturate(1.0f - simStiffness.x), h * 60.0f);
+	const float gridFriction = 1.0f - pow(saturate(1.0f - simStiffness.w), 1.0f / float(subSteps));
+	const float invLast = 1.0f / max(float(count) - 1.0f, 1.0f);
+
+	for (uint step = 1; step <= subSteps; ++step)
+	{
+		// Integrate the free points.
+		for (uint i = 2; i < count; ++i)
+		{
+			const float along = float(i) * invLast;
+			float3 velocity = (p[i] - q[i]) / h;
+			const int cell = SimGridCell(p[i]);
+			if (cell >= 0)
+			{
+				const int samples = simGridIn[cell * 4 + 3];
+				if (samples > 1)
+				{
+					const float3 average = float3(simGridIn[cell * 4 + 0], simGridIn[cell * 4 + 1], simGridIn[cell * 4 + 2]) / (HAIR_GRID_FIXED * float(samples));
+					velocity = lerp(velocity, average, gridFriction);
+				}
+			}
+			const float3 tangent = normalize(p[i] - p[i - 1] + 1e-7f);
+			float3 relative = simWind.xyz - velocity;
+			relative -= tangent * dot(relative, tangent);
+			const float3 acceleration = simGravity.xyz + relative * simWind.w * (0.5f + along);
+			q[i] = p[i];
+			p[i] = p[i] + velocity * velocityKept * h + acceleration * h * h;
+			correction[i] = 0.0f;
+		}
+
+		// The root and the first point follow the head, spread over the sub-steps.
+		const float t = float(step) / float(subSteps);
+		q[0] = p[0]; p[0] = lerp(rootStart, target[0], t);
+		q[1] = p[1]; p[1] = lerp(firstStart, target[1], t);
+
+		// Hairstyle: only near the root, fading out quickly.
+		for (uint i = 2; i < count; ++i)
+		{
+			const float fade = saturate(1.0f - float(i) * invLast / max(simFlowing.z, 1e-3f));
+			const float3 pulled = lerp(p[i], target[i], globalShape * fade * fade);
+			correction[i] += pulled - p[i];
+			p[i] = pulled;
+		}
+
+		for (uint iteration = 0; iteration < HAIR_ITERATIONS; ++iteration)
+		{
+			for (uint i = 2; i < count; ++i)
+			{
+				const float along = float(i) * invLast;
+				const float3 restSegment = target[i] - target[i - 1];
+				const float restLength = length(restSegment);
+				const float3 current = p[i] - p[i - 1];
+				const float bending = simStiffness.z * lerp(1.0f, 0.25f, along);
+				const float3 direction = normalize(lerp(current / max(length(current), 1e-6f), restSegment / max(restLength, 1e-6f), bending) + 1e-7f);
+				const float3 corrected = SimPushOutOfCapsules(p[i - 1] + direction * restLength);
+				correction[i] += corrected - p[i];
+				p[i] = corrected;
+			}
+		}
+
+		// Follow-the-leader damping: the velocity of a point loses the correction of the point after it.
+		for (uint i = 2; i + 1 < count; ++i)
+			q[i] += correction[i + 1] * simFlowing.w;
+	}
+
+	for (uint i = 0; i < count; ++i)
+	{
+		simPositions[simFirst + i] = float4(p[i], 0.0f);
+		simPrevious[simFirst + i] = float4(q[i], 0.0f);
+	}
+}
+
+// Code Modification - Strand Hair Simulation Single Dispatch: Each guide is simulated by one thread, point after point, so
+// one character's guides fill only a small part of the GPU, and each character's dispatch waited for the previous one.
+// Up to HAIR_BATCH_SLOTS characters (or grooms) are simulated in one dispatch: every slot has its own constants and
+// buffers, and a thread finds its slot from the first thread of each. The math per guide is the flowing kernel's.
+// Three slots: their 15 buffers stay within the engine limit of 16 buffers per dispatch.
+#define HAIR_BATCH_SLOTS 3
+
+// Per slot, HAIR_SLOT_ROWS rows of simBatchData, in the order of CBHairSimulate: world rows (3), params, stiffness, wind,
+// gravity, grid, counts, flowing, capsule A (8), capsule B (8).
+#define HAIR_SLOT_ROWS 26
+#define HAIR_SLOT_CAPSULE_A 10
+#define HAIR_SLOT_CAPSULE_B 18
+
+cbuffer CBHairSimulateBatch : register(b9)
+{
+	float4 simBatchData[78]; // HAIR_BATCH_SLOTS x HAIR_SLOT_ROWS (the effect parser takes no expression here)
+	float4 simBatchFirst;  // First thread of each slot
+	float4 simBatchCounts; // x = threads in all slots, y = dispatch width (threads)
+};
+
+struct SSimSlot
+{
+	float4 worldRow[3];
+	float4 params;
+	float4 stiffness;
+	float4 wind;
+	float4 gravity;
+	float4 grid;
+	float4 counts;
+	float4 flowing;
+	uint   base; // First row of the slot, for the capsules
+};
+
+SSimSlot SimLoadSlot(uint slotIndex)
+{
+	const uint base = slotIndex * HAIR_SLOT_ROWS;
+	SSimSlot slot;
+	slot.worldRow[0] = simBatchData[base + 0];
+	slot.worldRow[1] = simBatchData[base + 1];
+	slot.worldRow[2] = simBatchData[base + 2];
+	slot.params = simBatchData[base + 3];
+	slot.stiffness = simBatchData[base + 4];
+	slot.wind = simBatchData[base + 5];
+	slot.gravity = simBatchData[base + 6];
+	slot.grid = simBatchData[base + 7];
+	slot.counts = simBatchData[base + 8];
+	slot.flowing = simBatchData[base + 9];
+	slot.base = base;
+	return slot;
+}
+
+StructuredBuffer<SHairPoint> simBatchRest0     : register(t4);
+StructuredBuffer<SHairPoint> simBatchRest1     : register(t5);
+StructuredBuffer<SHairPoint> simBatchRest2     : register(t6);
+StructuredBuffer<uint4>      simBatchGuides0   : register(t7);
+StructuredBuffer<uint4>      simBatchGuides1   : register(t8);
+StructuredBuffer<uint4>      simBatchGuides2   : register(t9);
+Buffer<int>                  simBatchGrid0     : register(t10);
+Buffer<int>                  simBatchGrid1     : register(t11);
+Buffer<int>                  simBatchGrid2     : register(t12);
+RWStructuredBuffer<float4>   simBatchPositions0 : register(u0);
+RWStructuredBuffer<float4>   simBatchPositions1 : register(u1);
+RWStructuredBuffer<float4>   simBatchPositions2 : register(u2);
+RWStructuredBuffer<float4>   simBatchPrevious0  : register(u3);
+RWStructuredBuffer<float4>   simBatchPrevious1  : register(u4);
+RWStructuredBuffer<float4>   simBatchPrevious2  : register(u5);
+
+float3 SimSlotToWorld(SSimSlot slot, float3 position)
+{
+	return float3(dot(slot.worldRow[0], float4(position, 1.0f)), dot(slot.worldRow[1], float4(position, 1.0f)), dot(slot.worldRow[2], float4(position, 1.0f)));
+}
+
+int SimSlotGridCell(SSimSlot slot, float3 position)
+{
+	const int3 cell = int3(floor((position - slot.grid.xyz) / slot.grid.w));
+	if (any(cell < 0) || any(cell >= HAIR_GRID_SIZE))
+		return -1;
+	return (cell.z * HAIR_GRID_SIZE + cell.y) * HAIR_GRID_SIZE + cell.x;
+}
+
+float3 SimSlotPushOutOfCapsules(SSimSlot slot, float3 position)
+{
+	const uint capsuleCount = uint(slot.counts.z);
+	for (uint c = 0; c < capsuleCount; ++c)
+	{
+		const float4 capsuleA = simBatchData[slot.base + HAIR_SLOT_CAPSULE_A + c];
+		const float3 a = capsuleA.xyz;
+		const float3 ab = simBatchData[slot.base + HAIR_SLOT_CAPSULE_B + c].xyz - a;
+		const float t = saturate(dot(position - a, ab) / max(dot(ab, ab), 1e-8f));
+		const float3 closest = a + ab * t;
+		const float3 offset = position - closest;
+		const float distance = length(offset);
+		const float minDistance = capsuleA.w + slot.gravity.w;
+		if (distance < minDistance && distance > 1e-6f)
+			position = closest + offset * (minDistance / distance);
+	}
+	return position;
+}
+
+void SimulateFlowingGuide(uint guideIndex, SSimSlot slot, StructuredBuffer<SHairPoint> restPoints, StructuredBuffer<uint4> guides, Buffer<int> gridIn, RWStructuredBuffer<float4> positions, RWStructuredBuffer<float4> previous)
+{
+	const uint4 guide = guides[guideIndex];
+	const uint count = min(guide.y, HAIR_MAX_GUIDE_POINTS);
+	const uint simFirst = guide.z;
+
+	float3 target[HAIR_MAX_GUIDE_POINTS];
+	for (uint i = 0; i < count; ++i)
+		target[i] = SimSlotToWorld(slot, restPoints[guide.x + i].position);
+	if (slot.params.z > 0.5f)
+	{
+		for (uint i = 0; i < count; ++i)
+		{
+			positions[simFirst + i] = float4(target[i], 0.0f);
+			previous[simFirst + i] = float4(target[i], 0.0f);
+		}
+		return;
+	}
+
+	float3 p[HAIR_MAX_GUIDE_POINTS];
+	float3 q[HAIR_MAX_GUIDE_POINTS];
+	float3 correction[HAIR_MAX_GUIDE_POINTS];
+	for (uint i = 0; i < count; ++i)
+	{
+		p[i] = positions[simFirst + i].xyz;
+		q[i] = previous[simFirst + i].xyz;
+	}
+	const float3 rootStart = p[0];
+	const float3 firstStart = p[1];
+	const uint subSteps = max(uint(slot.flowing.x), 1u);
+	const float h = slot.params.x / float(subSteps);
+	const float velocityKept = pow(saturate(slot.flowing.y), h);
+	const float globalShape = 1.0f - pow(saturate(1.0f - slot.stiffness.x), h * 60.0f);
+	const float gridFriction = 1.0f - pow(saturate(1.0f - slot.stiffness.w), 1.0f / float(subSteps));
+	const float invLast = 1.0f / max(float(count) - 1.0f, 1.0f);
+
+	for (uint step = 1; step <= subSteps; ++step)
+	{
+		// Integrate the free points.
+		for (uint i = 2; i < count; ++i)
+		{
+			const float along = float(i) * invLast;
+			float3 velocity = (p[i] - q[i]) / h;
+			const int cell = SimSlotGridCell(slot, p[i]);
+			if (cell >= 0)
+			{
+				const int samples = gridIn[cell * 4 + 3];
+				if (samples > 1)
+				{
+					const float3 average = float3(gridIn[cell * 4 + 0], gridIn[cell * 4 + 1], gridIn[cell * 4 + 2]) / (HAIR_GRID_FIXED * float(samples));
+					velocity = lerp(velocity, average, gridFriction);
+				}
+			}
+			const float3 tangent = normalize(p[i] - p[i - 1] + 1e-7f);
+			float3 relative = slot.wind.xyz - velocity;
+			relative -= tangent * dot(relative, tangent);
+			const float3 acceleration = slot.gravity.xyz + relative * slot.wind.w * (0.5f + along);
+			q[i] = p[i];
+			p[i] = p[i] + velocity * velocityKept * h + acceleration * h * h;
+			correction[i] = 0.0f;
+		}
+
+		// The root and the first point follow the head, spread over the sub-steps.
+		const float t = float(step) / float(subSteps);
+		q[0] = p[0]; p[0] = lerp(rootStart, target[0], t);
+		q[1] = p[1]; p[1] = lerp(firstStart, target[1], t);
+
+		// Hairstyle: only near the root, fading out quickly.
+		for (uint i = 2; i < count; ++i)
+		{
+			const float fade = saturate(1.0f - float(i) * invLast / max(slot.flowing.z, 1e-3f));
+			const float3 pulled = lerp(p[i], target[i], globalShape * fade * fade);
+			correction[i] += pulled - p[i];
+			p[i] = pulled;
+		}
+
+		for (uint iteration = 0; iteration < HAIR_ITERATIONS; ++iteration)
+		{
+			for (uint i = 2; i < count; ++i)
+			{
+				const float along = float(i) * invLast;
+				const float3 restSegment = target[i] - target[i - 1];
+				const float restLength = length(restSegment);
+				const float3 current = p[i] - p[i - 1];
+				const float bending = slot.stiffness.z * lerp(1.0f, 0.25f, along);
+				const float3 direction = normalize(lerp(current / max(length(current), 1e-6f), restSegment / max(restLength, 1e-6f), bending) + 1e-7f);
+				const float3 corrected = SimSlotPushOutOfCapsules(slot, p[i - 1] + direction * restLength);
+				correction[i] += corrected - p[i];
+				p[i] = corrected;
+			}
+		}
+
+		// Follow-the-leader damping: the velocity of a point loses the correction of the point after it.
+		for (uint i = 2; i + 1 < count; ++i)
+			q[i] += correction[i + 1] * slot.flowing.w;
+	}
+
+	for (uint i = 0; i < count; ++i)
+	{
+		positions[simFirst + i] = float4(p[i], 0.0f);
+		previous[simFirst + i] = float4(q[i], 0.0f);
+	}
+}
+
+[numthreads(HAIR_GROUP_SIZE, 1, 1)]
+void HairStrandsSimulateBatchCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+	const uint index = groupId.y * uint(simBatchCounts.y) + groupId.x * HAIR_GROUP_SIZE + threadId.x;
+	if (index >= uint(simBatchCounts.x))
+		return;
+	const uint slot = index >= uint(simBatchFirst.z) ? 2 : (index >= uint(simBatchFirst.y) ? 1 : 0);
+	const uint guideIndex = index - uint(simBatchFirst[slot]);
+	[branch] if (slot == 0)
+		SimulateFlowingGuide(guideIndex, SimLoadSlot(0), simBatchRest0, simBatchGuides0, simBatchGrid0, simBatchPositions0, simBatchPrevious0);
+	else if (slot == 1)
+		SimulateFlowingGuide(guideIndex, SimLoadSlot(1), simBatchRest1, simBatchGuides1, simBatchGrid1, simBatchPositions1, simBatchPrevious1);
+	else
+		SimulateFlowingGuide(guideIndex, SimLoadSlot(2), simBatchRest2, simBatchGuides2, simBatchGrid2, simBatchPositions2, simBatchPrevious2);
+}
+// End of Code Modification - Strand Hair Simulation Single Dispatch
+
+
+// Every point moves by the blended displacement of its three guides, at the same share of their length.
+// Code Modification - Strand Hair Simulation Draw Counts: The blend of one point, shared by both follow kernels.
+void HairFollowBlendPoint(uint index)
+{
+	const uint4 blend = simPointBlends[index];
+	const float along = asfloat(blend.w);
+	float3 displacement = 0.0f;
+	[unroll]
+	for (uint k = 0; k < 3; ++k)
+	{
+		const uint packed = blend[k];
+		const float weight = float(packed >> 24) / 255.0f;
+		if (weight <= 0.0f)
+			continue;
+		const uint4 guide = simGuides[packed & 0xFFFFFF];
+		const uint last = max(min(guide.y, HAIR_MAX_GUIDE_POINTS), 1u) - 1;
+		const float coordinate = along * float(last);
+		const uint i0 = min(uint(coordinate), last);
+		const uint i1 = min(i0 + 1, last);
+		const float t = saturate(coordinate - float(i0));
+		const float3 displacement0 = simPositions[guide.z + i0].xyz - SimToWorld(simRestPoints[guide.x + i0].position);
+		const float3 displacement1 = simPositions[guide.z + i1].xyz - SimToWorld(simRestPoints[guide.x + i1].position);
+		displacement += lerp(displacement0, displacement1, t) * weight;
+	}
+	const SHairPoint rest = simRestPoints[index];
+	SHairPoint deformed;
+	deformed.position = SimToWorld(rest.position) + displacement;
+	deformed.radius = rest.radius;
+	simDeformed[index] = deformed;
+}
+// End of Code Modification - Strand Hair Simulation Draw Counts
+
+[numthreads(HAIR_GROUP_SIZE, 1, 1)]
+void HairStrandsFollowBlendCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+	const uint index = SimThread(groupId, threadId);
+	if (index >= uint(simCounts.x))
+		return;
+	HairFollowBlendPoint(index); // Code Modification - Strand Hair Simulation Draw Counts
+}
+
+// Code Modification - Strand Hair Simulation Draw Counts: Only the points of the segments drawn this frame (quality tier,
+// screen-size LOD): each segment moves its start point, and the last segment of a strand also its tip.
+StructuredBuffer<uint> simSegments : register(t7);
+
+[numthreads(HAIR_GROUP_SIZE, 1, 1)]
+void HairStrandsFollowBlendDrawnCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+	const uint segmentIndex = SimThread(groupId, threadId);
+	if (segmentIndex >= uint(simDrawn.x))
+		return;
+	const uint segment = simSegments[segmentIndex];
+	const uint index = segment & 0x7FFFFFFFu; // Without the last-segment bit
+	HairFollowBlendPoint(index);
+	if (segment != index)
+		HairFollowBlendPoint(index + 1);
+}
+// End of Code Modification - Strand Hair Simulation Draw Counts
+// End of Code Modification - Strand Hair Flowing Physics
+
+// Code Modification - Strand Hair Skin Binding: Moves every point of a skin-bound strand with the skin under its root:
+// the root's joints and weights blend the dual quaternions of the joints (as the skinning of the body does), and the
+// whole strand is carried rigidly by the result. The output is in world space; the simulation then follows it.
+// Constants: simWorldRow = character to world; simParams x = point count, y = joint count, w = dispatch width.
+StructuredBuffer<uint4>        skinBindings : register(t4); // joints 0-1, joints 2-3 (16 bits each), weights (4 x 8 bits)
+StructuredBuffer<float4>       skinPalette  : register(t5); // Per joint: rotation quaternion, dual part
+RWStructuredBuffer<SHairPoint> skinPoints   : register(u4);
+
+[numthreads(HAIR_GROUP_SIZE, 1, 1)]
+void HairStrandsSkinCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
+{
+	const uint index = groupId.y * uint(simParams.w) + groupId.x * HAIR_GROUP_SIZE + threadId.x;
+	if (index >= uint(simParams.x))
+		return;
+	const uint4 binding = skinBindings[index];
+	const uint lastJoint = max(uint(simParams.y), 1u) - 1u;
+	const uint4 joints = min(uint4(binding.x & 0xFFFF, binding.x >> 16, binding.y & 0xFFFF, binding.y >> 16), lastJoint);
+	const float4 weights = float4(binding.z & 0xFF, (binding.z >> 8) & 0xFF, (binding.z >> 16) & 0xFF, binding.z >> 24) / 255.0f;
+
+	const float4 pivot = skinPalette[joints.x * 2];
+	float4 nq = 0.0f, dq = 0.0f;
+	[unroll]
+	for (uint k = 0; k < 4; ++k)
+	{
+		const float4 q = skinPalette[joints[k] * 2];
+		const float4 d = skinPalette[joints[k] * 2 + 1];
+		// Quaternions on the far side of the first one are flipped, so the blend takes the short way.
+		const float w = dot(q, pivot) < 0.0f ? -weights[k] : weights[k];
+		nq += q * w;
+		dq += d * w;
+	}
+	const float len = length(nq);
+	nq = len > 1e-6f ? nq / len : float4(0.0f, 0.0f, 0.0f, 1.0f);
+	dq = len > 1e-6f ? dq / len : 0.0f;
+
+	const SHairPoint rest = simRestPoints[index];
+	float3 p = rest.position;
+	p += 2.0f * cross(nq.xyz, cross(nq.xyz, p) + nq.w * p);
+	p += 2.0f * (nq.w * dq.xyz - dq.w * nq.xyz + cross(nq.xyz, dq.xyz));
+	SHairPoint result;
+	result.position = SimToWorld(p);
+	result.radius = rest.radius;
+	skinPoints[index] = result;
+}
+
+technique HairStrandsSkin
+{
+	pass p0
+	{
+		ComputeShader = HairStrandsSkinCS();
+	}
+}
+// End of Code Modification - Strand Hair Skin Binding
+
+technique HairStrandsGridClear
+{
+	pass p0
+	{
+		ComputeShader = HairStrandsGridClearCS();
+	}
+}
+
+technique HairStrandsGridSplat
+{
+	pass p0
+	{
+		ComputeShader = HairStrandsGridSplatCS();
+	}
+}
+
+technique HairStrandsSimulate
+{
+	pass p0
+	{
+		ComputeShader = HairStrandsSimulateCS();
+	}
+}
+
+technique HairStrandsFollow
+{
+	pass p0
+	{
+		ComputeShader = HairStrandsFollowCS();
+	}
+}
+
+// Code Modification - Strand Hair Flowing Physics
+technique HairStrandsSimulateFlowing
+{
+	pass p0
+	{
+		ComputeShader = HairStrandsSimulateFlowingCS();
+	}
+}
+
+// Code Modification - Strand Hair Simulation Single Dispatch
+technique HairStrandsSimulateBatch
+{
+	pass p0
+	{
+		ComputeShader = HairStrandsSimulateBatchCS();
+	}
+}
+// End of Code Modification - Strand Hair Simulation Single Dispatch
+
+technique HairStrandsFollowBlend
+{
+	pass p0
+	{
+		ComputeShader = HairStrandsFollowBlendCS();
+	}
+}
+
+// Code Modification - Strand Hair Simulation Draw Counts
+technique HairStrandsFollowBlendDrawn
+{
+	pass p0
+	{
+		ComputeShader = HairStrandsFollowBlendDrawnCS();
+	}
+}
+// End of Code Modification - Strand Hair Simulation Draw Counts
+// End of Code Modification - Strand Hair Flowing Physics
+// End of Code Modification - Strand Hair Simulation

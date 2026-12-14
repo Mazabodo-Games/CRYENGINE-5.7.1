@@ -770,6 +770,22 @@ void CD3D9Renderer::BeginFrame(const SDisplayContextKey& displayContextKey, cons
 
 	CRY_ASSERT(static_cast<const CD3D9Renderer*>(this)->GetDevice());
 
+	// Code Modification - Strand Hair Scene: Main-thread part of the hair (attached entities, test motion), only when
+	// strand hair is on.
+	if (CRendererCVars::CV_r_HairStrands > 0)
+	{
+		HairStrands::UpdateMainThread();
+		// Code Modification - Strand Hair Frame Sync: The hair of this frame reaches the render thread with this frame.
+		std::vector<HairStrands::SInstanceSnapshot> hairInstances;
+		HairStrands::BuildSnapshot(hairInstances);
+		m_pRT->ExecuteRenderThreadCommand([hairInstances]
+		{
+			HairStrands::SetRenderSnapshot(hairInstances);
+		}, ERenderCommandFlags::None);
+		// End of Code Modification - Strand Hair Frame Sync
+	}
+	// End of Code Modification - Strand Hair Scene
+
 	FlushRTCommands(false, false, false);
 
 	m_pRT->ExecuteRenderThreadCommand([=]

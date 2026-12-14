@@ -7,6 +7,7 @@
 #include <Cry3DEngine/I3DEngine.h>
 #include <Cry3DEngine/ITimeOfDay.h>
 #include "GraphicsPipeline/DebugRenderTargets.h"
+#include "GraphicsPipeline/HairStrandsScene.h" // Code Modification - Strand Hair CVars: Spawn/clear console commands.
 #include <cctype>
 
 #if CRY_PLATFORM_CONSOLE

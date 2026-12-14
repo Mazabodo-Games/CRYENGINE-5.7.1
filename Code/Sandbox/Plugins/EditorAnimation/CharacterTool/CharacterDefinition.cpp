@@ -957,7 +957,10 @@ void CharacterAttachment::SerializeBone(Serialization::IArchive& ar)
 {
 	ar(JointName(m_strJointName), "jointName", "Joint");
 
-	ar(ResourceFilePath(m_strGeometryFilepath, "Attachment Geometry (cgf, cga, chr, cdf)|*.cgf;*.cga;*chr;*.cdf", "Objects"), "geometry", "<Geometry");
+	// Code Modification - Strand Hair Character Definition: A .cryhair geometry puts strand hair on the joint, bound to
+	// the skin around it; the renderer reads it from the saved .cdf.
+	ar(ResourceFilePath(m_strGeometryFilepath, "Attachment Geometry (cgf, cga, chr, cdf, cryhair)|*.cgf;*.cga;*chr;*.cdf;*.cryhair", "Objects"), "geometry", "<Geometry");
+	// End of Code Modification - Strand Hair Character Definition
 	ar(Serialization::MaterialPicker(m_strMaterial), "material", "<Material");
 	ar(m_viewDistanceMultiplier, "viewDistanceMultiplier", "View Distance Multiplier");
 

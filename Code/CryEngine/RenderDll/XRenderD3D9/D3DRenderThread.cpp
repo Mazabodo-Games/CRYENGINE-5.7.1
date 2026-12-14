@@ -15,6 +15,7 @@
 
 #include "D3D_SVO.h"
 #include <Common/RenderDisplayContext.h>
+#include "GraphicsPipeline/HairStrands.h" // Code Modification - Strand Hair Shader Release
 //=======================================================================
 
 bool CD3D9Renderer::RT_CreateDevice()
@@ -226,6 +227,22 @@ void CD3D9Renderer::RT_ReleaseRenderResources(uint32 nFlags)
 			m_pActiveGraphicsPipeline->GetPipelineResources().Clear();
 		}
 
+		// Code Modification - Strand Hair Shader Release: Render views keep their pipeline alive past this point, so the
+		// strand hair stage frees its buffers here; its system shaders are force-released with the others below, after the
+		// pipeline states that reference them are gone (they were reported as leaks on shutdown).
+		std::vector<CShader*> hairStrandsShaders;
+		for (auto& pipeline : m_graphicsPipelines)
+		{
+			if (pipeline.second)
+			{
+				if (CHairStrandsStage* pHairStrands = pipeline.second->GetStage<CHairStrandsStage>())
+				{
+					pHairStrands->GetShaders(hairStrandsShaders);
+					pHairStrands->Destroy();
+				}
+			}
+		}
+		// End of Code Modification - Strand Hair Shader Release
 		m_pBaseGraphicsPipeline.reset();
 		m_pActiveGraphicsPipeline.reset();
 		m_graphicsPipelines.clear();
@@ -245,6 +262,10 @@ void CD3D9Renderer::RT_ReleaseRenderResources(uint32 nFlags)
 
 		// 4) Now release textures and shaders
 		m_cEF.mfReleaseSystemShaders();
+		// Code Modification - Strand Hair Shader Release
+		for (CShader* pShader : hairStrandsShaders)
+			pShader->ReleaseForce();
+		// End of Code Modification - Strand Hair Shader Release
 		m_cEF.m_Bin.InvalidateCache();
 
 		EF_Exit();

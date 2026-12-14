@@ -40,6 +40,7 @@
 #include "OmniCamera.h"
 #include "TiledLightVolumes.h"
 #include "DebugRenderTargets.h"
+#include "HairStrands.h" // Code Modification - Strand Hair Stage
 
 #include "Common/TypedConstantBuffer.h"
 #include "Common/Textures/TextureHelpers.h"
@@ -90,6 +91,7 @@ void CStandardGraphicsPipeline::Init()
 	RegisterStage<CSceneDepthStage>();
 	RegisterStage<COmniCameraStage>();
 	RegisterStage<CVolumetricFogStage>();
+	RegisterStage<CHairStrandsStage>(); // Code Modification - Strand Hair Stage
 
 	// Register and initialize all common stages
 	CGraphicsPipeline::Init();
@@ -390,6 +392,11 @@ void CStandardGraphicsPipeline::Execute()
 			{
 				GetStage<CShadowMaskStage>()->Prepare();
 				GetStage<CShadowMaskStage>()->Execute();
+				// Code Modification - Strand Hair Shadows: The hair opacity maps add the hair shadow to the sun shadow mask before
+				// tiled shading reads it, so the hair shadows the scene.
+				if (GetStage<CHairStrandsStage>()->IsStageActive(m_renderingFlags))
+					GetStage<CHairStrandsStage>()->ExecuteShadows();
+				// End of Code Modification - Strand Hair Shadows
 
 				GetStage<CTiledShadingStage>()->Execute();
 
@@ -425,6 +432,13 @@ void CStandardGraphicsPipeline::Execute()
 			// Clouds
 			if (GetStage<CVolumetricCloudsStage>()->IsStageActive(m_renderingFlags))
 				GetStage<CVolumetricCloudsStage>()->Execute();
+
+			// Code Modification - Strand Hair Stage: Strand hair after fog and clouds: the clouds are composited with depth
+			// downscaled before this point, so hair drawn earlier was cut in blocks along its outline against the sky. Close
+			// to the camera, where strands are visible, the fog it misses is negligible. Transparents are drawn over it.
+			if (GetStage<CHairStrandsStage>()->IsStageActive(m_renderingFlags))
+				GetStage<CHairStrandsStage>()->Execute();
+			// End of Code Modification - Strand Hair Stage
 
 			// Water fog volumes
 			GetStage<CWaterStage>()->ExecuteWaterFogVolumeBeforeTransparent();
