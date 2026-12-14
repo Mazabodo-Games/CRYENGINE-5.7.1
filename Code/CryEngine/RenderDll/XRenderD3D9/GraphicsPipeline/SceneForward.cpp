@@ -924,16 +924,11 @@ bool CSceneForwardStage::UpdatePerPassResources(bool bOnInit, bool bShadowMask, 
 			}
 
 #if defined(FEATURE_SVO_GI)
-			if (bOnInit || !CSvoRenderer::GetInstance()->IsActive() || !CSvoRenderer::GetInstance()->GetSpecularFinRT())
-			{
-				resources.SetTexture(46, CRendererResources::s_ptexBlack, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
-				resources.SetTexture(47, CRendererResources::s_ptexBlack, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
-			}
-			else
-			{
-				resources.SetTexture(46, CSvoRenderer::GetInstance()->GetDiffuseFinRT(), EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
-				resources.SetTexture(47, CSvoRenderer::GetInstance()->GetSpecularFinRT(), EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
-			}
+			// Code Modification - Eye Lighting: Bind diffuse and specular SVOGI separately
+			// so the eye shader can sample diffuse GI when no specular target is available.
+			resources.SetTexture(46, bUseForwardSVOGI && pGiDiffuse ? pGiDiffuse : CRendererResources::s_ptexBlack, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
+			resources.SetTexture(47, bUseForwardSVOGI && pGiSpecular ? pGiSpecular : CRendererResources::s_ptexBlack, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
+			// End of Code Modification - Eye Lighting
 #endif
 
 			resources.SetTexture(23, pShadowMapStage->m_pTexRT_ShadowPool, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);

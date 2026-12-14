@@ -53,7 +53,6 @@ Texture2D corneaBumpTex : register(t9)
   UIDescription = "Bump map for the cornea";
 > = TM_Custom;
 
-Texture2DArray<float4> sunShadowMask : register(t38) = TS_ShadowMask;
 
 // Tweakables /////////////////
 
@@ -192,19 +191,6 @@ vert2FragGeneral EyeVS(app2vertGeneral IN)
 // Pixel shader
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-float GetSunShadowMask(float4 screenProj)
-{
-	float maskValue = 0;
-	
-#if !%_RT_SECONDARY_VIEW	
-	float2 tcScreen = screenProj.xy / screenProj.w;
-	int4 vPixCoord = int4(tcScreen * CV_ScreenSize.xy, 0, 0);
-	maskValue = sunShadowMask.Load(vPixCoord).r;
-#endif
-	
-	return maskValue;
-}
-
 float2 ComputeEyeParallax(in float h0, in float2 baseTC, in float lod, in float3 viewDirNrm, in float displacement)
 {
 	static const int numSteps = 8;
@@ -323,6 +309,18 @@ void Callback_ShadingDirect(in ForwardShadingAttribs attribs, in ForwardLightPar
 
 #include "ForwardShading.cfi"
 
+// Code Modification - Eye Lighting: Reuse the forward shadow binding to avoid two resources at t38.
+float GetSunShadowMask(float4 screenProj)
+{
+#if %_RT_SECONDARY_VIEW
+	return 0.0f;
+#else
+	const int2 pixel = int2(screenProj.xy / screenProj.w * CV_ScreenSize.xy);
+	return Fwd_SunShadowMask.Load(int4(pixel, 0, 0)).r;
+#endif
+}
+// End of Code Modification - Eye Lighting
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -414,7 +412,26 @@ pixout EyePS(vert2FragGeneral IN)
 		const bool applyProbes = false;
 	#endif
 	
-	TiledForwardShading(attribs, diffuseAcc, specularAcc, ssFwdBilinearWrap, ssFwdComparison, false, applyProbes, true);
+	// Code Modification - Eye Lighting: Apply GI to the eye probes without dimming local lights.
+#if FEATURE_SVO_GI && !%EYE_SPECULAR_OVERLAY
+	if (cbSVOGI.IntegrationMode.y >= 0.0f)
+	{
+		float3 probeDiffuse = 0.0f, probeSpecular = 0.0f;
+		TiledForwardShading(attribs, probeDiffuse, probeSpecular, ssFwdBilinearWrap, ssFwdComparison, false, true, false);
+		const float3 irradiance = cbPlanarReflection.Params.x > 0.5f
+			? Fwd_GiDiffuseRT.SampleLevel(ssMaterialTrilinearClamp, attribs.screenUV, 0).rgb
+			: Fwd_GiDiffuseRT[int2(attribs.screenUV * CV_ScreenSize.xy)].rgb;
+		// Code Modification - Independent Indirect Lighting: The integer part selects the diffuse operation.
+		diffuseAcc += ((int)cbSVOGI.IntegrationMode.y == 0 ? probeDiffuse * 0.25f : 1.0f) * irradiance;
+		specularAcc += probeSpecular * saturate(irradiance) * 2.0f;
+		TiledForwardShading(attribs, diffuseAcc, specularAcc, ssFwdBilinearWrap, ssFwdComparison, false, false, true);
+	}
+	else
+#endif
+	{
+		TiledForwardShading(attribs, diffuseAcc, specularAcc, ssFwdBilinearWrap, ssFwdComparison, false, applyProbes, true);
+	}
+	// End of Code Modification - Eye Lighting
 #endif
 
 	half4 cFinal = half4(0, 0, 0, 1);
