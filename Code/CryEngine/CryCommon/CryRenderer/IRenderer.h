@@ -394,6 +394,12 @@ enum EShaderRenderingFlags : uint32
 	SHDF_SECONDARY_VIEWPORT = BIT32(14),
 	SHDF_FORWARD_MINIMAL    = BIT32(15),
 	SHDF_ALLOW_RENDER_DEBUG = BIT32(16),
+	// Code Modification - Ocean Planar Reflections: Identify recursive planar views without enabling ocean rendering inside their own reflection target.
+	SHDF_PLANAR_REFLECTION  = BIT32(17),
+	// Code Modification - Water Volume Planar Policy: Traversal must distinguish volumes from ocean captures.
+	SHDF_WATER_VOLUME_PLANAR_REFLECTION = BIT32(18),
+	// End of Code Modification - Water Volume Planar Policy
+	// End of Code Modification - Ocean Planar Reflections
 };
 
 //////////////////////////////////////////////////////////////////////

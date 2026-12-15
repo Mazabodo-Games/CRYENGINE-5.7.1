@@ -520,6 +520,7 @@ bool CD3D9Renderer::FX_DrawToRenderTarget(
 	if (!pRT)
 		return false;
 
+
 	//int nThreadList = m_pRT->GetThreadList();
 
 	uint32 nPrFlags = pRT->m_nFlags;
@@ -540,6 +541,29 @@ bool CD3D9Renderer::FX_DrawToRenderTarget(
 
 	uint32 nWidth  = pRT->m_nWidth;
 	uint32 nHeight = pRT->m_nHeight;
+	// Code Modification - Ocean Planar Reflection Resolution: Identify the ocean target before the pooled texture chooses its dimensions.
+	const bool bOceanPlanarReflectionTarget = (nPrFlags & FRT_CAMERA_REFLECTED_WATERPLANE) != 0;
+	// Code Modification - Ocean Planar Reflection Toggle: Skip the recursive capture and its target allocation when the water shader uses the fallback.
+	if (bOceanPlanarReflectionTarget && !OceanPlanarReflections::IsEnabled())
+	{
+		m_oceanPlanarUpdateInfo = {};
+		m_oceanPlanarUpdateRequired = true;
+		return true;
+	}
+	// End of Code Modification - Ocean Planar Reflection Toggle
+	// End of Code Modification - Ocean Planar Reflection Resolution
+
+	// Code Modification - Planar Render Target Lifetime: Queued recursive outputs borrow the dynamic texture.
+	// Drain those views before replacing their target on a resize or format change.
+	const auto releasePreviousTarget = [this](SDynTexture*& target)
+	{
+		if (target)
+		{
+			m_pRT->FlushAndWait();
+			SAFE_DELETE(target);
+		}
+	};
+	// End of Code Modification - Planar Render Target Lifetime
 
 	if (pRT->m_nIDInPool >= 0)
 	{
@@ -550,17 +574,44 @@ bool CD3D9Renderer::FX_DrawToRenderTarget(
 
 		// Very hi specs render reflections at half res - lower specs (and consoles) at quarter res
 		float fSizeScale = (CV_r_waterreflections_quality == 5) ? 0.5f : 0.25f;
+		// Code Modification - Ocean Planar Reflection Resolution: The dedicated CVar is a direct viewport scale and must resize an already allocated pooled target.
+		if (bOceanPlanarReflectionTarget)
+		{
+			const float configuredScale = CRenderer::CV_r_oceanplanarreflection_resolution_scale;
+			fSizeScale = configuredScale > 1.0f
+				? clamp_tpl(configuredScale * 0.25f, 0.0f, 1.0f)
+				: clamp_tpl(configuredScale, 0.0f, 1.0f);
+		}
 
-		if (nWidth == -1)
+		if (bOceanPlanarReflectionTarget || nWidth == -1)
 			nWidth = uint32(sTexLimitRes(CRendererResources::s_renderWidth, uint32(CRendererResources::s_resourceWidth)) * fSizeScale);
-		if (nHeight == -1)
+		if (bOceanPlanarReflectionTarget || nHeight == -1)
 			nHeight = uint32(sTexLimitRes(CRendererResources::s_renderHeight, uint32(CRendererResources::s_resourceHeight)) * fSizeScale);
+		nWidth = max(1u, nWidth);
+		nHeight = max(1u, nHeight);
+		// End of Code Modification - Ocean Planar Reflection Resolution
 
 		ETEX_Format eTF = pRT->m_eTF;
-		if (!pEnvTex->m_pTex || pEnvTex->m_pTex->GetFormat() != eTF)
+		if (!pEnvTex->m_pTex || pEnvTex->m_pTex->GetFormat() != eTF || pEnvTex->m_pTex->m_nWidth != nWidth || pEnvTex->m_pTex->m_nHeight != nHeight)
 		{
+			// Code Modification - Ocean Planar Reflection Resolution: Reallocate stale pooled dimensions so live CVar and viewport changes take effect.
+			if (bOceanPlanarReflectionTarget)
+				m_oceanPlanarUpdateRequired = true;
+			releasePreviousTarget(pEnvTex->m_pTex);
+			// End of Code Modification - Ocean Planar Reflection Resolution
 			char name[128];
-			cry_sprintf(name, "$RT_ENV_2D_%d", m_TexGenID++);
+			// Code Modification - Ocean Planar Reflection Debug Target: Give the active ocean capture a unique filterable name so unrelated environment-pool allocations do not look like failed planar passes.
+			if (bOceanPlanarReflectionTarget)
+			{
+				// Code Modification - Ocean Planar Reflection Debug Target: Preserve the legacy RT_ENV_2D substring so broad console filters keep finding the active ocean capture.
+				cry_sprintf(name, "$RT_ENV_2D_OCEAN_%d", m_TexGenID++);
+				// End of Code Modification - Ocean Planar Reflection Debug Target
+			}
+			else
+			{
+				cry_sprintf(name, "$RT_ENV_2D_%d", m_TexGenID++);
+			}
+			// End of Code Modification - Ocean Planar Reflection Debug Target
 			int flags = FT_NOMIPS | FT_STATE_CLAMP | FT_DONT_STREAM | FT_USAGE_RENDERTARGET;
 			pEnvTex->m_pTex = new SDynTexture(nWidth, nHeight, Clr_Transparent, eTF, eTT_2D, flags, name);
 			pEnvTex->m_pTex->Update(nWidth, nHeight);
@@ -638,7 +689,7 @@ bool CD3D9Renderer::FX_DrawToRenderTarget(
 	ETEX_Format eTF = pRT->m_eTF;
 	if (pEnvTex && (!pEnvTex->m_pTex || pEnvTex->m_pTex->GetFormat() != eTF))
 	{
-		SAFE_DELETE(pEnvTex->m_pTex);
+		releasePreviousTarget(pEnvTex->m_pTex);
 		char name[128];
 		cry_sprintf(name, "$RT_2D_%d", m_TexGenID++);
 		int flags = FT_NOMIPS | FT_STATE_CLAMP | FT_DONT_STREAM;
@@ -653,24 +704,34 @@ bool CD3D9Renderer::FX_DrawToRenderTarget(
 	{
 	case eRTUpdate_WaterReflect:
 		{
+			// Code Modification - Ocean Planar Reflection Scheduling: Keep ocean reuse independent of legacy water targets.
+			auto& updateInfo = bOceanPlanarReflectionTarget ? m_oceanPlanarUpdateInfo : m_waterUpdateInfo;
+			// End of Code Modification - Ocean Planar Reflection Scheduling
 			bool bSkip = false;
-			if (m_waterUpdateInfo.m_nLastWaterFrameID < 100)
+			// Code Modification - Ocean Planar Reflection Startup: Only the legacy capture waits for the old target warm-up.
+			if (!bOceanPlanarReflectionTarget && updateInfo.m_nLastWaterFrameID < 100)
 			{
-				m_waterUpdateInfo.m_nLastWaterFrameID++;
+				updateInfo.m_nLastWaterFrameID++;
 				bSkip = true;
 			}
-			if (bSkip || !CRenderer::CV_r_waterreflections)
+			if (bSkip || (!bOceanPlanarReflectionTarget && !CRenderer::CV_r_waterreflections))
+			// End of Code Modification - Ocean Planar Reflection Startup
 			{
 				assert(pEnvTex != NULL);
 				if (pEnvTex && pEnvTex->m_pTex && pEnvTex->m_pTex->m_pTexture)
+				{
 					pEnvTex->m_pTex->m_pTexture->Clear(Clr_Empty);
+				}
 
 				return true;
 			}
 
-			if (m_waterUpdateInfo.m_nLastWaterFrameID == gRenDev->GetMainFrameID())
+			if ((!bOceanPlanarReflectionTarget || !m_oceanPlanarUpdateRequired) &&
+			    updateInfo.m_nLastWaterFrameID == gRenDev->GetMainFrameID())
+			{
 				// water reflection already created this frame, share it
 				return true;
+			}
 
 			I3DEngine* eng = (I3DEngine*)gEnv->p3DEngine;
 			int nVisibleWaterPixelsCount = eng->GetOceanVisiblePixelsCount() / 2;          // bug in occlusion query returns 2x more
@@ -710,33 +771,70 @@ bool CD3D9Renderer::FX_DrawToRenderTarget(
 			Vec3 camView = -passInfo.GetCamera().GetRenderVectorZ();
 			Vec3 camUp = passInfo.GetCamera().GetRenderVectorY();
 
-			m_waterUpdateInfo.m_nLastWaterFrameID = gRenDev->GetMainFrameID();
+			updateInfo.m_nLastWaterFrameID = gRenDev->GetMainFrameID();
 
 			CTimeValue animTime = GetAnimationTime();
 
 			Vec3 camPos = passInfo.GetCamera().GetPosition();
-			float fDistCam = (camPos - m_waterUpdateInfo.m_LastWaterPosUpdate).GetLength();
-			float fDotView = camView * m_waterUpdateInfo.m_LastWaterViewdirUpdate;
+			float fDistCam = (camPos - updateInfo.m_LastWaterPosUpdate).GetLength();
+			float fDotView = camView * updateInfo.m_LastWaterViewdirUpdate;
+			// Code Modification - Ocean Planar Reflection Update: Camera roll/pitch changes also invalidate the mirrored capture.
+			float fDotUp = camUp * updateInfo.m_LastWaterUpdirUpdate;
+			// End of Code Modification - Ocean Planar Reflection Update
 			float fFOV = passInfo.GetCamera().GetFov();
-			if (m_waterUpdateInfo.m_fLastWaterUpdate - 1.0f > animTime.GetSeconds())
-				m_waterUpdateInfo.m_fLastWaterUpdate = animTime.GetSeconds();
+			if (updateInfo.m_fLastWaterUpdate - 1.0f > animTime.GetSeconds())
+				updateInfo.m_fLastWaterUpdate = animTime.GetSeconds();
 
 			const float fMaxFovDiff = 0.1f;     // no exact test to prevent slowly changing fov causing per frame water reflection updates
 
 			static bool bUpdateReflection = true;
 			if (bMGPUAllowNextUpdate)
 			{
-				bUpdateReflection = animTime.GetSeconds() - m_waterUpdateInfo.m_fLastWaterUpdate >= fTimeUpd || fDistCam > fWaterUpdateDistance;
-				bUpdateReflection = bUpdateReflection || fDotView<0.9f || fabs(fFOV - m_waterUpdateInfo.m_fLastWaterFOVUpdate)> fMaxFovDiff;
+				// Code Modification - Ocean Planar Reflection Update: Honor the dedicated frame/frequency cap and movement thresholds instead of silently using legacy water timing.
+				if (bOceanPlanarReflectionTarget)
+				{
+					const int oceanUpdateRate = clamp_tpl(
+						int(CRenderer::CV_r_oceanplanarreflection_update_rate * fUpdateFactorMul + 0.5f),
+						1,
+						120);
+					const int frameID = gRenDev->GetMainFrameID();
+					const float oceanCameraDistance = clamp_tpl(CRenderer::CV_r_oceanplanarreflection_update_max_camera_distance, 0.0f, 10.0f) * fUpdateDistanceMul;
+					const float oceanCameraAngle = DEG2RAD(clamp_tpl(CRenderer::CV_r_oceanplanarreflection_update_max_camera_angle, 0.0f, 45.0f));
+
+					if (oceanUpdateRate <= 1)
+						bUpdateReflection = true;
+					else if (oceanUpdateRate < 10)
+						bUpdateReflection = (frameID % oceanUpdateRate) == 0;
+					else
+						bUpdateReflection = animTime.GetSeconds() - updateInfo.m_fLastWaterUpdate >= (1.0f / oceanUpdateRate);
+
+					bUpdateReflection = bUpdateReflection || m_oceanPlanarUpdateRequired || updateInfo.m_fLastWaterUpdate <= 0.0f;
+					if (CV_r_oceanplanarreflection_update_rate_mode <= 0 && oceanCameraDistance > 0.0f)
+						bUpdateReflection = bUpdateReflection || fDistCam > oceanCameraDistance;
+					if (CV_r_oceanplanarreflection_update_rate_mode <= 0 && oceanCameraAngle > 0.0f)
+					{
+						const float oceanCameraDot = cos_tpl(oceanCameraAngle);
+						bUpdateReflection = bUpdateReflection || fDotView < oceanCameraDot || fDotUp < oceanCameraDot ||
+							fabs(fFOV - updateInfo.m_fLastWaterFOVUpdate) > oceanCameraAngle;
+					}
+				}
+				else
+				{
+					bUpdateReflection = animTime.GetSeconds() - updateInfo.m_fLastWaterUpdate >= fTimeUpd || fDistCam > fWaterUpdateDistance;
+					bUpdateReflection = bUpdateReflection || fDotView < 0.9f || fabs(fFOV - updateInfo.m_fLastWaterFOVUpdate) > fMaxFovDiff;
+				}
+				// End of Code Modification - Ocean Planar Reflection Update
 			}
 
 			if (bUpdateReflection && bMGPUAllowNextUpdate)
 			{
-				m_waterUpdateInfo.m_fLastWaterUpdate = animTime.GetSeconds();
-				m_waterUpdateInfo.m_LastWaterViewdirUpdate = camView;
-				m_waterUpdateInfo.m_LastWaterUpdirUpdate = camUp;
-				m_waterUpdateInfo.m_fLastWaterFOVUpdate = fFOV;
-				m_waterUpdateInfo.m_LastWaterPosUpdate = camPos;
+				if (bOceanPlanarReflectionTarget)
+					m_oceanPlanarUpdateRequired = false;
+				updateInfo.m_fLastWaterUpdate = animTime.GetSeconds();
+				updateInfo.m_LastWaterViewdirUpdate = camView;
+				updateInfo.m_LastWaterUpdirUpdate = camUp;
+				updateInfo.m_fLastWaterFOVUpdate = fFOV;
+				updateInfo.m_LastWaterPosUpdate = camPos;
 				assert(pEnvTex != NULL);
 				if (pEnvTex)
 				{
@@ -748,7 +846,9 @@ bool CD3D9Renderer::FX_DrawToRenderTarget(
 				assert(pEnvTex != NULL);
 				PREFAST_ASSUME(pEnvTex != NULL);
 				if (pEnvTex && pEnvTex->m_pTex && pEnvTex->m_pTex->IsValid())
+				{
 					return true;
+				}
 			}
 
 			assert(pEnvTex != NULL);
@@ -794,8 +894,12 @@ bool CD3D9Renderer::FX_DrawToRenderTarget(
 	{
 		bOceanRefl = true;
 
-		float fMinDist = min(SKY_BOX_SIZE * 0.5f, eng->GetDistanceToSectorWithWater());      // 16 is half of skybox size
-		float fMaxDist = eng->GetMaxViewDistance();
+		// Code Modification - Ocean Planar Reflection Camera: A fixed near plane prevents terrain and shoreline geometry from being progressively clipped as camera height changes.
+		float fMinDist = 0.25f;
+		// End of Code Modification - Ocean Planar Reflection Camera
+		// Code Modification - Planar Reflection Independent Distance: The ocean far plane has its own control.
+		float fMaxDist = PlanarReflections::GetReflectionFarPlane(CRenderer::CV_r_oceanplanarreflection_max_view_distance, eng->GetMaxViewDistance());
+		// End of Code Modification - Planar Reflection Independent Distance
 
 		Vec3 vPrevPos = tmp_cam.GetPosition();
 		Vec4 pOceanParams0, pOceanParams1;
@@ -824,18 +928,16 @@ bool CD3D9Renderer::FX_DrawToRenderTarget(
 		Vec3  vNewPos   = vPrevPos - Pl.n * 2.0f * fDot;
 		Matrix34 m      = sMatrixLookAt(vNewDir, vNewUp, tmp_cam.GetAngles()[2]);
 
-		// New position + offset along view direction - minimizes projection artefacts
-		m.SetTranslation(vNewPos + Vec3(vNewDir.x, vNewDir.y, 0));
+		// Code Modification - Ocean Planar Reflection Camera: Expose the legacy horizontal offset while keeping zero as the stable mathematically mirrored position.
+		const float oceanCameraOffsetScale = clamp_tpl(CRenderer::CV_r_oceanplanarreflection_camera_offset, 0.0f, 2.0f);
+		m.SetTranslation(vNewPos + Vec3(vNewDir.x, vNewDir.y, 0.0f) * oceanCameraOffsetScale);
+		// End of Code Modification - Ocean Planar Reflection Camera
 
 		tmp_cam.SetMatrix(m);
 
-		float fDistOffset = fMinDist;
-		if (CV_r_waterreflections_use_min_offset)
-		{
-			fDistOffset = max(fMinDist, 2.0f * gEnv->p3DEngine->GetDistanceToSectorWithWater());
-			if (fDistOffset >= fMaxDist)                                                                                                                             // engine returning bad value
-				fDistOffset = fMinDist;
-		}
+		// Code Modification - Ocean Planar Reflection Camera: Keep the near plane independent from the nearest water sector so reflected terrain remains stable while moving across the ocean.
+		const float fDistOffset = fMinDist;
+		// End of Code Modification - Ocean Planar Reflection Camera
 
 		assert(pEnvTex);
 		PREFAST_ASSUME(pEnvTex);
@@ -998,32 +1100,43 @@ bool CD3D9Renderer::FX_DrawToRenderTarget(
 		}
 		// End of Code Modification - Complete Planar Reflection Clip Plane
 
-		tmp_cam.SetObliqueClipPlane(TransformPlane2(mInvCamProj, obliqueClipPlane));
-		tmp_cam.SetObliqueClipPlaneEnabled(true);
-
-		tmp_cam_mgpu.SetObliqueClipPlane(TransformPlane2(mInvCamProj, obliqueClipPlane));
-		tmp_cam_mgpu.SetObliqueClipPlaneEnabled(true);
-
-		int nRenderPassFlags = (gRenDev->EF_GetRenderQuality()) ? SRenderingPassInfo::TERRAIN : 0;
-
-		int nReflQuality = (bOceanRefl) ? (int)CV_r_waterreflections_quality : (int)CV_r_reflections_quality;
+		const bool bPlanarRefl = bOceanRefl || bMirror;
+		// Code Modification - Ocean Planar Reflection Quality: The dedicated 5.5-compatible CVar owns ocean traversal independently from the legacy generic reflection quality.
+		int nReflQuality = bOceanRefl
+			? clamp_tpl(CRenderer::CV_r_oceanplanarreflection_quality, 0, 2)
+			: (int)CV_r_reflections_quality;
+		// End of Code Modification - Ocean Planar Reflection Quality
+		// Code Modification - Complete Planar Reflection Scene: Ocean and material-plane reflections share complete scene traversal rather than the legacy quality mask that omitted most opaque geometry.
+		int nRenderPassFlags = bPlanarRefl
+			? OceanPlanarReflections::BuildRenderPassFlags(nReflQuality)
+			: ((gRenDev->EF_GetRenderQuality()) ? SRenderingPassInfo::TERRAIN : 0);
+		// End of Code Modification - Complete Planar Reflection Scene
+		// Code Modification - Planar Reflection Shadows: Material mirrors reuse the ocean pass flags but have no
+		// reflection-local lighting to read sun shadows, so they must not build the reflected shadow cascades.
+		// The ocean capture also sets bMirror, so it is excluded explicitly.
+		if (bMirror && !bOceanRefl)
+			nRenderPassFlags &= ~SRenderingPassInfo::SHADOWS;
+		// End of Code Modification - Planar Reflection Shadows
 
 		// set reflection quality setting
-		switch (nReflQuality)
+		if (!bPlanarRefl)
 		{
-		case 1:
-			nRenderPassFlags |= SRenderingPassInfo::ENTITIES;
-			break;
-		case 2:
-			nRenderPassFlags |= SRenderingPassInfo::TERRAIN_DETAIL_MATERIALS | SRenderingPassInfo::ENTITIES;
-			break;
-		case 3:
-			nRenderPassFlags |= SRenderingPassInfo::STATIC_OBJECTS | SRenderingPassInfo::ENTITIES | SRenderingPassInfo::TERRAIN_DETAIL_MATERIALS;
-			break;
-		case 4:
-		case 5:
-			nRenderPassFlags |= SRenderingPassInfo::STATIC_OBJECTS | SRenderingPassInfo::ENTITIES | SRenderingPassInfo::TERRAIN_DETAIL_MATERIALS | SRenderingPassInfo::PARTICLES;
-			break;
+			switch (nReflQuality)
+			{
+			case 1:
+				nRenderPassFlags |= SRenderingPassInfo::ENTITIES;
+				break;
+			case 2:
+				nRenderPassFlags |= SRenderingPassInfo::TERRAIN_DETAIL_MATERIALS | SRenderingPassInfo::ENTITIES;
+				break;
+			case 3:
+				nRenderPassFlags |= SRenderingPassInfo::STATIC_OBJECTS | SRenderingPassInfo::ENTITIES | SRenderingPassInfo::TERRAIN_DETAIL_MATERIALS;
+				break;
+			case 4:
+			case 5:
+				nRenderPassFlags |= SRenderingPassInfo::STATIC_OBJECTS | SRenderingPassInfo::ENTITIES | SRenderingPassInfo::TERRAIN_DETAIL_MATERIALS | SRenderingPassInfo::PARTICLES;
+				break;
+			}
 		}
 
 		if (bMirror)
@@ -1033,16 +1146,24 @@ bool CD3D9Renderer::FX_DrawToRenderTarget(
 
 		SGraphicsPipelineDescription graphicsPipelineDesc;
 		graphicsPipelineDesc.type = EGraphicsPipelineType::Minimum;
-		graphicsPipelineDesc.shaderFlags = SHDF_ALLOWHDR | SHDF_NO_DRAWNEAR | SHDF_FORWARD_MINIMAL | SHDF_ALLOW_SKY;
+		// Code Modification - Ocean Planar Reflections: Keep ocean-only shader flags in the dedicated pass policy while preserving the generic render-to-texture pipeline behavior.
+		graphicsPipelineDesc.shaderFlags = bPlanarRefl
+			? OceanPlanarReflections::BuildShaderFlags(obliqueClipPlane.d < 0 || (bOceanRefl && CRenderer::IsOceanPlanarSkyOnly())) // // Code Modification - Water Reflections: Planar geometry 0 is sky, fog and clouds only, so no caustics.
+			: (SHDF_ALLOWHDR | SHDF_NO_DRAWNEAR | SHDF_FORWARD_MINIMAL | SHDF_ALLOW_SKY);
+		// End of Code Modification - Ocean Planar Reflections
 
 		// disable caustics if camera above water
-		if (obliqueClipPlane.d < 0)
+		if (!bPlanarRefl && obliqueClipPlane.d < 0)
 			graphicsPipelineDesc.shaderFlags |= SHDF_NO_DRAWCAUSTICS;
 
-		if (m_renderToTexturePipelineKey == SGraphicsPipelineKey::InvalidGraphicsPipelineKey)
+		// Code Modification - Ocean Planar Reflections: Cache a separate pipeline because shader flags are immutable once a graphics pipeline key has been created.
+		SGraphicsPipelineKey& nonOceanPipelineKey = bMirror ? m_materialPlanarReflectionPipelineKey : m_renderToTexturePipelineKey;
+		SGraphicsPipelineKey& renderToTexturePipelineKey = bOceanRefl ? m_oceanPlanarReflectionPipelineKey : nonOceanPipelineKey;
+		if (renderToTexturePipelineKey == SGraphicsPipelineKey::InvalidGraphicsPipelineKey)
 		{
-			m_renderToTexturePipelineKey = CreateGraphicsPipeline(graphicsPipelineDesc);
+			renderToTexturePipelineKey = CreateGraphicsPipeline(graphicsPipelineDesc);
 		}
+		// End of Code Modification - Ocean Planar Reflections
 
 		// Code Modification - Planar Reflection Independent Distance: Planar captures built here swap in the
 		// ocean recursion ratio. Material mirrors are included because the 3D engine already resolves their
@@ -1056,13 +1177,33 @@ bool CD3D9Renderer::FX_DrawToRenderTarget(
 		}();
 		// End of Code Modification - Planar Reflection Independent Distance
 
-		SRenderViewInfo::EFlags recursiveViewFlags = SRenderViewInfo::eFlags_None;
-		recursiveViewFlags |= SRenderViewInfo::eFlags_DrawToTexure;
+		// Code Modification - Ocean Planar Reflections: Build an explicit ocean view identity without treating the already mirrored ocean projection as a generic mirror camera.
+		SRenderViewInfo::EFlags recursiveViewFlags = bOceanRefl
+			? OceanPlanarReflections::BuildViewFlags()
+			: SRenderViewInfo::eFlags_DrawToTexure;
+		// End of Code Modification - Ocean Planar Reflections
 		if (!(nPrFlags & FRT_CAMERA_REFLECTED_WATERPLANE)) // projection matrix is already mirrored for ocean reflections
 			recursiveViewFlags |= SRenderViewInfo::eFlags_MirrorCamera;
 
 		CRenderView* pRecursiveRenderView = recursivePassInfo.GetRenderView();
 		pRecursiveRenderView->SetViewFlags(recursiveViewFlags);
+		if (bOceanRefl)
+		{
+			pRecursiveRenderView->m_planarReflectionBlurScale = OceanPlanarReflections::GetBlurScale(pShader, pRes);
+			pRecursiveRenderView->m_oceanPlanarBlurDistance = fAnisoScale;
+			// Code Modification - Ocean Planar Reflection Clip Plane: The ocean set up the oblique
+			// camera but never published the plane on its recursive view, so the per-fragment
+			// rejection in the GBuffer and Z prepass had nothing to test against. The oblique
+			// projection alone only skews the near plane, so geometry crossing the surface left a
+			// remainder that kept writing depth, normals and albedo; voxel GI and occlusion then
+			// read that remainder as visible. This is the same plane the oblique camera was built
+			// from, in the dot(n, p) - w convention, and it stays zeroed while the dedicated ocean
+			// clip CVar is off so the test cannot engage.
+			pRecursiveRenderView->m_waterVolumePlanarPlane = bDedicatedOceanClip
+				? Vec4(worldClipPlane.n.x, worldClipPlane.n.y, worldClipPlane.n.z, worldClipPlane.d)
+				: Vec4(0.0f, 0.0f, 0.0f, 0.0f);
+			// End of Code Modification - Ocean Planar Reflection Clip Plane
+		}
 		pRecursiveRenderView->AssignRenderOutput(pRenderOutput);
 		pRecursiveRenderView->SetSkinningDataPools(GetSkinningDataPools());
 
@@ -1095,7 +1236,7 @@ bool CD3D9Renderer::FX_DrawToRenderTarget(
 	// Very Hi specs get anisotropic reflections
 	int nReflQuality = (bOceanRefl) ? (int)CV_r_waterreflections_quality : (int)CV_r_reflections_quality;
 
-	if (nReflQuality >= 4 && bEnableAnisotropicBlur && Tex && Tex->GetDevTexture())
+	if (!bOceanRefl && nReflQuality >= 4 && bEnableAnisotropicBlur && Tex && Tex->GetDevTexture())
 	{
 		ExecuteRenderThreadCommand(
 			[=]

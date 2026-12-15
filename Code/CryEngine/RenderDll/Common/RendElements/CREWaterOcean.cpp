@@ -7,7 +7,14 @@
 #include "XRenderD3D9/DriverD3D.h"
 
 #include "GraphicsPipeline/Water.h"
+// Code Modification - Ocean Local Simulation GPU: Simulation passes and dense mesh of the simulated box.
+#include "GraphicsPipeline/OceanLocalSimulation.h"
+// Code Modification - Ocean Wetness
+#include "GraphicsPipeline/OceanWetness.h"
+// End of Code Modification - Ocean Wetness
+// End of Code Modification - Ocean Local Simulation GPU
 #include "Common/ReverseDepth.h"
+#include "Common/RendererCVars.h"
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -24,6 +31,12 @@ enum EPerInstanceTexture
 	ePerInstanceTexture_OceanFoam         = CWaterStage::ePerInstanceTexture_Foam,
 	ePerInstanceTexture_OceanDisplacement = CWaterStage::ePerInstanceTexture_Displacement,
 	ePerInstanceTexture_OceanReflection   = CWaterStage::ePerInstanceTexture_RainRipple,
+	// Code Modification - Ocean Shore Waves: Shoreline field of the Simulated ocean mode.
+	ePerInstanceTexture_OceanShoreField   = CWaterStage::ePerInstanceTexture_ShoreField,
+	// End of Code Modification - Ocean Shore Waves
+	// Code Modification - Ocean Local Simulation: Shallow-water simulation of the active box.
+	ePerInstanceTexture_OceanLocalSim     = CWaterStage::ePerInstanceTexture_LocalSim,
+	// End of Code Modification - Ocean Local Simulation
 
 	ePerInstanceTexture_Count
 };
@@ -36,6 +49,35 @@ struct SPerDrawConstantBuffer
 	Vec4     OceanParams0;
 	Vec4     OceanParams1;
 	Vec4     cOceanFogColorDensity;
+	// Code Modification - Ocean SSR Fallback: Runtime feature bits switch the existing ocean shader between planar and local SSR without compiling a second material path.
+	Vec4     OceanReflectionModeParams;
+	// End of Code Modification - Ocean SSR Fallback
+	// Code Modification - Ocean Shore Waves: Field window and wave shape of the Simulated ocean mode.
+	Vec4     ShoreFieldParams;
+	Vec4     ShoreWaveParams0;
+	Vec4     ShoreWaveParams1;
+	// End of Code Modification - Ocean Shore Waves
+	// Code Modification - Ocean Clipmap Mesh: Mesh type, breaking-band tessellation and ring layout.
+	Vec4     OceanMeshParams;
+	Vec4     OceanMeshParams1;
+	// End of Code Modification - Ocean Clipmap Mesh
+	// Code Modification - Ocean Breaking Curl: Barrel shape of the breaking crests, appended so earlier offsets stay unchanged.
+	Vec4     ShoreWaveParams2;
+	// End of Code Modification - Ocean Breaking Curl
+	// Code Modification - Ocean Shore Wave Time: Optional fixed animation time of the shoreline waves.
+	Vec4     ShoreWaveParams3;
+	// End of Code Modification - Ocean Shore Wave Time
+	// Code Modification - Ocean Local Simulation: Grid of the simulated box, appended so earlier offsets stay unchanged.
+	Vec4     LocalSimParams0;
+	Vec4     LocalSimParams1;
+	// End of Code Modification - Ocean Local Simulation
+	// Code Modification - Ocean Local Simulation GPU: x = margin of the dense box mesh (m), y = 1 while it is drawn
+	// (the ocean mesh then leaves the box to it), z = strength of the flow-driven surface detail.
+	Vec4     LocalSimParams2;
+	// End of Code Modification - Ocean Local Simulation GPU
+	// Code Modification - Ocean Shore Swash: Sheet running up the beach and wave sets, appended so earlier offsets stay unchanged.
+	Vec4     ShoreWaveParams4;
+	// End of Code Modification - Ocean Shore Swash
 };
 
 struct SCompiledWaterOcean : NoCopy
@@ -70,6 +112,14 @@ struct SCompiledWaterOcean : NoCopy
 	uint32                    m_bHasTessellation : 1; //!< True if tessellation is enabled
 	uint32                    m_bAboveWater      : 1; //!< True if camera is above the water ocean.
 	uint32                    m_reserved         : 29;
+
+	// Code Modification - Ocean Local Simulation GPU: The simulation of the active box runs here, once per frame before
+	// the water is drawn, and its dense mesh is drawn with the ocean's own pipeline states right after the ocean mesh.
+	COceanLocalSimulationGpu  m_localSimGpu;
+	COceanLocalSimPatch       m_localSimPatch;
+	CTexture*                 m_pLocalSimTexture = nullptr;
+	bool                      m_bDrawLocalSimPatch = false;
+	// End of Code Modification - Ocean Local Simulation GPU
 };
 
 bool CreatePipelineStates(
@@ -136,6 +186,9 @@ CREWaterOcean::CREWaterOcean()
 	CRY_ASSERT(m_pRenderTarget->m_nIDInPool >= 0 && m_pRenderTarget->m_nIDInPool < 64);
 	m_pRenderTarget->m_nWidth = -1;
 	m_pRenderTarget->m_nHeight = -1;
+	// Code Modification - Ocean Planar Reflections: Preserve HDR sky and terrain lighting in the recursive target instead of clamping it to an 8-bit format.
+	m_pRenderTarget->m_eTF = eTF_R11G11B10F;
+	// End of Code Modification - Ocean Planar Reflections
 	m_pRenderTarget->m_eUpdateType = eRTUpdate_WaterReflect;
 	m_pRenderTarget->m_ClearColor = ColorF(0.0f);
 	m_pRenderTarget->m_fClearDepth = 1.0f;
@@ -236,6 +289,10 @@ bool CREWaterOcean::SubmitVerticesBuffer(uint32 nVerticesCount, uint32 nIndicesC
 	req.nIndicesCount = nIndicesCount;
 	req.pIndices = pIndices;
 	req.nIndexSizeof = nIndexSizeof;
+	// Code Modification - Ocean Clipmap Mesh: The 3D engine flags the ring mesh in the main-thread parameters
+	// right before it submits the buffers, so the flag describes exactly these vertices.
+	req.bTriangleList = m_oceanParam[nThreadID].oceanMeshParams.x > 0.5f;
+	// End of Code Modification - Ocean Clipmap Mesh
 
 	return true;
 }
@@ -296,6 +353,9 @@ void CREWaterOcean::CreateVertexAndIndexBuffer(threadID threadId)
 
 		// create vertex and index buffer if update requests exist.
 		Create(req.nVerticesCount, req.pVertices, req.nIndicesCount, req.pIndices, req.nIndexSizeof);
+		// Code Modification - Ocean Clipmap Mesh: Remember the topology of the buffers just created.
+		m_bTriangleListMesh = req.bTriangleList;
+		// End of Code Modification - Ocean Clipmap Mesh
 
 		for (auto& req : requests)
 		{
@@ -449,7 +509,9 @@ bool CREWaterOcean::Compile(CRenderObject* pObj, uint64 objFlags, ERenderElement
 	const bool bTessellationMesh = ((m_nIndicesCount % 3) == 0);
 
 	const bool bUseWaterTess = rd->m_bUseWaterTessHW && bTessellationMesh;
-	ERenderPrimitiveType primType = bUseWaterTess ? eptTriangleList : eptTriangleStrip;
+	// Code Modification - Ocean Clipmap Mesh: The ring mesh is always a triangle list.
+	ERenderPrimitiveType primType = (bUseWaterTess || m_bTriangleListMesh) ? eptTriangleList : eptTriangleStrip;
+	// End of Code Modification - Ocean Clipmap Mesh
 	compiledObj.m_bHasTessellation = 0;
 #ifdef WATER_TESSELLATION_RENDERER
 	// Enable tessellation for water geometry
@@ -505,6 +567,68 @@ bool CREWaterOcean::Compile(CRenderObject* pObj, uint64 objFlags, ERenderElement
 	const bool bDeferredRain = rd->m_bDeferredRainEnabled;
 	psoDescription.objectRuntimeMask |= bDeferredRain ? g_HWSR_MaskBit[HWSR_OCEAN_PARTICLE] : 0;
 
+	// Code Modification - Ocean Shore Waves: The shoreline waves live in their own permutation so the
+	// default ocean keeps running the original shader without the extra vertex and pixel work.
+	const SWaterOceanParam& oceanParam = m_oceanParam[nThreadID];
+	// Code Modification - Ocean Local Simulation: The simulated box is drawn by the same permutation, also without shoreline waves.
+	const bool bShoreField = oceanParam.shoreFieldTextureId > 0 && CTexture::GetByID(oceanParam.shoreFieldTextureId) != nullptr;
+	// Code Modification - Ocean Local Simulation GPU: The GPU simulation advances here and provides its own texture; the
+	// CPU simulation (e_WaterOceanLocalSim 2) still uploads one from the 3D engine.
+	CTexture* pLocalSimTex = compiledObj.m_localSimGpu.Update(oceanParam, *pRenderView->GetGraphicsPipeline());
+	if (!pLocalSimTex && oceanParam.localSimTextureId > 0)
+		pLocalSimTex = CTexture::GetByID(oceanParam.localSimTextureId);
+	if (pLocalSimTex && !pLocalSimTex->GetDevTexture())
+		pLocalSimTex = nullptr;
+	compiledObj.m_pLocalSimTexture = pLocalSimTex;
+	const bool bLocalSim = pLocalSimTex != nullptr;
+	// End of Code Modification - Ocean Local Simulation GPU
+	const bool bShoreWaves = oceanParam.bShoreWaves && (bShoreField || bLocalSim);
+	// End of Code Modification - Ocean Local Simulation
+	psoDescription.objectRuntimeMask |= bShoreWaves ? g_HWSR_MaskBit[HWSR_SAMPLE5] : 0;
+	// Code Modification - Ocean Plunging Breaker Permutation: Only the breaker compiles its sheet and depth write.
+	psoDescription.objectRuntimeMask |= (bShoreWaves && oceanParam.shoreWaveParams2.w > 0.0f) ? g_HWSR_MaskBit[HWSR_SAMPLE6] : 0;
+	// End of Code Modification - Ocean Plunging Breaker Permutation
+	// End of Code Modification - Ocean Shore Waves
+
+	// Code Modification - Ocean Wetness: The wetness pass rebuilds the same water surface, so it takes this frame's
+	// ocean settings and textures from here. Skipped entirely while the wetness is off.
+	if (CRendererCVars::CV_r_OceanWetness > 0)
+	{
+		if (auto* pWetnessStage = pRenderView->GetGraphicsPipeline()->GetStage<COceanWetnessStage>())
+		{
+			COceanWetnessStage::SOceanSource source;
+			if (m_CustomData)
+			{
+				const float* pData = static_cast<const float*>(m_CustomData);
+				source.oceanParams0 = Vec4(pData[0], pData[1], pData[2], pData[3]);
+				source.oceanParams1 = Vec4(pData[4], pData[5], pData[6], pData[7]);
+			}
+			source.shoreFieldParams = oceanParam.shoreFieldParams;
+			source.shoreWaveParams[0] = oceanParam.shoreWaveParams0;
+			source.shoreWaveParams[1] = oceanParam.shoreWaveParams1;
+			source.shoreWaveParams[2] = oceanParam.shoreWaveParams2;
+			source.shoreWaveParams[3] = oceanParam.shoreWaveParams3;
+			source.shoreWaveParams[4] = oceanParam.shoreWaveParams4; // Code Modification - Ocean Shore Swash
+			source.localSimParams0 = oceanParam.localSimParams0;
+			source.localSimParams1 = oceanParam.localSimParams1;
+			source.pShoreField = (oceanParam.bShoreWaves && bShoreField) ? CTexture::GetByID(oceanParam.shoreFieldTextureId) : nullptr;
+			source.pLocalSim = (oceanParam.bShoreWaves && bLocalSim) ? pLocalSimTex : nullptr;
+			source.bFFT = oceanParam.bWaterOceanFFT;
+			source.bBreaker = bShoreWaves && oceanParam.shoreWaveParams2.w > 0.0f;
+			pWetnessStage->SetOceanSource(source);
+		}
+	}
+	// End of Code Modification - Ocean Wetness
+
+	// Code Modification - Ocean Local Simulation GPU: The dense mesh of the box follows the topology of the ocean's
+	// pipeline states (see primType above) and is freed when no box is simulated.
+	compiledObj.m_bDrawLocalSimPatch = false;
+	if (bLocalSim && bShoreWaves && oceanParam.localSimPatch.y > 0.5f)
+		compiledObj.m_bDrawLocalSimPatch = compiledObj.m_localSimPatch.Prepare(int(oceanParam.localSimPatch.w + 0.5f), primType == eptTriangleList);
+	else if (!bLocalSim)
+		compiledObj.m_localSimPatch.Release();
+	// End of Code Modification - Ocean Local Simulation GPU
+
 	auto* pStateCache = pResources->m_pipelineStateCache.get();
 	if (!water::CreatePipelineStates(compiledObj.m_psoArray, pStateCache, psoDescription, *pWaterStage))
 	{
@@ -517,12 +641,23 @@ bool CREWaterOcean::Compile(CRenderObject* pObj, uint64 objFlags, ERenderElement
 			return false;  // Shaders might still compile; try recompiling object later
 		}
 	}
+	// Code Modification - Ocean Wireframe Debug: The wireframe debug view skips the water stage,
+	// so the generated ocean mesh needs its own wireframe PSO. Built only in wireframe mode; a
+	// failure never blocks the normal ocean when shaders cannot compile anymore.
+	if (!pWaterStage->CreateDebugWireframePipelineState(compiledObj.m_psoArray, psoDescription, pStateCache)
+	    && CRenderer::CV_r_shadersAllowCompilation)
+	{
+		return false;  // Wireframe shader might still compile; try recompiling object later
+	}
+	// End of Code Modification - Ocean Wireframe Debug
 
 	compiledObj.m_pMaterialResourceSet = pResources->m_pCompiledResourceSet;
 
 	// UpdatePerInstanceCB uses not thread safe functions like CreateConstantBuffer(),
 	// so this needs to be called here instead of DrawToCommandList().
-	UpdatePerDrawCB(compiledObj, *pObj);
+	// Code Modification - Ocean Shore Waves: The per-draw constants now carry the shoreline wave settings.
+	UpdatePerDrawCB(compiledObj, *pObj, m_oceanParam[nThreadID]);
+	// End of Code Modification - Ocean Shore Waves
 	UpdatePerDrawRS(compiledObj, m_oceanParam[nThreadID], *pWaterStage);
 
 	UpdateVertex(compiledObj, primType);
@@ -559,7 +694,11 @@ void CREWaterOcean::DrawToCommandList(CRenderObject* pObj, const struct SGraphic
 #endif
 
 	CRY_ASSERT(ctx.stageID == eStage_Water);
-	CRY_ASSERT(ctx.passID == CWaterStage::ePass_WaterSurface || ctx.passID == CWaterStage::ePass_OceanMaskGen);
+	// Code Modification - Ocean Wireframe Debug: Accept the dedicated wireframe pass and let it be hidden per type.
+	CRY_ASSERT(ctx.passID == CWaterStage::ePass_WaterSurface || ctx.passID == CWaterStage::ePass_OceanMaskGen || ctx.passID == CWaterStage::DebugWireframePassID);
+	if (ctx.passID == CWaterStage::DebugWireframePassID && CRendererCVars::CV_r_OceanWireframe == 0)
+		return;
+	// End of Code Modification - Ocean Wireframe Debug
 	const auto passId = (ctx.passID == CWaterStage::ePass_WaterSurface)
 	                    ? (compiledObj.m_bAboveWater ? water::passIdAboveWater : water::passIdUnderWater)
 	                    : ctx.passID;
@@ -598,6 +737,16 @@ void CREWaterOcean::DrawToCommandList(CRenderObject* pObj, const struct SGraphic
 			commandInterface.SetIndexBuffer(compiledObj.m_indexStreamSet);
 			commandInterface.DrawIndexed(compiledObj.m_nNumIndices, 1, compiledObj.m_nStartIndex, 0, 0);
 		}
+
+		// Code Modification - Ocean Local Simulation GPU: The dense mesh of the simulated box, same states and constants.
+		// The ocean mask only needs the coverage, which the ocean mesh already gives there, so the box costs nothing in it.
+		if (compiledObj.m_bDrawLocalSimPatch && ctx.passID != CWaterStage::ePass_OceanMaskGen)
+		{
+			commandInterface.SetVertexBuffers(1, 0, compiledObj.m_localSimPatch.GetVertexStreams());
+			commandInterface.SetIndexBuffer(compiledObj.m_localSimPatch.GetIndexStream());
+			commandInterface.DrawIndexed(compiledObj.m_localSimPatch.GetIndexCount(), 1, 0, 0, 0);
+		}
+		// End of Code Modification - Ocean Local Simulation GPU
 	}
 }
 
@@ -624,6 +773,13 @@ void CREWaterOcean::PrepareForUse(water::SCompiledWaterOcean& compiledObj, bool 
 	{
 		if (!bInstanceOnly)
 		{
+			// Code Modification - Ocean Local Simulation GPU: The dense mesh of the simulated box.
+			if (compiledObj.m_bDrawLocalSimPatch)
+			{
+				pCommandInterface->PrepareVertexBuffersForUse(1, 0, compiledObj.m_localSimPatch.GetVertexStreams());
+				pCommandInterface->PrepareIndexBufferForUse(compiledObj.m_localSimPatch.GetIndexStream());
+			}
+			// End of Code Modification - Ocean Local Simulation GPU
 			pCommandInterface->PrepareVertexBuffersForUse(1, 0, compiledObj.m_vertexStreamSet);
 
 			if (compiledObj.m_indexStreamSet == nullptr)
@@ -660,6 +816,23 @@ void CREWaterOcean::UpdatePerDrawRS(water::SCompiledWaterOcean& RESTRICT_REFEREN
 	}
 	perInstanceResources.SetTexture(water::ePerInstanceTexture_OceanReflection, pReflectionTex, EDefaultResourceViews::Default, EShaderStage_Pixel);
 
+	// Code Modification - Ocean Shore Waves: Bind the shoreline field uploaded by the 3D engine; black when
+	// the Simulated mode is off, which matches the layout default.
+	CTexture* pShoreFieldTex = oceanParam.bShoreWaves ? CTexture::GetByID(oceanParam.shoreFieldTextureId) : nullptr;
+	if (!pShoreFieldTex || !pShoreFieldTex->GetDevTexture())
+		pShoreFieldTex = CRendererResources::s_ptexBlack;
+	perInstanceResources.SetTexture(water::ePerInstanceTexture_OceanShoreField, pShoreFieldTex, EDefaultResourceViews::Default, EShaderStage_Vertex | EShaderStage_Domain | EShaderStage_Pixel);
+	// End of Code Modification - Ocean Shore Waves
+	// Code Modification - Ocean Local Simulation: Bind the simulation uploaded by the 3D engine; black without a simulated box.
+	// Code Modification - Ocean Local Simulation GPU: The texture chosen in Compile (GPU result or CPU upload). The pixel
+	// shader reads it too, for normals, foam and flow at the resolution of the simulation rather than of the mesh.
+	CTexture* pLocalSimTex = compiledObj.m_pLocalSimTexture;
+	if (!pLocalSimTex || !pLocalSimTex->GetDevTexture())
+		pLocalSimTex = CRendererResources::s_ptexBlack;
+	perInstanceResources.SetTexture(water::ePerInstanceTexture_OceanLocalSim, pLocalSimTex, EDefaultResourceViews::Default, EShaderStage_Vertex | EShaderStage_Domain | EShaderStage_Pixel);
+	// End of Code Modification - Ocean Local Simulation GPU
+	// End of Code Modification - Ocean Local Simulation
+
 	compiledObj.m_pPerDrawRS = GetDeviceObjectFactory().CreateResourceSet(CDeviceResourceSet::EFlags_ForceSetAllState);
 	compiledObj.m_pPerDrawRS->Update(perInstanceResources);
 }
@@ -667,7 +840,9 @@ void CREWaterOcean::UpdatePerDrawRS(water::SCompiledWaterOcean& RESTRICT_REFEREN
 /////////////////////////////////////////////////////////////////////////////////////////////////////
 /////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void CREWaterOcean::UpdatePerDrawCB(water::SCompiledWaterOcean& RESTRICT_REFERENCE compiledObj, const CRenderObject& renderObj) const
+// Code Modification - Ocean Shore Waves: Receives the fill-thread ocean parameters for the shoreline wave constants.
+void CREWaterOcean::UpdatePerDrawCB(water::SCompiledWaterOcean& RESTRICT_REFERENCE compiledObj, const CRenderObject& renderObj, const SWaterOceanParam& oceanParam) const
+// End of Code Modification - Ocean Shore Waves
 {
 	CD3D9Renderer* const RESTRICT_POINTER rd = gcpRendD3D;
 
@@ -710,6 +885,44 @@ void CREWaterOcean::UpdatePerDrawCB(water::SCompiledWaterOcean& RESTRICT_REFEREN
 		cb->OceanParams1 = Vec4(0.0f);
 		cb->cOceanFogColorDensity = Vec4(0.0f);
 	}
+
+	// Code Modification - Ocean SSR Fallback: Preserve reflection through SSR whenever the planar RT is disabled and global SSR remains enabled.
+	cb->OceanReflectionModeParams = Vec4(
+		(CRendererCVars::GetOceanPlanarReflectionLevel() > 0) ? 1.0f : 0.0f, // Code Modification - Water Reflections: Planar mode only.
+		CRendererCVars::CV_r_SSReflections > 0 ? 1.0f : 0.0f,
+		clamp_tpl(CRendererCVars::CV_r_oceanplanarreflection_ripple_distortion, 0.0f, 4.0f),
+		0.0f);
+	// End of Code Modification - Ocean SSR Fallback
+
+	// Code Modification - Ocean Shore Waves: Zero field params make the shader skip the waves even if a
+	// permutation with them were bound.
+	cb->ShoreFieldParams = oceanParam.bShoreWaves ? oceanParam.shoreFieldParams : Vec4(ZERO);
+	cb->ShoreWaveParams0 = oceanParam.shoreWaveParams0;
+	cb->ShoreWaveParams1 = oceanParam.shoreWaveParams1;
+	// End of Code Modification - Ocean Shore Waves
+	// Code Modification - Ocean Clipmap Mesh: Must describe the buffers being drawn, not only the request, so a
+	// frame where the new buffers are not created yet keeps projecting the previous mesh correctly.
+	cb->OceanMeshParams = oceanParam.oceanMeshParams;
+	cb->OceanMeshParams.x = m_bTriangleListMesh ? 1.0f : 0.0f;
+	cb->OceanMeshParams1 = oceanParam.oceanMeshParams1;
+	// End of Code Modification - Ocean Clipmap Mesh
+	// Code Modification - Ocean Breaking Curl: Barrel shape of the breaking crests.
+	cb->ShoreWaveParams2 = oceanParam.shoreWaveParams2;
+	// End of Code Modification - Ocean Breaking Curl
+	// Code Modification - Ocean Shore Wave Time: Optional fixed animation time of the shoreline waves.
+	cb->ShoreWaveParams3 = oceanParam.shoreWaveParams3;
+	// End of Code Modification - Ocean Shore Wave Time
+	cb->ShoreWaveParams4 = oceanParam.shoreWaveParams4; // Code Modification - Ocean Shore Swash
+	// Code Modification - Ocean Local Simulation: Zero parameters make the shader skip the simulation.
+	// Code Modification - Ocean Local Simulation GPU: Bound when Compile picked a GPU or CPU simulation texture.
+	const bool bLocalSimBound = compiledObj.m_pLocalSimTexture != nullptr;
+	// Code Modification - Ocean Local Simulation Curl: w = how far steep fronts curl their crest over the face.
+	cb->LocalSimParams2 = bLocalSimBound ? Vec4(oceanParam.localSimPatch.x, compiledObj.m_bDrawLocalSimPatch ? 1.0f : 0.0f, oceanParam.localSimPatch.z, oceanParam.localSimCurl) : Vec4(ZERO);
+	// End of Code Modification - Ocean Local Simulation Curl
+	// End of Code Modification - Ocean Local Simulation GPU
+	cb->LocalSimParams0 = bLocalSimBound ? oceanParam.localSimParams0 : Vec4(ZERO);
+	cb->LocalSimParams1 = bLocalSimBound ? oceanParam.localSimParams1 : Vec4(ZERO);
+	// End of Code Modification - Ocean Local Simulation
 
 	compiledObj.m_pPerDrawCB->UpdateBuffer(cb, cbSize);
 }

@@ -70,6 +70,12 @@ public:
 
 	void Execute();
 	void ExecuteMinimumZpass();
+	// Code Modification - Ocean Planar Reflection Depth Bridge: Mode 2 records a regular-projection depth field without replacing the clipped final reflection depth.
+	void ExecuteMinimumZpass(CTexture* pDepthTarget);
+	// End of Code Modification - Ocean Planar Reflection Depth Bridge
+	// Code Modification - Planar Reflection Mini GBuffer: Recursive planar pipelines need reflected depth and material attributes before SSDO, HMAO, volumetric fog, and forward lighting execute.
+	bool ExecutePlanarReflectionGBuffer();
+	// End of Code Modification - Planar Reflection Mini GBuffer
 	void ExecuteMicroGBuffer();
 	void ExecuteGBufferVisualization();
 

@@ -8,7 +8,19 @@
 #include "ModificatorVT.cfi"
 #include "ShadeLib.cfi"
 #include "PostEffectsLib.cfi"
+// Code Modification - Ocean Sun Shadows: Same missing include as the water volume shader had.
+// WaterCommon.cfi declares GetShadowSamplingParams() returning SShadowSamplingParams, which is
+// defined here, so any permutation reaching the shadow path failed with "unrecognized
+// identifier" instead of compiling.
+#include "ShadowCommon.cfi"
 #include "WaterCommon.cfi"
+#include "Reflection.cfi"
+// Code Modification - Ocean Shore Waves: Shoreline waves of the Simulated ocean mode. Every use sits in
+// %_RT_SAMPLE5 blocks, so the default ocean permutation stays unchanged. The include itself must not be
+// conditional on a runtime flag: the FX parser resolves includes once for all permutations, and the
+// shore wave functions would then reference types it never saw, which drops the whole technique.
+#include "WaterShoreWaves.cfi"
+// End of Code Modification - Ocean Shore Waves
 
 float Script : STANDARDSGLOBAL
 <
@@ -124,7 +136,7 @@ half ReflectionBumpScale
 <
   register = REG_PM_PARAM_2.x;
   string UIWidget = "slider";
-  string UIName = "Reflection bump scale";
+  string UIName = "Normals Reflection Flattening";
   float UIMin = 0.0;
   float UIMax = 1.0;
   float UIStep = 0.001;
@@ -234,6 +246,145 @@ half RipplesNormalsScale
   float UIStep = 0.001;
 > = 1.0;
 
+// Code Modification - Planar Reflection Safe Blur: This material control drives the
+// renderer-side safe blur for the ocean planar target. Non-zero values preserve a sharp
+// centre layer, extend softened copies only toward the safe side of the reflected plane,
+// and use reflection-local depth to stop sky and far-plane leakage. Slider 0 keeps the
+// original unfiltered target and skips every blur allocation and GPU pass. The renderer
+// reads this parameter by name from the ocean material, so declaring it here is what makes
+// the control reachable.
+// Code Modification - Ocean Color Blend Controls: Keep the waterline surface correction
+// separate from the underwater fog tint so artists can tune the ocean crossing mismatch
+// without changing reflection or Fresnel behavior.
+half OceanSurfaceColorBlend
+<
+  register = REG_PM_PARAM_5.x;
+  string UIHelp = "Blends above-water ocean surface color from absorbed fog color at 0 toward clearer refraction at 1";
+  string UIName = "Color Blend Surface";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 1.0;
+  float UIStep = 0.001;
+> = 0.35;
+half OceanUnderwaterFogDarkness
+<
+  register = REG_PM_PARAM_5.y;
+  string UIHelp = "Darkens only the underwater ocean fog pass; 0 keeps the original fog color and 1 keeps enough fog color to preserve visibility";
+  string UIName = "Underwater Fog Darkness";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 1.0;
+  float UIStep = 0.001;
+> = 0.0;
+// End of Code Modification - Ocean Color Blend Controls
+
+// Code Modification - Ocean Wave Reflection Flattening: Ocean FFT displacement and
+// material normal maps need independent reflection controls. This lets artists keep the
+// geometric waves while preventing them from bending cubemap or planar reflections.
+half WaveReflectionFlattening
+<
+  register = REG_PM_PARAM_5.z;
+  string UIHelp = "Controls how strongly ocean vertex waves distort reflections independently from material normal maps";
+  string UIName = "Wave Reflection Flattening";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 1.0;
+  float UIStep = 0.001;
+> = 0.0;
+// End of Code Modification - Ocean Wave Reflection Flattening
+
+// Code Modification - Ocean Subsurface Scattering Depth: Shape the normalized FFT crest
+// signal instead of using world-space height so one control remains stable across wave sizes.
+half SubSurfaceScatteringDepth
+<
+  register = REG_PM_PARAM_5.w;
+  string UIHelp = "Controls how far subsurface scattering spreads from strong crests down the sides of ocean waves";
+  string UIName = "SSS Crest Depth";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 1.0;
+  float UIStep = 0.001;
+> = 0.5;
+// End of Code Modification - Ocean Subsurface Scattering Depth
+
+half PlanarReflectionBlur
+<
+  register = REG_PM_PARAM_4.w;
+  string UIHelp = "Scales the one-sided planar reflection capture blur; 0 keeps the original unblurred fast path";
+  string UIName = "Planar Reflection Blur";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 8.0;
+  float UIStep = 0.001;
+> = 0.0;
+// End of Code Modification - Planar Reflection Safe Blur
+
+// Code Modification - Ocean Shadow Influence: The ocean applied sun shadows to its highlight, scattering and
+// foam with no way to soften them, unlike water volumes. 1 keeps the original look; lower values fade the
+// shadow towards full sunlight. New ocean materials start slightly softened (0.8 surface, 0.9 foam), the look
+// chosen for this project; materials that saved their own values keep them.
+half OceanSunShadowInfluence
+<
+  register = REG_PM_PARAM_6.x;
+  string UIHelp = "Controls how strongly sun shadows affect the ocean surface scattering and shading (the sun glint always follows the shadows). 0 ignores shadows, 1 uses full sun visibility";
+  string UIName = "Sun shadow influence";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 1.0;
+  float UIStep = 0.01;
+> = 0.8;
+
+half OceanFoamShadowInfluence
+<
+  register = REG_PM_PARAM_6.y;
+  string UIHelp = "Controls how strongly sun shadows affect ocean foam and shoreline whitewater. 0 ignores shadows, 1 uses full sun visibility";
+  string UIName = "Foam shadow influence";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 1.0;
+  float UIStep = 0.01;
+> = 0.9;
+// End of Code Modification - Ocean Shadow Influence
+
+// Code Modification - Ocean Breaking Curl Controls: How far breaking crests roll over is a look, set per ocean
+// material like the other sliders; it costs the same at any value, so it has no console switch.
+half OceanBreakingCurl
+<
+  register = REG_PM_PARAM_6.z;
+  string UIHelp = "How far breaking shoreline crests roll into a barrel before they plunge. 0 = crests only lean forward, 1 = full barrel";
+  string UIName = "Breaking curl";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 1.5;
+  float UIStep = 0.01;
+> = 1.0;
+
+half OceanCurlLipSize
+<
+  register = REG_PM_PARAM_6.w;
+  string UIHelp = "Size of the curling lip of breaking shoreline waves relative to the wave height";
+  string UIName = "Curl lip size";
+  string UIWidget = "slider";
+  float UIMin = 0.5;
+  float UIMax = 1.5;
+  float UIStep = 0.01;
+> = 1.0;
+// End of Code Modification - Ocean Breaking Curl Controls
+
+// Code Modification - Water Fog Shadows: The ocean has no entity Fog Shadowing value. The underwater fog is drawn by
+// WaterFogVolume.cfx, so terrain_water_quad.cpp reads this value from the material and passes it to that pass.
+half OceanUnderwaterFogShadowing
+<
+  register = REG_PM_PARAM_7.x;
+  string UIHelp = "Strength of sun shadows in the underwater ocean fog (needs r_OceanFogShadows 1)";
+  string UIName = "Underwater Fog Shadowing";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 1.0;
+  float UIStep = 0.01;
+> = 0.5;
+// End of Code Modification - Water Fog Shadows
+
 ////////////////////////////////////////////////////////////////
 
 TextureCube envCubeTex : register(t3) = TM_Env;
@@ -267,6 +418,37 @@ struct SWaterParams
 	float4   OceanParams1;
 
 	float4   cOceanFogColorDensity;
+	// Code Modification - Ocean SSR Fallback: x selects planar reflection and y enables local SSR when planar is unavailable.
+	float4   OceanReflectionModeParams;
+	// End of Code Modification - Ocean SSR Fallback
+	// Code Modification - Ocean Shore Waves: Field window and wave shape of the Simulated ocean mode.
+	float4   ShoreFieldParams;
+	float4   ShoreWaveParams0;
+	float4   ShoreWaveParams1;
+	// End of Code Modification - Ocean Shore Waves
+	// Code Modification - Ocean Clipmap Mesh: x = 1 for the world-space ring mesh, y = tessellation multiplier in
+	// the breaking band, z = finest vertex spacing, w = half size of the finest level. OceanMeshParams1: x = breaking
+	// band width from the shoreline, y = its falloff, z = snap step, w = level count (meters).
+	float4   OceanMeshParams;
+	float4   OceanMeshParams1;
+	// End of Code Modification - Ocean Clipmap Mesh
+	// Code Modification - Ocean Breaking Curl: x = barrel curl amount of the breaking crests (0 = the plain leaning profile), y = lip size.
+	float4   ShoreWaveParams2;
+	// End of Code Modification - Ocean Breaking Curl
+	// Code Modification - Ocean Shore Wave Time: x = 1 when y holds a fixed animation time for the shoreline waves (comparisons), else 0.
+	float4   ShoreWaveParams3;
+	// End of Code Modification - Ocean Shore Wave Time
+	// Code Modification - Ocean Local Simulation: Grid of the simulated box, see SampleLocalSim.
+	float4   LocalSimParams0;
+	float4   LocalSimParams1;
+	// Code Modification - Ocean Local Simulation GPU: x = margin of the dense box mesh (m), y = 1 while it is drawn,
+	// z = strength of the detail dragged by the flow. Code Modification - Ocean Local Simulation Curl: w = curl of the steep fronts.
+	float4   LocalSimParams2;
+	// End of Code Modification - Ocean Local Simulation GPU
+	// End of Code Modification - Ocean Local Simulation
+	// Code Modification - Ocean Shore Swash: x = 1 for the sheet running up the beach, y = 1 for wave sets.
+	float4   ShoreWaveParams4;
+	// End of Code Modification - Ocean Shore Swash
 };
 
 cbuffer CBWater : register(b0)
@@ -280,6 +462,28 @@ cbuffer CBWater : register(b0)
 		float4   OceanParams1;
 
 		float4   cOceanFogColorDensity;
+		float4   OceanReflectionModeParams;
+		// Code Modification - Ocean Shore Waves: Must follow the C++ per-draw layout in CREWaterOcean.cpp.
+		float4   ShoreFieldParams;
+		float4   ShoreWaveParams0;
+		float4   ShoreWaveParams1;
+		// End of Code Modification - Ocean Shore Waves
+		// Code Modification - Ocean Clipmap Mesh: Must follow the C++ per-draw layout in CREWaterOcean.cpp.
+		float4   OceanMeshParams;
+		float4   OceanMeshParams1;
+		// End of Code Modification - Ocean Clipmap Mesh
+		// Code Modification - Ocean Breaking Curl: Must follow the C++ per-draw layout in CREWaterOcean.cpp.
+		float4   ShoreWaveParams2;
+		// End of Code Modification - Ocean Breaking Curl
+		// Code Modification - Ocean Shore Wave Time: Must follow the C++ per-draw layout in CREWaterOcean.cpp.
+		float4   ShoreWaveParams3;
+		// End of Code Modification - Ocean Shore Wave Time
+		// Code Modification - Ocean Local Simulation: Must follow the C++ per-draw layout in CREWaterOcean.cpp.
+		float4   LocalSimParams0;
+		float4   LocalSimParams1;
+		float4   LocalSimParams2; // Code Modification - Ocean Local Simulation GPU: Dense box mesh and flow detail.
+		// End of Code Modification - Ocean Local Simulation
+		float4   ShoreWaveParams4; // Code Modification - Ocean Shore Swash: Must follow the C++ per-draw layout in CREWaterOcean.cpp.
 	} cbWater;
 };
 
@@ -291,9 +495,152 @@ SWaterParams GetWaterParams()
 	params.OceanParams0 = cbWater.OceanParams0;
 	params.OceanParams1 = cbWater.OceanParams1;
 	params.cOceanFogColorDensity = cbWater.cOceanFogColorDensity;
+	params.OceanReflectionModeParams = cbWater.OceanReflectionModeParams;
+	// Code Modification - Ocean Shore Waves: Field window and wave shape of the Simulated ocean mode.
+	params.ShoreFieldParams = cbWater.ShoreFieldParams;
+	params.ShoreWaveParams0 = cbWater.ShoreWaveParams0;
+	params.ShoreWaveParams1 = cbWater.ShoreWaveParams1;
+	// End of Code Modification - Ocean Shore Waves
+	// Code Modification - Ocean Clipmap Mesh: Ring mesh mode, see SWaterParams.
+	params.OceanMeshParams = cbWater.OceanMeshParams;
+	params.OceanMeshParams1 = cbWater.OceanMeshParams1;
+	// End of Code Modification - Ocean Clipmap Mesh
+	// Code Modification - Ocean Breaking Curl: Barrel shape of the breaking crests.
+	params.ShoreWaveParams2 = cbWater.ShoreWaveParams2;
+	// End of Code Modification - Ocean Breaking Curl
+	// Code Modification - Ocean Shore Wave Time: Optional fixed animation time.
+	params.ShoreWaveParams3 = cbWater.ShoreWaveParams3;
+	// End of Code Modification - Ocean Shore Wave Time
+	// Code Modification - Ocean Local Simulation: Grid of the simulated box.
+	params.LocalSimParams0 = cbWater.LocalSimParams0;
+	params.LocalSimParams1 = cbWater.LocalSimParams1;
+	params.LocalSimParams2 = cbWater.LocalSimParams2; // Code Modification - Ocean Local Simulation GPU
+	// End of Code Modification - Ocean Local Simulation
+	params.ShoreWaveParams4 = cbWater.ShoreWaveParams4; // Code Modification - Ocean Shore Swash
 
 	return params;
 }
+
+// Code Modification - Ocean Local Simulation GPU: The dense mesh of the simulated box marks its vertices with a
+// negative whitewater amount (-1 - foam), which needs no extra interpolant; the ocean mesh never goes below 0.
+bool IsLocalSimPatch(half4 shoreWave)
+{
+	return shoreWave.w < -0.5h;
+}
+
+half ShoreWaveFoam(half4 shoreWave)
+{
+	return shoreWave.w < -0.5h ? -1.0h - shoreWave.w : shoreWave.w;
+}
+
+// The dense mesh covers the box plus a margin; its vertices carry (u, v) of that area in their position and a
+// negative texture coordinate, which the ocean meshes never use.
+bool GetLocalSimPatchVertexPos(inout float4 vPos, float2 meshTC, SWaterParams params)
+{
+	[branch] if (meshTC.y > -0.5f || params.LocalSimParams2.y < 0.5f)
+		return false;
+	const float margin = params.LocalSimParams2.x;
+	const float2 boxSize = 1.0f / max(params.LocalSimParams0.zw, 1e-6f);
+	vPos = float4(params.LocalSimParams0.xy - margin + vPos.xy * (boxSize + 2.0f * margin), params.OceanParams1.w, 1.0f);
+	return true;
+}
+// End of Code Modification - Ocean Local Simulation GPU
+
+// Code Modification - Ocean Shore Waves: Displaces a surface point by the shoreline waves and returns
+// the folded-surface normal (xyz) and the whitewater amount (w) for the pixel shader. Not wrapped in a
+// runtime-flag #if: the FX parser drops the whole technique for a global-scope %_RT_ block, and the
+// function is only emitted into the permutations whose %_RT_SAMPLE5 blocks call it.
+// Code Modification - Ocean Local Simulation River: bLocalSimPatch tells the dense mesh of the box from the ocean mesh.
+float4 ApplyShoreWaves(inout float3 worldPos, out float crest, bool bLocalSimPatch,
+	out float breakerWeight, out float4 breakerFlow) // Code Modification - Ocean Plunging Breaker Swirl
+// End of Code Modification - Ocean Local Simulation River
+{
+	SWaterParams params = GetWaterParams();
+
+	SShoreWaveParams shoreParams;
+	shoreParams.field = params.ShoreFieldParams;
+	shoreParams.shape0 = params.ShoreWaveParams0;
+	shoreParams.shape1 = params.ShoreWaveParams1;
+	// Code Modification - Ocean Breaking Curl: The displacement must see the same barrel shape as everything else.
+	shoreParams.shape2 = params.ShoreWaveParams2;
+	// End of Code Modification - Ocean Breaking Curl
+	shoreParams.breaker = params.ShoreWaveParams2; // Code Modification - Ocean Plunging Breaker: Same constant, before shape2.xy takes the sliders.
+	// Code Modification - Ocean Breaking Curl Controls: The barrel comes from the material sliders.
+	shoreParams.shape2.xy = float2(max((float)OceanBreakingCurl, 0.0f), max((float)OceanCurlLipSize, 0.1f));
+	// End of Code Modification - Ocean Breaking Curl Controls
+	// Code Modification - Ocean Shore Wave Coverage: Camera and fade distances of the waves over the tessellated patch.
+	shoreParams.coverage = float4(g_VS_WorldViewPos.xy, params.ShoreWaveParams3.zw);
+	// End of Code Modification - Ocean Shore Wave Coverage
+	shoreParams.swash = params.ShoreWaveParams4; // Code Modification - Ocean Shore Swash
+
+	float3 shoreNormal;
+	// Code Modification - Ocean Shore Wave Time: A fixed time freezes the waves so captures with different settings show the same wave.
+	const float shoreTime = params.ShoreWaveParams3.x > 0.5f ? params.ShoreWaveParams3.y : CV_AnimGenParams.z;
+	// End of Code Modification - Ocean Shore Wave Time
+	// Code Modification - Ocean Local Simulation: Inside the simulated box the simulation replaces the analytic waves,
+	// blended across the border band where it is driven by them, so the analytic waves are skipped where it fully rules.
+	SLocalSimSample localSim = SampleLocalSim(worldPos.xy, params.LocalSimParams0, params.LocalSimParams1);
+	// Code Modification - Ocean Local Simulation River: Water of its own (no blend band) is drawn by the dense mesh
+	// alone; the ocean mesh stays the sea, or a triangle across the box edge would hang a curtain down to it.
+	[branch] if (params.LocalSimParams1.y <= 0.0f && !bLocalSimPatch)
+		localSim.weight = 0.0f;
+	// End of Code Modification - Ocean Local Simulation River
+	SShoreWave wave = (SShoreWave)0;
+	shoreNormal = float3(0.0f, 0.0f, 1.0f);
+	[branch] if (localSim.weight < 1.0f)
+		wave = EvaluateShoreWaveWithNormal(worldPos.xy, shoreTime, shoreParams, shoreNormal);
+	[branch] if (localSim.weight > 0.0f)
+	{
+		// Code Modification - Ocean Local Simulation Mesh Filter: A breaking front is one or two cells wide, but the mesh
+		// has two to four cells per quad (0.24 m for a 120 m box). Read at single points, each vertex row caught the front
+		// at another height, so a diagonal crest became a regular comb of teeth and the face single long triangles. A tent
+		// one quad wide keeps only what the mesh can draw; the pixel normals still read every cell.
+		const float patchPitch = LocalSimPatchPitch(params.LocalSimParams0, params.LocalSimParams1, params.LocalSimParams2.x);
+		[branch] if (!localSim.dry)
+		{
+			const float2 simUV = (worldPos.xy - params.LocalSimParams0.xy) * params.LocalSimParams0.zw;
+			const float2 halfStep = 0.5f * patchPitch * params.LocalSimParams0.zw;
+			float filtered = 4.0f * localSim.height;
+			[unroll] for (int y = -1; y <= 1; ++y)
+			{
+				[unroll] for (int x = -1; x <= 1; ++x)
+				{
+					if (x != 0 || y != 0)
+						filtered += (2.0f - abs(x)) * (2.0f - abs(y)) * oceanLocalSimTex.SampleLevel(ssMaterialBilinearClamp, simUV + float2(x, y) * halfStep, 0.0f).x;
+				}
+			}
+			localSim.height = filtered / 16.0f;
+		}
+		// End of Code Modification - Ocean Local Simulation Mesh Filter
+		wave.offset = lerp(wave.offset, float3(0.0f, 0.0f, localSim.height), localSim.weight);
+		shoreNormal = normalize(lerp(shoreNormal, localSim.normal, localSim.weight));
+		wave.foam = lerp(wave.foam, localSim.foam, localSim.weight);
+		// Code Modification - Ocean Local Simulation River: The crest is the height above the sea level, which water of
+		// its own lies meters above everywhere: every pixel of a stream would count as a full crest and turn milky white
+		// from the crest scattering and crest foam. Such water has no swell, so it has no crest.
+		const float localCrest = params.LocalSimParams1.y <= 0.0f ? 0.0f : saturate(localSim.height / max(params.LocalSimParams1.w, 0.1f));
+		wave.crest = lerp(wave.crest, localCrest, localSim.weight);
+		// End of Code Modification - Ocean Local Simulation River
+		wave.lip *= 1.0f - localSim.weight;
+		// Code Modification - Ocean Local Simulation Curl: Steep fronts of the simulation curl their crest forward.
+		const float4 curl = GetLocalSimCurl(worldPos.xy, params.LocalSimParams0, params.LocalSimParams1, params.LocalSimParams2.w, patchPitch); // Code Modification - Ocean Local Simulation Mesh Filter: Taps no finer than the mesh.
+		wave.offset += curl.xyz * localSim.weight;
+		wave.lip = max(wave.lip, curl.w * localSim.weight);
+		// End of Code Modification - Ocean Local Simulation Curl
+	}
+	// End of Code Modification - Ocean Local Simulation
+	worldPos += wave.offset;
+	crest = wave.crest;
+	// Code Modification - Ocean Plunging Breaker Swirl: The simulated box replaces the breaker like the other waves.
+	breakerWeight = wave.weight * (1.0f - localSim.weight);
+	breakerFlow = float4(wave.flowXY, wave.flowDir * (1.0f - localSim.weight));
+	// End of Code Modification - Ocean Plunging Breaker Swirl
+	// Code Modification - Ocean Breaking Curl: The lip mask rides in the length of the normal (the pixel shader
+	// normalizes it anyway), so the barrel shading needs no extra interpolant in any permutation.
+	return float4(shoreNormal * (1.0f + 4.0f * wave.lip), wave.foam);
+	// End of Code Modification - Ocean Breaking Curl
+}
+// End of Code Modification - Ocean Shore Waves
 
 /////////////////////////////
 
@@ -333,6 +680,18 @@ struct v2f
 #if %WATER_TESSELLATION_DX11 && !%_RT_NO_TESSELLATION
 	float4 vOceanParams : TEXCOORDN;
 #endif
+
+	// Code Modification - Ocean Shore Waves: Folded-surface normal (xyz) and whitewater (w) when the vertex
+	// shader displaces the surface; the tessellated path produces it in the domain shader instead.
+#if %_RT_SAMPLE5 && !%_RT_SAMPLE3 && (!%WATER_TESSELLATION_DX11 || %_RT_NO_TESSELLATION)
+	half4 vShoreWave : TEXCOORDN;
+#endif
+	// End of Code Modification - Ocean Shore Waves
+	// Code Modification - Ocean Plunging Breaker Swirl: xy = sheet coordinate of the foam, zw = scroll axis times sheet weight.
+#if %_RT_SAMPLE5 && %_RT_SAMPLE6 && !%_RT_SAMPLE3 && (!%WATER_TESSELLATION_DX11 || %_RT_NO_TESSELLATION)
+	float4 vBreakerFlow : TEXCOORDN;
+#endif
+	// End of Code Modification - Ocean Plunging Breaker Swirl
 };
 
 struct v2f_hs
@@ -361,6 +720,17 @@ struct v2f_hs
 	float4 vOceanParams : TEXCOORDN;
 #endif
 #endif
+
+	// Code Modification - Ocean Shore Waves: Same trailing interpolant as v2f so both stages match.
+#if %_RT_SAMPLE5 && !%_RT_SAMPLE3
+	half4 vShoreWave : TEXCOORDN;
+#endif
+	// End of Code Modification - Ocean Shore Waves
+	// Code Modification - Ocean Plunging Breaker Swirl: Same as in v2f.
+#if %_RT_SAMPLE5 && %_RT_SAMPLE6 && !%_RT_SAMPLE3
+	float4 vBreakerFlow : TEXCOORDN;
+#endif
+	// End of Code Modification - Ocean Plunging Breaker Swirl
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////// 	
@@ -408,7 +778,11 @@ void GetGridVertexPos( inout float4 vPos )
 	// lower than hi spec uses low tesselated screen space grid and no vertex displacement
 	float4 vPosOrig = vPos;
 	//vPos.xy = (vPos.xy + VS_WaterMeshParams.xy) /VS_WaterMeshParams.w;
-	vPos.xy = (vPos.xy * 2.0f - 1.0f) * ( (vPos.w > 0.98f) ? CV_NearFarClipDist.y * 2.0f : 500.0f);
+	// Code Modification - Ocean Tessellation Radius: OceanMeshParams.w is the grid half size from
+	// e_WaterOceanTessellationRadius on this screen grid path; 0 keeps the original 500 m.
+	const float gridHalfSize = params.OceanMeshParams.w > 0.0f ? params.OceanMeshParams.w : 500.0f;
+	vPos.xy = (vPos.xy * 2.0f - 1.0f) * ( (vPos.w > 0.98f) ? CV_NearFarClipDist.y * 2.0f : gridHalfSize);
+	// End of Code Modification - Ocean Tessellation Radius
 
 	// snap grid to avoid translation aliasing - this can be improved..
 	float2 cpos = g_VS_WorldViewPos.xy;
@@ -514,13 +888,65 @@ void GetGridVertexPos( inout float4 vPos )
 	}
 }
 
+// Code Modification - Ocean Clipmap Mesh: World position of a ring mesh vertex. The rings are centred on the
+// camera snapped to the coarsest vertex spacing, so every vertex sits on a fixed world position of its level's grid
+// and nothing swims. To keep that snap invisible, each level morphs into the next coarser one with the distance to
+// the camera: inside a radial band the odd vertices slide onto their lower even neighbour (the block triangulation
+// of the generator collapses cleanly that way), and they arrive there before the level ends. A vertex is therefore
+// at the same place no matter which side of a snap the camera is on, the detail fades out in circles instead of
+// squares, and the seams match the coarser level exactly. meshData: x = level, y = skirt row (99 = horizon row).
+void GetOceanRingVertexPos(inout float4 vPos, float2 meshData, SWaterParams params)
+{
+	const float snapStep = max(params.OceanMeshParams1.z, 1e-3f);
+	const float2 centre = round(g_VS_WorldViewPos.xy / snapStep) * snapStep;
+	float2 offset = vPos.xy;
+
+	const float level = round(meshData.x);
+	const float skirtRow = round(meshData.y);
+	[branch] if (skirtRow > 0.5f)
+	{
+		// Skirt rows double the radius; the last one is pushed out to the horizon like the screen grid's edges.
+		const float squareRadius = max(max(abs(offset.x), abs(offset.y)), 1.0f);
+		const float rowScale = (skirtRow > 50.0f) ? max(CV_NearFarClipDist.y * 2.0f / squareRadius, 16.0f) : exp2(skirtRow);
+		offset *= rowScale;
+	}
+	else if (level < params.OceanMeshParams1.w - 1.5f && params.OceanMeshParams.z > 0.0f)
+	{
+		const float levelScale = exp2(level);
+		const float spacing = params.OceanMeshParams.z * levelScale;
+		const float halfSize = params.OceanMeshParams.w * levelScale;
+		// The band ends one snap step before this level's own boundary, whatever the snapped camera offset is, and
+		// starts beyond the finer level (out to its corners when the level is wide enough for a useful band).
+		const float morphEnd = halfSize - snapStep;
+		const float innerEdge = 0.5f * halfSize + snapStep;
+		const float morphStart = (level > 0.5f) ? max(innerEdge, min(1.42f * innerEdge, morphEnd - 0.3f * halfSize)) : 0.4f * halfSize;
+		const float distanceToCamera = length(centre + offset - g_VS_WorldViewPos.xy);
+		const float morph = saturate((distanceToCamera - morphStart) / max(morphEnd - morphStart, 1e-3f));
+		const float2 cell = round(offset / spacing);
+		const float2 odd = frac(cell * 0.5f) * 2.0f;
+		offset -= odd * spacing * morph;
+	}
+
+	vPos.xy = centre + offset;
+	vPos.z = params.OceanParams1.w;
+	vPos.w = 1.0f;
+}
+// End of Code Modification - Ocean Clipmap Mesh
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Apply vertex dynamic displacement - additional ocean eye candy for hispecs
 
-void ApplyVertexDisplacement( inout float4 vPos, inout v2f OUT)
+void ApplyVertexDisplacement( inout float4 vPos, inout v2f OUT, bool bLocalSimPatch) // Code Modification - Ocean Local Simulation River: Patch flag for ApplyShoreWaves.
 {
 	SWaterParams params = GetWaterParams();
 	SPerPassWaterParams perPassParams = GetPerPassWaterParams();
+
+	// Code Modification - Ocean Shore Waves: Remember the grid point before the FFT moves it, so the
+	// shoreline waves follow the coast and not the open-ocean chop.
+#if %_RT_SAMPLE5
+	const float2 shoreGridXY = vPos.xy;
+#endif
+	// End of Code Modification - Ocean Shore Waves
 
 #if !%_RT_QUALITY && %_RT_QUALITY1
 	// Apply FFT vertex displacement
@@ -531,6 +957,14 @@ void ApplyVertexDisplacement( inout float4 vPos, inout v2f OUT)
 	float fCamDist = length(vPos.xyz - g_VS_WorldViewPos.xyz);
 	float fDisplaceAtten = saturate( fCamDist * 0.5 );
 	fDisplaceAtten *= fDisplaceAtten;
+	// Code Modification - Ocean Local Simulation GPU: The simulated water replaces the open-ocean chop inside the box;
+	// moved sideways by it, the surface would also sample the simulation at the wrong place.
+	float localSimFade = 0.0f;
+#if %_RT_SAMPLE5
+	localSimFade = LocalSimWeight(vPos.xy, params.LocalSimParams0, params.LocalSimParams1);
+	fDisplaceAtten *= 1.0f - localSimFade;
+#endif
+	// End of Code Modification - Ocean Local Simulation GPU
 
 	vPos.xyz += fDisplaceAtten * vtxDispl.xyz * 0.06f * params.OceanParams1.x * float3(1.5f, 1.5f, 1.0f);
 
@@ -542,9 +976,34 @@ void ApplyVertexDisplacement( inout float4 vPos, inout v2f OUT)
 	half3 vWeights = half3(h0.z, h10.z, h11.z);
 	half3 vNormal = half3( (vWeights.x - vWeights.y), (vWeights.x - vWeights.z), 8);
 	vNormal = normalize(vNormal.xyz);
+	vNormal = normalize(lerp(vNormal, half3(0.0h, 0.0h, 1.0h), (half)localSimFade)); // Code Modification - Ocean Local Simulation GPU: No chop in the box.
 	OUT.vVertexNormal.xyz = vNormal;
 #endif
 #endif
+
+	// Code Modification - Ocean Shore Waves: Shoreline waves are evaluated at the undisplaced grid point
+	// on every quality level, since their silhouette is the point of the Simulated mode.
+#if %_RT_SAMPLE5
+	{
+		float shoreCrest;
+		float3 shoreOffset = float3(shoreGridXY, 0.0f);
+		float breakerWeight;
+		float4 breakerFlow;
+		const float4 shoreWave = ApplyShoreWaves(shoreOffset, shoreCrest, bLocalSimPatch, breakerWeight, breakerFlow); // Code Modification - Ocean Local Simulation River
+		vPos.xyz += shoreOffset - float3(shoreGridXY, 0.0f);
+		// Same condition as the v2f member: the HLSL compiler sees this function in tessellated
+		// permutations too, where the domain shader outputs the interpolant instead.
+	#if !%_RT_SAMPLE3 && (!%WATER_TESSELLATION_DX11 || %_RT_NO_TESSELLATION)
+		OUT.vShoreWave = shoreWave;
+	#endif
+		// Code Modification - Ocean Plunging Breaker Swirl
+	#if %_RT_SAMPLE6 && !%_RT_SAMPLE3 && (!%WATER_TESSELLATION_DX11 || %_RT_NO_TESSELLATION)
+		OUT.vBreakerFlow = breakerFlow;
+	#endif
+		// End of Code Modification - Ocean Plunging Breaker Swirl
+	}
+#endif
+	// End of Code Modification - Ocean Shore Waves
 
 	// Apply dynamic ripples displacement
 
@@ -574,13 +1033,29 @@ v2f WaterVS(a2v IN)
 	vPos.w = vPos.z; // store edge information
 
 	// Prepare mesh position
-	GetGridVertexPos( vPos );
+	// Code Modification - Ocean Clipmap Mesh: World-space rings instead of the screen-space grid.
+	// Code Modification - Ocean Local Simulation GPU: The dense mesh of the simulated box shares this shader.
+	const bool bLocalSimPatch = GetLocalSimPatchVertexPos(vPos, IN.baseTC.xy, params);
+	[branch] if (!bLocalSimPatch)
+	{
+	// End of Code Modification - Ocean Local Simulation GPU
+	[branch] if (params.OceanMeshParams.x > 0.5f)
+		GetOceanRingVertexPos(vPos, IN.baseTC.xy, params);
+	else
+		GetGridVertexPos( vPos );
+	} // Code Modification - Ocean Local Simulation GPU: End of the ocean mesh branch.
+	// End of Code Modification - Ocean Clipmap Mesh
 
 	float4 vPosOrig = vPos;
 
 #if !%WATER_TESSELLATION_DX11 || %_RT_NO_TESSELLATION
 	// Apply FFT and dynamic water interaction
-	ApplyVertexDisplacement( vPos, OUT );
+	ApplyVertexDisplacement( vPos, OUT, bLocalSimPatch ); // Code Modification - Ocean Local Simulation River
+	// Code Modification - Ocean Local Simulation GPU: Marks the pixels of the dense box mesh, see IsLocalSimPatch.
+#if %_RT_SAMPLE5 && !%_RT_SAMPLE3
+	OUT.vShoreWave.w = bLocalSimPatch ? -1.0h - saturate(OUT.vShoreWave.w) : OUT.vShoreWave.w;
+#endif
+	// End of Code Modification - Ocean Local Simulation GPU
 
 	OUT.Position = mul(CV_ViewProjMatr, float4(vPos.xyz, 1));
 #endif
@@ -662,6 +1137,41 @@ v2f WaterVS(a2v IN)
 #if %WATER_TESSELLATION_DX11 && !%_RT_NO_TESSELLATION
 	OUT.vOceanParams.x = params.OceanParams1.x;
 	OUT.vOceanParams.w = params.OceanParams0.w;
+
+	// Code Modification - Ocean Clipmap Mesh: Tessellation multiplier for the hull shader. The breaking band of the
+	// shoreline waves needs the most geometry for the curling lip; the vertex shader already has the shore field
+	// bound, so it resolves the band here and the hull shader only reads the interpolant.
+	OUT.vOceanParams.y = 1.0f;
+	#if %_RT_SAMPLE5
+	[branch] if (params.OceanMeshParams.x > 0.5f && params.OceanMeshParams.y > 1.0f)
+	{
+		SShoreWaveParams shoreParams;
+		shoreParams.field = params.ShoreFieldParams;
+		shoreParams.shape0 = params.ShoreWaveParams0;
+		shoreParams.shape1 = params.ShoreWaveParams1;
+		// Code Modification - Ocean Breaking Curl: Fully initialize the parameters even though the band weight does not read the shape.
+		shoreParams.shape2 = params.ShoreWaveParams2;
+		// End of Code Modification - Ocean Breaking Curl
+		shoreParams.breaker = params.ShoreWaveParams2; // Code Modification - Ocean Plunging Breaker: Fully initialized, unused by the band weight.
+		// Code Modification - Ocean Breaking Curl Controls: The barrel comes from the material sliders.
+		shoreParams.shape2.xy = float2(max((float)OceanBreakingCurl, 0.0f), max((float)OceanCurlLipSize, 0.1f));
+		// End of Code Modification - Ocean Breaking Curl Controls
+		// Code Modification - Ocean Shore Wave Coverage: Fully initialize the parameters even though the band weight does not read them.
+		shoreParams.coverage = float4(g_VS_WorldViewPos.xy, params.ShoreWaveParams3.zw);
+		// End of Code Modification - Ocean Shore Wave Coverage
+		shoreParams.swash = params.ShoreWaveParams4; // Code Modification - Ocean Shore Swash
+		// Code Modification - Ocean Local Simulation: The simulated box gets the same extra detail as the breaking band.
+		const float localSimDetail = LocalSimWeight(vPos.xy, params.LocalSimParams0, params.LocalSimParams1);
+		OUT.vOceanParams.y = lerp(1.0f, params.OceanMeshParams.y, max(ShoreWaveBandWeight(vPos.xy, shoreParams, params.OceanMeshParams1.x, params.OceanMeshParams1.y), localSimDetail));
+		// End of Code Modification - Ocean Local Simulation
+	}
+	#endif
+	// End of Code Modification - Ocean Clipmap Mesh
+	// Code Modification - Ocean Local Simulation GPU: The dense box mesh needs no extra tessellation; z tells the
+	// domain shader to mark its pixels.
+	OUT.vOceanParams.z = bLocalSimPatch ? 1.0f : 0.0f;
+	OUT.vOceanParams.y = bLocalSimPatch ? 1.0f : OUT.vOceanParams.y;
+	// End of Code Modification - Ocean Local Simulation GPU
 #endif
 
 	return OUT;
@@ -685,6 +1195,13 @@ HS_CONSTANT_DATA_OUTPUT WaterConstantsHS(InputPatch<v2f, 3> p, uint PatchID : SV
 	float fDot = dot(vNormal, vDir);
 	bool bBackFaceCull = false;//(fDot > 0.01);
 	bool bFrustumCulled = ViewFrustumCull(vWP0, vWP1, vWP2, g_VS_FrustumPlaneEquation, 5.0);
+	// Code Modification - Ocean Local Simulation River: The box mesh reaches the hull shader at sea level and only gets
+	// the height of its water (a river or pool can stand far above the sea) in the domain shader, so a triangle at the
+	// screen edge near the camera tested here was culled although its raised water was in view.
+#if !%_RT_SAMPLE3
+	bFrustumCulled = bFrustumCulled && p[0].vOceanParams.z < 0.5f;
+#endif
+	// End of Code Modification - Ocean Local Simulation River
 
 	if (bFrustumCulled || bBackFaceCull)
 	{
@@ -733,6 +1250,16 @@ HS_CONSTANT_DATA_OUTPUT WaterConstantsHS(InputPatch<v2f, 3> p, uint PatchID : SV
 			vEdgeTessellationFactors.w = saturate(rAvg);
 			vEdgeTessellationFactors.xyz *= fEdge;
 			vEdgeTessellationFactors.w *= fInside;
+
+			// Code Modification - Ocean Clipmap Mesh: Extra density in the breaking band, resolved per vertex in
+			// WaterVS (1 everywhere else and on the original screen grid). Each edge only uses its own two vertices
+			// so the patch on the other side of the edge computes the same factor and no crack opens.
+			const float3 shoreTess = float3(p[0].vOceanParams.y, p[1].vOceanParams.y, p[2].vOceanParams.y);
+			vEdgeTessellationFactors.x *= max(shoreTess.y, shoreTess.z);
+			vEdgeTessellationFactors.y *= max(shoreTess.z, shoreTess.x);
+			vEdgeTessellationFactors.z *= max(shoreTess.x, shoreTess.y);
+			vEdgeTessellationFactors.w *= max(max(shoreTess.x, shoreTess.y), shoreTess.z);
+			// End of Code Modification - Ocean Clipmap Mesh
 
 			// Assign tessellation levels
 			OUT.Edges[0] = clamp(vEdgeTessellationFactors.x, 1, fMaxFactor);
@@ -797,9 +1324,22 @@ v2f_hs WaterDS(HS_CONSTANT_DATA_OUTPUT IN,float3 BarycentricCoords : SV_DomainLo
 
 	float4 vWorldPos = float4(-OUT.vView.xyz + g_VS_WorldViewPos.xyz, 1);
 
+	// Code Modification - Ocean Shore Waves: Grid point before the FFT displacement, see the vertex shader.
+#if %_RT_SAMPLE5
+	const float2 shoreGridXY = vWorldPos.xy;
+#endif
+	// End of Code Modification - Ocean Shore Waves
+
 	float fCamDist = length(vWorldPos.xyz - g_VS_WorldViewPos.xyz);
 	float fDisplaceAtten = saturate( fCamDist * 0.5 );
 	fDisplaceAtten *= fDisplaceAtten;
+	// Code Modification - Ocean Local Simulation GPU: No open-ocean chop inside the simulated box, see ApplyVertexDisplacement.
+	float localSimFade = 0.0f;
+#if %_RT_SAMPLE5
+	localSimFade = LocalSimWeight(vWorldPos.xy, GetWaterParams().LocalSimParams0, GetWaterParams().LocalSimParams1);
+	fDisplaceAtten *= 1.0f - localSimFade;
+#endif
+	// End of Code Modification - Ocean Local Simulation GPU
 
 	float4 vtxDispl = 0;
 
@@ -822,10 +1362,41 @@ v2f_hs WaterDS(HS_CONSTANT_DATA_OUTPUT IN,float3 BarycentricCoords : SV_DomainLo
 #if !%_RT_SAMPLE3
 	float3 vVtxN = GetTexture2DLod(WaterNormalTex, aniso16xWrapSState, float4( tcFFT, 0, 0)).xyz;
 	vVtxN += GetTexture2DLod(WaterNormalTex, aniso16xWrapSState, float4(  tcFFT * 2, 0, 0)).xyz;
-	OUT.vVertexNormal.xyz = lerp( vVtxN, float3(0, 0, 1), saturate(OUT.vPosWS.w * 2) ) ;
+	OUT.vVertexNormal.xyz = lerp( vVtxN, float3(0, 0, 1), max(saturate(OUT.vPosWS.w * 2), localSimFade) ) ; // Code Modification - Ocean Local Simulation GPU: No chop in the box.
 #endif
 
 	vWorldPos.w =  lerp(vWorldPos.w, 0, saturate(OUT.vPosWS.w * 1.5) ) ;
+
+	// Code Modification - Ocean Shore Waves: Tessellated surfaces get the shoreline waves per generated
+	// vertex, which is what gives the curling lip enough geometry close to the camera.
+#if %_RT_SAMPLE5
+	{
+		float shoreCrest;
+		float3 shoreOffset = float3(shoreGridXY, 0.0f);
+		float breakerWeight;
+		float4 breakerFlow;
+		const float4 shoreWave = ApplyShoreWaves(shoreOffset, shoreCrest, TriPatch[0].vOceanParams.z > 0.5f, breakerWeight, breakerFlow); // Code Modification - Ocean Local Simulation River
+		vWorldPos.xyz += shoreOffset - float3(shoreGridXY, 0.0f);
+		// Code Modification - Ocean Plunging Breaker: The open-ocean chop would crumple the thin folded sheet.
+	#if %_RT_SAMPLE6
+		vWorldPos.xyz -= vtxDispl.xyz * 0.06f * TriPatch[0].vOceanParams.x * 0.85f * breakerWeight;
+	#if !%_RT_SAMPLE3
+		OUT.vBreakerFlow = breakerFlow;
+	#endif
+	#endif
+		// End of Code Modification - Ocean Plunging Breaker
+		// Crests feed the existing light-scattering term that reads the wave height from vPosWS.w.
+		vWorldPos.w = max(vWorldPos.w, shoreCrest);
+	#if !%_RT_SAMPLE3
+		OUT.vShoreWave = shoreWave;
+		// Code Modification - Ocean Local Simulation GPU: Marks the pixels of the dense box mesh, see IsLocalSimPatch.
+		OUT.vShoreWave.w = TriPatch[0].vOceanParams.z > 0.5f ? -1.0h - saturate(OUT.vShoreWave.w) : OUT.vShoreWave.w;
+		// End of Code Modification - Ocean Local Simulation GPU
+	#endif
+	}
+#endif
+	// End of Code Modification - Ocean Shore Waves
+
 	vtxDispl = 0;
 
 #if %_RT_SAMPLE4
@@ -864,8 +1435,12 @@ v2f_hs WaterDS(HS_CONSTANT_DATA_OUTPUT IN,float3 BarycentricCoords : SV_DomainLo
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-half3 BumpGen( in v2f_hs IN, float2 vParalaxOffset )
+// Code Modification - Ocean Local Simulation GPU: pixelSim is the simulated water under this pixel (weight 0 elsewhere).
+half3 BumpGen( in v2f_hs IN, float2 vParalaxOffset, in SLocalSimSample pixelSim, out half3 materialNormal, out half3 vertexWaveNormal )
+// End of Code Modification - Ocean Local Simulation GPU
 {
+	materialNormal = half3(0.0h, 0.0h, 1.0h);
+	vertexWaveNormal = half3(0.0h, 0.0h, 1.0h);
 #if %_RT_SAMPLE3
 	return half3(0.0f, 0.0f, 0.0f);
 #else
@@ -884,6 +1459,53 @@ half3 BumpGen( in v2f_hs IN, float2 vParalaxOffset )
 	bumpNormal    += GetTexture2D(WaterNormalTex, aniso16xWrapSState, tcBase.xy).xyz + GetTexture2D(WaterNormalTex, aniso16xWrapSState, tcBase.zw).xyz;
 	bumpNormal.xy *= NormalsScale;
 #endif
+
+	// Code Modification - Ocean Local Simulation GPU: Inside the simulated box the ripples travel with the water:
+	// the same three layers, sampled twice along the flow (GetLocalSimFlowPhases). The gradients come from the
+	// undragged coordinates, outside the branch, so the dragged layers keep the original filtering.
+#if %_RT_SAMPLE5
+	{
+		const float4 detailTC = float4(IN.baseTC.wz + vParalaxOffset.xy, tcBase.xy);
+		const float4 detailDx = ddx(detailTC);
+		const float4 detailDy = ddy(detailTC);
+		const float2 baseDx = ddx(tcBase.zw);
+		const float2 baseDy = ddy(tcBase.zw);
+		const float flowStrength = GetWaterParams().LocalSimParams2.z;
+		[branch] if (pixelSim.weight > 0.0f && flowStrength > 0.0f)
+		{
+			// Texture coordinates per meter, as WaterVS builds them.
+	#if %WATER_TESSELLATION_DX11 && !%_RT_NO_TESSELLATION
+			const float detailTiling = max(2.0f, DetailTilling);
+	#else
+			const float detailTiling = DetailTilling;
+	#endif
+			const float baseScale = 0.005f * Tilling;
+			const float detailScale = 0.01f * Tilling * detailTiling;
+			const SLocalSimFlowPhases flow = GetLocalSimFlowPhases(pixelSim.velocity, CV_AnimGenParams.z, flowStrength);
+			half3 flowNormal = 0.0h;
+			[unroll] for (int layer = 0; layer < 2; ++layer)
+			{
+				const float2 offset = layer == 0 ? flow.offset0 : flow.offset1;
+				const float layerWeight = layer == 0 ? 1.0f - flow.blend : flow.blend;
+				const float2 detailUV = detailTC.xy - offset * detailScale;
+				const float2 lowUV = detailTC.zw - offset * (0.25f * baseScale);
+				const float2 baseUV = tcBase.zw - offset * baseScale;
+				half3 layerNormal = 0.0h;
+				layerNormal.xy = WaterNormalTex.SampleGrad(aniso16xWrapSState, detailUV, detailDx.xy, detailDy.xy).xy * DetailNormalsScale;
+				layerNormal += WaterNormalTex.SampleGrad(aniso16xWrapSState, lowUV, detailDx.zw, detailDy.zw).xyz
+				             + WaterNormalTex.SampleGrad(aniso16xWrapSState, baseUV, baseDx, baseDy).xyz;
+	#if !%_RT_QUALITY && %_RT_QUALITY1 || (%WATER_TESSELLATION_DX11 && !%_RT_NO_TESSELLATION)
+				layerNormal.xy *= NormalsScale * 0.5;
+	#else
+				layerNormal.xy *= NormalsScale;
+	#endif
+				flowNormal += layerNormal * (half)layerWeight;
+			}
+			bumpNormal = lerp(bumpNormal, flowNormal, (half)pixelSim.weight);
+		}
+	}
+#endif
+	// End of Code Modification - Ocean Local Simulation GPU
 	
 #if %_RT_SAMPLE4
 	// dynamic ripples
@@ -891,8 +1513,15 @@ half3 BumpGen( in v2f_hs IN, float2 vParalaxOffset )
 	bumpNormal.xy += cRipples * IN.ripplesTC.w;
 #endif
 
+	// Code Modification - Ocean Wave Reflection Flattening: Preserve the material slope
+	// before the FFT vertex normal is merged so reflection distortion can tune both sources
+	// independently without changing the normal used by refraction and surface lighting.
+	materialNormal = normalize(bumpNormal);
+	// End of Code Modification - Ocean Wave Reflection Flattening
+
 #if %WATER_TESSELLATION_DX11 && !%_RT_NO_TESSELLATION
-	bumpNormal.xyz = normalize(IN.vVertexNormal.xyz) * float3(2, 2, 1) + float3(bumpNormal.xy, 0);
+	vertexWaveNormal = normalize(IN.vVertexNormal.xyz);
+	bumpNormal.xyz = vertexWaveNormal * float3(2, 2, 1) + float3(bumpNormal.xy, 0);
 #else
 	#if !%_RT_QUALITY && %_RT_QUALITY1
 	//// ref normal
@@ -900,9 +1529,43 @@ half3 BumpGen( in v2f_hs IN, float2 vParalaxOffset )
 	//float3 faceEdgeB = ddy(  IN.vPosWS );
 	//float3 vtxNormal = -normalize( cross(faceEdgeA, faceEdgeB));
 	
+	vertexWaveNormal = normalize(IN.vVertexNormal.xyz);
 	bumpNormal.xyz += IN.vVertexNormal.xyz;
 	#endif
 #endif
+
+	// Code Modification - Ocean Shore Waves: Bend the detail normal onto the folded shoreline surface and
+	// let the reflection path see the wave slope too. Whitewater flattens the small ripples.
+#if %_RT_SAMPLE5
+	{
+		half3 shoreNormal = normalize(IN.vShoreWave.xyz);
+		// Code Modification - Ocean Breaking Curl: Inside a fold (the curling lip, and the lip lying flat while it
+		// collapses) the side of the sheet that faces the camera can carry the downward normal of the underside, which
+		// shades it black from above. A downward normal that faces away from the camera belongs to the hidden side, so
+		// it is turned towards the viewer; the inside of the barrel seen from below keeps its downward normal.
+		shoreNormal = (shoreNormal.z < 0.0h && dot((float3)shoreNormal, IN.vView.xyz) < 0.0f) ? -shoreNormal : shoreNormal;
+		// End of Code Modification - Ocean Breaking Curl
+		// Code Modification - Ocean Breaking Curl Fold: Across the tip of the lip the vertex normals point opposite ways
+		// and their blend can end up in any direction, not only downward. The drawn triangle tells which side of the
+		// sheet the camera sees, so a normal on the other side is turned towards the viewer; the reflection then no
+		// longer points into the sand and the fresnel no longer turns the lip into a dark mirror.
+		{
+			const float3 shoreFace = cross(ddx(IN.vPosWS.xyz), ddy(IN.vPosWS.xyz));
+			const float3 shoreFaceToCamera = dot(shoreFace, IN.vView.xyz) < 0.0f ? -shoreFace : shoreFace;
+			shoreNormal = dot((float3)shoreNormal, shoreFaceToCamera) < 0.0f ? -shoreNormal : shoreNormal;
+		}
+		// End of Code Modification - Ocean Breaking Curl Fold
+		// Code Modification - Ocean Local Simulation GPU: The simulated surface gets its normal per pixel, so the fine
+		// grid shows its full detail whatever the density of the mesh drawing it.
+		shoreNormal = normalize(lerp(shoreNormal, (half3)pixelSim.normal, (half)pixelSim.weight));
+		const half shoreFoam = lerp(ShoreWaveFoam(IN.vShoreWave), (half)pixelSim.foam, (half)pixelSim.weight);
+		// End of Code Modification - Ocean Local Simulation GPU
+		const half3 detailNormal = normalize(bumpNormal);
+		vertexWaveNormal = normalize(vertexWaveNormal + shoreNormal - half3(0.0h, 0.0h, 1.0h));
+		bumpNormal = shoreNormal + half3(detailNormal.xy, 0.0h) * (1.0h - 0.5h * saturate(shoreFoam)); // Code Modification - Ocean Local Simulation GPU: Decoded foam.
+	}
+#endif
+	// End of Code Modification - Ocean Shore Waves
 
 #if %_RT_OCEAN_PARTICLE
 	// Fetch rain sample - todo, remove funky 300/tilling after shipping...
@@ -968,7 +1631,28 @@ float2 GetParalaxOffset(in v2f_hs IN, half3 vView)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SunSpecular(in v2f_hs IN, half fNdotL, half3 vNormal, half3 vView, inout half3 cSpecularAcc)
+// Code Modification - Ocean Sun Specular Shadows: Reuse the forward sun shadow cascades so ocean
+// highlights are attenuated by terrain and object occluders. The cascade filter itself lives in
+// WaterCommon.cfi so the ocean and the water volumes share one implementation.
+float GetOceanSunVisibility(float3 worldPos, half3 waterNormal, half fNdotE)
+{
+	ShadowSamplingContext samplingContext;
+	samplingContext.comparisonSampler = linearClampCompSState;
+	samplingContext.pointSamplerClamp = ssPointClamp;
+	samplingContext.pointSamplerWrap = ssPointWrap;
+	samplingContext.noiseTex = interleaveSampleTex;
+
+	ShadowCascades shadowCascades;
+	shadowCascades.shadowMap0 = shadowMapTex0;
+	shadowCascades.shadowMap1 = shadowMapTex1;
+	shadowCascades.shadowMap2 = shadowMapTex2;
+	shadowCascades.shadowMap3 = shadowMapTex3;
+
+	return WaterShadowDepthTest(GetShadowSamplingParams(), shadowCascades, samplingContext, worldPos, waterNormal, fNdotE);
+}
+// End of Code Modification - Ocean Sun Specular Shadows
+
+void SunSpecular(in v2f_hs IN, half fNdotL, half3 vNormal, half3 vView, half fSunShadow, inout half3 cSpecularAcc)
 {
 #if !%_RT_SAMPLE3
 	half3 R = reflect(-vView, vNormal);
@@ -984,6 +1668,11 @@ void SunSpecular(in v2f_hs IN, half fNdotL, half3 vNormal, half3 vView, inout ha
 	// Fake sun shadows: if sun oposing reflected surface normal, its darker - use this as hint for shadows (doens't work 100% but it's better than nothing)
 	//	- note: this assumption works only for realtime shadows
 	// cSunSpecular *= saturate(dot(cSpecularAcc.xyz, 0.333)*dot(cSpecularAcc.xyz, 0.333)); // squashes sun specular result with low SunColor value
+
+	// Code Modification - Ocean Sun Specular Shadows: Direct sun glitter must follow the same
+	// sun visibility as the water surface, otherwise it appears through occluders.
+	cSunSpecular *= fSunShadow;
+	// End of Code Modification - Ocean Sun Specular Shadows
 
 	// Add sun specular term
 	cSpecularAcc.xyz += cSunSpecular.xyz;
@@ -1013,16 +1702,74 @@ pixout WaterPS(v2f_hs IN)
 	SVolumetricFogParams volFogParams = GetVolumetricFogParams();
 	VolumetricFogSampling vfs = GetVolumetricFogSampling();
 
+#if %_RT_DEBUG0 && %_RT_DEBUG3
+	// Code Modification - Ocean Wireframe Debug: The wireframe debug view draws this mesh through the
+	// water stage, so output the same distance gradient the common debug pass uses for meshes
+	// and skip all reflection/refraction sampling, whose inputs are stale in that view.
+	OUT.Color = lerp(float4(0.0f, 0.7f, 0.9f, 1.0f), float4(0.35f, 0.35f, 0.35f, 1.0f), saturate(length(IN.vView.xyz) / 100.0f));
+	return OUT;
+	// End of Code Modification - Ocean Wireframe Debug
+#endif
+
 #if %_RT_DEBUG0 || %_RT_DEBUG1 || %_RT_DEBUG2 || %_RT_DEBUG3
 	DebugOutput(OUT.Color, IN.baseTC);
 	return OUT;
 #endif
 
+	// Code Modification - Ocean Local Simulation GPU: The dense mesh draws the simulated box, the ocean mesh the rest.
+	// The water pass writes no depth, so the two must not both draw a pixel: the ocean leaves the box, the dense mesh
+	// keeps a band of half its margin outside it, where both show the same ocean and the dense mesh, drawn later, wins.
+	SLocalSimSample pixelSim = (SLocalSimSample)0;
+	pixelSim.normal = float3(0.0f, 0.0f, 1.0f);
+#if %_RT_SAMPLE5
+	[branch] if (params.LocalSimParams1.z > 0.0f)
+	{
+		[branch] if (params.LocalSimParams2.y > 0.5f)
+		{
+			const float2 boxUV = (IN.vPosWS.xy - params.LocalSimParams0.xy) * params.LocalSimParams0.zw;
+			const float2 toEdge = min(boxUV, 1.0f - boxUV) / params.LocalSimParams0.zw;
+			const float inside = min(toEdge.x, toEdge.y);
+			if (IsLocalSimPatch(IN.vShoreWave) ? inside < -0.5f * params.LocalSimParams2.x : inside > 0.0f)
+				discard;
+		}
+		pixelSim = SampleLocalSimPixel(IN.vPosWS.xy, params.LocalSimParams0, params.LocalSimParams1);
+		// Dry ground keeps no water surface: drawn there, it would show wherever the visible rocks are smaller than
+		// their physics proxies, from which the simulation took its ground.
+		if (pixelSim.dry && pixelSim.weight > 0.5f)
+			discard;
+	}
+#endif
+	// End of Code Modification - Ocean Local Simulation GPU
+
 	half3 vView = normalize(IN.vView.xyz);
 
 	// Generate normal map from 4 normal map layers + paralax
 	float2 vParalaxOffset = GetParalaxOffset( IN, vView );  
-	half3 vNormal = BumpGen( IN, vParalaxOffset);
+	half3 vMaterialNormal;
+	half3 vVertexWaveNormal;
+	half3 vNormal = BumpGen( IN, vParalaxOffset, pixelSim, vMaterialNormal, vVertexWaveNormal); // Code Modification - Ocean Local Simulation GPU: pixelSim.
+
+	// Code Modification - Ocean Wave Reflection Flattening: Build a dedicated reflection
+	// normal from independently authored material and FFT-wave slopes. The original combined
+	// normal remains unchanged for refraction, Fresnel, foam, and analytical lighting.
+	const half2 reflectionMaterialSlope = vMaterialNormal.xy * saturate(ReflectionBumpScale);
+	const half2 reflectionWaveSlope = vVertexWaveNormal.xy * (2.0h * saturate(WaveReflectionFlattening));
+	half3 vReflectionNormal = normalize(half3(reflectionMaterialSlope + reflectionWaveSlope, 1.0h));
+	// End of Code Modification - Ocean Wave Reflection Flattening
+	// Code Modification - Ocean Plunging Breaker Shading: The flattened reflection normal would mirror the sky inside
+	// the tube; the sheet reflects along its own folded normal.
+	half sheetShading = 0.0h;
+#if %_RT_SAMPLE5 && %_RT_SAMPLE6 && !%_RT_SAMPLE3
+	sheetShading = (half)saturate(length(IN.vBreakerFlow.zw));
+	// Code Modification - Ocean Reflection Flattening Sheet Limit: The breaker flow covers the whole shore band, so the
+	// full wave normal replaced the flattened one there and the waves bent every reflection mode no matter the sliders.
+	// Only the steep, folded faces of the breaker (the tube) take their own normal.
+	sheetShading *= (half)smoothstep(0.7f, 0.35f, vNormal.z);
+	sheetShading *= (half)saturate(max(ReflectionBumpScale, WaveReflectionFlattening)); // Both sliders at 0: no tube normal either.
+	// End of Code Modification - Ocean Reflection Flattening Sheet Limit
+	vReflectionNormal = normalize(lerp(vReflectionNormal, vNormal, sheetShading));
+#endif
+	// End of Code Modification - Ocean Plunging Breaker Shading
 
 	// Get ( fNdotE )*sign(vView.z) - we want internal reflections as well - 
 	half fNdotE =  (dot( vView.xyz, vNormal ) ) * IN.vView.w;
@@ -1044,13 +1791,212 @@ pixout WaterPS(v2f_hs IN)
 	fGloss *= clamp( 1 - length( IN.vView.xyz ) / 250, 0.5, 1 );
 
 #if %ENVIRONMENT_MAP
-	half3 lerpedNormal = lerp(half3(0,0,1), vNormal, ReflectionBumpScale);
+	half3 lerpedNormal = vReflectionNormal;
 	half3 R = reflect(-vView, lerpedNormal);
 	half4 cReflCM = GetEnvironmentCMap(envCubeTex, ssMaterialTrilinearClamp, R, fGloss);
 	half3 cSpecularAcc = DecodeHDRCubemap(cReflCM) * ReflectionScale;
 #else
-	half2 reflNewst = (IN.envTC.xy / IN.envTC.w) + vNormal.xy * ReflectionBumpScale;
-	half3 cSpecularAcc = oceanReflectionTex.Sample(ssMaterialTrilinearClamp, reflNewst.xy) / PS_HDR_RANGE_ADAPT_MAX;
+	// Code Modification - Ocean Planar Reflection Distortion: Scale only planar UV ripple distortion while preserving the physical normal used by SSR and cubemap fallbacks.
+	// Code Modification - Ocean Planar Flat Plane Lookup: envTC came from the displaced vertex, so the wave displacement
+	// bent the planar reflection even with both flattening sliders at 0, unlike the depth trace and ray trace, which read
+	// the reflection of the flat sea plane under the pixel. The planar now projects that flat point as well; the sliders
+	// alone add the slope offset.
+	float4 planarEnvTC = IN.envTC;
+	{
+		const float2 planarScreenTC = IN.screenProj.xy / IN.screenProj.w;
+		float3 planarRayToFar = mul(CV_ScreenToWorldBasis, float4(planarScreenTC * CV_ScreenSize.xy, 1.0f, 0.0f));
+		const float3 planarCameraPos = GetWorldViewPos();
+		// Crests drawn above the horizon line and plane hits past the far plane still take the flat plane: a ray just
+		// below the horizon reaches it far away, which the reflection projection accepts.
+		planarRayToFar.z = min(planarRayToFar.z, -1e-4f * length(planarRayToFar.xy));
+		const float planarPlaneDepth = (params.OceanParams1.w - planarCameraPos.z) / planarRayToFar.z;
+		[flatten] if (planarPlaneDepth > 0.0f)
+			planarEnvTC = mul(params.mReflProj, float4(planarCameraPos + planarRayToFar * planarPlaneDepth, 1.0f));
+	}
+	half2 reflNewst = (planarEnvTC.xy / planarEnvTC.w) + vReflectionNormal.xy * params.OceanReflectionModeParams.z;
+	// End of Code Modification - Ocean Planar Flat Plane Lookup
+	// End of Code Modification - Ocean Planar Reflection Distortion
+	// Code Modification - Ocean SSR Fallback: Select the planar RT while enabled; otherwise ray trace from the ocean surface and fill missing screen coverage with the environment cubemap.
+	const half3 planarSpecularAcc = oceanReflectionTex.Sample(ssMaterialTrilinearClamp, reflNewst.xy) / PS_HDR_RANGE_ADAPT_MAX;
+	// Code Modification - Ocean Mode Zero Reflection Normal: The cubemap and the simple SSR took the full wave normal, so
+	// the Wave and Normals Reflection Flattening sliders that shape the planar, depth trace and ray trace reflections did
+	// nothing here, and the steep wave normals threw the simple SSR rays off screen or into the sky (no reflection).
+	const half3 fallbackReflectionVector = reflect(-vView, vReflectionNormal);
+	// End of Code Modification - Ocean Mode Zero Reflection Normal
+	const half4 fallbackReflectionSample = GetEnvironmentCMap(envCubeTex, ssMaterialTrilinearClamp, fallbackReflectionVector, fGloss);
+	half3 cubemapFallbackAcc = DecodeHDRCubemap(fallbackReflectionSample); // Code Modification - Ocean Environment Probe: No longer const.
+	// Code Modification - Ocean Environment Probe: Ocean materials carry no environment map (that would switch to the
+	// old cubemap-only branch above), so the material cube is black and open water mirrored nothing. The largest probe
+	// around the camera gives the sky, the nearest one the surroundings over it, each faded in by its own box falloff.
+	[branch] if (cbPerPassWater.oceanEnvProbeParams.w > 0.0f)
+	{
+		const half4 probeSample = GetEnvironmentCMap(oceanEnvProbeTex, ssMaterialTrilinearClamp, fallbackReflectionVector, fGloss);
+		cubemapFallbackAcc = lerp(cubemapFallbackAcc, DecodeHDRCubemap(probeSample) * (half3)cbPerPassWater.oceanEnvProbeParams.rgb, (half)cbPerPassWater.oceanEnvProbeParams.w);
+	}
+	[branch] if (cbPerPassWater.oceanLocalEnvProbeParams.w > 0.0f)
+	{
+		const half4 localProbeSample = GetEnvironmentCMap(oceanLocalEnvProbeTex, ssMaterialTrilinearClamp, fallbackReflectionVector, fGloss);
+		cubemapFallbackAcc = lerp(cubemapFallbackAcc, DecodeHDRCubemap(localProbeSample) * (half3)cbPerPassWater.oceanLocalEnvProbeParams.rgb, (half)cbPerPassWater.oceanLocalEnvProbeParams.w);
+	}
+	// End of Code Modification - Ocean Environment Probe
+
+	SPerPassWaterParams perPassParams = GetPerPassWaterParams();
+	// Code Modification - Ocean Local Simulation Source: The planar reflection is rendered for the plane of the sea.
+	// Water of its own lies meters above it (a pool, a river on a hill), where that image is of the wrong height and
+	// showed the ground instead of the sky: such water takes the screen-space reflection and the environment map.
+	float planarReflectionWeight = saturate(perPassParams.ssrParams.x);
+	// Code Modification - Ocean Local Simulation Reflection Modes: The depth trace and ray trace reflections are also
+	// traced from the flat sea plane, so water of its own above it drops them like the planar capture. 1 = sea water.
+	float seaPlaneReflectionWeight = 1.0f;
+	// End of Code Modification - Ocean Local Simulation Reflection Modes
+#if %_RT_SAMPLE5
+	if (params.LocalSimParams1.y <= 0.0f)
+	{
+		planarReflectionWeight *= 1.0f - saturate(pixelSim.weight);
+		seaPlaneReflectionWeight = 1.0f - saturate(pixelSim.weight); // Code Modification - Ocean Local Simulation Reflection Modes: Same weight as the planar.
+	}
+#endif
+	// End of Code Modification - Ocean Local Simulation Source
+	half4 oceanSsr = 0.0h;
+	// Code Modification - Ocean Simple SSR Flat Plane: The planar capture and the depth trace reflect the flat sea plane and
+	// the normals and wave displacement only shift where that image is read (ripple offset). The simple SSR tilted its
+	// rays by the normal instead, so the same sliders bent it differently. It now traces from the flat sea plane under
+	// the shifted screen position, with the plane normal: the same offset, the same look.
+	float3 ssrOrigin = IN.vPosWS.xyz;
+	float ssrOriginDepth = IN.screenProj.w * CV_NearFarClipDist.w;
+	float2 ssrScreenTC = screenTC;
+	bool ssrOnPlane = false;
+	{
+		const float2 shiftedTC = screenTC + vReflectionNormal.xy * params.OceanReflectionModeParams.z;
+		const float3 rayToFar = mul(CV_ScreenToWorldBasis, float4(shiftedTC * CV_ScreenSize.xy, 1.0f, 0.0f));
+		const float3 cameraPos = GetWorldViewPos();
+		const float planeDepth = rayToFar.z < -1e-5f ? (params.OceanParams1.w - cameraPos.z) / rayToFar.z : -1.0f;
+		[flatten] if (planeDepth > 0.0f && planeDepth < 1.0f)
+		{
+			ssrOrigin = cameraPos + rayToFar * planeDepth + float3(0.0f, 0.0f, 0.02f);
+			ssrOriginDepth = planeDepth;
+			ssrScreenTC = shiftedTC;
+			ssrOnPlane = true;
+		}
+	}
+	// End of Code Modification - Ocean Simple SSR Flat Plane
+	// Code Modification - Water Reflections: ssrParams.y is the resolved SSR overlay (0 off, 1 simple, 2 depth trace).
+	// It no longer depends on r_SSReflections, and it runs over the planar capture too instead of only replacing it.
+	[branch] if (perPassParams.ssrParams.y > 0.5f && perPassParams.ssrParams.y < 1.5f && ssrOnPlane) // Code Modification - Ocean Simple SSR Flat Plane: No trace from a displaced point.
+	{
+	// End of Code Modification - Water Reflections
+		ReflParams oceanSsrParams = (ReflParams)0;
+		oceanSsrParams.ScreenTC = MapViewportToRaster(ssrScreenTC); // Code Modification - Ocean Simple SSR Flat Plane
+		oceanSsrParams.ProjRatio = g_PS_ProjRatio.xy;
+		oceanSsrParams.JitterUV = IN.Position.xy;
+		oceanSsrParams.NearFarClipDist = CV_NearFarClipDist.xy;
+		oceanSsrParams.UnscaledMultiplier = float2(2.0f, 2.0f);
+		oceanSsrParams.MaxDistance = perPassParams.ssrParams.z;
+		oceanSsrParams.MaxSamples = perPassParams.ssrParams.w;
+		// Code Modification - Ocean Simple SSR Flat Plane
+		oceanSsrParams.ViewVec = normalize(ssrOrigin - GetWorldViewPos());
+		oceanSsrParams.fDepth = ssrOriginDepth;
+		oceanSsrParams.vPositionWS = ssrOrigin;
+		// End of Code Modification - Ocean Simple SSR Flat Plane
+		oceanSsrParams.maxLum = 10000.0f;
+		oceanSsrParams.NormalWorld = float3(0.0f, 0.0f, 1.0f); // Code Modification - Ocean Simple SSR Flat Plane: The plane normal; the slopes went into the shifted origin.
+		oceanSsrParams.Smoothness = fGloss;
+		oceanSsrParams.borderSize = float3(0.07f, 0.07f, 1.0f);
+		oceanSsrParams.bgMultiplier = 0.0f;
+		oceanSsrParams.limitMask = FRUSTUM_NOCLIP_LEFT | FRUSTUM_NOCLIP_RIGHT;
+		oceanSsrParams.Reproject = false;
+		oceanSsrParams.PlanarReflector = 1.0f; // Code Modification - Ocean Simple SSR Direction Fade: The ocean is a horizontal mirror.
+
+		const half4 localSsr = SSRRaytrace(
+			oceanSsrLinearDepthTex,
+			oceanSsrSceneNormalsTex,
+			oceanSsrSceneSpecularTex,
+			ssMaterialTrilinearClamp,
+			oceanSsrSceneColorTex,
+			ssMaterialTrilinearClamp,
+			oceanSsrParams);
+		oceanSsr.a = saturate(localSsr.a * oceanSsrParams.blendWeight);
+		oceanSsr.rgb = localSsr.rgb * oceanSsr.a / PS_HDR_RANGE_ADAPT_MAX;
+	}
+	// Code Modification - Water Reflections: Depth trace SSR comes from its own pass, traced from the flat ocean plane
+	// like the planar capture, so it takes the same ripple offset the planar UVs take.
+	else [branch] if (perPassParams.ssrParams.y > 1.5f)
+	{
+		// Code Modification - Ocean Reflection Distortion Match: Same ripple offset as the planar lookup (was 1/20 of it), so
+		// the normals and the wave displacement bend the traced reflections as much as the planar one.
+		const float2 depthTraceUV = screenTC + vReflectionNormal.xy * params.OceanReflectionModeParams.z;
+		// End of Code Modification - Ocean Reflection Distortion Match
+		oceanSsr = GetTexture2DLod(oceanDepthTraceTex, ssMaterialTrilinearClamp, float4(depthTraceUV, 0, 0));
+		oceanSsr *= (half)seaPlaneReflectionWeight; // Code Modification - Ocean Local Simulation Reflection Modes: Premultiplied layer, fades out on water of its own.
+	}
+
+	// Code Modification - Ocean SSR Sky: The water-volume SSR ends with a far raycast that picks up the sky on screen where
+	// the trace found no geometry; the ocean SSR had none, so its reflections never held the sky. Same far step here, in
+	// the Cubemap + SSR mode only: the planar and ray trace bases already carry their own sky.
+	[branch] if (cbPerPassWater.oceanSsrSkyParams.x > 0.5f && ssrOnPlane && perPassParams.ssrParams.y > 0.5f && oceanSsr.a < 0.999h && planarReflectionWeight <= 0.0f && cbPerPassWater.waterRayTraceParams.x < 0.5f)
+	{
+		ReflParams skyParams = (ReflParams)0;
+		skyParams.ScreenTC = MapViewportToRaster(ssrScreenTC); // Code Modification - Ocean Simple SSR Flat Plane
+		skyParams.ProjRatio = g_PS_ProjRatio.xy;
+		skyParams.JitterUV = IN.Position.xy;
+		skyParams.NearFarClipDist = CV_NearFarClipDist.xy;
+		skyParams.UnscaledMultiplier = float2(2.0f, 2.0f);
+		skyParams.MaxDistance = perPassParams.ssrParams.z;
+		skyParams.MaxSamples = 1;
+		// Code Modification - Ocean Simple SSR Flat Plane
+		skyParams.ViewVec = normalize(ssrOrigin - GetWorldViewPos());
+		skyParams.fDepth = ssrOriginDepth;
+		skyParams.vPositionWS = ssrOrigin;
+		// End of Code Modification - Ocean Simple SSR Flat Plane
+		skyParams.maxLum = 10000.0f;
+		skyParams.NormalWorld = float3(0.0f, 0.0f, 1.0f); // Code Modification - Ocean Simple SSR Flat Plane
+		skyParams.Smoothness = fGloss;
+		skyParams.borderSize = float3(0.07f, 0.07f, 1.0f);
+		skyParams.bgMultiplier = 1.0f;
+		skyParams.limitMask = FRUSTUM_NOCLIP_LEFT | FRUSTUM_NOCLIP_RIGHT;
+		skyParams.Reproject = false;
+		skyParams.PlanarReflector = 1.0f;
+
+		const half4 skySsr = SSRaycast(
+			oceanSsrLinearDepthTex,
+			oceanSsrSceneNormalsTex,
+			oceanSsrSceneSpecularTex,
+			ssMaterialTrilinearClamp,
+			oceanSsrSceneColorTex,
+			ssMaterialTrilinearClamp,
+			skyParams);
+		const half skyCoverage = saturate(skySsr.a * skyParams.blendWeight) * (1.0h - oceanSsr.a);
+		oceanSsr.rgb += skySsr.rgb * skyCoverage / PS_HDR_RANGE_ADAPT_MAX;
+		oceanSsr.a += skyCoverage;
+	}
+	// End of Code Modification - Ocean SSR Sky
+
+	// The SSR is always a layer over the full base reflection of the mode: final = ssr * a + base * (1 - a).
+	// With the SSR off this is exactly the previous planar or cubemap result.
+	// Code Modification - Ocean Local Simulation Source: planarReflectionWeight (computed above) drops the planar on
+	// water of its own away from the sea plane, where the planar capture shows the wrong height.
+	half3 baseSpecularAcc = lerp(cubemapFallbackAcc, planarSpecularAcc, planarReflectionWeight);
+	// End of Code Modification - Ocean Local Simulation Source
+	// Ray Trace mode: the traced reflection is the base where it has coverage, the cubemap elsewhere. It was traced from
+	// the flat ocean plane, so it takes the ripple offset of the planar and depth trace lookups.
+	[branch] if (cbPerPassWater.waterRayTraceParams.x > 0.5f)
+	{
+		const float2 rayTraceUV = screenTC + vReflectionNormal.xy * params.OceanReflectionModeParams.z; // Code Modification - Ocean Reflection Distortion Match: Same offset as the planar lookup.
+		const half4 rayTraceSample = GetTexture2DLod(oceanRayTraceTex, ssMaterialTrilinearClamp, float4(rayTraceUV, 0, 0));
+		baseSpecularAcc = lerp(cubemapFallbackAcc, rayTraceSample.rgb / PS_HDR_RANGE_ADAPT_MAX, saturate(rayTraceSample.a) * seaPlaneReflectionWeight); // Code Modification - Ocean Local Simulation Reflection Modes: Cubemap on water of its own.
+	}
+	half3 cSpecularAcc = oceanSsr.rgb + baseSpecularAcc * saturate(1.0h - oceanSsr.a);
+	// Code Modification - Ocean Plunging Breaker Shading: Faces turned away from the sky, the ceiling of the tube,
+	// see less of it.
+	cSpecularAcc *= lerp(1.0h, 0.35h + 0.65h * (half)saturate(vNormal.z), sheetShading);
+	// End of Code Modification - Ocean Plunging Breaker Shading
+	// Code Modification - Ocean Reflection Scale All Modes: The material Reflection Scale only reached the old material
+	// cubemap branch; the cubemap + SSR, planar and ray trace reflections ignored it. Same scale for every mode, as the
+	// water volume does.
+	cSpecularAcc *= ReflectionScale;
+	// End of Code Modification - Ocean Reflection Scale All Modes
+	// End of Code Modification - Water Reflections
+	// End of Code Modification - Ocean SSR Fallback
 #endif
 
 
@@ -1093,11 +2039,19 @@ pixout WaterPS(v2f_hs IN)
 		half3 refractColor = DecodeHDRBuffer( GetTexture2D(refractionTex, ssMaterialTrilinearClamp, MapScreenTC(refrNewst + refrTC * fRefractionMask.x, CV_HPosScale.xy)) ).xyz;
 	#endif
 	refractColor /= PS_HDR_RANGE_ADAPT_MAX;
+	const half3 oceanSurfaceClearRefraction = refractColor;
 
 #if %_RT_FOG && %_RT_VOLUMETRIC_FOG
 	half3 fogColor = 0;
 	float len = length(IN.vView.xyz);
 	VolumetricFogTexcoord vtc = GetVolumetricFogTexcoordParamByScreenProj(volFogParams, IN.screenProj, false, len);
+	// Code Modification - Water Fog Froxels: With the ocean medium in the froxels (oceanSsrSkyParams.w, per pass), the
+	// froxel straddling the surface is partly water and would darken the surface seen from above. Step back one slice
+	// so both the subtract below and the final fog use the air in front of the surface; under water nothing changes.
+	const bool oceanFroxelAboveWater = cbPerPassWater.oceanSsrSkyParams.w > 0.5f && IN.vView.w > 0.0h;
+	[branch] if (oceanFroxelAboveWater)
+		vtc.texcoord.z = max(vtc.texcoord.z - volFogParams.invMaxIndex, 0.0f);
+	// End of Code Modification - Water Fog Froxels
 	float4 vf = GetVolumetricFogValueJittered(volFogParams, vfs, vtc).xyzw;
 	half4 globalFogColor = GetVolumetricFogAnalyticalColor(volFogParams, vfs, -IN.vView.xyz, len);
 	ApplyVolumetricFog(volFogParams, vf, globalFogColor, vtc, fogColor.xyz);
@@ -1110,15 +2064,89 @@ pixout WaterPS(v2f_hs IN)
 	// Compute ocean fog
 
 	float volumeDepth = max( fFogDepth  - dot( IN.vView.xyz, CV_CameraFrontVector.xyz ), 0 );
+	// Code Modification - Ocean Breaking Curl: Behind the thin curling lip lies the face of the same wave, which
+	// the refraction buffer does not contain, so the depth buffer reports the far terrain (black fog) or the sand
+	// right behind (no water at all). The lip uses the thickness of a thin water sheet instead.
+	half shoreLip = 0.0h;
+#if %_RT_SAMPLE5 && !%_RT_SAMPLE3
+	shoreLip = (half)saturate((length(IN.vShoreWave.xyz) - 1.0f) * 0.25f);
+	// Code Modification - Ocean Breaking Curl Fold: The lip mask rides in the length of the shore normal, and across the
+	// fold at the tip the opposite vertex normals cancel, which erased the mask and filled the lip edge with deep-water
+	// fog. Only the fold makes the blended normal this short, so it counts as lip.
+	shoreLip = max(shoreLip, (half)smoothstep(0.6f, 0.25f, length(IN.vShoreWave.xyz)));
+	// End of Code Modification - Ocean Breaking Curl Fold
+	// Code Modification - Ocean Local Simulation Source: The lip of water of its own (the ring around a stream landing
+	// in a pool, a sheet curling off a step) is a few centimetres thick; the thickness of an ocean wave turned it black.
+	volumeDepth = lerp(volumeDepth, params.LocalSimParams1.y <= 0.0f ? 0.15f : 1.2f, shoreLip);
+	// End of Code Modification - Ocean Local Simulation Source
+#endif
+	// Code Modification - Ocean Plunging Breaker Shading: The whole sheet is a thin body of water; its lip thinnest.
+#if %_RT_SAMPLE5 && %_RT_SAMPLE6 && !%_RT_SAMPLE3
+	volumeDepth = lerp(volumeDepth, lerp(1.2f, 0.15f, shoreLip), sheetShading);
+#endif
+	// End of Code Modification - Ocean Plunging Breaker Shading
+	// End of Code Modification - Ocean Breaking Curl
 	half waterVolumeFog = exp2( -params.cOceanFogColorDensity.w * volumeDepth / dot( vView.xyz, CV_CameraFrontVector.xyz ) );
+	// Code Modification - Water Fog Froxels: Above water, with the ocean medium in the froxels, the refraction already
+	// holds the ocean fog, so the surface absorption would apply it twice. The thin breaking lips and plunging sheets
+	// keep it (weighted by their masks): their thickness override is not in the depth buffer the froxels saw.
+	[branch] if (cbPerPassWater.oceanSsrSkyParams.w > 0.5f && IN.vView.w > 0.0h)
+		waterVolumeFog = lerp(1.0h, waterVolumeFog, max(shoreLip, sheetShading));
+	// End of Code Modification - Water Fog Froxels
 	refractColor =lerp(params.cOceanFogColorDensity.xyz, refractColor, saturate(waterVolumeFog) );
+	// Code Modification - Ocean Surface Color Blend: Let the material recover a clearer
+	// above-water surface color, similar to the water-volume color blend control, without
+	// changing underwater fog-volume shading.
+	refractColor = lerp(refractColor, oceanSurfaceClearRefraction, saturate(OceanSurfaceColorBlend) * saturate(IN.vView.w));
+	// End of Code Modification - Ocean Surface Color Blend
+	// Code Modification - Ocean Local Simulation Source: Water of its own (a pool, a river) is far shallower than the
+	// sea, and the ocean fog barely tints half a meter of it: standing water in a pool looked like no water at all.
+	// It absorbs red light first, as clear water does, so the floor behind turns blue-green with the depth seen
+	// through it.
+#if %_RT_SAMPLE5
+	half localSimInScatter = 0.0h;
+	[branch] if (params.LocalSimParams1.y <= 0.0f && pixelSim.weight > 0.0f)
+	{
+		const float3 absorption = float3(2.0f, 0.6f, 0.4f);
+		const float viewDepth = volumeDepth / max(dot(vView.xyz, CV_CameraFrontVector.xyz), 0.1f);
+		refractColor *= (half3)lerp(1.0f, exp(-absorption * min(viewDepth, 4.0f)), pixelSim.weight);
+		// Light scattered back by the water body itself: without it clear water over a sunlit floor showed only the
+		// floor, and a full pool looked empty from above. The sea's own water color keeps both waters alike. It is
+		// applied once the sun visibility is known, below.
+		localSimInScatter = (half)((1.0f - exp(-1.5f * min(viewDepth, 4.0f))) * pixelSim.weight);
+	}
+#endif
+	// End of Code Modification - Ocean Local Simulation Source
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////
 	// Get sun specular
 
 	half fNdotL = (dot(vNormal.xyz, CV_SunLightDir.xyz) );
+	// Code Modification - Ocean Sun Specular Shadows: Sampled once here and shared by the sun
+	// glitter, the surface shading and the foam, so each of those works on its own instead of
+	// depending on another permutation being enabled.
+	half fSunShadow = (half)GetOceanSunVisibility(IN.vPosWS.xyz, vNormal, saturate(fNdotE));
+	// End of Code Modification - Ocean Sun Specular Shadows
+	// Code Modification - Ocean Shadow Influence: Material fade of the sun visibility, 1 = original. Only the material
+	// sliders set it: fading a shadow costs nothing, so it has no console switch. The foam keeps its own copy of the
+	// unfaded visibility so its slider works even when the surface ignores the shadows.
+	const half sunShadowInfluence = (half)OceanSunShadowInfluence;
+	const half foamShadowInfluence = (half)OceanFoamShadowInfluence;
+	const half unfadedSunShadow = fSunShadow;
+	fSunShadow = lerp(1.0h, fSunShadow, saturate(sunShadowInfluence));
+	// End of Code Modification - Ocean Shadow Influence
+#if %_RT_SAMPLE5
+	// Code Modification - Ocean Local Simulation Source: The water body scatters the sunlight that reaches it; in the
+	// shade only the sky lights it. At full strength there, shaded streams and steps turned a flat milky grey.
+	refractColor = lerp(refractColor, (half3)params.cOceanFogColorDensity.xyz * lerp(0.35h, 1.0h, fSunShadow), localSimInScatter);
+	// End of Code Modification - Ocean Local Simulation Source
+#endif
 #if %SUN_SHINE  
-	SunSpecular(IN, saturate(fNdotL), vNormal, vView, cSpecularAcc);
+	// Code Modification - Ocean Sun Specular Shadows: The sun glint is many times brighter than white, so the shadow
+	// influence slider (0.8 leaves 20% of it) let it shine through every occluder. The glint takes the unfaded sun
+	// visibility, as in 5.5; the slider still fades the scattering and the surface shading.
+	SunSpecular(IN, saturate(fNdotL), vNormal, vView, unfadedSunShadow, cSpecularAcc);
+	// End of Code Modification - Ocean Sun Specular Shadows
 #endif
 
 	// important step - use gloss map to break reflection repetitive look
@@ -1134,26 +2162,48 @@ pixout WaterPS(v2f_hs IN)
 	// Set world soft intersection * camera soft intersection (looks nice but disabled, since costs 0.2 ms)
 	half fCameraSoftIsec = saturate((IN.screenProj.w - 0.33) );
 	half fA = softIntersect;
+	// Code Modification - Ocean Plunging Breaker Shading: The thrown lip is far from the ground it is soft blended with.
+	fA = lerp(fA, 1.0h, sheetShading);
+	// End of Code Modification - Ocean Plunging Breaker Shading
 	fA *= fCameraSoftIsec;
 
-	half fSunShadow = 1;
 
 	// Fake sun shadows: if sun oposing reflected surface normal, its darker - use this as hint for shadows (doens't work 100% but it's better than nothing)
 	//	- note: this assumption works only for realtime shadows
 	fSunShadow *= saturate(0.5 + dot(cSpecularAcc.xyz, 0.333) * dot(cSpecularAcc.xyz, 0.333));
+	// Code Modification - Ocean Shadow Influence: Same visibility as the original foam (both sliders at 1), faded by
+	// the foam slider alone.
+	const half foamSunShadow = lerp(1.0h, unfadedSunShadow * saturate(0.5 + dot(cSpecularAcc.xyz, 0.333) * dot(cSpecularAcc.xyz, 0.333)), saturate(foamShadowInfluence));
+	// End of Code Modification - Ocean Shadow Influence
 
 #if %WATER_TESSELLATION_DX11 && !%_RT_NO_TESSELLATION
 	// Simple subsurface scattering approximation
 	const half3 surfaceSSSColor = MatDifColor.xyz * SubSurfaceScatteringScale;
 
 	half EdotL = saturate( dot( -CV_SunLightDir.xyz, vView ) );
-	float waveHeightFactor = IN.vPosWS.w * 0.5 + saturate(fNdotE) * (1 - saturate( vNormal.z ));
+	// Code Modification - Ocean Subsurface Scattering Depth: Shape the normalized crest signal
+	// instead of using world-space height, so the control stays stable across wave sizes. A
+	// depth of 0.5 produces exponent 1 and therefore preserves the previous result. Lower
+	// values isolate strong crests; higher values retain more energy down their sides.
+	const float rawWaveHeightFactor = IN.vPosWS.w * 0.5f + saturate(fNdotE) * (1.0f - saturate(vNormal.z));
+	const float crestShapeExponent = exp2(lerp(2.0f, -2.0f, saturate((float)SubSurfaceScatteringDepth)));
+	const float waveHeightFactor =
+		pow(saturate(rawWaveHeightFactor), crestShapeExponent) *
+		max(rawWaveHeightFactor, 1.0f);
+	// End of Code Modification - Ocean Subsurface Scattering Depth
 #if %ENVIRONMENT_MAP
 	refractColor += surfaceSSSColor * GetEnvironmentCMap( envCubeTex, ssMaterialTrilinearClamp, -vView.xyz, clamp( waveHeightFactor, 0.2, 0.7 ) ) * waveHeightFactor * fA;
 #endif
-	refractColor += surfaceSSSColor * (EdotL * EdotL) * (params.cOceanFogColorDensity.xyz * CV_SunColor.xyz) * waveHeightFactor * fA;
+	refractColor += surfaceSSSColor * (EdotL * EdotL) * (params.cOceanFogColorDensity.xyz * CV_SunColor.xyz) * waveHeightFactor * fA
+		* fSunShadow; // Code Modification - Ocean Sun Specular Shadows: Sunlit crest scattering follows the sun visibility, as in 5.5.
 #endif
 
+	// Code Modification - Ocean Breaking Curl: Sunlight crossing the thin lip, tinted like the crest scattering so
+	// the inside of the barrel glows instead of turning black where its normals face away from the sky.
+	refractColor += MatDifColor.xyz * SubSurfaceScatteringScale * (params.cOceanFogColorDensity.xyz * CV_SunColor.xyz) *
+		(1.0h + 2.0h * pow(saturate(dot(-CV_SunLightDir.xyz, vView)), 2.0h)) * shoreLip * fA
+		* fSunShadow; // Code Modification - Ocean Sun Specular Shadows: The lip glows only in the sun.
+	// End of Code Modification - Ocean Breaking Curl
 	half3 cFinal = lerp(refractColor, cSpecularAcc, fFresnel * fA);
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1175,18 +2225,155 @@ pixout WaterPS(v2f_hs IN)
 	// Blend out edges in interesting way
 	fFoam = fFoam * saturate(-fFoamSoftIntersect * (1 + cFoamThreshold.x) + fFoam );
 	fFoam = fFoam * saturate(fFoamSoftIntersect - fFoamSoftIntersect * fFoamSoftIntersect );
+	// Code Modification - Ocean Local Simulation River: This foam marks where the sea meets the shore, by the little
+	// depth between the surface and the ground behind it. A stream is that shallow from bank to bank and would be
+	// white all over; its whitewater comes from the simulation instead.
+#if %_RT_SAMPLE5
+	[branch] if (params.LocalSimParams1.y <= 0.0f)
+		fFoam *= 1.0h - (half)pixelSim.weight;
+#endif
+	// End of Code Modification - Ocean Local Simulation River
 
 	#if %WATER_TESSELLATION_DX11 && !%_RT_NO_TESSELLATION
 		//dx11 specific
 		fFoam += (saturate(fFoamOrig * IN.vPosWS.w * fFoamOrig * IN.vPosWS.w) * 0.5 + smoothstep(0.2, 1, saturate(fFoamOrig * IN.vPosWS.w)) * 2) * FoamCrestAmount;
 	#endif
 
-	fFoam *= (CV_SunColor.xyz * saturate(fNdotL) * fSunShadow + CV_SkyColor.xyz) * saturate(FoamAmount);
+	// Code Modification - Ocean Shadow Influence: Foam has its own shadow fade, 1 = original.
+	fFoam *= (CV_SunColor.xyz * saturate(fNdotL) * foamSunShadow + CV_SkyColor.xyz) * saturate(FoamAmount);
+	// End of Code Modification - Ocean Shadow Influence
 	fFoam *= fCameraSoftIsec;
 
 	cFinal += fFoam;
 
 #endif
+
+	// Code Modification - Ocean Shore Waves: Whitewater of the breaking and swash zones. It covers the water
+	// like an opaque layer instead of adding light, so it stays readable against bright reflections. Two
+	// scales of the existing foam texture break the per-vertex amount up into lace where it thins out.
+#if %_RT_SAMPLE5
+	{
+		const float2 shoreFoamUV = IN.vPosWS.xy * 0.12f;
+		half shoreFoamDetail = GetTexture2D(FoamTex, ssMaterialTrilinear, shoreFoamUV + vNormal.xy * 0.05h).x;
+		shoreFoamDetail = shoreFoamDetail * 0.65h + 0.35h * GetTexture2D(FoamTex, ssMaterialTrilinear, shoreFoamUV * 2.7f + 0.37f).x;
+		// Code Modification - Ocean Local Simulation GPU: In the simulated box the foam is read per pixel and its
+		// pattern is carried by the flow, like the ripples (see BumpGen).
+		const float2 foamDx = ddx(shoreFoamUV);
+		const float2 foamDy = ddy(shoreFoamUV);
+		[branch] if (pixelSim.weight > 0.0f && params.LocalSimParams2.z > 0.0f)
+		{
+			const SLocalSimFlowPhases flow = GetLocalSimFlowPhases(pixelSim.velocity, CV_AnimGenParams.z, params.LocalSimParams2.z);
+			half flowFoamDetail = 0.0h;
+			[unroll] for (int layer = 0; layer < 2; ++layer)
+			{
+				const float2 layerUV = shoreFoamUV - (layer == 0 ? flow.offset0 : flow.offset1) * 0.12f;
+				const half layerDetail = FoamTex.SampleGrad(ssMaterialTrilinear, layerUV + vNormal.xy * 0.05h, foamDx, foamDy).x * 0.65h
+				                       + 0.35h * FoamTex.SampleGrad(ssMaterialTrilinear, layerUV * 2.7f + 0.37f, foamDx * 2.7f, foamDy * 2.7f).x;
+				flowFoamDetail += layerDetail * (half)(layer == 0 ? 1.0f - flow.blend : flow.blend);
+			}
+			shoreFoamDetail = lerp(shoreFoamDetail, flowFoamDetail, (half)pixelSim.weight);
+		}
+		// Code Modification - Ocean Plunging Breaker Swirl: On the breaker the foam pattern scrolls along the sheet,
+		// up the face, around the tube and over the back.
+	#if %_RT_SAMPLE6
+		{
+			const half sheetWeight = (half)saturate(length(IN.vBreakerFlow.zw));
+			const float2 sheetUV = IN.vBreakerFlow.xy * 0.12f;
+			const float2 sheetDx = ddx(sheetUV);
+			const float2 sheetDy = ddy(sheetUV);
+			[branch] if (sheetWeight > 0.0h)
+			{
+				const float fixedTime = params.ShoreWaveParams3.x > 0.5f ? params.ShoreWaveParams3.y : CV_AnimGenParams.z;
+				const float2 sheetVelocity = normalize(IN.vBreakerFlow.zw) * 0.8f * params.ShoreWaveParams0.z;
+				const SLocalSimFlowPhases sheetFlow = GetLocalSimFlowPhases(sheetVelocity, fixedTime, 1.0f);
+				half sheetDetail = 0.0h;
+				[unroll] for (int layer = 0; layer < 2; ++layer)
+				{
+					const float2 layerUV = sheetUV - (layer == 0 ? sheetFlow.offset0 : sheetFlow.offset1) * 0.12f;
+					const half layerDetail = FoamTex.SampleGrad(ssMaterialTrilinear, layerUV, sheetDx, sheetDy).x * 0.65h
+					                       + 0.35h * FoamTex.SampleGrad(ssMaterialTrilinear, layerUV * 2.7f + 0.37f, sheetDx * 2.7f, sheetDy * 2.7f).x;
+					sheetDetail += layerDetail * (half)(layer == 0 ? 1.0f - sheetFlow.blend : sheetFlow.blend);
+				}
+				shoreFoamDetail = lerp(shoreFoamDetail, sheetDetail, sheetWeight);
+			}
+		}
+	#endif
+		// End of Code Modification - Ocean Plunging Breaker Swirl
+		// Code Modification - Ocean Local Simulation River: The whitewater of a stream is churned in shallow, clear water that
+		// shows little else, so the same simulated foam is drawn denser there than on the sea.
+		const half simFoam = (half)pixelSim.foam * (params.LocalSimParams1.y <= 0.0f ? 1.6h : 1.0h);
+		const half shoreFoamAmount = saturate(lerp(ShoreWaveFoam(IN.vShoreWave), simFoam, (half)pixelSim.weight));
+		// End of Code Modification - Ocean Local Simulation River
+		// End of Code Modification - Ocean Local Simulation GPU
+		// The amount moves a threshold through the foam pattern, so thin foam breaks up into lace and only
+		// dense whitewater becomes solid.
+		const half shoreFoamCoverage = saturate((shoreFoamDetail - (1.0h - shoreFoamAmount) * 0.9h) * 3.0h) * shoreFoamAmount * fCameraSoftIsec;
+		// Code Modification - Ocean Shadow Influence: Same foam shadow fade as the open-water foam.
+		half3 shoreFoamLight = CV_SunColor.xyz * saturate(fNdotL) * foamSunShadow + CV_SkyColor.xyz;
+		// End of Code Modification - Ocean Shadow Influence
+		// Code Modification - Ocean Local Simulation River: Whitewater of its own (where a stream lands in a pool, below
+		// a step) is at least as bright as the ground right behind it, like the falls further down; lit by the sky colour
+		// alone, it turned into a black hole in the shade.
+		if (params.LocalSimParams1.y <= 0.0f)
+			shoreFoamLight = max(shoreFoamLight, oceanSurfaceClearRefraction * 1.25h);
+		// End of Code Modification - Ocean Local Simulation River
+		cFinal = lerp(cFinal, shoreFoamLight * 0.85h, shoreFoamCoverage);
+
+		// Code Modification - Ocean Local Simulation Waterfall: Where water of its own pours over a step, the height field
+		// turns into a steep face. Real water there is a falling, air-filled sheet, so the face is drawn as white streaks
+		// that run down it: the foam texture is stretched along the fall and scrolled downwards at the speed of the drop.
+		// Only the steep pixels of such water pay for the two extra samples.
+		// The smooth normal of the simulation spreads a drop over three cells and stays fairly flat, so the face of the
+		// drawn mesh itself (screen derivatives, taken outside any branch) tells where the sheet really falls.
+		float3 fallFace = normalize(cross(ddx(IN.vPosWS.xyz), ddy(IN.vPosWS.xyz)));
+		fallFace = fallFace.z < 0.0f ? -fallFace : fallFace;
+		// The curl folds the lip of a fall forward; its underside is the same falling sheet, not the glassy barrel of a wave.
+		const float fallMask = max(max(smoothstep(0.85f, 0.45f, pixelSim.normal.z), smoothstep(0.75f, 0.35f, fallFace.z)), (float)shoreLip) * pixelSim.weight;
+		const float flowSpeed = length(pixelSim.velocity);
+		[branch] if (params.LocalSimParams1.y <= 0.0f && (fallMask > 0.0f || flowSpeed > 1.5f))
+		{
+			const float fallTime = CV_AnimGenParams.z;
+			// White water is at least as bright as the ground it runs over. Lit like the sea foam alone (sun plus sky
+			// colour), the falls and streaks in the shade came out darker than the concrete beside them, so the light
+			// reaching the ground right behind (the refraction) is the lower bound.
+			const half3 aeratedLight = max(CV_SunColor.xyz * saturate(fNdotL) * foamSunShadow + CV_SkyColor.xyz, oceanSurfaceClearRefraction * 1.25h);
+			[branch] if (fallMask > 0.0f)
+			{
+				const float2 downhill = normalize((fallFace.z < pixelSim.normal.z ? fallFace.xy : pixelSim.normal.xy) + 1e-5f);
+				const float across = dot(IN.vPosWS.xy, float2(-downhill.y, downhill.x));
+				const half streaksNear = GetTexture2D(FoamTex, ssMaterialTrilinear, float2(across * 0.9f, IN.vPosWS.z * 0.18f + fallTime * 0.55f)).x;
+				const half streaksFar = GetTexture2D(FoamTex, ssMaterialTrilinear, float2(across * 2.1f + 0.31f, IN.vPosWS.z * 0.35f + fallTime * 0.9f)).x;
+				const half streaks = streaksNear * 0.6h + streaksFar * 0.4h;
+				// Thin sheets stay glassy with a few streaks, the steepest part of the fall is mostly white.
+				const half fallCoverage = saturate((streaks - (1.0h - (half)fallMask) * 0.75h) * 2.5h) * (half)fallMask * fCameraSoftIsec;
+				cFinal = lerp(cFinal, aeratedLight * 0.9h, fallCoverage * 0.9h);
+			}
+			// Fast, thin sheets (chutes, the treads between the drops) trap air in streaks along the flow, which is what
+			// makes running water readable at all where it is too shallow to show depth or reflections.
+			[branch] if (flowSpeed > 1.5f)
+			{
+				const float2 flowDirection = pixelSim.velocity / flowSpeed;
+				const float across = dot(IN.vPosWS.xy, float2(-flowDirection.y, flowDirection.x));
+				const float along = dot(IN.vPosWS.xy, flowDirection);
+				const half rapids = GetTexture2D(FoamTex, ssMaterialTrilinear, float2(across * 0.8f, along * 0.08f - fallTime * min(flowSpeed, 6.0f) * 0.08f)).x;
+				const half rapidsCoverage = saturate((rapids - 0.4h) * 3.0h) * (half)saturate((flowSpeed - 1.5f) / 3.0f) * (half)pixelSim.weight * fCameraSoftIsec;
+				cFinal = lerp(cFinal, aeratedLight * 0.85h, rapidsCoverage * 0.7h);
+			}
+		}
+		// End of Code Modification - Ocean Local Simulation Waterfall
+
+		// e_WaterOceanShoreFieldDebug 2: show the field on the surface. Red bands = wave phase along the
+		// distance to the shore, green = depth (10 m = full), blue = direction confidence.
+		const float4 shoreFieldParams = GetWaterParams().ShoreFieldParams;
+		[branch] if (shoreFieldParams.w > 1.5f)
+		{
+			const float2 debugUV = (IN.vPosWS.xy - shoreFieldParams.xy) * shoreFieldParams.z;
+			const float4 debugField = oceanShoreFieldTex.SampleLevel(ssMaterialBilinearClamp, debugUV, 0.0f);
+			const float debugWavelength = max(GetWaterParams().ShoreWaveParams0.y, 1.0f);
+			cFinal = float3(frac(debugField.x / debugWavelength), saturate(debugField.y / 10.0f), saturate(length(debugField.zw)));		}
+	}
+#endif
+	// End of Code Modification - Ocean Shore Waves
 
 #if %_RT_FOG
 #if !%_RT_VOLUMETRIC_FOG

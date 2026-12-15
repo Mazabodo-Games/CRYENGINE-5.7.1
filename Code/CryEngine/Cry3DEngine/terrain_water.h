@@ -2,6 +2,12 @@
 
 #pragma once
 #include <CryRenderer/RenderElements/CREWaterVolume.h>
+// Code Modification - Ocean Shore Waves: The ocean owns the shoreline field used by the Simulated mode.
+#include "OceanShoreField.h"
+// Code Modification - Ocean Local Simulation: Shallow-water simulation inside placed boxes.
+#include "OceanLocalSim.h"
+// End of Code Modification - Ocean Local Simulation
+// End of Code Modification - Ocean Shore Waves
 
 #define CYCLE_BUFFERS_NUM 4
 
@@ -57,6 +63,11 @@ private:
 	uint32                    m_nIndicesCount;
 
 	int32                     m_nTessellationType;
+	// Code Modification - Ocean Clipmap Mesh: Ring mesh layout for the shader: finest spacing, level 0 half size,
+	// snap step (all in meters) and level count; zero without the ring mesh.
+	Vec4                      m_oceanRingParams = Vec4(ZERO);
+	int   m_ringMeshKey = 0; // Code Modification - Ocean Clipmap Mesh: Layout of the ring buffers built for this ocean.
+	// End of Code Modification - Ocean Clipmap Mesh
 	int32                     m_nTessellationTiles;
 
 	// Ocean bottom cap data
@@ -91,6 +102,13 @@ private:
 	CREWaterVolume*              m_pWVRE[RT_COMMAND_BUF_COUNT];
 	std::vector<SVF_P3F_C4B_T2F> m_wvVertices[RT_COMMAND_BUF_COUNT];
 	std::vector<uint16>          m_wvIndices[RT_COMMAND_BUF_COUNT];
+
+	// Code Modification - Ocean Shore Waves: Camera-centred shoreline distance field, built only in the Simulated mode.
+	COceanShoreField             m_shoreField;
+	// End of Code Modification - Ocean Shore Waves
+	// Code Modification - Ocean Local Simulation: Water simulated inside the active WaterInteractionArea box.
+	COceanLocalSim               m_localSim;
+	// End of Code Modification - Ocean Local Simulation
 
 	static ITimer*               m_pOceanTimer;
 	static CREWaterOcean*        m_pOceanRE;

@@ -34,6 +34,11 @@ struct CustomForwardShadingAttribs
 
 #include "ShadeLib.cfi"
 #include "PostEffectsLib.cfi"
+// Code Modification - Water Volume Sun Shadows: Supplies SShadowSamplingParams and the cascade
+// sampling helpers. WaterCommon.cfi already declares GetShadowSamplingParams() with that type,
+// so this include was missing rather than optional, and any permutation that actually reached
+// the sun shadow path failed to compile with "unrecognized identifier".
+#include "ShadowCommon.cfi"
 #include "WaterCommon.cfi"
 
 //////////////////////////////// Samplers ////////////////
@@ -126,8 +131,8 @@ half EnvCubeScale
 half NormalsFlatten
 <
   register = REG_PM_PARAM_3.w;
-  string UIHelp = "Normals flattening when reflecting";
-  string UIName = "Normals flattening when reflecting";
+  string UIHelp = "Flattens material normals before they affect water reflections";
+  string UIName = "Normal Reflection Flattening";
   string UIWidget = "slider";
   float UIMin = 0.0;
   float UIMax = 1.0;
@@ -138,12 +143,141 @@ half VertexWaveScale
 <
   register = REG_PM_PARAM_5.z;
   string UIHelp = "Strength of vertex displaced wave animation";
-  string UIName = "Vertex wave scale";
+  string UIName = "Vertex Wave Scale";
   string UIWidget = "slider";
   float UIMin = 0.0;
   float UIMax = 1.0;
   float UIStep = 0.1;
 > = 0.125;
+
+// Code Modification - Water Volume Material Controls: Separate artist controls that the
+// surface previously derived from a single normal-flattening value, so reflection intensity,
+// chromatic refraction, water colour and refraction distortion can each be tuned without
+// changing wave normal strength. Defaults reproduce the previous behaviour exactly.
+half ReflectionScale
+<
+  register = REG_PM_PARAM_8.x;
+  string UIHelp = "Scales the final water volume reflection contribution";
+  string UIName = "Reflection Scale";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 4.0;
+  float UIStep = 0.001;
+> = 1.0;
+
+half ChromaticAberrationScale
+<
+  register = REG_PM_PARAM_8.y;
+  string UIHelp = "Scales chromatic refraction channel separation; 2.0 equals ten times the original split";
+  string UIName = "Chromatic Aberration Scale";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 2.0;
+  float UIStep = 0.001;
+> = 0.2;
+
+half WaterColorBlend
+<
+  register = REG_PM_PARAM_8.z;
+  string UIHelp = "Blends BRDF water color from the refraction-preserving color at 0 to the diffuse-lit color at 1; values above 1 boost the diffuse-lit color";
+  string UIName = "Water Color Blend";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 2.0;
+  float UIStep = 0.001;
+> = 0.0;
+
+half PlanarReflectionBlur
+<
+  register = REG_PM_PARAM_8.w;
+  string UIHelp = "Scales the planar reflection capture blur; 0 keeps planar samples sharp";
+  string UIName = "Planar Reflection Blur";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 8.0;
+  float UIStep = 0.001;
+> = 0.0;
+
+half FresnelBias
+<
+  register = REG_PM_PARAM_9.x;
+  string UIHelp = "Inverted Fresnel bias; higher values expose more normal-driven angular response";
+  string UIName = "Fresnel Bias";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 1.0;
+  float UIStep = 0.001;
+> = 0.95;
+
+half FresnelPower
+<
+  register = REG_PM_PARAM_9.y;
+  string UIHelp = "Power curve for water volume Fresnel, including vertex-wave Fresnel";
+  string UIName = "Fresnel Power";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 5.0;
+  float UIStep = 0.001;
+> = 5.0;
+
+// Code Modification - Water Volume Physical Base Refraction: Expose a geometric-surface
+// Snell-law refraction control independently from material normal distortion.
+half RefractionScale
+<
+  register = REG_PM_PARAM_10.z;
+  string UIHelp = "Controls depth-aware Snell-law refraction of the submerged scene; 0 disables it and 1 uses the water IOR of 1.333";
+  string UIName = "Refraction";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 1.0;
+  float UIStep = 0.001;
+> = 0.0;
+// End of Code Modification - Water Volume Physical Base Refraction
+
+half RefractionBumpScale
+<
+  register = REG_PM_PARAM_9.z;
+  string UIHelp = "Scales distortion of the underwater scene independently from reflection distortion and from the normal map";
+  string UIName = "Refraction Bump Scale";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 1.0;
+  float UIStep = 0.001;
+> = 0.33333333333;
+
+half WaveDisplacementReflectionScale
+<
+  register = REG_PM_PARAM_9.w;
+  string UIHelp = "Flattens how strongly vertex wave displacement bends reflection normals";
+  string UIName = "Vertex Wave Reflection Flattening";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 1.0;
+  float UIStep = 0.001;
+> = 0.0;
+
+half VertexWaveFresnelBias
+<
+  register = REG_PM_PARAM_10.x;
+  string UIHelp = "Blends vertex wave displacement into the Fresnel normal; 0 uses material normals only, 1 follows displaced waves";
+  string UIName = "Vertex Wave Fresnel Bias";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 1.0;
+  float UIStep = 0.001;
+> = 0.0;
+
+half VertexWaveTiling
+<
+  register = REG_PM_PARAM_10.y;
+  string UIHelp = "Tiling for vertex wave displacement and its matching Fresnel slope, independent from material normal tiling";
+  string UIName = "Vertex Wave Tiling";
+  string UIWidget = "slider";
+  float UIMin = 0.05;
+  float UIMax = 5.0;
+  float UIStep = 0.001;
+> = 0.1;
+// End of Code Modification - Water Volume Material Controls
 
 //////////////////////////////////////////////////////////////////////////
 // This is an ugly hack around a problem with the shader system that's too
@@ -403,6 +537,17 @@ half FoamTilling
   float UIMax = 32.0;
   float UIStep = 0.001;
 > = 12.0;
+
+half FoamShadowInfluence
+<
+  register = REG_PM_PARAM_7.w;
+  string UIHelp = "Controls how strongly sun shadows affect foam. 0 ignores shadows, 1 uses full water sun visibility.";
+  string UIName = "Foam shadow influence";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 1.0;
+  float UIStep = 0.01;
+> = 1.0;
 
 #endif
 
@@ -736,7 +881,17 @@ v2f_hs WaterCommonDS(HS_CONSTANT_DATA_OUTPUT IN,float3 BarycentricCoords,  const
 	// Displacement mapping for water volumes
 	if( bUseDispl )
 	{
-		vtxDispl = WaterNormalTex.SampleLevel(aniso16xWrapSState, OUT.baseTC.xy * 0.125, 0.0f).w * VertexWaveScale;
+		// Code Modification - Water Volume Vertex Wave Controls: Vertex displacement uses its
+		// own tiling so material normal tiling can be edited without changing the broad 3D
+		// waves. At the default Tiling and Vertex Wave Tiling this reproduces the previous
+		// fixed 0.125 factor exactly. The uniform zero endpoint skips the height lookup;
+		// dynamic impact ripples are accumulated separately below and are unaffected.
+		[branch] if (abs(VertexWaveScale) > 0.0h)
+		{
+			const float2 vertexWaveDisplacementTC = (OUT.baseTC.xy / max(Tilling, 0.001f)) * VertexWaveTiling * 0.125f;
+			vtxDispl = WaterNormalTex.SampleLevel(aniso16xWrapSState, vertexWaveDisplacementTC, 0.0f).w * VertexWaveScale;
+		}
+		// End of Code Modification - Water Volume Vertex Wave Controls
 	}
 
 #if %_RT_SAMPLE4
@@ -986,6 +1141,9 @@ TextureCubeArray<float4>                 Water_SpecCubeArray : register(t20);
 //Texture2DArray<float4>                 Water_SpotTexArray : register(t22);
 //Texture2D<float4>                      Water_ShadowPool : register(t23);
 //Texture2D<float4>                      Water_RandomRotations : register(t24);
+// Code Modification - Water Volume Planar Reflections: The renderer binds an independent capture next to the legacy reflection input.
+Texture2D<float4> WaterVolumePlanarTexture : register(t50);
+// End of Code Modification - Water Volume Planar Reflections
 //Texture2D<float4>                      Water_EnvironmentBRDF : register(t40);
 
 float3 GatherCubemapSpecular(float2 screenTC, float3 worldPos, float3 normal, float smoothness)
@@ -1055,7 +1213,296 @@ float3 GatherCubemapSpecular(float2 screenTC, float3 worldPos, float3 normal, fl
 	return specularAcc;
 }
 
+// Code Modification - Water Reflection Smoothness Blur: The cubemap blurs with the per-pixel smoothness (smoothness map and
+// its tiling, scale, bias and exponent); the screen-space, planar and ray-traced reflections did not, or faded away. These
+// give them the cone of the probe mips: mip m is prefiltered for roughness m/6 with a half angle of 1.2*r^2 rad (the live sky
+// filter, VolumetricClouds.cpp). A flat mirror maps reflected angles 1:1 to view angles, so the cone covers
+// tan(halfAngle) * texHeight * P11 texels of a screen-aligned texture. Smoothness 1 gives LOD 0, the sharp mirror.
+float WaterReflectionSmoothnessLod(float smoothness, float texHeight, float projScaleY, float mipCount)
+{
+	const float roughness = saturate(1.0f - smoothness);
+	const float halfAngle = min(1.2f * roughness * roughness, 1.4f);
+	const float footprint = tan(halfAngle) * texHeight * projScaleY;
+	// The last mips average the whole screen, so keep the old "never the lowest levels" limit.
+	const float maxLod = min(max(floor(log2(max(texHeight, 2.0f))) - 1.5f, 0.0f), max(mipCount - 1.0f, 0.0f));
+	return clamp(log2(max(footprint, 1.0f)), 0.0f, maxLod);
+}
+
+// Colour and coverage of a coverage-weighted reflection layer at a blurred level. The mips average the coverage with the empty
+// texels around it, so read straight it faded into the cubemap instead of blurring: the colour is un-premultiplied and the
+// coverage comes from a level no coarser than 2. Above LOD 0 it returns straight colour with the coverage in alpha; at LOD 0
+// it returns the sample as it is, so a sharp mirror reads exactly what it read before.
+half4 WaterReflectionLayerAtLod(Texture2D tex, float2 uv, float lod)
+{
+	half4 layer = tex.SampleLevel(ssMaterialTrilinearClamp, uv, lod);
+	[branch] if (lod > 0.0f)
+	{
+		const half coverage = tex.SampleLevel(ssMaterialTrilinearClamp, uv, min(lod, 2.0f)).a;
+		layer = half4(layer.rgb / max(layer.a, 1.0h / 1024.0h) * saturate(layer.a * 1024.0h), coverage);
+	}
+	return layer;
+}
+// End of Code Modification - Water Reflection Smoothness Blur
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+
+
+// Code Modification - Water Volume Sun Shadows: Sample the sun cascades at the water surface.
+// The cascade filter lives in WaterCommon.cfi so the water shaders share one implementation
+// and the generic forward shadow users keep their own lighter setup.
+// Code Modification - Water Volume Physical Base Refraction: Project world-space
+// ray samples into the same scaled viewport coordinates used by the refraction and
+// linear-depth textures. Keeping this conversion centralized prevents the physical
+// trace from mixing clip, viewport, and render-target coordinate spaces.
+bool ProjectWaterVolumeRefractionPoint(
+	const float3 worldPosition,
+	out float2 projectedScreenTC,
+	out float projectedLinearDepth)
+{
+	const float4 projectedPosition = mul(CV_ViewProjMatr, float4(worldPosition, 1.0f));
+	projectedLinearDepth = projectedPosition.w;
+	projectedScreenTC = 0.0f;
+
+	if (projectedPosition.w <= 0.001f)
+		return false;
+
+	const float4 projectedTextureCoordinates = HPosToScreenTC(projectedPosition);
+	projectedScreenTC = projectedTextureCoordinates.xy / projectedTextureCoordinates.w;
+
+	return true;
+}
+
+// Keep raw depth loads inside the allocated viewport. Direction fitting below uses
+// a wider guard area, while this half-texel bound still permits the visible edge.
+bool IsWaterVolumeRefractionScreenTCValid(const float2 screenTC)
+{
+	const float2 viewportMinimum = CV_ScreenSize.zw;
+	const float2 viewportMaximum = max(CV_HPosScale.xy - CV_ScreenSize.zw, viewportMinimum);
+	return all(screenTC >= viewportMinimum) && all(screenTC <= viewportMaximum);
+}
+
+// Return the largest fraction of a screen-space displacement that remains inside
+// the padded viewport. This directional limit preserves the perpendicular component
+// instead of clamping both coordinates and stretching the last texture row.
+float GetWaterVolumeViewportFitScale(const float2 startScreenTC, const float2 endScreenTC)
+{
+	const float2 viewportPadding = max(CV_ScreenSize.zw * 8.0f, CV_HPosScale.xy * 0.001f);
+	const float2 viewportMinimum = viewportPadding;
+	const float2 viewportMaximum = max(CV_HPosScale.xy - viewportPadding, viewportMinimum);
+	const float2 screenDisplacement = endScreenTC - startScreenTC;
+	float fitScale = 1.0f;
+
+	if (screenDisplacement.x > 1e-6f)
+		fitScale = min(fitScale, (viewportMaximum.x - startScreenTC.x) / screenDisplacement.x);
+	else if (screenDisplacement.x < -1e-6f)
+		fitScale = min(fitScale, (viewportMinimum.x - startScreenTC.x) / screenDisplacement.x);
+
+	if (screenDisplacement.y > 1e-6f)
+		fitScale = min(fitScale, (viewportMaximum.y - startScreenTC.y) / screenDisplacement.y);
+	else if (screenDisplacement.y < -1e-6f)
+		fitScale = min(fitScale, (viewportMinimum.y - startScreenTC.y) / screenDisplacement.y);
+
+	return saturate(fitScale);
+}
+
+// Reduce only the off-screen portion of the Snell ray. Blending toward the incident
+// camera ray keeps the endpoint continuous at the viewport boundary and avoids the
+// visible switch between a refracted hit and the original frame.
+float3 GetWaterVolumeViewportSafeRefractionDirection(
+	const float3 surfaceWorldPosition,
+	const float3 incidentDirection,
+	const float3 desiredDirection,
+	const float traceDistance)
+{
+	float2 surfaceScreenTC;
+	float surfaceLinearDepth;
+	float2 endpointScreenTC;
+	float endpointLinearDepth;
+	if (!ProjectWaterVolumeRefractionPoint(surfaceWorldPosition, surfaceScreenTC, surfaceLinearDepth) ||
+	    !ProjectWaterVolumeRefractionPoint(surfaceWorldPosition + desiredDirection * traceDistance, endpointScreenTC, endpointLinearDepth))
+	{
+		return incidentDirection;
+	}
+
+	const float viewportFitScale = GetWaterVolumeViewportFitScale(surfaceScreenTC, endpointScreenTC);
+	const float conservativeFitScale = viewportFitScale * viewportFitScale;
+	return normalize(lerp(incidentDirection, desiredDirection, conservativeFitScale));
+}
+
+// Apply the same directional padding to the legacy normal and chromatic offsets.
+// This is a coordinate remap, not a blur, so silhouettes remain sharp at the edge.
+float2 GetWaterVolumeViewportSafeSampleTC(const float2 baseScreenTC, const float2 sampleOffset)
+{
+	const float viewportFitScale = GetWaterVolumeViewportFitScale(baseScreenTC, baseScreenTC + sampleOffset);
+	return baseScreenTC + sampleOffset * viewportFitScale * viewportFitScale;
+}
+
+// Trace the Snell-law ray against the opaque scene depth. A coarse quadratic march
+// concentrates samples close to the interface where characters commonly cross the
+// waterline, then binary refinement stabilizes the final submerged hit position.
+bool TraceWaterVolumeBaseRefraction(
+	const float3 surfaceWorldPosition,
+	const float3 surfaceWorldNormal,
+	const float surfaceLinearDepth,
+	const float originalSceneDepth,
+	const half refractionStrength,
+	out float2 hitScreenTC,
+	out float hitSceneDepth)
+{
+	hitScreenTC = 0.0f;
+	hitSceneDepth = originalSceneDepth;
+	float2 surfaceScreenTC;
+	float projectedSurfaceDepth;
+	if (!ProjectWaterVolumeRefractionPoint(surfaceWorldPosition, surfaceScreenTC, projectedSurfaceDepth))
+		return false;
+
+	const float3 incidentDirection = normalize(surfaceWorldPosition - GetWorldViewPos());
+	if (refractionStrength <= 0.001h || dot(incidentDirection, surfaceWorldNormal) >= -0.001f || originalSceneDepth <= surfaceLinearDepth + 0.01f)
+		return false;
+
+	const float effectiveIndexOfRefraction = lerp(1.0f, 1.333f, saturate((float)refractionStrength));
+	const float3 refractedDirection = refract(incidentDirection, surfaceWorldNormal, rcp(effectiveIndexOfRefraction));
+	if (dot(refractedDirection, refractedDirection) <= 1e-6f)
+		return false;
+
+	const float3 cameraForward = normalize(-CV_CameraFrontVector.xyz);
+	float refractedForwardCosine = dot(refractedDirection, cameraForward);
+	if (refractedForwardCosine <= 0.01f)
+		return false;
+
+	float originalDepthDistance = max(originalSceneDepth - surfaceLinearDepth, 0.0f) / refractedForwardCosine;
+	float farPlaneDistance = max((CV_NearFarClipDist.y - surfaceLinearDepth) / refractedForwardCosine, 0.5f);
+	float maximumTraceDistance = min(min(max(originalDepthDistance * 1.5f, 0.5f), 32.0f), farPlaneDistance);
+
+	// Fit the refracted ray twice because changing its direction also changes the
+	// forward distance needed to reach the original scene depth. The second pass
+	// keeps steep refraction continuous even at the bottom corners of the viewport.
+	float3 tracedDirection = GetWaterVolumeViewportSafeRefractionDirection(
+		surfaceWorldPosition,
+		incidentDirection,
+		refractedDirection,
+		maximumTraceDistance);
+	refractedForwardCosine = dot(tracedDirection, cameraForward);
+	if (refractedForwardCosine <= 0.01f)
+		return false;
+
+	originalDepthDistance = max(originalSceneDepth - surfaceLinearDepth, 0.0f) / refractedForwardCosine;
+	farPlaneDistance = max((CV_NearFarClipDist.y - surfaceLinearDepth) / refractedForwardCosine, 0.5f);
+	maximumTraceDistance = min(min(max(originalDepthDistance * 1.5f, 0.5f), 32.0f), farPlaneDistance);
+	tracedDirection = GetWaterVolumeViewportSafeRefractionDirection(
+		surfaceWorldPosition,
+		incidentDirection,
+		tracedDirection,
+		maximumTraceDistance);
+	refractedForwardCosine = dot(tracedDirection, cameraForward);
+	if (refractedForwardCosine <= 0.01f)
+		return false;
+
+	originalDepthDistance = max(originalSceneDepth - surfaceLinearDepth, 0.0f) / refractedForwardCosine;
+	farPlaneDistance = max((CV_NearFarClipDist.y - surfaceLinearDepth) / refractedForwardCosine, 0.5f);
+	maximumTraceDistance = min(min(max(originalDepthDistance * 1.5f, 0.5f), 32.0f), farPlaneDistance);
+
+	const int coarseStepCount = 12;
+	float lowerDistance = 0.0f;
+	float upperDistance = 0.0f;
+	float2 coarseHitScreenTC = 0.0f;
+	float coarseHitSceneDepth = originalSceneDepth;
+	bool hitFound = false;
+
+	[loop]
+	for (int sampleIndex = 1; sampleIndex <= coarseStepCount; ++sampleIndex)
+	{
+		const float normalizedStep = (float)sampleIndex / (float)coarseStepCount;
+		const float sampleDistance = maximumTraceDistance * normalizedStep * normalizedStep;
+		float2 sampleScreenTC;
+		float sampleRayDepth;
+		if (!ProjectWaterVolumeRefractionPoint(surfaceWorldPosition + tracedDirection * sampleDistance, sampleScreenTC, sampleRayDepth))
+			break;
+		if (!IsWaterVolumeRefractionScreenTCValid(sampleScreenTC))
+		{
+			// Directional padding is used only when numerical projection still crosses
+			// the guard after fitting. It selects a valid scene sample without averaging
+			// colors, preventing a one-pixel fallback seam at the viewport boundary.
+			const float2 paddedScreenTC = GetWaterVolumeViewportSafeSampleTC(
+				surfaceScreenTC,
+				sampleScreenTC - surfaceScreenTC);
+			const float paddedSceneDepth = wvGetLinearDepthScaled(paddedScreenTC);
+			if (paddedSceneDepth > surfaceLinearDepth + 0.01f)
+			{
+				hitScreenTC = paddedScreenTC;
+				hitSceneDepth = paddedSceneDepth;
+				return true;
+			}
+			break;
+		}
+
+		const float sampleSceneDepth = wvGetLinearDepthScaled(sampleScreenTC);
+		const float depthTolerance = max(0.01f, sampleSceneDepth * 0.0005f);
+		if (sampleSceneDepth > surfaceLinearDepth + 0.01f && sampleRayDepth >= sampleSceneDepth - depthTolerance)
+		{
+			upperDistance = sampleDistance;
+			coarseHitScreenTC = sampleScreenTC;
+			coarseHitSceneDepth = sampleSceneDepth;
+			hitFound = true;
+			break;
+		}
+
+		lowerDistance = sampleDistance;
+	}
+
+	if (!hitFound)
+		return false;
+
+	float2 refinedHitScreenTC = coarseHitScreenTC;
+	float refinedHitSceneDepth = coarseHitSceneDepth;
+	[unroll]
+	for (int refinementIndex = 0; refinementIndex < 4; ++refinementIndex)
+	{
+		const float sampleDistance = (lowerDistance + upperDistance) * 0.5f;
+		float2 sampleScreenTC;
+		float sampleRayDepth;
+		if (!ProjectWaterVolumeRefractionPoint(surfaceWorldPosition + tracedDirection * sampleDistance, sampleScreenTC, sampleRayDepth) ||
+		    !IsWaterVolumeRefractionScreenTCValid(sampleScreenTC))
+			break;
+
+		const float sampleSceneDepth = wvGetLinearDepthScaled(sampleScreenTC);
+		const float depthTolerance = max(0.01f, sampleSceneDepth * 0.0005f);
+		if (sampleSceneDepth > surfaceLinearDepth + 0.01f && sampleRayDepth >= sampleSceneDepth - depthTolerance)
+		{
+			upperDistance = sampleDistance;
+			refinedHitScreenTC = sampleScreenTC;
+			refinedHitSceneDepth = sampleSceneDepth;
+		}
+		else
+		{
+			lowerDistance = sampleDistance;
+		}
+	}
+
+	hitScreenTC = refinedHitScreenTC;
+	hitSceneDepth = refinedHitSceneDepth;
+	return true;
+}
+// End of Code Modification - Water Volume Physical Base Refraction
+
+float GetWaterVolumeSunVisibility(float3 worldPos, half3 waterNormal, half fNdotE)
+{
+	ShadowSamplingContext samplingContext;
+	samplingContext.comparisonSampler = linearClampCompSState;
+	samplingContext.pointSamplerClamp = ssPointClamp;
+	samplingContext.pointSamplerWrap = ssPointWrap;
+	samplingContext.noiseTex = interleaveSampleTex;
+
+	ShadowCascades shadowCascades;
+	shadowCascades.shadowMap0 = shadowMapTex0;
+	shadowCascades.shadowMap1 = shadowMapTex1;
+	shadowCascades.shadowMap2 = shadowMapTex2;
+	shadowCascades.shadowMap3 = shadowMapTex3;
+
+	return WaterShadowDepthTest(GetShadowSamplingParams(), shadowCascades, samplingContext, worldPos, waterNormal, fNdotE);
+}
+// End of Code Modification - Water Volume Sun Shadows
 
 pixout WaterPS(v2f_hs IN)
 {
@@ -1073,6 +1520,15 @@ pixout WaterPS(v2f_hs IN)
 	return OUT;
 #endif
    
+#if %_RT_DEBUG0 && %_RT_DEBUG3
+	// Code Modification - Water Volume Wireframe Debug: The wireframe debug view draws this mesh through the
+	// water stage, so output the same distance gradient the common debug pass uses for meshes
+	// and skip all reflection/refraction sampling, whose inputs are stale in that view.
+	OUT.Color = lerp(float4(0.0f, 0.7f, 0.9f, 1.0f), float4(0.35f, 0.35f, 0.35f, 1.0f), saturate(length(IN.vView.xyz) / 100.0f));
+	return OUT;
+	// End of Code Modification - Water Volume Wireframe Debug
+#endif
+
 #if %_RT_DEBUG0 || %_RT_DEBUG1 || %_RT_DEBUG2 || %_RT_DEBUG3
 	DebugOutput(OUT.Color, IN.baseTC);
 	return OUT;
@@ -1087,14 +1543,47 @@ pixout WaterPS(v2f_hs IN)
 	half4 cAlbedo = (half4) 1;
 	half3 cReflectance = MatSpecColor.rgb; // H2O Water: float3(0.020197,0.020419,0.020828)
 	half3 vNormal = BumpGen( IN, vParalaxOffset, cSmoothness, cAlbedo);
+
+	// Code Modification - Water Volume Vertex Wave Controls: Reconstruct the low-frequency
+	// surface slope of the displaced waves from the same height channel the displacement uses,
+	// so the reflection normal can follow the large waves independently of the normal-map
+	// detail. The control is uniform and defaults to a flat surface, so its zero endpoint
+	// skips all four height samples and leaves the material normal path untouched.
+	const half reflectionSurfaceStrength = saturate(WaveDisplacementReflectionScale);
+	half2 vertexWaveSlope = half2(0.0h, 0.0h);
+	[branch] if (reflectionSurfaceStrength > 0.001h && abs(VertexWaveScale) > 0.0h)
+	{
+		const float2 vertexWaveTC = (IN.baseTC.xy / max(Tilling, 0.001f)) * VertexWaveTiling * 0.125f;
+		const float vertexWaveSampleStep = 0.02f;
+		const float vertexWaveHeightL = WaterNormalTex.Sample(aniso16xWrapSState, vertexWaveTC - float2(vertexWaveSampleStep, 0.0f)).w;
+		const float vertexWaveHeightR = WaterNormalTex.Sample(aniso16xWrapSState, vertexWaveTC + float2(vertexWaveSampleStep, 0.0f)).w;
+		const float vertexWaveHeightD = WaterNormalTex.Sample(aniso16xWrapSState, vertexWaveTC - float2(0.0f, vertexWaveSampleStep)).w;
+		const float vertexWaveHeightU = WaterNormalTex.Sample(aniso16xWrapSState, vertexWaveTC + float2(0.0f, vertexWaveSampleStep)).w;
+		vertexWaveSlope = half2(vertexWaveHeightL - vertexWaveHeightR, vertexWaveHeightD - vertexWaveHeightU) * (VertexWaveScale * 4.0h);
+	}
+	const half3 vMaterialReflectionNormal = normalize(vNormal);
+	const half3 vReflectionNormal = normalize(half3(
+		vNormal.xy + vertexWaveSlope * reflectionSurfaceStrength,
+		vNormal.z));
+	// End of Code Modification - Water Volume Vertex Wave Controls
 #else
 	half  cSmoothness = MatSpecColor.w;
 	half4 cAlbedo = (half4) 1;
 	half3 cReflectance = half3(0.020197,0.020419,0.020828);
 	half3 vNormal = half3(0, 0, 1);
+	const half reflectionSurfaceStrength = saturate(WaveDisplacementReflectionScale);
+	half2 vertexWaveSlope = half2(0, 0);
+	const half3 vMaterialReflectionNormal = vNormal;
+	const half3 vReflectionNormal = vNormal;
 #endif
 
-	half fNdotE =  (dot( vView.xyz, vNormal ) ) * IN.vView.w; // Get ( fNdotE )*sign(vView.z) - we want internal reflections as well - 
+	half fNdotE =  (dot( vView.xyz, vReflectionNormal ) ) * IN.vView.w; // Get ( fNdotE )*sign(vView.z) - we want internal reflections as well -
+	// Code Modification - Water Volume Vertex Wave Fresnel: Select between material and
+	// low-frequency vertex-wave Fresnel after both normals pass through the shared flat
+	// reflection endpoint, so zero cannot retain hidden normal-driven intensity ripples.
+	const half fMaterialFresnelNdotE = (dot(vView.xyz, vMaterialReflectionNormal)) * IN.vView.w;
+	const half fVertexWaveFresnelNdotE = (dot(vView.xyz, vReflectionNormal)) * IN.vView.w;
+	// End of Code Modification - Water Volume Vertex Wave Fresnel
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////
 	// Water edge softness
@@ -1106,18 +1595,62 @@ pixout WaterPS(v2f_hs IN)
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////
 	// Get refraction and apply refraction masking
-	const half RefractionBumpScale = NormalsFlatten;
+	// Code Modification - Water Volume Material Controls: Refraction distortion now owns its
+	// own material slider instead of borrowing the reflection flattening value, so underwater
+	// distortion and reflection flattening can be authored independently. The slider default
+	// equals the previous shared value, so untouched materials are unchanged.
+	// Chromatic separation is likewise authored instead of hard-coded: the scale reproduces the
+	// previous 1.025/0.985 split at its default, and larger values widen it proportionally.
+	const half chromaticAberrationStrength = ChromaticAberrationScale * 5.0h;
+	const half3 chromaticRefractionScale = half3(
+		1.0h + 0.025h * chromaticAberrationStrength,
+		1.0h,
+		1.0h - 0.015h * chromaticAberrationStrength);
+	// End of Code Modification - Water Volume Material Controls
 
 	float fFogDepth = sceneDepth;
 	float2 refrNewst = screenTC.xy;
+
+	const bool physicalRefractionEnabled = (RefractionScale > 0.001h);
+	// Code Modification - Water Volume Physical Base Refraction: The new material control
+	// bends the camera ray through the geometric air-to-water interface and uses the traced opaque
+	// hit as the base sample. The uniform zero branch bypasses every new expensive operation.
+	[branch] if (physicalRefractionEnabled && IN.vView.w > 0.0h)
+	{
+		// The geometric interface normal follows sloped rivers and tessellated displacement
+		// without inheriting NormalsScale or any normal-map-only wave distortion.
+		float3 physicalSurfaceNormal = cross(ddx(IN.vPosWS.xyz), ddy(IN.vPosWS.xyz));
+		const float physicalSurfaceNormalLengthSq = dot(physicalSurfaceNormal, physicalSurfaceNormal);
+		physicalSurfaceNormal = physicalSurfaceNormalLengthSq > 1e-6f
+			? physicalSurfaceNormal * rsqrt(physicalSurfaceNormalLengthSq)
+			: float3(0.0f, 0.0f, 1.0f);
+		if (dot(physicalSurfaceNormal, IN.vView.xyz) < 0.0f)
+			physicalSurfaceNormal = -physicalSurfaceNormal;
+
+		float2 physicalRefractionHitTC;
+		float physicalRefractionHitDepth;
+		if (TraceWaterVolumeBaseRefraction(
+			IN.vPosWS.xyz,
+			physicalSurfaceNormal,
+			IN.screenProj.w,
+			sceneDepth,
+			RefractionScale,
+			physicalRefractionHitTC,
+			physicalRefractionHitDepth))
+		{
+			refrNewst = physicalRefractionHitTC;
+			fFogDepth = physicalRefractionHitDepth;
+		}
+	}
+	// End of Code Modification - Water Volume Physical Base Refraction
 
 	float2 refrTC = GetScaledScreenTC(vNormal.xy * RefractionBumpScale * softIntersect * IN.screenProj.z);
 
 	#if %WATER_TESSELLATION_DX11 && !%_RT_NO_TESSELLATION
 		float3 depthRefr = float3( // Fake a bit of chromatic abberation (wave-length shift based on angle of refraction)
-			wvGetLinearDepthScaled(refrNewst + refrTC.xy*1.025),
+			wvGetLinearDepthScaled(refrNewst + refrTC.xy*chromaticRefractionScale.x),
 			wvGetLinearDepthScaled(refrNewst + refrTC.xy*1.000),
-			wvGetLinearDepthScaled(refrNewst + refrTC.xy*0.985)
+			wvGetLinearDepthScaled(refrNewst + refrTC.xy*chromaticRefractionScale.z)
 		);
 	#else
 		float3 depthRefr = float3(
@@ -1137,9 +1670,9 @@ pixout WaterPS(v2f_hs IN)
 
 	#if %WATER_TESSELLATION_DX11 && !%_RT_NO_TESSELLATION
 		half3 // Fake a bit of chromatic abberation (wave-length shift based on angle of refraction)
-		refractColor   = DecodeHDRBuffer( GetTexture2D(refractionTex, ssMaterialTrilinearClamp, refrNewst + refrTC * fRefractionMask.x *1.025) ).xyz;
+		refractColor   = DecodeHDRBuffer( GetTexture2D(refractionTex, ssMaterialTrilinearClamp, refrNewst + refrTC * fRefractionMask.x *chromaticRefractionScale.x) ).xyz;
 		refractColor.y = DecodeHDRBuffer( GetTexture2D(refractionTex, ssMaterialTrilinearClamp, refrNewst + refrTC * fRefractionMask.y *1.000) ).y;
-		refractColor.z = DecodeHDRBuffer( GetTexture2D(refractionTex, ssMaterialTrilinearClamp, refrNewst + refrTC * fRefractionMask.z *0.985) ).z;	
+		refractColor.z = DecodeHDRBuffer( GetTexture2D(refractionTex, ssMaterialTrilinearClamp, refrNewst + refrTC * fRefractionMask.z *chromaticRefractionScale.z) ).z;
 	#else
 		half3
 		refractColor   = DecodeHDRBuffer( GetTexture2D(refractionTex, ssMaterialTrilinearClamp, refrNewst + refrTC * fRefractionMask.x) ).xyz;
@@ -1150,6 +1683,13 @@ pixout WaterPS(v2f_hs IN)
 	half3 fogColor = 0;
 	float len = length(IN.vView.xyz);
 	VolumetricFogTexcoord vtc = GetVolumetricFogTexcoordParamByScreenProj(volFogParams, IN.screenProj, false, len);
+	// Code Modification - Water Fog Froxels: With the water medium in the froxels (cViewerColorToWaterPlane.z, set per
+	// draw), the froxel straddling the surface is partly water and would darken the surface seen from above. Step back
+	// one slice so both the subtract below and the final fog use the air in front of the surface. Under the surface
+	// the slice in front is water, whose fog is wanted, so nothing changes there.
+	[branch] if (params.cViewerColorToWaterPlane.z > 0.5f && IN.vView.w > 0.0h)
+		vtc.texcoord.z = max(vtc.texcoord.z - volFogParams.invMaxIndex, 0.0f);
+	// End of Code Modification - Water Fog Froxels
 	float4 vf = GetVolumetricFogValueJittered(volFogParams, vfs, vtc).xyzw;
 	half4 globalFogColor = GetVolumetricFogAnalyticalColor( volFogParams, vfs, -IN.vView.xyz, len );
 	ApplyVolumetricFog(volFogParams, vf, globalFogColor, vtc, fogColor.xyz);
@@ -1162,6 +1702,27 @@ pixout WaterPS(v2f_hs IN)
 	//////////////////////////////////////////////////////////////////////////////////////////////////    
 	// Get reflection color
 	const half ReflectionBumpScale = NormalsFlatten;
+
+	// Code Modification - Water Volume Reflection Distortion Match: One offset for the SSR, depth trace and ray trace,
+	// the same as the planar lookup: flattened wave and normal slope plus the impact ripples scaled by the ripple
+	// distortion CVar. The SSR read the full material normal (so the wave flattening slider did nothing there) and the
+	// non-PBR SSR and ray trace took half of the planar offset.
+	float2 waterVolumeReflectionOffset = vReflectionNormal.xy * ReflectionBumpScale * softIntersect * IN.screenProj.z;
+#if %_RT_SAMPLE4
+	[branch] if (abs(ReflectionBumpScale) > 0.0h)
+	{
+		half2 reflectionRipple = GetTexture2D(WaterDynRipplesTex, ssMaterialTrilinearClamp, IN.ripplesTC.xy).xy;
+	#if %WATER_TESSELLATION_DX11 && !%_RT_NO_TESSELLATION
+		reflectionRipple = -reflectionRipple;
+	#endif
+		waterVolumeReflectionOffset += reflectionRipple * IN.ripplesTC.w * ReflectionBumpScale * softIntersect
+			* IN.screenProj.z * cbPerPassWater.waterVolumePlanarParams.y;
+	}
+#endif
+	// End of Code Modification - Water Volume Reflection Distortion Match
+	// Code Modification - Water Volume Mode Zero Reflection Normal: The cubemap gets the same flattened normal as the other modes.
+	const half3 vCubemapReflectionNormal = normalize(lerp(half3(0,0,1), vReflectionNormal, ReflectionBumpScale));
+	// End of Code Modification - Water Volume Mode Zero Reflection Normal
 	
 	half3 vDir = g_VS_WorldViewPos - IN.vPosWS.xyz;
 	half3 vReflN = lerp(half3(0,0,1), vNormal, ReflectionBumpScale);
@@ -1170,7 +1731,7 @@ pixout WaterPS(v2f_hs IN)
 	
 #if %SSREFL && %PBR
 	float2 reflNewst = screenTC.xy;
-	float2 reflTC = (vNormal.xy) * ReflectionBumpScale * softIntersect * IN.screenProj.z;
+	float2 reflTC = waterVolumeReflectionOffset; // Code Modification - Water Volume Reflection Distortion Match
 	float depthRefl = wvGetLinearDepthScaled(reflNewst + reflTC.xy).x;
 	// TODO_VR
 	//float depthRefl = GetLinearDepthScaled( sceneDepthSampler, NVMultiRes_MapLinearToMultiRes(reflNewst + GetScaledScreenTC(reflTC.xy)) * MultiResUVScaleBias.xy + MultiResUVScaleBias.zw).x;
@@ -1200,7 +1761,23 @@ pixout WaterPS(v2f_hs IN)
 	half fGlossinessLOD = (1.0f - (fGlossStrength / fGlossDiffusion)) * fGlossParams;
 
 //	half3 cSpecularAcc = reflectionTex.SampleGrad(aniso16xClampSState, reflNewst + reflTC * fReflectionMask, rayStart.xy * fGlossinessLOD * CV_ScreenSize.w * 64, float2(0,0));
-	half3 cSpecularAcc = reflectionTex.SampleLevel(aniso16xClampSState, reflNewst + reflTC * fReflectionMask, fGlossinessLOD);
+	// Code Modification - Water Reflections: Keep the alpha, which holds the SSR coverage when the SSR is a layer.
+	half4 waterVolumeReflSample;
+	// Code Modification - Water Reflection Smoothness Blur: Blur with the cubemap's smoothness cone; the layer is premultiplied.
+	[branch] if (cbPerPassWater.waterRayTraceParams.z > 0.5)
+	{
+		float reflTexWidth, reflTexHeight, reflTexMips;
+		reflectionTex.GetDimensions(0, reflTexWidth, reflTexHeight, reflTexMips);
+		const float ssrLod = WaterReflectionSmoothnessLod(cSmoothness, reflTexHeight * CV_HPosScale.y, length(CV_ViewProjMatr[1].xyz), reflTexMips);
+		waterVolumeReflSample = WaterReflectionLayerAtLod(reflectionTex, reflNewst + reflTC * fReflectionMask, ssrLod);
+		if (ssrLod > 0.0f)
+			waterVolumeReflSample.rgb *= waterVolumeReflSample.a;
+	}
+	else
+		waterVolumeReflSample = reflectionTex.SampleLevel(aniso16xClampSState, reflNewst + reflTC * fReflectionMask, fGlossinessLOD);
+	// End of Code Modification - Water Reflection Smoothness Blur
+	half3 cSpecularAcc = waterVolumeReflSample.rgb;
+	// End of Code Modification - Water Reflections
 	// TODO_VR
 	//half3 cSpecularAcc = tex2Dgrad(ReflSampler, NVMultiRes_MapLinearToMultiRes(reflNewst + reflTC * fReflectionMask) * MultiResUVScaleBias.xy + MultiResUVScaleBias.zw, rayStart.xy * fGlossinessLOD * PS_ScreenSize.w * 64, float2(0,0));
 #elif %SSREFL
@@ -1209,7 +1786,7 @@ pixout WaterPS(v2f_hs IN)
 	half fGlossinessLod = (fGlossParams -  cSmoothness * MatSpecColor.w * fGlossParams);
 
 	float2 reflNewst = screenTC.xy;
-	float2 reflTC = (vNormal.xy) * ReflectionBumpScale * 0.5* softIntersect * IN.screenProj.z;
+	float2 reflTC = waterVolumeReflectionOffset; // Code Modification - Water Volume Reflection Distortion Match
 	float depthRefl = wvGetLinearDepthScaled(reflNewst + GetScaledScreenTC(reflTC.xy)).x;
 	// TODO_VR
 	//float depthRefl = GetLinearDepthScaled( sceneDepthSampler, NVMultiRes_MapLinearToMultiRes(reflNewst + GetScaledScreenTC(reflTC.xy)) * MultiResUVScaleBias.xy + MultiResUVScaleBias.zw).x;
@@ -1228,13 +1805,146 @@ pixout WaterPS(v2f_hs IN)
 
 	rayStart.xy = GetScaledScreenTC(normalize(rayEnd.xy - rayStart.xy));
 
-	half3 cSpecularAcc = reflectionTex.SampleGrad(aniso16xClampSState, reflNewst + reflTC * fReflMask, rayStart.xy * fGlossinessLod * CV_ScreenSize.w * 32, float2(0,0)).rgb;
+	// Code Modification - Water Reflections: Keep the alpha, which holds the SSR coverage when the SSR is a layer.
+	half4 waterVolumeReflSample;
+	// Code Modification - Water Reflection Smoothness Blur: The gradient here had no height (ddy 0), so the aniso filter drew a
+	// thin streak and smoothness barely blurred; use the cubemap's smoothness cone instead. The layer is premultiplied.
+	[branch] if (cbPerPassWater.waterRayTraceParams.z > 0.5)
+	{
+		float reflTexWidth, reflTexHeight, reflTexMips;
+		reflectionTex.GetDimensions(0, reflTexWidth, reflTexHeight, reflTexMips);
+		const float ssrLod = WaterReflectionSmoothnessLod(cSmoothness, reflTexHeight * CV_HPosScale.y, length(CV_ViewProjMatr[1].xyz), reflTexMips);
+		waterVolumeReflSample = WaterReflectionLayerAtLod(reflectionTex, reflNewst + reflTC * fReflMask, ssrLod);
+		if (ssrLod > 0.0f)
+			waterVolumeReflSample.rgb *= waterVolumeReflSample.a;
+	}
+	else
+		waterVolumeReflSample = reflectionTex.SampleGrad(aniso16xClampSState, reflNewst + reflTC * fReflMask, rayStart.xy * fGlossinessLod * CV_ScreenSize.w * 32, float2(0,0));
+	// End of Code Modification - Water Reflection Smoothness Blur
+	half3 cSpecularAcc = waterVolumeReflSample.rgb;
+	// End of Code Modification - Water Reflections
 	// TODO_VR
 	//half3 cSpecularAcc = tex2Dgrad(ReflSampler, NVMultiRes_MapLinearToMultiRes(reflNewst + reflTC * fReflMask) * MultiResUVScaleBias.xy + MultiResUVScaleBias.zw, rayStart.xy * fGlossinessLod * PS_ScreenSize.w * 64, float2(0,0)).rgb;
 
 	cSpecularAcc /= PS_HDR_RANGE_ADAPT_MAX;
 #else
-	half3 cSpecularAcc = GatherCubemapSpecular(screenTC, IN.vPosWS.xyz - GetWorldViewPos(), vNormal, cSmoothness);
+	// Code Modification - Water Volume Mode Zero Reflection Normal
+	half3 cSpecularAcc = GatherCubemapSpecular(screenTC, IN.vPosWS.xyz - GetWorldViewPos(), vCubemapReflectionNormal, cSmoothness);
+#endif
+
+#if %SSREFL
+	// Code Modification - Water Reflections: The material checkbox keeps deciding whether a volume may use SSR;
+	// r_WaterVolumeReflections_SSR decides how. Off: cubemap only. Layer over planar or ray trace: the reflection
+	// texture holds only the SSR and its coverage, the cubemap becomes the base and the SSR goes on top below.
+	half4 waterVolumeSsrLayer = 0.0h;
+	[branch] if (cbPerPassWater.waterVolumeSsrParams.x < 0.5f || cbPerPassWater.waterVolumeSsrParams.y > 0.5f)
+	{
+		if (cbPerPassWater.waterVolumeSsrParams.x > 0.5f)
+			waterVolumeSsrLayer = half4(cSpecularAcc, saturate(waterVolumeReflSample.a));
+		// Code Modification - Water Volume Mode Zero Reflection Normal
+		cSpecularAcc = GatherCubemapSpecular(screenTC, IN.vPosWS.xyz - GetWorldViewPos(), vCubemapReflectionNormal, cSmoothness);
+	}
+	// End of Code Modification - Water Reflections
+#endif
+
+	// Code Modification - Water Volume Planar Reflections: The capture also applies
+	// to non-PBR water. Account for waves when matching the displaced surface.
+	[branch] if (cbPerPassWater.waterVolumePlanarParams.x > 0.5 &&
+		abs(dot(cbPerPassWater.waterVolumePlanarPlane, float4(IN.vPosWS.xyz, 1))) <= abs(VertexWaveScale) + 0.15)
+	{
+		float4 clip = mul(cbPerPassWater.waterVolumePlanarViewProjection, float4(IN.vPosWS.xyz, 1));
+		float2 uv = clip.xy / max(clip.w, 0.0001) * float2(0.5, -0.5) + 0.5;
+
+		// Code Modification - Water Volume Planar Reflection Distortion: The capture target has
+		// its own size and mip chain, so query them instead of assuming the viewport. Reading the
+		// resource directly keeps this independent of both the main and the reflection resolution
+		// and needs no extra constant-buffer field.
+		float planarTexWidth, planarTexHeight, planarTexMips;
+		WaterVolumePlanarTexture.GetDimensions(0, planarTexWidth, planarTexHeight, planarTexMips);
+		const float2 planarReflectionSize = max(float2(planarTexWidth, planarTexHeight), float2(1.0, 1.0));
+		const float2 planarReflectionAspectScale = float2(planarReflectionSize.y / planarReflectionSize.x, 1.0);
+
+		// Use the same normal-driven reflection offset as the screen-space path, including the
+		// vertex-wave surface slope, so material normal and wave displacement controls visibly
+		// deform the planar reflection. Scaling by the target aspect keeps the distortion from
+		// stretching horizontally on non-square reflection targets.
+		// Code Modification - Water Volume Planar Distortion Aspect: The SSR, depth trace and ray trace offsets carry no aspect
+		// correction, so the planar one bent 1/aspect less horizontally; the planar now takes the same offset as the others.
+		float2 planarReflTC = vReflectionNormal.xy * ReflectionBumpScale * softIntersect * IN.screenProj.z;
+		// End of Code Modification - Water Volume Planar Distortion Aspect
+
+#if %_RT_SAMPLE4
+		// Dynamic impact ripples distort the planar reflection as well, scaled by the ripple
+		// distortion control. Zero flattening is a fast path: displacement, normals and
+		// refraction stay active through their own independent paths.
+		[branch] if (abs(ReflectionBumpScale) > 0.0h)
+		{
+			half2 planarRippleDistortion = GetTexture2D(WaterDynRipplesTex, ssMaterialTrilinearClamp, IN.ripplesTC.xy).xy;
+	#if %WATER_TESSELLATION_DX11 && !%_RT_NO_TESSELLATION
+			planarRippleDistortion = -planarRippleDistortion;
+	#endif
+			planarReflTC += planarRippleDistortion * IN.ripplesTC.w * ReflectionBumpScale * softIntersect
+				* IN.screenProj.z * cbPerPassWater.waterVolumePlanarParams.y; // Code Modification - Water Volume Planar Distortion Aspect: No aspect scale, like the other modes.
+		}
+#endif
+		uv += planarReflTC;
+		// End of Code Modification - Water Volume Planar Reflection Distortion
+
+		// Code Modification - Water Volume Planar Edge Clamp: Pixels whose ripple-shifted lookup left the capture dropped
+		// back to the cubemap, which drew a frame of a different reflection along every screen edge (worst looking down).
+		// The lookup is clamped to the capture border instead, as the ocean planar lookup already does.
+		uv = saturate(uv);
+		if (clip.w > 0)
+		// End of Code Modification - Water Volume Planar Edge Clamp
+		{
+			// Code Modification - Water Volume Planar Reflection Smoothness: Derive the mip from
+			// the capture's own height and mip count. Sampling mip 0 unconditionally ignored both
+			// surface smoothness and the blur written into the capture's mip chain, which made the
+			// material reflection controls look inert once the planar path took over.
+			const float planarGlossLimit = floor(log2(max(planarReflectionSize.y, 2.0)));
+			const float planarGlossParams = clamp(planarGlossLimit - 1.5f, 0.0f, planarGlossLimit);
+			const half planarGlossStrength = pow(cSmoothness, 4.0f);
+			float planarReflectionLOD = min((1.0f - planarGlossStrength) * planarGlossParams,
+				max(planarTexMips - 1.0, 0.0));
+			// Code Modification - Water Reflection Smoothness Blur: The capture now has mips; blur with the cubemap's smoothness cone.
+			[branch] if (cbPerPassWater.waterRayTraceParams.z > 0.5)
+				planarReflectionLOD = WaterReflectionSmoothnessLod(cSmoothness, planarReflectionSize.y,
+					length(cbPerPassWater.waterVolumePlanarViewProjection[1].xyz), planarTexMips);
+			// End of Code Modification - Water Reflection Smoothness Blur
+			const half3 planarSpecular = WaterVolumePlanarTexture.SampleLevel(aniso16xClampSState, uv, planarReflectionLOD).rgb / PS_HDR_RANGE_ADAPT_MAX;
+			// End of Code Modification - Water Volume Planar Reflection Smoothness
+			const float blend = saturate(cbPerPassWater.waterVolumePlanarParams.z);
+			cSpecularAcc = blend >= 0.999 ? planarSpecular : lerp(cSpecularAcc, planarSpecular, blend);
+		}
+	}
+	// End of Code Modification - Water Volume Planar Reflections
+
+	// Code Modification - Water Reflections: Ray Trace mode: the traced reflection of the selected plane is the base where it has coverage. Other
+	// volumes (another height) keep the cubemap. The lookup takes the ripple offset of the screen-space path.
+	[branch] if (cbPerPassWater.waterRayTraceParams.y > 0.5 &&
+		abs(dot(cbPerPassWater.waterVolumeRayTracePlane, float4(IN.vPosWS.xyz, 1))) <= abs(VertexWaveScale) + 0.15)
+	{
+		const float2 rayTraceUV = screenTC.xy + waterVolumeReflectionOffset; // Code Modification - Water Volume Reflection Distortion Match
+		half4 rayTraceSample;
+		// Code Modification - Water Reflection Smoothness Blur: The trace target now has mips; blur with the cubemap's smoothness cone.
+		[branch] if (cbPerPassWater.waterRayTraceParams.z > 0.5)
+		{
+			float rayTraceTexWidth, rayTraceTexHeight, rayTraceTexMips;
+			waterVolumeRayTraceTex.GetDimensions(0, rayTraceTexWidth, rayTraceTexHeight, rayTraceTexMips);
+			const float rayTraceLod = WaterReflectionSmoothnessLod(cSmoothness, rayTraceTexHeight, length(CV_ViewProjMatr[1].xyz), rayTraceTexMips);
+			rayTraceSample = WaterReflectionLayerAtLod(waterVolumeRayTraceTex, rayTraceUV, rayTraceLod);
+		}
+		else
+			rayTraceSample = waterVolumeRayTraceTex.SampleLevel(aniso16xClampSState, rayTraceUV, 0);
+		// End of Code Modification - Water Reflection Smoothness Blur
+		cSpecularAcc = lerp(cSpecularAcc, rayTraceSample.rgb / PS_HDR_RANGE_ADAPT_MAX, saturate(rayTraceSample.a));
+	}
+	// End of Code Modification - Water Reflections
+
+#if %SSREFL
+	// Code Modification - Water Reflections: SSR layer over the full base reflection: ssr * a + base * (1 - a).
+	cSpecularAcc = waterVolumeSsrLayer.rgb + cSpecularAcc * saturate(1.0h - waterVolumeSsrLayer.a);
+	// End of Code Modification - Water Reflections
 #endif
 
 #if %PBR
@@ -1246,10 +1956,21 @@ pixout WaterPS(v2f_hs IN)
 	// Fresnel for rough materials, it's not really working for water
 	float2 envBRDF = Water_EnvironmentBRDF.SampleLevel(ssMaterialTrilinear, float2(fNdotE, cSmoothness), 0).xy;
 	float3 envFresnel = lerp(envBRDF.xxx, envBRDF.yyy, cReflectance);
-#elif %PBR
-	float3 envFresnel = GetEnvmapFresnel(cReflectance, cSmoothness, fNdotE);
 #else
-	float  envFresnel = GetFresnel(fNdotE, 0.05, 5.0);
+	// Code Modification - Water Volume Fresnel Controls: Use a normal-driven water Fresnel
+	// curve for the reflection term so artists can decide how strongly the selected normals
+	// bend the visible reflection angle instead of relying only on the fixed PBR curve.
+	// Keep this UI mapping intentional: the Fresnel formula becomes more angular when its
+	// bias input is low, but artists expect the strongest visible response at the high end
+	// of the slider. Invert only bias here; power must remain direct because it controls the
+	// curve exponent, not the slider direction. The defaults (bias 0.95, power 5.0) evaluate
+	// to the previous fixed GetFresnel(fNdotE, 0.05, 5.0) curve.
+	const half waterVolumeFresnelBias = saturate(1.0h - FresnelBias);
+	const half materialNormalFresnel = GetFresnel(fMaterialFresnelNdotE, waterVolumeFresnelBias, max(FresnelPower, 0.001h));
+	const half vertexWaveFresnel = GetFresnel(fVertexWaveFresnelNdotE, waterVolumeFresnelBias, max(FresnelPower, 0.001h));
+	const half waterVolumeFresnel = lerp(materialNormalFresnel, vertexWaveFresnel, saturate(VertexWaveFresnelBias));
+	float3 envFresnel = lerp(cReflectance, half3(1.0h, 1.0h, 1.0h), waterVolumeFresnel);
+	// End of Code Modification - Water Volume Fresnel Controls
 #endif
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1260,18 +1981,41 @@ pixout WaterPS(v2f_hs IN)
 	// TODO: support lights with TiledForward+ instead of just the sun
 	half3 cSunDiffuse = 0.0f;
 	half3 cSunSpecular = 0.0f;
-	
+	// Code Modification - Water Volume Sun Shadows: Sampled once here and reused by both the
+	// sun highlight and the foam, so shadowed foam costs no extra cascade lookups. This used to be
+	// sampled inside the sun specular branch, which meant foam shadows silently did nothing
+	// unless Sun Specular happened to be enabled on the material. The permutation condition
+	// below names every consumer, so each slider works on its own.
+	half waterSunVisibility = 1.0h;
+#if %SUN_SPECULAR || %FOAM // Code Modification - Water Volume Sun Shadows: Also for the non-PBR sun glint.
+	waterSunVisibility = (half)GetWaterVolumeSunVisibility(IN.vPosWS.xyz, vNormal, saturate(abs(fNdotE)));
+#endif
+	// End of Code Modification - Water Volume Sun Shadows
+
 #if %SUN_SPECULAR && %PBR
 	{
 		float3 lightVec = g_PS_SunLightDir.xyz;
 		float3 lightVecAreaSpec = g_PS_SunLightDir.xyz * g_PS_SunLightDir.w;
-		
-		float3 specTerm = AreaLightGGX( vNormal, -normalize(IN.vPosWS.xyz - GetWorldViewPos()), lightVecAreaSpec, cSmoothness, cReflectance, (float4x4)0, AREA_LIGHT_SPHERE);
-		
-		cSunSpecular = g_PS_SunColor.a * specTerm * fNdotL * g_PS_SunColor.rgb;
+
+		// Code Modification - Water Volume Sun Specular: This called AreaLightGGX with
+		// AREA_LIGHT_SPHERE, and neither exists in this engine's shadeLib, which carries a
+		// different area-light API. Enabling Sun Specular on a water material therefore failed
+		// to compile the shader at all. Use the standard specular BRDF, which is present and
+		// takes smoothness directly. The sun's angular size no longer widens the highlight, so
+		// the glitter is slightly tighter than a true sphere-area light would produce.
+		float3 specTerm = SpecularBRDF( vNormal, -normalize(IN.vPosWS.xyz - GetWorldViewPos()), normalize(lightVec), cSmoothness, cReflectance );
+		// End of Code Modification - Water Volume Sun Specular
+
+		// Direct sun glitter follows the same sun visibility as the water surface, otherwise it
+		// shows through occluders. Already sampled above and shared with the foam.
+		cSunSpecular = waterSunVisibility * g_PS_SunColor.a * specTerm * fNdotL * g_PS_SunColor.rgb;
 	}
 #elif %SUN_SPECULAR
 	SunSpecular(saturate(fNdotL), vNormal, vView, cSmoothness, cSunSpecular);
+	// Code Modification - Water Volume Sun Shadows: The non-PBR glint ignored the sun shadows entirely and shone
+	// through every occluder; it follows the same sun visibility as the PBR one.
+	cSunSpecular *= waterSunVisibility;
+	// End of Code Modification - Water Volume Sun Shadows
 #endif
 	
 	SunDiffuse(fNdotL, cSunDiffuse);
@@ -1283,6 +2027,11 @@ pixout WaterPS(v2f_hs IN)
 
 	float volumeDepth = max( fFogDepth  - dot( IN.vView.xyz, CV_CameraFrontVector.xyz ), 0 );  
 	half waterVolumeFog = exp2( -params.cFogColorDensity.w * volumeDepth / dot( vView.xyz, CV_CameraFrontVector.xyz ) );  
+	// Code Modification - Water Fog Froxels: The refraction already holds the water fog integrated by the volumetric fog
+	// froxels, so the surface absorption (used by the fast path) would apply it twice.
+	[branch] if (params.cViewerColorToWaterPlane.z > 0.5f)
+		waterVolumeFog = 1.0h;
+	// End of Code Modification - Water Fog Froxels
 	refractColor = lerp(params.cFogColorDensity.xyz, refractColor, saturate(waterVolumeFog) );  
 
 	//////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1293,7 +2042,10 @@ pixout WaterPS(v2f_hs IN)
 	half fA = softIntersect * fCameraSoftIsec;
 	
 #if !%PBR
-	half3 cFinal = lerp(refractColor, cSpecularAcc, envFresnel * fA );
+	// Code Modification - Water Volume Reflection Scale: Keep the reflection strength slider
+	// effective on the non-PBR surface path as well as the BRDF path.
+	half3 cFinal = lerp(refractColor, cSpecularAcc * ReflectionScale, envFresnel * fA );
+	// End of Code Modification - Water Volume Reflection Scale
 #else
 	half3 cFinal = refractColor;
 #endif
@@ -1307,12 +2059,20 @@ pixout WaterPS(v2f_hs IN)
 	// Blend out edges in interesting way
 	cFoam = cFoam * saturate( -fFoamSoftIntersect*(1+cFoamThreshold)+cFoam );	
 	cFoam = cFoam * saturate(fFoamSoftIntersect -  fFoamSoftIntersect* fFoamSoftIntersect );
-	cFoam *= saturate(FoamAmount);
+	// Code Modification - Water Volume Foam Amount Range: The slider is authored up to 8, but
+	// saturate() clamped it at 1, so the whole upper half of the range did nothing. Clamp to the
+	// authored maximum instead so stronger foam is actually reachable.
+	cFoam *= clamp(FoamAmount, 0.0h, 8.0h);
+	// End of Code Modification - Water Volume Foam Amount Range
 
-#if !%PBR
-	cFoam *= cSunDiffuse;
-#endif
-	
+	// Code Modification - Water Volume Foam Shadows: Keep sky ambient, but attenuate the direct
+	// sun term with the same visibility the analytical water highlight uses, so terrain and
+	// object occluders darken the foam instead of leaving it lit inside a shadow. The slider
+	// fades the whole effect and 0 reproduces the previous unshadowed look.
+	const half foamSunShadow = lerp(1.0h, waterSunVisibility, saturate(FoamShadowInfluence));
+	cFoam *= g_PS_SkyColor.xyz + g_PS_SunColor.xyz * saturate(fNdotL) * foamSunShadow;
+	// End of Code Modification - Water Volume Foam Shadows
+
 #if %DECAL_MAP
 	// Apply blended color to foam for consistency.
 	cFoam *= cAlbedo.xyz;
@@ -1334,12 +2094,31 @@ pixout WaterPS(v2f_hs IN)
 	// BRDF
 
 #if %PBR
-	// Apply albedo
-	float3 surfAlbedo = cFinal.rgb;
-	surfAlbedo *= saturate( 1 - GetLuminance( cReflectance ) );  // Simple energy conservation between specular and diffuse
-	
-	float3 finalCol = cSunDiffuse * surfAlbedo + cSpecularAcc * envFresnel;
+	// Code Modification - Water Volume BRDF: The transmitted (refracted) scene has already
+	// been lit by whatever is under the water, so multiplying it by sun/sky light re-lights
+	// underwater geometry and makes shallow terrain look washed out when reflection strength
+	// is high. Only the surface additions such as foam and decals should receive this diffuse
+	// lighting. Water Color Blend lets the diffuse-lit water colour be recovered on demand
+	// without also restoring the old specular/reflection composition.
+	const float reflectanceEnergy = saturate(1 - GetLuminance(cReflectance));  // Simple energy conservation between specular and diffuse
+	const float3 transmissionColor = refractColor * reflectanceEnergy;
+	const float3 surfaceColor = cFinal.rgb - refractColor;
+
+	const float3 correctedWaterColor = transmissionColor + cSunDiffuse * surfaceColor;
+	const float3 diffuseLitWaterColor = cSunDiffuse * (cFinal.rgb * reflectanceEnergy);
+	const float waterColorBlend = saturate(WaterColorBlend);
+	const float waterColorBoost = saturate(WaterColorBlend - 1.0f);
+	const float3 blendedWaterColor = lerp(
+		lerp(correctedWaterColor, diffuseLitWaterColor, waterColorBlend),
+		diffuseLitWaterColor * WaterColorBlend,
+		waterColorBoost);
+
+	// Scale the accumulated reflection contribution after planar, screen-space, cubemap and
+	// analytical sun specular have been combined, so one slider controls reflection strength.
+	const float3 specularReflectionColor = cSpecularAcc * envFresnel * ReflectionScale;
+	float3 finalCol = blendedWaterColor + specularReflectionColor;
 	finalCol = lerp(refractColor, finalCol, fA);
+	// End of Code Modification - Water Volume BRDF
 #else
 	float3 finalCol = cFinal;
 #endif

@@ -698,6 +698,23 @@ void CD3D9Renderer::SubmitRenderViewForRendering(int nFlags, const SRenderingPas
 		}
 	}
 
+	// Code Modification - Water Volume Planar Reflections: Capture on the main thread after the visible water list is ready.
+	pRenderView->m_waterVolumePlanarTarget = nullptr;
+	if (passInfo.IsGeneralPass() && (nFlags & SHDF_ALLOWPOSTPROCESS))
+	{
+		if (GetWaterVolumePlanarReflectionLevel() > 0) // Code Modification - Water Reflections: Planar runs only in the Planar mode.
+			SubmitWaterVolumePlanarReflection(passInfo);
+		else if (!m_waterVolumePlanarSchedules.empty())
+			m_waterVolumePlanarSchedules.clear();
+		// Code Modification - Water Reflections: The Ray Trace mode picks the plane only; the trace itself runs with the indirect lighting.
+		if (GetWaterVolumeReflectionMode() == eWaterReflectionMode_RayTrace)
+			SelectWaterVolumeRayTracePlane(passInfo);
+		else
+			m_waterVolumeRayTraceSelection.valid = false;
+		// End of Code Modification - Water Reflections
+	}
+	// End of Code Modification - Water Volume Planar Reflections
+
 	// Setup stereo rendering context
 	const bool performStereoRendering = m_pStereoRenderer->IsStereoEnabled() && !passInfo.IsRecursivePass();
 	SStereoRenderContext stereoContext = {};

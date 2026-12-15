@@ -251,6 +251,9 @@ public:
 	virtual void         ClearCloneSources();
 	virtual void         ChangeOceanMaterial(IMaterial* pMat);
 	virtual void         OnTerrainPaintActionComplete() {}
+	// Code Modification - Ocean Surface Material Picking: Exposes the ocean material to the editor picker.
+	virtual IMaterial*   GetOceanMaterial(Vec3* pHitPos = nullptr) const;
+	// End of Code Modification - Ocean Surface Material Picking
 	//////////////////////////////////////////////////////////////////////////
 
 	void          RemoveAllStaticObjects();

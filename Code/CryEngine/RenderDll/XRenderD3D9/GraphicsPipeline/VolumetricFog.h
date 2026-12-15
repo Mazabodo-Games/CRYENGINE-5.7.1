@@ -93,6 +93,17 @@ public:
 	CTexture*   GetGlobalEnvProbeTex1() const;
 	void        ResetFrame();
 
+	// Code Modification - Water Fog Froxels: Value 2 of r_WaterVolumeFogShadows / r_OceanFogShadows puts the water
+	// medium into the froxel grid. The selection is made once per frame, before the water stage fills its constants and
+	// before the render elements compile, so the legacy water fog draw, the surface absorption and the froxels always
+	// agree on which medium the froxels own. Media not selected keep the value 1 path.
+	static const uint32 MaxWaterFogFroxelVolumes = 64;
+	void        PrepareWaterFogFroxels();
+	bool        IsWaterFogFroxelActive() const { return m_bWaterFogFroxelActive; }
+	bool        IsOceanFroxelSelected() const;
+	bool        IsWaterFogFroxelSelected(const void* pWaterParams, int frameId) const;
+	// End of Code Modification - Water Fog Froxels
+
 private:
 	static const int32 MaxFrameNum = 4;
 
@@ -115,6 +126,12 @@ private:
 
 	void      GenerateLightList();
 	void      GenerateFogVolumeList();
+	// Code Modification - Water Fog Froxels: Gather, resources and state of the water medium in the froxels.
+	bool      IsWaterFogFroxelEligible(bool bOcean) const;
+	void      GenerateWaterVolumeFogList();
+	bool      EnsureWaterFogResources();
+	void      ClearWaterFogFroxelState();
+	// End of Code Modification - Water Fog Froxels
 
 	bool      ReplaceShadowMapWithStaticShadowMap(CShadowUtils::SShadowCascades& shadowCascades, uint32 shadowCascadeSlot) const;
 
@@ -156,6 +173,18 @@ private:
 	CGpuBuffer               m_lightCountBuf;
 	CGpuBuffer               m_fogVolumeCullInfoBuf;
 	CGpuBuffer               m_fogVolumeInjectInfoBuf;
+	// Code Modification - Water Fog Froxels: Created on the first frame value 2 is eligible, never for values 0 and 1.
+	// Media: rgb = fog color * density, a = density. Lighting: x = density * Fog Shadowing, y = density * light switch.
+	struct SWaterFogScratch;
+	_smart_ptr<CTexture>     m_pWaterFogMedia;
+	_smart_ptr<CTexture>     m_pWaterFogLighting;
+	CGpuBuffer               m_waterFogVolumeCullInfoBuf;
+	CGpuBuffer               m_waterFogVolumeInjectInfoBuf;
+	CGpuBuffer               m_waterFogTriangleBuf;
+	CGpuBuffer               m_waterFogGridCellRangeBuf;
+	CGpuBuffer               m_waterFogGridTriangleIndexBuf;
+	std::unique_ptr<SWaterFogScratch> m_pWaterFogScratch;
+	// End of Code Modification - Water Fog Froxels
 
 	CFullscreenPass          m_passDownscaleShadowmap[ShadowCascadeNum];
 	CFullscreenPass          m_passDownscaleShadowmap2[ShadowCascadeNum];
@@ -171,6 +200,10 @@ private:
 	CComputeRenderPass       m_passBlurInscatteringVertical[2];
 	CComputeRenderPass       m_passTemporalReprojection[2];
 	CComputeRenderPass       m_passRaymarch[2];
+	// Code Modification - Ocean Planar Reflection Depth Bridge: Downsample the optional raw depth into this pipeline's existing fog depth chain.
+	CTexture*                m_pOceanPlanarDepthOverride = nullptr;
+	CDepthDownsamplePass     m_oceanPlanarDepthDownsamplePass;
+	// End of Code Modification - Ocean Planar Reflection Depth Bridge
 
 	Vec4                     m_globalEnvProbeParam0;
 	Vec4                     m_globalEnvProbeParam1;
@@ -188,4 +221,18 @@ private:
 	int32                    m_tick = 0;
 
 	bool                     m_seperateDensity = false;
+	// Code Modification - Water Fog Froxels: Per-frame selection of the water medium in the froxels.
+	const void*              m_waterFogSelectedParams[MaxWaterFogFroxelVolumes] = {};
+	uint32                   m_numWaterFogSelectedParams = 0;
+	uint32                   m_numWaterFogVolumes = 0;
+	int                      m_waterFogPreparedFrame = -1;
+	uint64                   m_waterFogCameraMediumKey = 0;
+	uint32                   m_waterFogLimitWarningMask = 0;
+	uint32                   m_waterFogPassBindingMask = 0;
+	bool                     m_bWaterFogFroxelActive = false;
+	bool                     m_bOceanFroxelSelected = false;
+	// End of Code Modification - Water Fog Froxels
+	// Code Modification - Volumetric Fog Grid Pixel Cap: The max-depth vertical pass must use the real height ratio once the grid no longer follows the screen size.
+	bool                     m_gridPixelCapApplied = false;
+	// End of Code Modification - Volumetric Fog Grid Pixel Cap
 };

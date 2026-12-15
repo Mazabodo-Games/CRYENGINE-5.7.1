@@ -833,6 +833,13 @@ struct ITerrain
 
 	//! Inform terrain engine about terrain painting/sculpting action finish
 	virtual void OnTerrainPaintActionComplete() = 0;
+
+	// Code Modification - Ocean Surface Material Picking: The ocean has no editor object, so the
+	// editor material picker needs direct access to the material the ocean is rendered with.
+	// Appended at the end of the interface so existing vtable slots used by other modules stay put.
+	//! \return the material currently used by the ocean surface, or nullptr when the level has no ocean.
+	virtual IMaterial* GetOceanMaterial(Vec3* pHitPos = nullptr) const = 0;
+	// End of Code Modification - Ocean Surface Material Picking
 };
 
 //! \cond INTERNAL
@@ -1271,6 +1278,55 @@ struct I3DEngineModule : public Cry::IDefaultModule
 {
 	CRYINTERFACE_DECLARE_GUID(I3DEngineModule, "31bd20ff-1347-4f02-b923-c3f83ba73d84"_cry_guid);
 };
+
+// Code Modification - Ocean Local Simulation: Description of a box placed in the level that drives the ocean
+// interaction (ripples and object wakes) and can turn the ocean inside it into a local shallow-water simulation that
+// collides with the terrain and the physics proxies of the static objects.
+struct SOceanInteractionAreaDesc
+{
+	AABB  worldBounds = AABB(ZERO);
+	float activationDistance = 30.0f; //!< How far the camera may be from the box before the area stops running. Code Modification - Ocean Local Simulation Pause: 0 = no limit.
+	bool  simulateWater = false;      //!< True: the ocean surface inside the box is simulated, not only rippled.
+	// Code Modification - Ocean Local Simulation Pause: A box nobody looks at does not need its water advanced.
+	bool  onlyWhenVisible = false;    //!< True: the simulation pauses, keeping its water, while the box is outside the view.
+	// End of Code Modification - Ocean Local Simulation Pause
+	float cellSize = 0.125f;          //!< Simulation cell size in meters; raised so neither axis exceeds 1024 cells (256 on the CPU). Code Modification - Ocean Local Simulation GPU
+	// Code Modification - Ocean Local Simulation Ground: The visible meshes decide where the water goes by default, so it
+	// meets the rocks the player sees; collision proxies are often much larger and leave the water floating beside them.
+	bool  groundFromCollision = false; //!< True: the ground comes from the physics proxies only, as simplified collision meshes.
+	// End of Code Modification - Ocean Local Simulation Ground
+	// Code Modification - Ocean Local Simulation River: Water of its own, at any height, fed through one side.
+	bool  independentWater = false;    //!< True: the ocean no longer drives the box; the water enters through the inflow side.
+	Vec2  flowDirection = Vec2(ZERO);  //!< World direction the inflow points to; the water enters on the opposite side.
+	float inflowDepth = 0.5f;          //!< Depth of the water entering the box (m); 0 means no inflow.
+	float inflowSpeed = 1.5f;          //!< Speed of the water entering the box (m/s).
+	// End of Code Modification - Ocean Local Simulation River
+	// Code Modification - Ocean Local Simulation Controls: How the water of each box looks and reacts is set on the box,
+	// not through the console; 1 (0.12 for the edge) keeps the previous look.
+	float edgeBlend = 0.12f;           //!< Fraction of the box per side where the ocean outside drives the water and blends with it.
+	float foamAmount = 1.0f;           //!< Scale of the foam of breaking fronts and fast shallow flow.
+	float objectPush = 1.0f;           //!< How strongly moving physical objects push the water; 0 = they pass through it.
+	float flowDetail = 1.0f;           //!< Strength of the ripples and foam dragged along the flow; 0 = static detail.
+	float frontCurl = 1.0f;            //!< How far the crest of a steep, fast front curls over its face; 0 = plain height field.
+	float wakeStrength = 1.0f;         //!< Strength of the wakes moving objects leave in the ripples of a box that does not simulate water.
+	// End of Code Modification - Ocean Local Simulation Controls
+};
+// End of Code Modification - Ocean Local Simulation
+
+// Code Modification - Ocean Local Simulation Source: A point placed in the level that pours water into the simulated
+// box around it (a pipe, a spring, a tap filling a pool), so water can appear anywhere inside the box, not only
+// through its inflow side.
+struct SOceanWaterSourceDesc
+{
+	Vec3  position = Vec3(ZERO); //!< The water lands on the ground or the water below this point.
+	float radius = 0.25f;        //!< Radius of the spot the water lands on (m).
+	float flowRate = 0.25f;      //!< Water poured per second (cubic meters; 0.001 is one liter per second).
+	// Code Modification - Ocean Local Simulation Source Limit: A pool that fills and then stays full: the source stops
+	// once it has poured this much, instead of running until the pool overflows.
+	float volumeLimit = 0.0f;    //!< Total water poured before the source stops (cubic meters); 0 = no limit.
+	// End of Code Modification - Ocean Local Simulation Source Limit
+};
+// End of Code Modification - Ocean Local Simulation Source
 
 //! Interface to the 3d Engine.
 struct I3DEngine : public IProcess
@@ -2506,6 +2562,31 @@ struct I3DEngine : public IProcess
 	//! Loads a designer object from a stream of _decoded_ binary <mesh> node (Base64Decode).
 	//! \param szBinaryStream - decoded stream + size.
 	virtual IStatObj* LoadDesignerObject(int nVersion, const char* szBinaryStream, int size) = 0;
+
+	// Code Modification - Water Volume Planar Selection: Query live volumes even when their surface is not submitted to the main view.
+	virtual uint32 GetLiveWaterVolumeRenderNodes(IRenderNode** objects, uint32 capacity = 0) = 0;
+	// End of Code Modification - Water Volume Planar Selection
+
+	// Code Modification - Ocean Interaction Area: Boxes placed in the level decide where the water ripple simulation
+	// runs and which objects leave wakes, so the work only happens near the camera and inside the chosen zone.
+	// Appended at the end of the interface so modules built against the previous layout keep their slots.
+	//! Adds or updates the placed area with this id (the owning entity id). desc.activationDistance is how far
+	//! the camera may be from the box before the area stops driving the simulation.
+	// Code Modification - Ocean Local Simulation: The description also carries the local simulation settings.
+	virtual void SetOceanInteractionArea(uint32 areaId, const SOceanInteractionAreaDesc& desc) = 0;
+	// End of Code Modification - Ocean Local Simulation
+	virtual void RemoveOceanInteractionArea(uint32 areaId) = 0;
+	//! Centre of the ripple simulation picked from the placed areas for the latest frame; false when none is active.
+	//! Safe to call from the render thread.
+	virtual bool GetOceanInteractionCenter(Vec2& center) const = 0;
+	// End of Code Modification - Ocean Interaction Area
+
+	// Code Modification - Ocean Local Simulation Source: Appended at the end of the interface, like the areas above.
+	//! Adds or updates the water source with this id (the owning entity id). Only a source inside the simulated box
+	//! near the camera pours water, and only with the GPU solver.
+	virtual void SetOceanWaterSource(uint32 sourceId, const SOceanWaterSourceDesc& desc) = 0;
+	virtual void RemoveOceanWaterSource(uint32 sourceId) = 0;
+	// End of Code Modification - Ocean Local Simulation Source
 
 	// </interfuscator:shuffle>
 };

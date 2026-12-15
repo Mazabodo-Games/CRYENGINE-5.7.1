@@ -50,7 +50,11 @@ public:
 		ePass_Forward          = 0,
 		ePass_ForwardPrepassed = 1,
 		ePass_ForwardRecursive = 2,
-		ePass_ForwardMobile    = 3,
+		// Code Modification - Ocean Planar Reflection Exclusive Fog: Stable PSO families let clip mode 1 use forward voxel fog while modes 0 and 2 reserve opaque receivers for fullscreen voxel fog.
+		ePass_ForwardRecursivePlanarVolumetric = 3,
+		ePass_ForwardRecursivePlanarVolumetricForward = 4,
+		// End of Code Modification - Ocean Planar Reflection Exclusive Fog
+		ePass_ForwardMobile    = 5,
 
 		ePass_Count
 	};
@@ -81,6 +85,18 @@ public:
 	void         ExecuteAfterPostProcessLDR();
 	void         ExecuteMobile();
 	void         ExecuteMinimum(CTexture* pColorTex, CTexture* pDepthTex);
+	// Code Modification - Ocean Planar Reflection Exclusive Fog: Opaque receivers must finish before fullscreen fog, while transparent geometry consumes the local voxel volume afterwards at its own depth.
+	void         ExecuteMinimumOpaque(CTexture* pColorTex, CTexture* pDepthTex, bool bPlanarVolumetricFog, bool bPlanarForwardVolumetricFog);
+	void         ExecuteMinimumTransparent(CTexture* pColorTex, CTexture* pDepthTex, bool bPlanarVolumetricFog, bool bPlanarForwardVolumetricFog);
+	CConstantBufferPtr GetPerPassConstantBuffer() const { return m_pPerPassCB; }
+	// End of Code Modification - Ocean Planar Reflection Exclusive Fog
+	// Code Modification - Planar Reflection Shadows: Set by the minimum pipeline around the opaque recursive pass when
+	// a planar capture rendered its own sun cascades this frame, so that pass samples them per pixel at t59.
+	void         SetPlanarSunShadowCascades(bool bEnabled) { m_bPlanarSunShadowCascades = bEnabled; }
+	// Copies the capture's sun cascades into the slices of the array bound at t59. Called by the minimum pipeline only
+	// after it rendered them; returns false (shadows stay off for this capture) when they cannot be copied.
+	bool         CopyPlanarSunShadowCascades(CRenderView* pRenderView);
+	// End of Code Modification - Planar Reflection Shadows
 
 	bool IsTransparentLoResEnabled()      const { return CRendererCVars::CV_r_ParticlesHalfRes > 0; }
 	bool IsTransparentDepthFixupEnabled() const { return CRendererCVars::CV_r_TranspDepthFixup > 0; }

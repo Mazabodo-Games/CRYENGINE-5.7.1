@@ -127,6 +127,9 @@ CTexture* CRendererResources::s_ptexDisplayTargetScaledPrev;
 CTexture* CRendererResources::s_ptexWaterOcean;
 CTexture* CRendererResources::s_ptexWaterVolumeTemp[2];
 CTexture* CRendererResources::s_ptexWaterVolumeDDN;
+// Code Modification - Ocean Planar Reflection Debug Target: Own a persistent texture object with the exact 5.5 console-visible name.
+CTexture* CRendererResources::s_ptexOceanPlanarRefl;
+// End of Code Modification - Ocean Planar Reflection Debug Target
 
 CTexture* CRendererResources::s_ptexFarPlane;
 CTexture* CRendererResources::s_ptexCloudsLM;
@@ -383,6 +386,9 @@ void CRendererResources::LoadDefaultSystemTextures()
 			s_ptexWaterVolumeTemp[0] = CTexture::GetOrCreateTextureObject("$WaterVolumeTemp_0", 64, 64, 1, eTT_2D, /*FT_DONT_RELEASE |*/ FT_NOMIPS | FT_DONT_STREAM, eTF_Unknown);
 			s_ptexWaterVolumeTemp[1] = CTexture::GetOrCreateTextureObject("$WaterVolumeTemp_1", 64, 64, 1, eTT_2D, /*FT_DONT_RELEASE |*/ FT_NOMIPS | FT_DONT_STREAM, eTF_Unknown);
 			s_ptexWaterVolumeDDN = CTexture::GetOrCreateTextureObject("$WaterVolumeDDN", 64, 64, 1, eTT_2D, /*FT_DONT_RELEASE |*/ FT_DONT_STREAM | FT_USAGE_RENDERTARGET | FT_FORCE_MIPS, eTF_Unknown, TO_WATERVOLUMEMAP);
+			// Code Modification - Ocean Planar Reflection Debug Target: The real capture size is applied lazily when the first completed ocean reflection is copied.
+			s_ptexOceanPlanarRefl = CTexture::GetOrCreateTextureObject("$OceanPlanarRefl", 64, 64, 1, eTT_2D, FT_DONT_RELEASE | FT_DONT_STREAM | FT_USAGE_RENDERTARGET | FT_NOMIPS, eTF_Unknown);
+			// End of Code Modification - Ocean Planar Reflection Debug Target
 		}
 
 		// Create dummy texture object for terrain and clouds lightmap
@@ -535,6 +541,9 @@ void CRendererResources::DestroySystemTargets()
 		SAFE_RELEASE(s_ptexWaterVolumeTemp[0]);
 		SAFE_RELEASE(s_ptexWaterVolumeTemp[1]);
 		SAFE_RELEASE_FORCE(s_ptexWaterOcean);
+		// Code Modification - Ocean Planar Reflection Debug Target: Release the stable console-visible copy with the other system targets.
+		SAFE_RELEASE_FORCE(s_ptexOceanPlanarRefl);
+		// End of Code Modification - Ocean Planar Reflection Debug Target
 
 		s_resourceWidth  = 0;
 		s_resourceHeight = 0;

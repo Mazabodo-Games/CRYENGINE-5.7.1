@@ -547,6 +547,15 @@ pixout VegetationPS(vtxOutVegetation IN, bool bIsFrontFace : SV_IsFrontFace)
 	OUT.Color.rgb = diffuseAcc + specularAcc;
 	OUT.Color.a = 1;
 
+	// Code Modification - Water Volume Planar Volumetric Fog: Vegetation is rendered
+	// through the forward path, so recursive reflection trees must apply fog in-shader.
+	// Limit this to secondary views so the main camera keeps its existing fog path.
+#if %_RT_SECONDARY_VIEW
+	const float3 worldPos = IN.vView.xyz + GetWorldViewPos();
+	Fwd_ApplyFog(worldPos.xyz, IN.vView.xyz, IN.HPosition, OUT.Color.rgb);
+#endif
+	// End of Code Modification - Water Volume Planar Volumetric Fog
+
 	return OUT;
 }
 

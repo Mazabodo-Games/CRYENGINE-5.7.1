@@ -141,6 +141,10 @@ public:
 	static int   CV_r_WaterUpdateThread;
 	static int   CV_r_watercaustics;
 	static int   CV_r_watervolumecaustics;
+	// Code Modification - Water Wireframe Debug: Per-type toggles for the water wireframe overlay.
+	static int   CV_r_OceanWireframe;
+	static int   CV_r_WaterVolumeWireframe;
+	// End of Code Modification - Water Wireframe Debug
 	static int   CV_r_watervolumecausticsdensity;
 	static ICVar*       CV_r_ShaderTarget;
 	static uint         ShaderTargetFlag;
@@ -585,6 +589,34 @@ public:
 	static int CV_r_rain;
 	static int CV_r_rain_ignore_nearest;
 	static int CV_r_snow;
+	// Code Modification - Ocean Wetness
+	static int CV_r_OceanWetness;
+	// End of Code Modification - Ocean Wetness
+	// Code Modification - Strand Hair CVars: Per-strand hair rendering; r_HairStrands 0 keeps the original frame.
+	static int   CV_r_HairStrands;
+	static int   CV_r_HairStrands_KBuffer;
+	static int   CV_r_HairStrands_PPLLBudget;
+	static float CV_r_HairStrands_MinPixelWidth;
+	static int   CV_r_HairStrands_CoverageCurve;
+	static int   CV_r_HairStrands_TipFade;
+	static int   CV_r_HairStrands_Debug;
+	static int   CV_r_HairStrands_TestMotion;
+	static int   CV_r_HairStrands_Shadows;
+	static int   CV_r_HairStrands_AO;
+	static int   CV_r_HairStrands_Shading;
+	static int   CV_r_HairStrands_Simulation;
+	static int   CV_r_HairStrands_Tier;
+	static int   CV_r_HairStrands_LOD;
+	static int   CV_r_HairStrands_TiledRaster; // Code Modification - Strand Hair Tiled Raster
+	static int   CV_r_HairStrands_Raster; // Code Modification - Strand Hair Hardware Raster
+	static int   CV_r_HairStrands_SimulationBatch; // Code Modification - Strand Hair Simulation Single Dispatch
+	static int   CV_r_HairStrands_OpaqueCull; // Code Modification - Strand Hair Opaque Cull
+	// Code Modification - Strand Hair Scene Lighting: Environment probes, local lights and fog on the hair.
+	static int   CV_r_HairStrands_Probes;
+	static int   CV_r_HairStrands_LocalLights;
+	static int   CV_r_HairStrands_Fog;
+	// End of Code Modification - Strand Hair Scene Lighting
+	// End of Code Modification - Strand Hair CVars
 	DeclareStaticConstIntCVar(CV_r_snow_halfres, 0);
 	DeclareStaticConstIntCVar(CV_r_snow_displacement, 0);
 	DeclareStaticConstIntCVar(CV_r_snowFlakeClusters, 100);
@@ -819,6 +851,15 @@ public:
 	static int   CV_r_FogShadowsMode;
 #endif
 	static int   CV_r_FogShadowsWater;
+	// Code Modification - Water Fog Shadows: Separate switches for the water volume and ocean fog shadow march,
+	// because the stock r_FogShadowsWater path only darkens the surface entry point and never forms light shafts.
+	static int   CV_r_WaterVolumeFogShadows;
+	static int   CV_r_OceanFogShadows;
+	// End of Code Modification - Water Fog Shadows
+	// Code Modification - Water Fog Lights: Light entities in-scatter into the water fog only while these are on.
+	static int   CV_r_WaterVolumeFogLights;
+	static int   CV_r_OceanFogLights;
+	// End of Code Modification - Water Fog Lights
 
 	static float CV_r_rain_maxviewdist;
 	static float CV_r_rain_maxviewdist_deferred;

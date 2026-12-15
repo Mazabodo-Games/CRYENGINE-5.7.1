@@ -61,8 +61,16 @@ private:
 	std::unique_ptr<CStretchRectPass>      m_HDRToFramePass;
 	std::unique_ptr<CStretchRectPass>      m_PostToFramePass;
 	std::unique_ptr<CStretchRectPass>      m_FrameToFramePass;
+	// Code Modification - Ocean Planar Reflection Debug Target: Keep the copy pass
+	// alive with its graphics pipeline so queued GPU work never references a destroyed
+	// temporary pass after alt-tab, shader compilation, or delayed driver submission.
+	std::unique_ptr<CStretchRectPass>      m_OceanPlanarDebugCopyPass;
+	// End of Code Modification - Ocean Planar Reflection Debug Target
 
 	std::unique_ptr<CDepthDownsamplePass>  m_LZSubResPass[3];
 	std::unique_ptr<CStableDownsamplePass> m_HQSubResPass[2];
 	std::unique_ptr<CStretchRectPass>      m_LQSubResPass[2];
+	// Code Modification - Ocean Planar Reflection Depth Bridge: Mode 2 owns a regular-projection depth target at the active ocean capture resolution.
+	_smart_ptr<CTexture>                  m_pOceanPlanarUnclippedDepth;
+	// End of Code Modification - Ocean Planar Reflection Depth Bridge
 };

@@ -27,6 +27,11 @@ inline float MaxChannel(const Vec4& col)
 void CFogStage::Init()
 {
 	m_pTexInterleaveSamplePattern = CTexture::ForNamePtr("%ENGINE%/EngineAssets/Textures/FogVolShadowJitter.tif", FT_DONT_STREAM | FT_NOMIPS, eTF_Unknown);
+	// Code Modification - Ocean Planar Reflection Depth Bridge: Allocate only the texture object here; the active mode-2 capture determines its real dimensions lazily.
+	const std::string textureName = "$OceanPlanarFogLinearDepth" + m_graphicsPipeline.GetUniqueIdentifierName();
+	m_pOceanPlanarLinearDepth = CTexture::GetOrCreateTextureObjectPtr(textureName.c_str(), 0, 0, 1, eTT_2D, FT_DONT_RELEASE | FT_DONT_STREAM | FT_USAGE_RENDERTARGET, eTF_Unknown);
+	m_oceanPlanarDepthLinearizationPass.m_pass.SetGraphicsPipeline(&m_graphicsPipeline);
+	// End of Code Modification - Ocean Planar Reflection Depth Bridge
 }
 
 void CFogStage::ResizeResource(int resourceWidth, int resourceHeight)

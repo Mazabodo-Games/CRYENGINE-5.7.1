@@ -32,6 +32,13 @@ struct SRenderViewInfo
 		eFlags_SubpixelShift = BIT(2),
 		eFlags_MirrorCamera  = BIT(3),
 		eFlags_DrawToTexure  = BIT(4),
+		// Code Modification - Ocean Planar Reflections: Keep ocean reflection policy separate from generic recursive render-to-texture views.
+		eFlags_OceanPlanarReflection = BIT(5),
+		// End of Code Modification - Ocean Planar Reflections
+		// Code Modification - Complete Planar Reflection View Families: Water volumes and recursive lighting require independent policy bits so their CVars cannot affect unrelated render-to-texture views.
+		eFlags_WaterVolumePlanarReflection = BIT(6),
+		eFlags_RecursiveReflectionLighting = BIT(7),
+		// End of Code Modification - Complete Planar Reflection View Families
 
 		eFlags_None          = 0
 	};
@@ -170,6 +177,23 @@ public:
 	//! HDR and Z Depth render target
 	CTexture*            GetColorTarget() const;
 	CTexture*            GetDepthTarget() const;
+
+	// Code Modification - Water Volume Planar Reflections: Carry the capture sampled by this particular main view.
+	_smart_ptr<CTexture> m_waterVolumePlanarTarget;
+	Matrix44A m_waterVolumePlanarViewProjection = IDENTITY;
+	Vec4 m_waterVolumePlanarPlane = Vec4(0, 0, 0, 0);
+	float m_waterVolumePlanarBlend = 0.0f;
+	// Code Modification - Water Reflections: Water volume plane the Ray Trace mode traces from, normal facing the camera, dot(n, p) = w.
+	Vec4 m_waterVolumeRayTracePlane = Vec4(0, 0, 1, 0);
+	bool m_bWaterVolumeRayTracePlane = false;
+	float m_waterVolumeRayTraceBlurScale = 0.0f; // Code Modification - Water Volume Trace Reflection Blur: Material blur slider of the selected volume.
+	// End of Code Modification - Water Reflections
+	// Code Modification - Planar Reflection Safe Blur: Recursive passes finalize their own color and depth targets.
+	Vec4 m_planarReflectionBlurPlane = Vec4(0, 0, 0, 0);
+	float m_planarReflectionBlurScale = 0.0f;
+	float m_oceanPlanarBlurDistance = 0.0f;
+	// End of Code Modification - Planar Reflection Safe Blur
+	// End of Code Modification - Water Volume Planar Reflections
 
 	void                 AssignRenderOutput(CRenderOutputPtr pRenderOutput);
 	void                 InspectRenderOutput();
@@ -332,6 +356,10 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	void                                 AddWaterRipple(const SWaterRippleInfo& waterRippleInfo) final;
 	const std::vector<SWaterRippleInfo>& GetWaterRipples() const;
+	// Code Modification - Ocean Wetness
+	void                                    AddOceanWetnessActor(const SOceanWetnessActor& actor) final;
+	const std::vector<SOceanWetnessActor>&  GetOceanWetnessActors() const { return m_oceanWetnessActors; }
+	// End of Code Modification - Ocean Wetness
 	//////////////////////////////////////////////////////////////////////////
 
 	//////////////////////////////////////////////////////////////////////////
@@ -461,6 +489,9 @@ private:
 	//////////////////////////////////////////////////////////////////////////
 	// Water Ripples
 	std::vector<SWaterRippleInfo> m_waterRipples;
+	// Code Modification - Ocean Wetness
+	std::vector<SOceanWetnessActor> m_oceanWetnessActors;
+	// End of Code Modification - Ocean Wetness
 	//////////////////////////////////////////////////////////////////////////
 
 	//////////////////////////////////////////////////////////////////////////

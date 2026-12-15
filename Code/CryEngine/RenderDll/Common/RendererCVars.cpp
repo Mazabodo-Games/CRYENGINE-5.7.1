@@ -409,6 +409,34 @@ AllocateConstIntCVar(CRendererCVars, CV_r_VrProjectionPreset);
 AllocateConstIntCVar(CRendererCVars, CV_r_stereoMirrorProjection);
 
 int CRendererCVars::CV_r_snow;
+// Code Modification - Ocean Wetness
+int CRendererCVars::CV_r_OceanWetness;
+// End of Code Modification - Ocean Wetness
+// Code Modification - Strand Hair CVars
+int   CRendererCVars::CV_r_HairStrands;
+int   CRendererCVars::CV_r_HairStrands_KBuffer;
+int   CRendererCVars::CV_r_HairStrands_PPLLBudget;
+float CRendererCVars::CV_r_HairStrands_MinPixelWidth;
+int   CRendererCVars::CV_r_HairStrands_CoverageCurve;
+int   CRendererCVars::CV_r_HairStrands_TipFade;
+int   CRendererCVars::CV_r_HairStrands_Debug;
+int   CRendererCVars::CV_r_HairStrands_TestMotion;
+int   CRendererCVars::CV_r_HairStrands_Shadows;
+int   CRendererCVars::CV_r_HairStrands_AO;
+int   CRendererCVars::CV_r_HairStrands_Shading;
+int   CRendererCVars::CV_r_HairStrands_Simulation;
+int   CRendererCVars::CV_r_HairStrands_Tier;
+int   CRendererCVars::CV_r_HairStrands_LOD;
+int   CRendererCVars::CV_r_HairStrands_TiledRaster; // Code Modification - Strand Hair Tiled Raster
+int   CRendererCVars::CV_r_HairStrands_OpaqueCull; // Code Modification - Strand Hair Opaque Cull
+int   CRendererCVars::CV_r_HairStrands_Raster; // Code Modification - Strand Hair Hardware Raster
+int   CRendererCVars::CV_r_HairStrands_SimulationBatch; // Code Modification - Strand Hair Simulation Single Dispatch
+// Code Modification - Strand Hair Scene Lighting
+int   CRendererCVars::CV_r_HairStrands_Probes;
+int   CRendererCVars::CV_r_HairStrands_LocalLights;
+int   CRendererCVars::CV_r_HairStrands_Fog;
+// End of Code Modification - Strand Hair Scene Lighting
+// End of Code Modification - Strand Hair CVars
 AllocateConstIntCVar(CRendererCVars, CV_r_snow_halfres);
 AllocateConstIntCVar(CRendererCVars, CV_r_snow_displacement);
 AllocateConstIntCVar(CRendererCVars, CV_r_snowFlakeClusters);
@@ -680,6 +708,10 @@ int CRendererCVars::CV_r_watercaustics;
 float CRendererCVars::CV_r_watercausticsdistance;
 int CRendererCVars::CV_r_watercausticsdeferred;
 int CRendererCVars::CV_r_watervolumecaustics;
+// Code Modification - Water Wireframe Debug: Per-type toggles for the water wireframe overlay.
+int CRendererCVars::CV_r_OceanWireframe;
+int CRendererCVars::CV_r_WaterVolumeWireframe;
+// End of Code Modification - Water Wireframe Debug
 int CRendererCVars::CV_r_watervolumecausticsdensity;
 float CRendererCVars::CV_r_watervolumecausticssnapfactor;
 float CRendererCVars::CV_r_watervolumecausticsmaxdistance;
@@ -786,6 +818,14 @@ int CRendererCVars::CV_r_FogShadows;
 int CRendererCVars::CV_r_FogShadowsMode;
 #endif
 int CRendererCVars::CV_r_FogShadowsWater;
+// Code Modification - Water Fog Shadows: Storage for the water volume and ocean fog shadow switches.
+int CRendererCVars::CV_r_WaterVolumeFogShadows;
+int CRendererCVars::CV_r_OceanFogShadows;
+// End of Code Modification - Water Fog Shadows
+// Code Modification - Water Fog Lights: Storage for the water volume and ocean fog light switches.
+int CRendererCVars::CV_r_WaterVolumeFogLights;
+int CRendererCVars::CV_r_OceanFogLights;
+// End of Code Modification - Water Fog Lights
 
 int CRendererCVars::CV_r_RainDropsEffect;
 
@@ -865,6 +905,99 @@ const char* resourceName[] = {
 	"Vertex Buffers",
 	"Index Buffers"
 };
+
+// Code Modification - Water Reflections: Console report of the mode, the resolved SSR overlay and the
+// quality values written by sys_spec_Water, so a menu or a tester can verify what the renderer uses.
+static const char* GetWaterReflectionModeName(const int mode)
+{
+	switch (mode)
+	{
+	case CRendererCVars::eWaterReflectionMode_Planar:   return "Planar";
+	case CRendererCVars::eWaterReflectionMode_RayTrace: return "Ray Trace";
+	default:                                            return "Cubemap + SSR";
+	}
+}
+
+static const char* GetWaterReflectionSSRName(const int ssr)
+{
+	switch (ssr)
+	{
+	case 1:  return "Simple SSR";
+	case 2:  return "Depth Trace SSR";
+	default: return "Off";
+	}
+}
+
+bool CRendererCVars::IsOceanPlanarSkyOnly()       { return clamp_tpl(CV_r_oceanplanarreflection_quality, 0, 2) == 0; }
+bool CRendererCVars::IsWaterVolumePlanarSkyOnly() { return clamp_tpl(CV_r_watervolumeplanarreflection_quality, 0, 2) == 0; }
+
+static void PrintOceanReflectionsInfo(IConsoleCmdArgs* /*pArgs*/)
+{
+	const int mode = CRendererCVars::GetOceanReflectionMode();
+	const int ssr = CRendererCVars::GetOceanReflectionSSR();
+	CryLogAlways("Ocean reflections: mode %d (%s), SSR %d -> %d (%s)", mode, GetWaterReflectionModeName(mode),
+	             CRendererCVars::CV_r_oceanreflections_ssr, ssr, GetWaterReflectionSSRName(ssr));
+	CryLogAlways("  SSR: Distance=%.3f Samples=%d DepthTrace Steps=%d Resolution=%d Thickness=%.3f MaxDistance=%.1f",
+	             CRendererCVars::CV_r_oceanreflections_ssr_distance, CRendererCVars::CV_r_oceanreflections_ssr_samples,
+	             CRendererCVars::CV_r_oceanreflections_ssr_depthtrace_steps, CRendererCVars::CV_r_oceanreflections_ssr_depthtrace_resolution,
+	             CRendererCVars::CV_r_oceanreflections_ssr_depthtrace_thickness, CRendererCVars::CV_r_oceanreflections_ssr_depthtrace_max_distance);
+	CryLogAlways("  Planar: ResolutionScale=%.3f UpdateRate=%d Geometry=%d Shadows=%d GI=%d GIUpdateRate=%d",
+	             CRendererCVars::CV_r_oceanplanarreflection_resolution_scale, CRendererCVars::CV_r_oceanplanarreflection_update_rate,
+	             CRendererCVars::CV_r_oceanplanarreflection_quality, CRendererCVars::CV_r_oceanplanarreflection_shadows,
+	             CRendererCVars::CV_r_oceanplanarreflection_svogi, CRendererCVars::CV_r_oceanplanarreflection_svogi_update_rate);
+	CryLogAlways("  Planar: SSDO=%d HeightMapAO=%d Caustics=%d Particles=%d VolumetricFog=%d VolumetricClouds=%d",
+	             CRendererCVars::CV_r_oceanplanarreflection_ssdo, CRendererCVars::CV_r_oceanplanarreflection_heightmapao,
+	             CRendererCVars::CV_r_oceanplanarreflection_caustics, CRendererCVars::CV_r_oceanplanarreflection_particles,
+	             CRendererCVars::CV_r_oceanplanarreflection_volumetric_fog, CRendererCVars::CV_r_oceanplanarreflection_volumetric_clouds);
+	// Code Modification - Water Reflections RT Shared: Shared added to the report.
+	CryLogAlways("  Ray Trace: ResolutionScale=%.3f Geometry=%d Shadows=%d GI=%d Denoiser=%d Shared=%d HitMaterial=%d",
+	             CRendererCVars::CV_r_oceanreflections_rt_resolution_scale, CRendererCVars::CV_r_oceanreflections_rt_geometry,
+	             CRendererCVars::CV_r_oceanreflections_rt_shadows, CRendererCVars::CV_r_oceanreflections_rt_gi,
+	             CRendererCVars::CV_r_oceanreflections_rt_denoiser, CRendererCVars::CV_r_oceanreflections_rt_shared,
+	             CRendererCVars::CV_r_oceanreflections_rt_hit_material); // Code Modification - Water Reflections RT Hit Material
+	// End of Code Modification - Water Reflections RT Shared
+	CryLogAlways("  Distance (never changed by graphics levels): ObjectsMaxDistance=%.1f VegetationViewDistRatio=%.2f ViewDistRatio=%.3f MaxViewDistance=%.1f ObjectsRespectViewDist=%d",
+	             CRendererCVars::CV_r_oceanplanarreflection_objects_max_distance,
+	             CRendererCVars::CV_r_oceanplanarreflection_vegetation_view_dist_ratio,
+	             CRendererCVars::CV_r_oceanplanarreflection_view_dist_ratio,
+	             CRendererCVars::CV_r_oceanplanarreflection_max_view_distance,
+	             CRendererCVars::CV_r_oceanplanarreflection_objects_respect_view_dist);
+}
+
+static void PrintWaterVolumeReflectionsInfo(IConsoleCmdArgs* /*pArgs*/)
+{
+	const int mode = CRendererCVars::GetWaterVolumeReflectionMode();
+	const int ssr = CRendererCVars::GetWaterVolumeReflectionSSR();
+	CryLogAlways("Water-volume reflections: mode %d (%s), Planar_Extended=%d, SSR %d -> %d (%s, only materials with real-time reflection)",
+	             mode, GetWaterReflectionModeName(mode), CRendererCVars::CV_r_watervolumereflections_planar_extended,
+	             CRendererCVars::CV_r_watervolumereflections_ssr, ssr, GetWaterReflectionSSRName(ssr));
+	CryLogAlways("  SSR: Distance=%.3f Samples=%d DepthTrace Steps=%d Resolution=%d Thickness=%.3f MaxDistance=%.1f",
+	             CRendererCVars::CV_r_watervolumereflections_ssr_distance, CRendererCVars::CV_r_watervolumereflections_ssr_samples,
+	             CRendererCVars::CV_r_watervolumereflections_ssr_depthtrace_steps, CRendererCVars::CV_r_watervolumereflections_ssr_depthtrace_resolution,
+	             CRendererCVars::CV_r_watervolumereflections_ssr_depthtrace_thickness, CRendererCVars::CV_r_watervolumereflections_ssr_depthtrace_max_distance);
+	CryLogAlways("  Planar: ResolutionScale=%.3f UpdateRate=%d Geometry=%d Shadows=%d GI=%d GIUpdateRate=%d",
+	             CRendererCVars::CV_r_watervolumeplanarreflection_resolution_scale, CRendererCVars::CV_r_watervolumeplanarreflection_update_rate,
+	             CRendererCVars::CV_r_watervolumeplanarreflection_quality, CRendererCVars::CV_r_watervolumeplanarreflection_shadows,
+	             CRendererCVars::CV_r_watervolumeplanarreflection_svogi, CRendererCVars::CV_r_watervolumeplanarreflection_svogi_update_rate);
+	CryLogAlways("  Planar: SSDO=%d HeightMapAO=%d Caustics=%d Particles=%d VolumetricFog=%d VolumetricClouds=%d",
+	             CRendererCVars::CV_r_watervolumeplanarreflection_ssdo, CRendererCVars::CV_r_watervolumeplanarreflection_heightmapao,
+	             CRendererCVars::CV_r_watervolumeplanarreflection_caustics, CRendererCVars::CV_r_watervolumeplanarreflection_particles,
+	             CRendererCVars::CV_r_watervolumeplanarreflection_volumetric_fog, CRendererCVars::CV_r_watervolumeplanarreflection_volumetric_clouds);
+	// Code Modification - Water Reflections RT Shared: Shared added to the report.
+	CryLogAlways("  Ray Trace: ResolutionScale=%.3f Geometry=%d Shadows=%d GI=%d Denoiser=%d Shared=%d HitMaterial=%d",
+	             CRendererCVars::CV_r_watervolumereflections_rt_resolution_scale, CRendererCVars::CV_r_watervolumereflections_rt_geometry,
+	             CRendererCVars::CV_r_watervolumereflections_rt_shadows, CRendererCVars::CV_r_watervolumereflections_rt_gi,
+	             CRendererCVars::CV_r_watervolumereflections_rt_denoiser, CRendererCVars::CV_r_watervolumereflections_rt_shared,
+	             CRendererCVars::CV_r_watervolumereflections_rt_hit_material); // Code Modification - Water Reflections RT Hit Material
+	// End of Code Modification - Water Reflections RT Shared
+	CryLogAlways("  Distance (never changed by graphics levels): ObjectsMaxDistance=%.1f VegetationViewDistRatio=%.2f ViewDistRatio=%.3f MaxViewDistance=%.1f ObjectsRespectViewDist=%d",
+	             CRendererCVars::CV_r_watervolumeplanarreflection_objects_max_distance,
+	             CRendererCVars::CV_r_watervolumeplanarreflection_vegetation_view_dist_ratio,
+	             CRendererCVars::CV_r_watervolumeplanarreflection_view_dist_ratio,
+	             CRendererCVars::CV_r_watervolumeplanarreflection_max_view_distance,
+	             CRendererCVars::CV_r_watervolumeplanarreflection_objects_respect_view_dist);
+}
+// End of Code Modification - Water Reflections
 
 #if (CRY_RENDERER_DIRECT3D >= 120)
 static void OnChange_CV_D3D12HardwareComputeQueue(ICVar* /*pCVar*/)
@@ -1866,6 +1999,159 @@ void CRendererCVars::InitCVars()
 	DefineConstIntCVar3("r_SnowFlakeClusters", CV_r_snowFlakeClusters, 100, VF_NULL,
 	                    "Number of snow flake clusters.\n"
 	                    "Usage: r_SnowFlakeClusters [n]");
+
+	// Code Modification - Ocean Wetness: Off by default, so the original frame does no new work.
+	REGISTER_CVAR3("r_OceanWetness", CV_r_OceanWetness, 0, VF_NULL,
+	               "Surfaces and characters touched by the ocean stay wet\n"
+	               "and dry slowly from the top.\n"
+	               "Usage: r_OceanWetness [0/1]\n"
+	               "0 - off (original)\n"
+	               "1 - on");
+	// End of Code Modification - Ocean Wetness
+
+	// Code Modification - Strand Hair CVars: Off by default, so the original frame allocates and draws nothing new.
+	REGISTER_CVAR3("r_HairStrands", CV_r_HairStrands, 0, VF_NULL,
+	               "Draws hair spawned with r_HairStrands_Spawn as\n"
+	               "individual strands with smooth, order-independent\n"
+	               "transparency (no MSAA/TAA needed).\n"
+	               "Usage: r_HairStrands [0/1]\n"
+	               "0 - off (original)\n"
+	               "1 - on");
+	REGISTER_CVAR3("r_HairStrands_KBuffer", CV_r_HairStrands_KBuffer, 16, VF_NULL,
+	               "Nearest hair layers per pixel sorted exactly;\n"
+	               "farther layers are merged into one average.\n"
+	               "Each r_HairStrands_Tier caps it (4, 6, 8, 8).\n" // Code Modification - Strand Hair Resolve Speed
+	               "Usage: r_HairStrands_KBuffer [1..16]");
+	REGISTER_CVAR3("r_HairStrands_PPLLBudget", CV_r_HairStrands_PPLLBudget, 8, VF_NULL,
+	               "Hair fragments kept per screen pixel on average\n"
+	               "(memory: 16 bytes each, a quarter of the screen).\n"
+	               "Usage: r_HairStrands_PPLLBudget [1..32]");
+	REGISTER_CVAR3("r_HairStrands_MinPixelWidth", CV_r_HairStrands_MinPixelWidth, 1.0f, VF_NULL,
+	               "Thinner strands are drawn this wide (pixels)\n"
+	               "with their opacity lowered to keep the coverage.\n"
+	               "Usage: r_HairStrands_MinPixelWidth [0.5..4]");
+	REGISTER_CVAR3("r_HairStrands_CoverageCurve", CV_r_HairStrands_CoverageCurve, 0, VF_NULL,
+	               "Falloff of the strand edge.\n"
+	               "Usage: r_HairStrands_CoverageCurve [0/1]\n"
+	               "0 - linear by distance to the centre line\n"
+	               "1 - square root (softer, fuller strands)");
+	REGISTER_CVAR3("r_HairStrands_TipFade", CV_r_HairStrands_TipFade, 1, VF_NULL,
+	               "Fades every strand to transparent at its tip.\n"
+	               "Usage: r_HairStrands_TipFade [0/1]");
+	REGISTER_CVAR3("r_HairStrands_Debug", CV_r_HairStrands_Debug, 0, VF_NULL,
+	               "Usage: r_HairStrands_Debug [0..4]\n"
+	               "0 - off\n"
+	               "1 - strands as debug lines\n"
+	               "2 - hair layers per pixel (blue 1, red 16+)\n"
+	               "3 - sun light reaching the hair (white lit, black shadowed)\n"
+	               "4 - sky light reaching the hair (ambient occlusion)");
+	REGISTER_CVAR3("r_HairStrands_TestMotion", CV_r_HairStrands_TestMotion, 0, VF_NULL,
+	               "Moves the spawned hair for tests.\n"
+	               "Usage: r_HairStrands_TestMotion [0..4]\n"
+	               "0 - off\n"
+	               "1 - walk, cruise and sudden stop\n"
+	               "2 - head turn left/right\n"
+	               "3 - jump\n"
+	               "4 - wind gusts (sway)");
+	REGISTER_CVAR3("r_HairStrands_Shadows", CV_r_HairStrands_Shadows, 1, VF_NULL,
+	               "Sun shadows for strand hair: the sun cascades\n"
+	               "shadow the hair, and a deep opacity map of the\n"
+	               "hair shadows the hair itself and the scene.\n"
+	               "Usage: r_HairStrands_Shadows [0/1]\n"
+	               "0 - hair fully lit, no shadow passes");
+	REGISTER_CVAR3("r_HairStrands_AO", CV_r_HairStrands_AO, 1, VF_NULL,
+	               "Darkens the sky light inside thick hair by the\n"
+	               "hair density seen from above.\n"
+	               "Usage: r_HairStrands_AO [0/1]");
+	REGISTER_CVAR3("r_HairStrands_Shading", CV_r_HairStrands_Shading, 1, VF_NULL,
+	               "Strand hair shading model.\n"
+	               "Usage: r_HairStrands_Shading [0/1]\n"
+	               "0 - Kajiya-Kay, as the hair card shader\n"
+	               "1 - fiber scattering: reflection, light through\n"
+	               "    the hair (backlit tips) and second highlight");
+	REGISTER_CVAR3("r_HairStrands_Simulation", CV_r_HairStrands_Simulation, 1, VF_NULL,
+	               "Simulates the guide strands on the GPU (gravity, wind,\n"
+	               "inertia, collision with the body) and moves every other\n"
+	               "strand with its guide.\n"
+	               "Usage: r_HairStrands_Simulation [0/1/2]\n"
+	               "0 - rigid hair, no simulation buffers or passes\n"
+	               "1 - stiff hair, only the tips swing\n"
+	               // Code Modification - Strand Hair Flowing Physics: Opt-in mode, it costs more (sub-steps, three guides per point).
+	               "2 - flowing hair: soft along its length, sub-steps,\n"
+	               "    each strand blends its three nearest guides");
+	               // End of Code Modification - Strand Hair Flowing Physics
+	// Code Modification - Strand Hair Performance Defaults: High and the screen-size LOD by default, so the hair costs a
+	// small share of the frame; Ultra and LOD 0 keep every strand at any distance.
+	REGISTER_CVAR3("r_HairStrands_Tier", CV_r_HairStrands_Tier, 2, VF_NULL,
+	               "Strand hair quality tier: the share of the strands drawn;\n"
+	               "the strands drawn are wider, so the hair keeps its look.\n"
+	               "Usage: r_HairStrands_Tier [0..3]\n"
+	               "0 - low, 25% of the strands, no ambient occlusion map\n"
+	               "1 - medium, 50%\n"
+	               "2 - high, 75% (default)\n"
+	               "3 - ultra, every strand");
+	REGISTER_CVAR3("r_HairStrands_LOD", CV_r_HairStrands_LOD, 1, VF_NULL,
+	               "Draws fewer, wider strands as the hair gets smaller on\n"
+	               "screen, down to 5% of the strands.\n"
+	               "Usage: r_HairStrands_LOD [0/1]\n"
+	               "0 - the tier's strands at any distance\n"
+	               "1 - fewer strands with the screen size (default)");
+	// End of Code Modification - Strand Hair Performance Defaults
+	// Code Modification - Strand Hair Tiled Raster
+	// Code Modification - Strand Hair Opaque Cull
+	REGISTER_CVAR3("r_HairStrands_OpaqueCull", CV_r_HairStrands_OpaqueCull, 0, VF_NULL,
+	               "Skips the hair fragments hidden behind hair that was\n"
+	               "already opaque at that place last frame (compute raster).\n"
+	               "Slower for now: the per-fragment test costs more than\n"
+	               "the fragments it skips.\n"
+	               "Usage: r_HairStrands_OpaqueCull [0/1]\n"
+	               "0 - every fragment is stored and resolved (default)\n"
+	               "1 - hidden fragments are skipped");
+	// End of Code Modification - Strand Hair Opaque Cull
+	REGISTER_CVAR3("r_HairStrands_TiledRaster", CV_r_HairStrands_TiledRaster, 0, VF_NULL,
+	               "Draws the strands tile by tile in group memory instead of\n"
+	               "per-pixel fragment lists in video memory (slower on dense\n"
+	               "hair for now).\n"
+	               "Usage: r_HairStrands_TiledRaster [0/1]\n"
+	               "0 - fragment lists and resolve (default)\n"
+	               "1 - tiles");
+	// End of Code Modification - Strand Hair Tiled Raster
+	// Code Modification - Strand Hair Hardware Raster
+	REGISTER_CVAR3("r_HairStrands_Raster", CV_r_HairStrands_Raster, 0, VF_NULL,
+	               "How the strands are drawn into the fragment lists\n"
+	               "(same look, the faster one is the default).\n"
+	               "Usage: r_HairStrands_Raster [0/1]\n"
+	               "0 - compute, one thread walks each segment (default)\n"
+	               "1 - graphics card rasterizer");
+	// End of Code Modification - Strand Hair Hardware Raster
+	// Code Modification - Strand Hair Simulation Single Dispatch
+	REGISTER_CVAR3("r_HairStrands_SimulationBatch", CV_r_HairStrands_SimulationBatch, 1, VF_NULL,
+	               "Simulates the guides of up to 3 grooms in one dispatch\n"
+	               "(flowing physics, same motion).\n"
+	               "Usage: r_HairStrands_SimulationBatch [0/1]\n"
+	               "0 - one dispatch per groom\n"
+	               "1 - one dispatch per 3 grooms (default)");
+	// End of Code Modification - Strand Hair Simulation Single Dispatch
+	// Code Modification - Strand Hair Scene Lighting
+	REGISTER_CVAR3("r_HairStrands_Probes", CV_r_HairStrands_Probes, 1, VF_NULL,
+	               "Lights the hair with the environment probes of the tiled\n"
+	               "shading, like the rest of the scene, times the hair's own\n"
+	               "ambient occlusion.\n"
+	               "Usage: r_HairStrands_Probes [0/1]\n"
+	               "0 - ambient from the sky color only");
+	REGISTER_CVAR3("r_HairStrands_LocalLights", CV_r_HairStrands_LocalLights, 1, VF_NULL,
+	               "Lights the hair with the point and spot lights of the\n"
+	               "tiled shading (no local light shadows on the hair).\n"
+	               "Usage: r_HairStrands_LocalLights [0/1]\n"
+	               "0 - sun and ambient only");
+	REGISTER_CVAR3("r_HairStrands_Fog", CV_r_HairStrands_Fog, 1, VF_NULL,
+	               "Applies the global and the volumetric fog to the hair at\n"
+	               "its depth.\n"
+	               "Usage: r_HairStrands_Fog [0/1]\n"
+	               "0 - the hair is drawn without fog");
+	// End of Code Modification - Strand Hair Scene Lighting
+	HairStrands::RegisterCommands();
+	// End of Code Modification - Strand Hair CVars
 
 	REGISTER_CVAR3("r_Rain", CV_r_rain, 2, VF_NULL,
 	               "Enables rain rendering\n"
@@ -3803,6 +4089,23 @@ void CRendererCVars::InitCVars()
 	                    "2 - disable hardware gamma correction in Editor\n");
 
 	DefineConstIntCVar3("r_wireframe", CV_r_wireframe, R_SOLID_MODE, VF_CHEAT, "Toggles wireframe rendering mode");
+	// Code Modification - Water Wireframe Debug: Ocean and water volumes are drawn by the water stage,
+	// which the wireframe debug view skips, so they have their own pass and can be hidden per type.
+	REGISTER_CVAR3("r_OceanWireframe", CV_r_OceanWireframe, 1, VF_CHEAT,
+	               "Controls whether the generated ocean mesh is included\n"
+	               "in wireframe rendering (r_wireframe).\n"
+	               "Usage: r_OceanWireframe [0/1]\n"
+	               "0 - hide ocean wireframe while keeping\n"
+	               "other wireframe debug geometry visible\n"
+	               "1 - show ocean wireframe\n");
+	REGISTER_CVAR3("r_WaterVolumeWireframe", CV_r_WaterVolumeWireframe, 1, VF_CHEAT,
+	               "Controls whether water volume and river surface meshes are included\n"
+	               "in wireframe rendering (r_wireframe).\n"
+	               "Usage: r_WaterVolumeWireframe [0/1]\n"
+	               "0 - hide water volume wireframe while keeping\n"
+	               "other wireframe debug geometry visible\n"
+	               "1 - show water volume wireframe\n");
+	// End of Code Modification - Water Wireframe Debug
 
 	REGISTER_CVAR3("r_GetScreenShot", CV_r_GetScreenShot, 0, VF_NULL,
 	               "To capture one screenshot (variable is set to 0 after capturing)\n"
@@ -4086,6 +4389,41 @@ void CRendererCVars::InitCVars()
 	               "  1: optimized shadowmap sampling\n");
 #endif
 	REGISTER_CVAR3("r_FogShadowsWater", CV_r_FogShadowsWater, 1, VF_NULL, "Enables volumetric fog shadows for watervolumes");
+	// Code Modification - Water Fog Shadows: The march samples the sun cascades along the view ray inside the water,
+	// so it works with e_VolumetricFog 0 and 1.
+	// Code Modification - Water Fog Froxels: Value 2 puts the water medium into the volumetric fog froxels (sun shadows
+	// and light entities from the volumetric fog), and falls back to 1 when the volumetric fog does not run.
+	// End of Code Modification - Water Fog Froxels
+	REGISTER_CVAR3("r_WaterVolumeFogShadows", CV_r_WaterVolumeFogShadows, 1, VF_NULL,
+	               "Sun shadows (light shafts) inside the water volume fog.\n"
+	               "Strength is the water volume entity Fog Shadowing.\n"
+	               "Usage: r_WaterVolumeFogShadows [0/1/2]\n"
+	               "0 = original path (r_FogShadowsWater)\n"
+	               "1 = shadow march in the water fog, normal and volumetric fog\n"
+	               "2 = in the volumetric fog (e_VolumetricFog 1),\n"
+	               "    else as 1");
+	REGISTER_CVAR3("r_OceanFogShadows", CV_r_OceanFogShadows, 1, VF_NULL,
+	               "Sun shadows (light shafts) inside the underwater ocean fog.\n"
+	               "Strength is the ocean material Underwater Fog Shadowing.\n"
+	               "Usage: r_OceanFogShadows [0/1/2]\n"
+	               "0 = original path (r_FogShadowsWater)\n"
+	               "1 = shadow march in the water fog, normal and volumetric fog\n"
+	               "2 = in the volumetric fog (e_VolumetricFog 1),\n"
+	               "    else as 1");
+	// End of Code Modification - Water Fog Shadows
+	// Code Modification - Water Fog Lights: Light entities (point, projector, area) from the tiled light list
+	// scatter into the water fog. Strength is fixed; the fog color still tints the light.
+	REGISTER_CVAR3("r_WaterVolumeFogLights", CV_r_WaterVolumeFogLights, 1, VF_NULL,
+	               "Light entities light the water volume fog.\n"
+	               "Usage: r_WaterVolumeFogLights [0/1]\n"
+	               "0 = off (original path)\n"
+	               "1 = point, projector and area lights scatter into the fog");
+	REGISTER_CVAR3("r_OceanFogLights", CV_r_OceanFogLights, 1, VF_NULL,
+	               "Light entities light the underwater ocean fog.\n"
+	               "Usage: r_OceanFogLights [0/1]\n"
+	               "0 = off (original path)\n"
+	               "1 = point, projector and area lights scatter into the fog");
+	// End of Code Modification - Water Fog Lights
 
 	DefineConstIntCVar3("r_HideSunInCubemaps", CV_r_HideSunInCubemaps, 1, VF_NULL,
 	                    "Stops the sun being drawn during cubemap generation.\n");

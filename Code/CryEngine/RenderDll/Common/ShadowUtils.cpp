@@ -736,6 +736,134 @@ bool CShadowUtils::GetShadowCascadesSamplingInfo(SShadowCascadesSamplingInfo& sa
 	return valid;
 }
 
+// Code Modification - Water Fog Shadows: The stock functions only take the dynamic sun cascades, so with the shadow
+// cache on the water fog shafts stop at the dynamic range. These fill the cached cascades first, placed by their
+// shadow-map LOD, then let the dynamic cascades override the slots they cover. Textures and sampling data use the
+// same placement so the shader always pairs a cascade with its own matrix.
+bool CShadowUtils::GetShadowCascadesWithCached(SShadowCascades& shadowCascades, const CRenderView* pRenderView)
+{
+	CRY_ASSERT(pRenderView != nullptr);
+
+	auto cloudShadowTexId = gcpRendD3D->GetCloudShadowTextureId();
+
+	const auto& cachedShadowFrustumArray = pRenderView->GetShadowFrustumsByType(CRenderView::eShadowFrustumRenderType_SunCached);
+	const auto& dynamicShadowFrustumArray = pRenderView->GetShadowFrustumsByType(CRenderView::eShadowFrustumRenderType_SunDynamic);
+
+	std::fill(std::begin(shadowCascades.pShadowMap), std::end(shadowCascades.pShadowMap), CRendererResources::s_ptexFarPlane);
+
+	bool valid = true;
+	const auto fillShadowCascades = [&](const CRenderView::ShadowFrustumsPtr& shadowFrustumArray)
+	{
+		const int32 size = static_cast<int32>(shadowFrustumArray.size());
+		const int32 count = (size < MaxCascadesNum) ? size : MaxCascadesNum;
+		for (int32 i = 0; i < count; ++i)
+		{
+			const auto& pFrustm = shadowFrustumArray[i];
+			if (pFrustm && pFrustm->pFrustum && pFrustm->pFrustum->pDepthTex)
+			{
+				if (pFrustm->pFrustum->pDepthTex == CRendererResources::s_ptexFarPlane)
+				{
+					valid = false;
+				}
+
+				const int32 cascadeIndex = pFrustm->pFrustum->nShadowMapLod >= 0 ? pFrustm->pFrustum->nShadowMapLod : i;
+				if (cascadeIndex >= 0 && cascadeIndex < MaxCascadesNum)
+				{
+					shadowCascades.pShadowMap[cascadeIndex] = pFrustm->pFrustum->pDepthTex;
+				}
+			}
+		}
+	};
+
+	fillShadowCascades(cachedShadowFrustumArray);
+	fillShadowCascades(dynamicShadowFrustumArray);
+
+	shadowCascades.pCloudShadowMap =
+		(cloudShadowTexId > 0)
+		? CTexture::GetByID(cloudShadowTexId)
+		: CRendererResources::s_ptexWhite;
+
+	return valid;
+}
+
+bool CShadowUtils::GetShadowCascadesSamplingInfoWithCached(SShadowCascadesSamplingInfo& samplingInfo, const CRenderView* pRenderView)
+{
+	CRY_ASSERT(pRenderView != nullptr);
+
+	const auto& PF = pRenderView->GetShaderConstants();
+	const bool bCloudShadow = gcpRendD3D->m_bCloudShadowsEnabled && (gcpRendD3D->GetCloudShadowTextureId() > 0);
+
+	const auto& cachedShadowFrustumArray = pRenderView->GetShadowFrustumsByType(CRenderView::eShadowFrustumRenderType_SunCached);
+	const auto& dynamicShadowFrustumArray = pRenderView->GetShadowFrustumsByType(CRenderView::eShadowFrustumRenderType_SunDynamic);
+
+	memset(&samplingInfo, 0, sizeof(samplingInfo));
+
+	SShadowSamplingInfo info;
+	Matrix44 lightViewProj;
+	uint32 nCascadeMask = 0;
+	bool valid = true;
+	const auto fillShadowSamplingInfo = [&](const CRenderView::ShadowFrustumsPtr& shadowFrustumArray)
+	{
+		const auto size = static_cast<int32>(shadowFrustumArray.size());
+		const auto count = (size < MaxCascadesNum) ? size : MaxCascadesNum;
+		for (int32 i = 0; i < count; ++i)
+		{
+			const auto& pFrustm = shadowFrustumArray[i];
+			if (pFrustm && pFrustm->pFrustum)
+			{
+				const int32 cascadeIndex = pFrustm->pFrustum->nShadowMapLod >= 0 ? pFrustm->pFrustum->nShadowMapLod : i;
+				if (cascadeIndex < 0 || cascadeIndex >= MaxCascadesNum)
+				{
+					continue;
+				}
+
+				nCascadeMask |= 0x1 << cascadeIndex;
+
+				GetForwardShadowSamplingInfo(info, lightViewProj, pFrustm->pFrustum, 0);
+
+				samplingInfo.shadowTexGen[cascadeIndex] = info.shadowTexGen;
+				samplingInfo.invShadowMapSize[cascadeIndex] = info.invShadowMapSize;
+				samplingInfo.depthTestBias[cascadeIndex] = info.depthTestBias;
+				samplingInfo.oneDivFarDist[cascadeIndex] = info.oneDivFarDist;
+				if (cascadeIndex == 0)
+				{
+					samplingInfo.kernelRadius.x = info.kernelRadius;
+					samplingInfo.kernelRadius.y = info.kernelRadius;
+
+					// only do full pcf filtering on nearest shadow cascade
+					if (pFrustm->pFrustum->nShadowMapLod != 0)
+					{
+						nCascadeMask |= eForwardShadowFlags_Cascade0_SingleTap;
+					}
+				}
+			}
+			else
+			{
+				valid = false;
+			}
+		}
+	};
+
+	fillShadowSamplingInfo(cachedShadowFrustumArray);
+	fillShadowSamplingInfo(dynamicShadowFrustumArray);
+
+	samplingInfo.cloudShadowParams = PF.pCloudShadowParams;
+	samplingInfo.cloudShadowAnimParams = PF.pCloudShadowAnimParams;
+	if (bCloudShadow)
+	{
+		nCascadeMask |= eForwardShadowFlags_CloudsShadows;
+	}
+
+	memcpy(samplingInfo.irregKernel2d, PF.irregularFilterKernel, sizeof(samplingInfo.irregKernel2d));
+	static_assert(sizeof(samplingInfo.irregKernel2d) == sizeof(PF.irregularFilterKernel), "Both sizes must be same.");
+
+	samplingInfo.kernelRadius.z = alias_cast<float>(nCascadeMask);
+
+	return valid;
+}
+// End of Code Modification - Water Fog Shadows
+
+
 Matrix44 CShadowUtils::GetClipToTexSpaceMatrix(const ShadowMapFrustum* pFrustum, int nSide)
 {
 	//TODO: check if half texel offset is still needed

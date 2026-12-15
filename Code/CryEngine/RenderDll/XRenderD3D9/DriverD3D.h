@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "GraphicsPipeline/PlanarReflections/WaterVolumePlanarReflections/WaterVolumePlanarReflectionTypes.h"
+
 #include <CryCore/Containers/intrusive_list.hpp>
 #include <CryMath/Cry_XOptimise.h>
 #include <CrySystem/IWindowMessageHandler.h>
@@ -500,6 +502,47 @@ public:
 
 	bool CheckSSAAChange();
 
+	// Code Modification - Water Volume Planar Reflections: Submit the mirrored view before its parent draws water.
+	void SubmitWaterVolumePlanarReflection(const SRenderingPassInfo& passInfo);
+	// Code Modification - Water Reflections: The Ray Trace mode needs only the plane of the dominant water volume, not a reflected view.
+	void SelectWaterVolumeRayTracePlane(const SRenderingPassInfo& passInfo);
+	struct SWaterVolumeRayTraceSelection
+	{
+		Plane plane;
+		int   candidateIndex = -1;
+		bool  valid = false;
+	};
+	SWaterVolumeRayTraceSelection m_waterVolumeRayTraceSelection;
+	// End of Code Modification - Water Reflections
+	SGraphicsPipelineKey m_waterVolumePlanarPipelineKey = SGraphicsPipelineKey::InvalidGraphicsPipelineKey;
+	SGraphicsPipelineKey m_materialPlanarReflectionPipelineKey = SGraphicsPipelineKey::InvalidGraphicsPipelineKey;
+	struct SWaterVolumePlanarCapture
+	{
+		_smart_ptr<CTexture> texture;
+		Matrix44A viewProjection = IDENTITY;
+	};
+	struct SWaterVolumePlanarSchedule
+	{
+		std::shared_ptr<SWaterVolumePlanarCapture> capture;
+		_smart_ptr<CTexture> depthTarget; // Keep the capture depth alive between updates.
+		WaterVolumePlanarReflections::STransitionState transition = {};
+		Plane plane;
+		Vec3 cameraPosition = ZERO;
+		Vec3 cameraDirection = ZERO;
+		float fov = 0.0f;
+		float captureTime = 0.0f;
+		int captureFrame = -1;
+		int captureMode = 0;
+		int quality = -1;
+		int candidateIndex = -1;
+		float blurScale = 0.0f;
+		int clipMode = -1;
+		float clipDepth = 0.0f;
+	};
+	std::map<SGraphicsPipelineKey, SWaterVolumePlanarSchedule> m_waterVolumePlanarSchedules;
+	SWaterUpdateInfo m_oceanPlanarUpdateInfo = {};
+	bool m_oceanPlanarUpdateRequired = true;
+	// End of Code Modification - Water Volume Planar Reflections
 	bool FX_DrawToRenderTarget(CShader* pShader, CShaderResources* pRes, CRenderObject* pObj, SShaderTechnique* pTech, SHRenderTarget* pTarg, int nPreprType, CRenderElement* pRE, const SRenderingPassInfo& passInfo);
 
 #if CRY_PLATFORM_ORBIS
@@ -778,6 +821,9 @@ private:
 	SDebugRenderTargetInfo           m_debugRenderTargetInfo;
 
 	SGraphicsPipelineKey             m_renderToTexturePipelineKey;
+	// Code Modification - Ocean Planar Reflections: A dedicated key prevents generic render-to-texture views from inheriting ocean-only shader flags.
+	SGraphicsPipelineKey             m_oceanPlanarReflectionPipelineKey;
+	// End of Code Modification - Ocean Planar Reflections
 
 	CD3DStereoRenderer*              m_pStereoRenderer;
 

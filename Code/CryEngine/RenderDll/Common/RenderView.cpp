@@ -150,6 +150,9 @@ void CRenderView::Clear()
 	}
 
 	m_waterRipples.clear();
+	// Code Modification - Ocean Wetness
+	m_oceanWetnessActors.clear();
+	// End of Code Modification - Ocean Wetness
 
 	m_shadows.Clear();
 
@@ -753,6 +756,14 @@ const std::vector<SWaterRippleInfo>& CRenderView::GetWaterRipples() const
 {
 	return m_waterRipples;
 }
+
+// Code Modification - Ocean Wetness
+void CRenderView::AddOceanWetnessActor(const SOceanWetnessActor& actor)
+{
+	if (m_oceanWetnessActors.size() < SOceanWetnessActor::MaxActors && actor.slot >= 0 && actor.slot < SOceanWetnessActor::MaxActors)
+		m_oceanWetnessActors.push_back(actor);
+}
+// End of Code Modification - Ocean Wetness
 
 //////////////////////////////////////////////////////////////////////////
 void CRenderView::AddPolygon(const SRenderPolygonDescription& poly, const SRenderingPassInfo& passInfo)

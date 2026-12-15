@@ -13,6 +13,37 @@ REGISTER_CLASS_DESC(CWaterShapeObjectClassDesc);
 
 IMPLEMENT_DYNCREATE(CWaterShapeObject, CShapeObject)
 
+// Code Modification - Water Volume Surface Picking: Helpers for ray testing the water volume polygon.
+namespace
+{
+// HitContext carries a unit direction; scale it so the surface test accepts any visible distance.
+const float kWaterShapeRayDistance = 100000.0f;
+
+// Even-odd test in the shape's local XY plane, which is where the water surface polygon lives.
+bool IsPointInsidePolygon2D(const Vec2& point, const CShapeObject& shape)
+{
+	bool inside = false;
+	const size_t pointCount = shape.GetPointCount();
+	for (size_t i = 0, j = pointCount - 1; i < pointCount; j = i++)
+	{
+		const Vec3& pi3 = shape.GetPoint(i);
+		const Vec3& pj3 = shape.GetPoint(j);
+		const Vec2 pi(pi3.x, pi3.y);
+		const Vec2 pj(pj3.x, pj3.y);
+
+		const bool crossesY = (pi.y > point.y) != (pj.y > point.y);
+		if (crossesY)
+		{
+			const float edgeX = (pj.x - pi.x) * (point.y - pi.y) / (pj.y - pi.y) + pi.x;
+			if (point.x < edgeX)
+				inside = !inside;
+		}
+	}
+	return inside;
+}
+}
+// End of Code Modification - Water Volume Surface Picking
+
 CWaterShapeObject::CWaterShapeObject()
 {
 	m_pWVRN = 0;
@@ -154,6 +185,59 @@ bool CWaterShapeObject::CreateGameObject()
 	m_pWVRN = static_cast<IWaterVolumeRenderNode*>(GetIEditorImpl()->Get3DEngine()->CreateRenderNode(eERType_WaterVolume));
 	return true;
 }
+
+// Code Modification - Water Volume Surface Picking: Artists need to pick a visible water plane
+// directly, even when editor helper lines are hidden or too far from the cursor. rayDir is the
+// full segment, so hits beyond its length are rejected like the other picker ray tests.
+bool CWaterShapeObject::RayHitWaterSurface(const Vec3& raySrc, const Vec3& rayDir, Vec3& hitPos, Vec3& hitNormal, float& hitDistance) const
+{
+	if (GetPointCount() < 3)
+		return false;
+
+	const float rayLength = rayDir.GetLength();
+	if (rayLength <= 1e-5f)
+		return false;
+
+	const Matrix34 worldTM = GetWorldTM();
+	const Matrix34 localTM = worldTM.GetInverted();
+	const Vec3 localRaySrc = localTM.TransformPoint(raySrc);
+	const Vec3 localRayDir = localTM.TransformVector(rayDir);
+
+	if (abs(localRayDir.z) <= 1e-6f)
+		return false;
+
+	const float surfaceZ = GetPoint(0).z;
+	const float rayT = (surfaceZ - localRaySrc.z) / localRayDir.z;
+	if (rayT < 0.0f || rayT > 1.0f)
+		return false;
+
+	const Vec3 localHitPos = localRaySrc + localRayDir * rayT;
+	if (!IsPointInsidePolygon2D(Vec2(localHitPos.x, localHitPos.y), *this))
+		return false;
+
+	hitPos = worldTM.TransformPoint(localHitPos);
+	hitNormal = worldTM.GetColumn2().GetNormalized();
+	hitDistance = (hitPos - raySrc).GetLength();
+
+	return hitDistance <= rayLength + 1e-3f;
+}
+
+bool CWaterShapeObject::HitTest(HitContext& hc)
+{
+	if (CShapeObject::HitTest(hc))
+		return true;
+
+	Vec3 hitPos(ZERO);
+	Vec3 hitNormal(ZERO);
+	float hitDistance = 0.0f;
+	if (!RayHitWaterSurface(hc.raySrc, hc.rayDir * kWaterShapeRayDistance, hitPos, hitNormal, hitDistance))
+		return false;
+
+	hc.dist = hitDistance;
+	hc.object = this;
+	return true;
+}
+// End of Code Modification - Water Volume Surface Picking
 
 void CWaterShapeObject::PostLoad(CObjectArchive& ar)
 {

@@ -30,6 +30,10 @@ public:
 	}
 	virtual void         SetHidden(bool bHidden);
 	virtual void         UpdateVisibility(bool visible);
+	// Code Modification - Water Volume Surface Picking: Lets selection and the material picker hit the water plane itself.
+	virtual bool         HitTest(HitContext& hc) override;
+	bool                 RayHitWaterSurface(const Vec3& raySrc, const Vec3& rayDir, Vec3& hitPos, Vec3& hitNormal, float& hitDistance) const;
+	// End of Code Modification - Water Volume Surface Picking
 
 	virtual IRenderNode* GetEngineNode() const { return m_pWVRN; }
 

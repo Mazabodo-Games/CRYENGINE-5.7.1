@@ -1373,6 +1373,31 @@ void C3DEngine::LoadEnvironmentSettingsFromXML(XmlNodeRef pInputNode)
 	m_oceanWavesSize = (float) atof(GetXMLAttribText(pInputNode, "OceanAnimation", "WavesSize", "0.75"));
 	m_oceanWavesSize = clamp_tpl<float>(m_oceanWavesSize, 0.0f, 3.0f);
 
+	// Code Modification - Ocean Shore Waves: Mode 0 (default for every existing level) keeps the original ocean;
+	// Mode 1 adds waves that form, curl and break along the coastline. The shape values are clamped to ranges
+	// where the wave profile stays stable on the projected ocean grid.
+	{
+		SOceanShoreWaveSettings& shore = m_oceanShoreWaves;
+		const SOceanShoreWaveSettings defaults;
+		shore.mode = clamp_tpl(atoi(GetXMLAttribText(pInputNode, "OceanAnimation", "Mode", "0")), 0, 1);
+		auto readFloat = [&](const char* szKey, float defaultValue, float minValue, float maxValue)
+		{
+			char szDefault[32];
+			cry_sprintf(szDefault, "%g", defaultValue);
+			return clamp_tpl((float)atof(GetXMLAttribText(pInputNode, "OceanShoreWaves", szKey, szDefault)), minValue, maxValue);
+		};
+		shore.height = readFloat("Height", defaults.height, 0.0f, 8.0f);
+		shore.wavelength = readFloat("Wavelength", defaults.wavelength, 2.0f, 100.0f);
+		shore.speed = readFloat("Speed", defaults.speed, 0.0f, 30.0f);
+		shore.range = readFloat("Range", defaults.range, 5.0f, 400.0f);
+		shore.breaking = readFloat("Breaking", defaults.breaking, 0.0f, 2.0f);
+		shore.foam = readFloat("Foam", defaults.foam, 0.0f, 4.0f);
+		shore.variation = readFloat("Variation", defaults.variation, 0.0f, 1.0f);
+		shore.runup = readFloat("Runup", defaults.runup, 0.0f, 20.0f);
+		shore.smoothing = readFloat("Smoothing", defaults.smoothing, 0.0f, 64.0f);
+	}
+	// End of Code Modification - Ocean Shore Waves
+
 	// disabled temporarily - we'll use fixed height instead with tweaked attenuation function
 	m_oceanCausticHeight = 0.0f;
 	//m_oceanCausticHeight = (float) atof( GetXMLAttribText(pInputNode, "Ocean", "CausticHeight", "2.5"));

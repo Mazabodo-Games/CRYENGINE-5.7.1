@@ -106,6 +106,14 @@ void CTerrain::ChangeOceanMaterial(IMaterial* pMat)
 	}
 }
 
+// Code Modification - Ocean Surface Material Picking: The ocean is owned by the terrain, so the
+// terrain hands out its current material for editor tools that cannot reach COcean directly.
+IMaterial* CTerrain::GetOceanMaterial(Vec3* pHitPos) const
+{
+	return m_pOcean ? m_pOcean->GetMaterial(pHitPos) : nullptr;
+}
+// End of Code Modification - Ocean Surface Material Picking
+
 void CTerrain::InitTerrainWater(IMaterial* pTerrainWaterShader, int nWaterBottomTexId)
 {
 	// make ocean surface

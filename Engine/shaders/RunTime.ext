@@ -343,6 +343,13 @@ Property
 	Precache = TiledShadingCS
 	Precache = FogPostProcessPS
 	Precache = VolumeLightInjectionCS
+	// Code Modification - Water Fog Froxels: SAMPLE2 selects the water medium in the volumetric fog compute passes;
+	// without these entries the bit is masked out of them.
+	Precache = InjectFogDensityCS
+	Precache = BlurHorizontalInscatteringVolumeCS
+	Precache = BlurVerticalInscatteringVolumeCS
+	Precache = ReprojectVolumetricFogCS
+	// End of Code Modification - Water Fog Froxels
 	Precache = VolumetricCloudsPS
 	Precache = ReprojectCloudsPS
 	Precache = CloudShadowGenCS

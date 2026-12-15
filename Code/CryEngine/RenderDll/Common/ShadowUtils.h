@@ -156,6 +156,14 @@ public:
 	// return the validity of all sun shadow cascades, and shadow sampling info for forward rendering.
 	static bool                GetShadowCascadesSamplingInfo(SShadowCascadesSamplingInfo& samplingInfo, const CRenderView* pRenderView);
 
+	// Code Modification - Water Fog Shadows: Variants that fill the cached sun cascades first and let the dynamic
+	// cascades override the slots they cover, so the water fog shadow march reaches past the dynamic range.
+	// Only the water fog pass uses them, and only while a water fog shadow switch is on.
+	static bool GetShadowCascadesWithCached(SShadowCascades& shadowCascades, const CRenderView* pRenderView);
+	static bool GetShadowCascadesSamplingInfoWithCached(SShadowCascadesSamplingInfo& samplingInfo, const CRenderView* pRenderView);
+	// End of Code Modification - Water Fog Shadows
+
+
 	static SShadowSamplingInfo GetDeferredShadowSamplingInfo(ShadowMapFrustum* pFr, int nSide, const CCamera& cam, const SRenderViewport& viewport, const Vec2& subpixelOffset);
 
 	CShadowUtils();

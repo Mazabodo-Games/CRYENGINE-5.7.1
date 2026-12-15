@@ -434,4 +434,257 @@ technique WaterVolumeCaustics
 	}
 }
 
+////////////////////////////////////
+// Code Modification - Water Reflections: Ocean "Depth Trace SSR" pass. The ocean is a flat plane at the
+// water level for this trace (the same plane the planar capture uses), so the reflected ray is traced once per
+// pixel here instead of per ocean tessellated pixel, and the surface shader only offsets the lookup by its ripples.
+
+#include "WaterDepthTrace.cfi"
+
+float4   oceanDepthTraceParams;   // x = water level, y = steps, z = thickness (m), w = max distance (m)
+float4   oceanDepthTraceParams2;  // x = target to full resolution pixel scale, y = 1 with valid history, z = edge fade
+float4x4 oceanDepthTraceReproject;
+
+Texture2D oceanDepthTraceLinearDepthScaledTex : register(t0);
+Texture2D oceanDepthTraceSceneNormalsTex      : register(t1);
+Texture2D oceanDepthTracePreviousHdrTex       : register(t2);
+Texture2D oceanDepthTraceLinearDepthTex       : register(t3);
+
+pixout OceanDepthTraceReflectionPS(vtxOut IN)
+{
+	pixout OUT = (pixout)0;
+
+	// History is a requirement: without the previous lit frame there is no radiance to return.
+	[branch] if (oceanDepthTraceParams2.y < 0.5f)
+		return OUT;
+
+	const float3 cameraPos = GetWorldViewPos();
+	const float waterLevel = oceanDepthTraceParams.x;
+	[branch] if (cameraPos.z <= waterLevel)
+		return OUT;
+
+	// Camera ray at a normalized linear depth of 1; the plane hit gives the water linear depth directly.
+	const int2 fullResPixel = int2(IN.WPos.xy * oceanDepthTraceParams2.x);
+	const float3 rayToFar = ReconstructWorldPos(fullResPixel, 1.0f, true);
+	[branch] if (rayToFar.z >= -1e-5f)
+		return OUT;
+	const float waterDepth = (waterLevel - cameraPos.z) / rayToFar.z;
+
+	// Opaque geometry in front of the ocean hides it; nothing to trace there.
+	const float opaqueDepth = GetTexture2DLod(oceanDepthTraceLinearDepthTex, pointClampSState, float4(IN.baseTC.xy, 0, 0)).x;
+	[branch] if (waterDepth <= 0.0f || waterDepth >= opaqueDepth)
+		return OUT;
+
+	SWaterDepthTraceParams params;
+	params.origin = cameraPos + rayToFar * waterDepth + float3(0.0f, 0.0f, 0.02f);
+	params.direction = normalize(float3(rayToFar.xy, -rayToFar.z));
+	params.steps = oceanDepthTraceParams.y;
+	params.thickness = oceanDepthTraceParams.z;
+	params.maxDistance = oceanDepthTraceParams.w;
+	params.edgeFade = oceanDepthTraceParams2.z;
+	params.reprojectToPrev = oceanDepthTraceReproject;
+
+	OUT.Color = WaterDepthTrace(
+		oceanDepthTraceLinearDepthScaledTex,
+		oceanDepthTraceSceneNormalsTex,
+		oceanDepthTracePreviousHdrTex,
+		pointClampSState,
+		trilinearClampSState,
+		params);
+	return OUT;
+}
+
+technique OceanDepthTraceReflection
+{
+	pass p0
+	{
+		VertexShader = FullscreenTriVS();
+		PixelShader = OceanDepthTraceReflectionPS();
+		CullMode = None;
+	}
+}
+
+// Code Modification - Ocean Trace Reflection Blur: Same one-sided kernel, tap spacing, weights and fixed 610x423
+// reference footprint as PlanarReflectionSafeBlur (PostEffects.cfx), so the depth trace and ray trace reflections
+// soften like the planar capture. These targets hold no reflected depth, so coverage (alpha) takes the role of the
+// recursive depth: a traced hit is the analogue of planar geometry, a miss the analogue of planar sky.
+float4 oceanTraceBlurParams; // xy: one-sided UV stride, z: 1 premultiplied input (depth trace), 0 straight alpha (ray trace)
+
+Texture2D oceanTraceBlurTex : register(t0);
+
+half4 FetchOceanTraceBlurPremultiplied(float2 uv)
+{
+	half4 c = GetTexture2DLod(oceanTraceBlurTex, trilinearClampSState, float4(uv, 0, 0));
+	c.a = saturate(c.a);
+	// Filter in premultiplied space so misses contribute coverage but no colour.
+	c.rgb *= oceanTraceBlurParams.z > 0.5f ? 1.0h : c.a;
+	return c;
+}
+
+half OceanTraceBlurLuminance(half4 premultiplied)
+{
+	return dot(premultiplied.rgb / max(premultiplied.a, 1.0e-4h), half3(0.2126h, 0.7152h, 0.0722h));
+}
+
+void AccumulateOceanTraceBlurTap(float2 uv, half w, half centerClass, inout half4 acc, inout half accW)
+{
+	const half4 s = FetchOceanTraceBlurPremultiplied(uv);
+	const half sampleClass = s.a > (1.0h / 256.0h) ? 1.0h : 0.0h;
+	// Covered centres reject misses (planar: geometry rejects sky); missed centres accept hits so the softened
+	// copies extend past the traced silhouette (planar: sky accepts geometry).
+	const half valid = 1.0h - centerClass * (1.0h - sampleClass);
+	acc += s * (w * valid);
+	accW += w * valid;
+}
+
+pixout OceanTraceReflectionBlurPS(vtxOut IN)
+{
+	pixout OUT = (pixout)0;
+	const float2 uv = IN.baseTC.xy;
+	const float2 d = oceanTraceBlurParams.xy;
+	const half4 center = FetchOceanTraceBlurPremultiplied(uv);
+	const half centerClass = center.a > (1.0h / 256.0h) ? 1.0h : 0.0h;
+
+	half4 acc = 0.0h;
+	half accW = 0.0h;
+	AccumulateOceanTraceBlurTap(uv + d * 0.0625f, 0.0650h, centerClass, acc, accW);
+	AccumulateOceanTraceBlurTap(uv + d * 0.1250f, 0.0600h, centerClass, acc, accW);
+	AccumulateOceanTraceBlurTap(uv + d * 0.1875f, 0.0550h, centerClass, acc, accW);
+	AccumulateOceanTraceBlurTap(uv + d * 0.2500f, 0.0500h, centerClass, acc, accW);
+	AccumulateOceanTraceBlurTap(uv + d * 0.3125f, 0.0475h, centerClass, acc, accW);
+	AccumulateOceanTraceBlurTap(uv + d * 0.3750f, 0.0450h, centerClass, acc, accW);
+	AccumulateOceanTraceBlurTap(uv + d * 0.4375f, 0.0425h, centerClass, acc, accW);
+	AccumulateOceanTraceBlurTap(uv + d * 0.5000f, 0.0400h, centerClass, acc, accW);
+	AccumulateOceanTraceBlurTap(uv + d * 0.5625f, 0.0375h, centerClass, acc, accW);
+	AccumulateOceanTraceBlurTap(uv + d * 0.6250f, 0.0350h, centerClass, acc, accW);
+	AccumulateOceanTraceBlurTap(uv + d * 0.6875f, 0.0325h, centerClass, acc, accW);
+	AccumulateOceanTraceBlurTap(uv + d * 0.7500f, 0.0300h, centerClass, acc, accW);
+	AccumulateOceanTraceBlurTap(uv + d * 0.8125f, 0.0250h, centerClass, acc, accW);
+	AccumulateOceanTraceBlurTap(uv + d * 0.8750f, 0.0200h, centerClass, acc, accW);
+	AccumulateOceanTraceBlurTap(uv + d * 0.9375f, 0.0100h, centerClass, acc, accW);
+	AccumulateOceanTraceBlurTap(uv + d,           0.0050h, centerClass, acc, accW);
+
+	// Planar undiluted-base rule: keep the sharp reflection and lay over it only tails no brighter than it.
+	// A miss has no colour of its own to protect here; the base reflection is composited later in Water.cfx.
+	const half4 tail = acc / max(accW, 1.0e-4h);
+	const half tailCoverage = saturate(accW / 0.60h);
+	const half centerLum = OceanTraceBlurLuminance(center);
+	const half safeDarkTail = centerClass > 0.5h
+		? 1.0h - smoothstep(centerLum, centerLum + 0.03h, OceanTraceBlurLuminance(tail))
+		: 1.0h;
+	half4 result = lerp(center, tail, tailCoverage * safeDarkTail);
+	// The ray trace layer is blended as lerp(cubemap, rgb, a) in Water.cfx, so return straight colour for it.
+	if (oceanTraceBlurParams.z < 0.5f)
+		result.rgb /= max(result.a, 1.0e-4h);
+	OUT.Color = result;
+	return OUT;
+}
+
+technique OceanTraceReflectionBlur
+{
+	pass p0
+	{
+		VertexShader = FullscreenTriVS();
+		PixelShader = OceanTraceReflectionBlurPS();
+		CullMode = None;
+	}
+}
+// End of Code Modification - Ocean Trace Reflection Blur
+
+// Ray traced water reflection resolve: optional spatial filter of this frame's trace, then a history reprojected through
+// the water plane (the reflection moves with the water surface, not with the reflected objects), clamped to the
+// neighbourhood of the trace. Without a trace this frame the history alone is kept for a few frames.
+float4   waterRayTraceResolveParams;  // x = denoiser (0 off, 1 temporal, 2 temporal + spatial), y = 1 with a trace, z = 1 with history, w = history weight
+float4   waterRayTraceResolveParams2; // x = target to full resolution pixel scale
+float4   waterRayTraceResolvePlane;   // xyz = plane normal on the camera side, w = plane offset (dot(n, p) = w)
+float4x4 waterRayTraceResolveReproject;
+
+Texture2D waterRayTraceCurrentTex : register(t0);
+Texture2D waterRayTraceHistoryTex : register(t1);
+
+pixout WaterRayTraceResolvePS(vtxOut IN)
+{
+	pixout OUT = (pixout)0;
+	const float2 uv = IN.baseTC.xy;
+	const bool bTrace = waterRayTraceResolveParams.y > 0.5f;
+
+	half4 current = 0.0h;
+	half4 neighbourMin = 0.0h;
+	half4 neighbourMax = 0.0h;
+	[branch] if (bTrace)
+	{
+		float width, height;
+		waterRayTraceCurrentTex.GetDimensions(width, height);
+		const float2 texel = 1.0f / float2(width, height);
+		current = GetTexture2DLod(waterRayTraceCurrentTex, trilinearClampSState, float4(uv, 0, 0));
+		neighbourMin = current;
+		neighbourMax = current;
+		half4 spatialSum = current * 4.0h;
+		half spatialWeight = 4.0h;
+		[unroll] for (int y = -1; y <= 1; ++y)
+		{
+			[unroll] for (int x = -1; x <= 1; ++x)
+			{
+				// The centre tap is already in the sums with weight 4.
+				const half4 tap = GetTexture2DLod(waterRayTraceCurrentTex, pointClampSState, float4(uv + float2(x, y) * texel, 0, 0));
+				neighbourMin = min(neighbourMin, tap);
+				neighbourMax = max(neighbourMax, tap);
+				// Tent weights; taps without coverage do not pull the colour towards black.
+				const half w = (x == 0 && y == 0) ? 0.0h : (x == 0 || y == 0 ? 2.0h : 1.0h) * saturate(tap.a);
+				spatialSum += tap * w;
+				spatialWeight += w;
+			}
+		}
+		if (waterRayTraceResolveParams.x > 1.5f)
+			current = spatialSum / spatialWeight;
+	}
+
+	OUT.Color = current;
+
+	[branch] if (waterRayTraceResolveParams.z > 0.5f)
+	{
+		// Previous position of the water plane point seen by this pixel.
+		const float3 cameraPos = GetWorldViewPos();
+		const int2 fullResPixel = int2(IN.WPos.xy * waterRayTraceResolveParams2.x);
+		const float3 rayToFar = ReconstructWorldPos(fullResPixel, 1.0f, true);
+		const float3 planeNormal = waterRayTraceResolvePlane.xyz;
+		const float cameraHeight = dot(planeNormal, cameraPos) - waterRayTraceResolvePlane.w;
+		const float facing = dot(planeNormal, rayToFar);
+		[branch] if (cameraHeight > 0.0f && facing < -1e-6f)
+		{
+			const float waterDepth = cameraHeight / -facing;
+			const float deviceDepth = g_PS_ProjRatio.y / max(waterDepth, 1e-6f) + g_PS_ProjRatio.x;
+			float4 previousPos = mul(float4(uv, deviceDepth, 1.0f), waterRayTraceResolveReproject);
+			previousPos.xy /= previousPos.w;
+			previousPos.xy *= CV_HPosScale.zw;
+			[branch] if (all(previousPos.xy > 0.0f) && all(previousPos.xy < 1.0f))
+			{
+				half4 history = GetTexture2DLod(waterRayTraceHistoryTex, trilinearClampSState, float4(previousPos.xy, 0, 0));
+				if (bTrace)
+				{
+					history = clamp(history, neighbourMin, neighbourMax);
+					OUT.Color = lerp(current, history, waterRayTraceResolveParams.w);
+				}
+				else
+				{
+					OUT.Color = history;
+				}
+			}
+		}
+	}
+
+	return OUT;
+}
+
+technique WaterRayTraceResolve
+{
+	pass p0
+	{
+		VertexShader = FullscreenTriVS();
+		PixelShader = WaterRayTraceResolvePS();
+		CullMode = None;
+	}
+}
+// End of Code Modification - Water Reflections
+
 /////////////////////// eof ///

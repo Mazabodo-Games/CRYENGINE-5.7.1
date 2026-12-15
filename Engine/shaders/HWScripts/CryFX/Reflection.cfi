@@ -29,6 +29,9 @@ struct ReflParams
 	
 	float3 borderSize;
 	float  bgMultiplier;
+	// Code Modification - Ocean Simple SSR Direction Fade: Horizontal mirror flag, 0 (default) keeps the original fade.
+	float  PlanarReflector;
+	// End of Code Modification - Ocean Simple SSR Direction Fade
 
 #define FRUSTUM_NOCLIP_RIGHT 1
 #define FRUSTUM_NOCLIP_LEFT  2
@@ -223,6 +226,10 @@ float4 SSRaycast
 	reflVec = reflVec * reflLen;
 	
 	float dirAtten = saturate( dot( params.ViewVec, reflVec ) + 0.5);
+	// Code Modification - Ocean Simple SSR Direction Fade: Same unit-vector fade as SSRRaytrace for a horizontal mirror.
+	[flatten] if (params.PlanarReflector > 0.5f)
+		dirAtten = saturate((dot(params.ViewVec, normalize(reflVec)) + 1.0f) * 2.0f);
+	// End of Code Modification - Ocean Simple SSR Direction Fade
 //	if (dirAtten < 0.01) return 0;
 
 	float4 rayStart = mul( CV_ViewProjMatr, float4( params.vPositionWS          , 1 ) );
@@ -363,6 +370,12 @@ float4 SSRRaytrace
 	reflVec = reflVec * reflLen;
 	
 	float dirAtten = saturate( dot( params.ViewVec, reflVec ) + 0.5);
+	// Code Modification - Ocean Simple SSR Direction Fade: reflVec is in meters here, so the original test is a hard step
+	// that rejected every water pixel seen more than ~45 degrees down. A horizontal mirror only sends the ray back towards
+	// the camera when looking almost straight down, so fade on unit vectors: full up to ~70 degrees, 0 straight down.
+	[flatten] if (params.PlanarReflector > 0.5f)
+		dirAtten = saturate((dot(params.ViewVec, normalize(reflVec)) + 1.0f) * 2.0f);
+	// End of Code Modification - Ocean Simple SSR Direction Fade
 	if (dirAtten < 0.01) return 0;
 	
 	float4 rayStart = mul( CV_ViewProjMatr, float4( params.vPositionWS          , 1 ) );

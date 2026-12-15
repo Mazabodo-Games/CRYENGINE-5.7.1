@@ -54,6 +54,11 @@ public:
 			, m_viewerInsideVolume(false)
 			, m_viewerCloseToWaterPlane(false)
 			, m_viewerCloseToWaterVolume(false)
+			// Code Modification - Water Fog Froxels: Defaults for the water medium in the volumetric fog froxels.
+			, m_volumeDepth(0.0f)
+			, m_capFogAtVolumeDepth(false)
+			, m_pOwnerNode(nullptr)
+			// End of Code Modification - Water Fog Froxels
 		{
 		}
 
@@ -80,6 +85,15 @@ public:
 		bool                   m_viewerInsideVolume;
 		bool                   m_viewerCloseToWaterPlane;
 		bool                   m_viewerCloseToWaterVolume;
+
+		// Code Modification - Water Fog Froxels: The volumetric fog stage extrudes the surface triangles down to the
+		// authored depth when the fog is capped, and needs a key that stays the same for one water volume across
+		// frames (the render elements and these parameters are double buffered) to reset the fog history when the
+		// camera moves into or out of it.
+		float                  m_volumeDepth;
+		bool                   m_capFogAtVolumeDepth;
+		const void*            m_pOwnerNode;
+		// End of Code Modification - Water Fog Froxels
 	};
 
 	struct SOceanParams
@@ -88,12 +102,18 @@ public:
 			: m_fogColor(0.2f, 0.5f, 0.7f)
 			, m_fogColorShallow(0.2f, 0.5f, 0.7f)
 			, m_fogDensity(0.2f)
+			// Code Modification - Ocean Underwater Fog Darkness: Carries the ocean material
+			// slider down to WaterFogVolume.cfx, which renders the underwater pass and
+			// therefore cannot reach the surface material's own constants.
+			, m_underwaterFogDarkness(0.0f)
+			// End of Code Modification - Ocean Underwater Fog Darkness
 		{
 		}
 
 		Vec3  m_fogColor;
 		Vec3  m_fogColorShallow;
 		float m_fogDensity;
+		float m_underwaterFogDarkness;
 	};
 
 private:
@@ -110,6 +130,10 @@ public:
 	const SOceanParams* m_pOceanParams;
 	bool                m_drawWaterSurface;
 	bool                m_drawFastPath;
+	// Code Modification - Water Fog Shadows: Marks the ocean fog element so it follows the ocean switches.
+	// m_pOceanParams cannot be used for this because the low-spec ocean path clears it.
+	bool                m_isOcean;
+	// End of Code Modification - Water Fog Shadows
 
 private:
 	SBufferInfo m_vertexBuffer;

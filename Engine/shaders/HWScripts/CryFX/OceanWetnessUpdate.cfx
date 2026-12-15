@@ -1,0 +1,227 @@
+// Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
+// Anyone interested is welcome to use and improve it.
+
+// Code Modification - Ocean Wetness: Whole file is new.
+// Tracks how high the ocean has reached, for the wetness pass (OceanWetness.cfx). The surface is rebuilt here from
+// the same data the ocean draws with: open-ocean chop, shoreline waves and breakers, and the simulated box.
+//
+// Map: one texel per 25 cm column around the camera, addressed toroidally (texel = cell modulo size), holding the
+// highest water level that reached the column; it sinks slowly once the water is gone.
+// Characters and moved objects: two texels per slot, [2 * slot] = wet height above the feet (m), [2 * slot + 1] = animation time of the
+// last update (s). Single-channel float, the only format every DX11 GPU can read back from a UAV.
+
+#include "Common.cfi"
+#include "WaterShoreWaves.cfi"
+
+float Script : STANDARDSGLOBAL
+<
+	string Script =
+	"NoPreview;"
+	"ShaderType = Compute;"
+>;
+
+#define WET_MAX_ACTORS 32
+// Level of a column nothing has wet yet.
+#define WET_DRY_LEVEL  -1000.0f
+
+cbuffer CBOceanWetness : register(b8)
+{
+	float4 wetGrid;      // x = texels per side, y = cell size (m), z = elapsed time (s), w = 1 to clear the whole map
+	float4 wetWindow;    // xy = current window minimum cell, zw = previous window minimum cell
+	float4 wetTiming;    // x = shoreline wave time (s), y = map drying speed (m/s), z = character drying speed (m/s), w = 1 with an ocean
+	float4 wetSplash;    // x = margin above the surface (m), y = extra margin of whitewater (m), z = run-ahead distance (m), w = character count
+	float4 wetOcean0;    // w = FFT tiling (waves amount)
+	float4 wetOcean1;    // x = FFT waves size, w = water level
+	float4 wetShoreField;
+	float4 wetShoreWave[5]; // Code Modification - Ocean Shore Swash: [4] = swash and wave sets, see SShoreWaveParams.
+	float4 wetLocalSim0;
+	float4 wetLocalSim1;
+	float4 wetCamera;    // xy = camera position, z = animation time (s), w = 1 when the FFT displacement is bound
+	// [4i] = bounds min xyz, w = slot; [4i + 1] = bounds max xyz, w = start (0 keep, 1 dry, 2 from the place it left);
+	// [4i + 2] = previous bounds min xyz, w = 1 for a character; [4i + 3] = previous bounds max xyz.
+	float4 wetActors[WET_MAX_ACTORS * 4];
+};
+
+Texture2D<float4> wetDisplacementTex : register(t0);
+SamplerState      wetBilinearWrap    : register(s0);
+
+SShoreWaveParams GetWetShoreParams()
+{
+	SShoreWaveParams params;
+	params.field = wetShoreField;
+	params.shape0 = wetShoreWave[0];
+	params.shape1 = wetShoreWave[1];
+	// The barrel is a material slider; it only shapes the crest, not where the water is, so it stays off here.
+	params.shape2 = float4(0.0f, 0.1f, wetShoreWave[2].zw);
+	params.breaker = wetShoreWave[2];
+	params.coverage = float4(wetCamera.xy, wetShoreWave[3].zw);
+	params.swash = wetShoreWave[4]; // Code Modification - Ocean Shore Swash: The sand the sheet ran over gets wet.
+	return params;
+}
+
+// Height of the open-ocean chop, as the tessellated ocean displaces it.
+float GetWetChopHeight(float2 worldXY)
+{
+	[branch] if (wetCamera.w <= 0.0f)
+		return 0.0f;
+	const float2 tcFFT = worldXY * 0.0125f * wetOcean0.w;
+	const float displacement = wetDisplacementTex.SampleLevel(wetBilinearWrap, tcFFT, 0.0f).z
+		+ wetDisplacementTex.SampleLevel(wetBilinearWrap, tcFFT * 2.0f, 0.0f).z;
+	return displacement * 0.06f * wetOcean1.x;
+}
+
+// Absolute height of the water surface and its whitewater amount.
+float GetWetWaterSurface(float2 worldXY, out float foam)
+{
+	foam = 0.0f;
+	const SLocalSimSample sim = SampleLocalSim(worldXY, wetLocalSim0, wetLocalSim1);
+	float height = 0.0f;
+	[branch] if (sim.weight < 1.0f)
+	{
+		const SShoreWave wave = EvaluateShoreWave(worldXY, wetTiming.x, GetWetShoreParams());
+		height = wave.offset.z + GetWetChopHeight(worldXY);
+		foam = wave.foam;
+	}
+	[branch] if (sim.weight > 0.0f)
+	{
+		// Dry cells hold a height under the ground, so they wet nothing.
+		height = lerp(height, sim.height, sim.weight);
+		foam = lerp(foam, sim.foam, sim.weight);
+	}
+	return wetOcean1.w + height;
+}
+
+// Highest level the water wets at this column right now: the surface, a margin that grows in whitewater, and the
+// surface a little further out to sea, which the swash carries slightly ahead of the visible front.
+float GetWetLevel(float2 worldXY)
+{
+	float foam;
+	float level = GetWetWaterSurface(worldXY, foam);
+	[branch] if (wetShoreField.w > 0.0f && wetSplash.z > 0.0f)
+	{
+		const float2 fieldUV = (worldXY - wetShoreField.xy) * wetShoreField.z;
+		[branch] if (all(fieldUV > 0.0f) && all(fieldUV < 1.0f))
+		{
+			const float2 towardsShore = oceanShoreFieldTex.SampleLevel(ssMaterialBilinearClamp, fieldUV, 0.0f).zw;
+			const float directionLength = length(towardsShore);
+			[branch] if (directionLength > 0.1f)
+			{
+				float seawardFoam;
+				const float seaward = GetWetWaterSurface(worldXY - towardsShore / directionLength * wetSplash.z, seawardFoam);
+				level = max(level, seaward - 0.05f);
+				foam = max(foam, seawardFoam);
+			}
+		}
+	}
+	return level + wetSplash.x + wetSplash.y * saturate(foam);
+}
+
+RWTexture2D<float> wetMapOut : register(u0);
+
+[numthreads(8, 8, 1)]
+void OceanWetnessMapCS(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+	const int size = int(wetGrid.x);
+	const int2 texel = int2(dispatchThreadId.xy);
+	if (any(texel >= size))
+		return;
+
+	const int2 windowMin = int2(wetWindow.xy);
+	const int2 previousMin = int2(wetWindow.zw);
+	const int2 cell = windowMin + ((texel - windowMin) % size + size) % size;
+
+	// Cells that just entered the window held another column before.
+	const bool bKept = wetGrid.w < 0.5f && all(cell >= previousMin) && all(cell < previousMin + size);
+	float level = bKept ? wetMapOut[texel] : WET_DRY_LEVEL;
+	level -= wetTiming.y * wetGrid.z;
+
+	[branch] if (wetTiming.w > 0.5f)
+		level = max(level, GetWetLevel((float2(cell) + 0.5f) * wetGrid.y));
+
+	wetMapOut[texel] = max(level, WET_DRY_LEVEL);
+}
+
+RWTexture2D<float> wetActorsOut : register(u1);
+Texture2D<float>   wetMapTex    : register(t1); // The map written by OceanWetnessMapCS this frame.
+SamplerState       wetMapSampler : register(s1);
+
+// Level the map remembers at a column, or dry outside the map.
+float GetRememberedWetLevel(float2 worldXY)
+{
+	const float mapMeters = wetGrid.x * wetGrid.y;
+	const float2 windowCentre = (wetWindow.xy + 0.5f * wetGrid.x) * wetGrid.y;
+	const float2 fromCentre = abs(worldXY - windowCentre);
+	[branch] if (max(fromCentre.x, fromCentre.y) > 0.5f * mapMeters - 1.0f)
+		return WET_DRY_LEVEL;
+	return wetMapTex.SampleLevel(wetMapSampler, worldXY / mapMeters, 0.0f);
+}
+
+[numthreads(WET_MAX_ACTORS, 1, 1)]
+void OceanWetnessActorsCS(uint3 dispatchThreadId : SV_DispatchThreadID)
+{
+	const int index = int(dispatchThreadId.x);
+	if (index >= int(wetSplash.w))
+		return;
+
+	const float4 boundsMin = wetActors[4 * index];
+	const float4 boundsMax = wetActors[4 * index + 1];
+	const float4 previousMin = wetActors[4 * index + 2];
+	const float3 previousMax = wetActors[4 * index + 3].xyz;
+	const bool bCharacter = previousMin.w > 0.5f;
+	const int2 heightTexel = int2(2 * int(boundsMin.w), 0);
+	const int2 timeTexel = heightTexel + int2(1, 0);
+	const float now = wetCamera.z;
+
+	float2 state = float2(wetActorsOut[heightTexel], wetActorsOut[timeTexel]);
+	if (boundsMax.w > 0.5f || !(abs(state.x) < 1e4f) || !(abs(state.y) < 1e8f)) // A new owner, or a slot never written.
+		state = float2(-1.0f, now);
+	// An object that just moved takes along the wetness of the place it left: the highest level the map remembers
+	// under it, above its bottom there.
+	[branch] if (boundsMax.w > 1.5f)
+	{
+		const float2 centre = 0.5f * (previousMin.xy + previousMax.xy);
+		const float2 extent = 0.35f * (previousMax.xy - previousMin.xy);
+		float level = GetRememberedWetLevel(centre);
+		level = max(level, GetRememberedWetLevel(centre + float2(extent.x, extent.y)));
+		level = max(level, GetRememberedWetLevel(centre + float2(-extent.x, extent.y)));
+		level = max(level, GetRememberedWetLevel(centre + float2(extent.x, -extent.y)));
+		level = max(level, GetRememberedWetLevel(centre + float2(-extent.x, -extent.y)));
+		state.x = level - previousMin.z;
+	}
+
+	// The level is kept above the bottom, so it moves with the character or object; it sinks for the time since the last
+	// update, also when it was away from the camera meanwhile. Objects dry like the ground, characters more slowly.
+	const float dryingSpeed = bCharacter ? wetTiming.z : wetTiming.y;
+	float wetHeight = state.x - dryingSpeed * max(now - state.y, 0.0f);
+	[branch] if (wetTiming.w > 0.5f)
+	{
+		const float2 centre = 0.5f * (boundsMin.xy + boundsMax.xy);
+		const float2 extent = 0.35f * (boundsMax.xy - boundsMin.xy);
+		float level = GetWetLevel(centre);
+		level = max(level, GetWetLevel(centre + float2(extent.x, extent.y)));
+		level = max(level, GetWetLevel(centre + float2(-extent.x, extent.y)));
+		level = max(level, GetWetLevel(centre + float2(extent.x, -extent.y)));
+		level = max(level, GetWetLevel(centre + float2(-extent.x, -extent.y)));
+		wetHeight = max(wetHeight, level - boundsMin.z);
+	}
+	wetHeight = clamp(wetHeight, -1.0f, boundsMax.z - boundsMin.z + 0.5f);
+	wetActorsOut[heightTexel] = wetHeight;
+	wetActorsOut[timeTexel] = now;
+}
+
+technique OceanWetnessMap
+{
+	pass p0
+	{
+		ComputeShader = OceanWetnessMapCS();
+	}
+}
+
+technique OceanWetnessActors
+{
+	pass p0
+	{
+		ComputeShader = OceanWetnessActorsCS();
+	}
+}
+// End of Code Modification - Ocean Wetness

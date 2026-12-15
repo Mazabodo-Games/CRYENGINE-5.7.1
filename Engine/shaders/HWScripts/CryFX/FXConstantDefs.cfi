@@ -38,8 +38,34 @@
 #define REG_PM_PARAM_5  c47
 #define REG_PM_PARAM_6  c48
 #define REG_PM_PARAM_7  c49
+// Code Modification - Water Material Controls: Extra cfx tweakable registers used by
+// WaterVolume.cfx and Water.cfx for reflection intensity, chromatic refraction, color blend,
+// planar reflection blur, Fresnel and vertex-wave controls.
+// They start after PostEffectsLib.cfi's psParams[16] range and the legacy pixel PF range,
+// which together occupy c50 through c67. The per-material constant buffer is sized from the
+// highest register a shader actually uses (CShaderResources::RT_UpdateConstants), so shaders
+// that do not reference these registers keep their original buffer size.
+#define REG_PM_PARAM_8  c68
+#define REG_PM_PARAM_9  c69
+#define REG_PM_PARAM_10 c70
+// End of Code Modification - Water Material Controls
 
-float4   MatDifColor                 : PM_MatDiffuseColor             < register = REG_PM_DIFFUSE_COL; >;
+// Code Modification - Anime Face Material Controls: Reserve explicit per-material registers for
+// the Anime rim, multi-band cel, painted specular, normal-map and painted subsurface controls.
+// Leaving them undefined lets the CryFX parser assign overlapping locations, which Direct3D then
+// rejects with X4019. Shaders that do not reference them keep their original buffer size.
+#define REG_PM_PARAM_11 c71
+#define REG_PM_PARAM_12 c72
+#define REG_PM_PARAM_13 c73
+#define REG_PM_PARAM_14 c74
+#define REG_PM_PARAM_15 c75
+#define REG_PM_PARAM_16 c76
+#define REG_PM_PARAM_17 c77
+#define REG_PM_PARAM_18 c78
+#define REG_PM_PARAM_19 c79
+// End of Code Modification - Anime Face Material Controls
+
+float4   MatDifColor               : PM_MatDiffuseColor             < register = REG_PM_DIFFUSE_COL; >;
 float4   MatSpecColor                : PM_MatSpecularColor            < register = REG_PM_SPECULAR_COL; >;
 float4   MatEmissiveColor            : PM_MatEmissiveColor            < register = REG_PM_EMISSIVE_COL; >;
 float4x4 CM_MatrixTCM                : PM_MatMatrixTCM                < register = REG_PM_TCM_MATRIX; >;
@@ -145,6 +171,14 @@ cbuffer CBPerViewGlobal : register(b6)
 	
 	float4x4  CV_ProjMatr;
 	float4x4  CV_ProjMatrUnjittered;
+	// Code Modification - Local Light Material Self Shadows: Keep the HLSL per-view layout synchronized with its C++ counterpart.
+	float4    CV_SelfShadowLocalLightPos0;
+	float4    CV_SelfShadowLocalLightPos1;
+	// End of Code Modification - Local Light Material Self Shadows
+	// Code Modification - DLSS Detail Recovery: Keep the HLSL per-view layout synchronized with its C++ counterpart.
+	// x = explicit material LOD bias, y = previous frame animation time, z = vegetation velocity flag.
+	float4    CV_DLSSParams;
+	// End of Code Modification - DLSS Detail Recovery
 };
 
 cbuffer CBPerPassShadowGen : register(b5)
@@ -161,6 +195,9 @@ cbuffer CBPerPassShadowGen : register(b5)
 cbuffer CBPerPassCustom : register(b5)
 {
 	float4    CP_Custom_ViewMode;
+	// Code Modification - Planar Reflection Clip Plane Depth: Must stay in step with
+	// PerPassConstantBuffer_Custom in Include_HLSL_CPP_Shared.h. Zero disables the test.
+	float4    CP_PlanarReflectionClipPlane;
 };
 	
 	

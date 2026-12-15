@@ -244,6 +244,18 @@ pixout SkyPassPS(vtxOut IN)
 	}
 #endif
 
+	// Code Modification - Ocean Planar Reflection Exclusive Fog: Only the explicit mode-1 voxel permutation owns sky fog here; the normal analytical branch remains excluded while volumetric fog is active.
+	#if %_RT_VOLUMETRIC_FOG
+		// Code Modification - Ocean Planar Reflection Sky Fog Depth: The sky triangle has w = 1, so the voxel fog was
+		// read at its first slice (about 1 m) and the probe-lit analytical fog tinted the reflected sky green and dull.
+		// Look it up at the far plane, like the main fog pass does for the sky (scene depth 1).
+		float4 skyFogWPos = IN.WPos;
+		skyFogWPos.w = CV_NearFarClipDist.y;
+		Fwd_ApplyFog(worldPos, cameraToWorldPos, skyFogWPos, OUT.Color.xyz);
+		// End of Code Modification - Ocean Planar Reflection Sky Fog Depth
+	#endif
+	// End of Code Modification - Ocean Planar Reflection Exclusive Fog
+
 	return OUT;
 }
 

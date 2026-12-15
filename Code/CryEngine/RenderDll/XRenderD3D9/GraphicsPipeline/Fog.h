@@ -73,6 +73,11 @@ private:
 #endif
 	CFullscreenPass m_passFog;
 	CFullscreenPass m_passLightning;
+	// Code Modification - Ocean Planar Reflection Depth Bridge: Keep the override linear depth private to this graphics-pipeline instance.
+	_smart_ptr<CTexture>    m_pOceanPlanarLinearDepth;
+	CTexture*               m_pOceanPlanarDepthOverride = nullptr;
+	CDepthLinearizationPass m_oceanPlanarDepthLinearizationPass;
+	// End of Code Modification - Ocean Planar Reflection Depth Bridge
 
 public:
 #if defined(VOLUMETRIC_FOG_SHADOWS)

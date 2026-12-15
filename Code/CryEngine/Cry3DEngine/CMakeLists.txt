@@ -286,6 +286,14 @@ add_sources("Cry3DEngine_volume_water_uber.cpp"
 		"OpticsManager.h"
 	SOURCE_GROUP "Water"
 		"terrain_water.h"
+		# Code Modification - Ocean Shore Waves: Shoreline distance field of the Simulated ocean mode.
+		"OceanShoreField.cpp"
+		"OceanShoreField.h"
+		# End of Code Modification - Ocean Shore Waves
+		# Code Modification - Ocean Local Simulation: Shallow-water simulation inside placed boxes.
+		"OceanLocalSim.cpp"
+		"OceanLocalSim.h"
+		# End of Code Modification - Ocean Local Simulation
 		"terrain_water_quad.cpp"
 		"WaterRippleManager.cpp"
 		"WaterRippleManager.h"

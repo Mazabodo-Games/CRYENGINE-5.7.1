@@ -6,6 +6,7 @@
 #include "XRenderD3D9/DriverD3D.h"
 
 #include "GraphicsPipeline/Water.h"
+#include "GraphicsPipeline/VolumetricFog.h" // Code Modification - Water Fog Froxels
 #include "Common/ReverseDepth.h"
 #include "Common/PostProcess/PostProcessUtils.h"
 
@@ -54,6 +55,7 @@ struct SCompiledWaterVolume : NoCopy
 		, m_bValid(0)
 		, m_bHasTessellation(0)
 		, m_bCaustics(0)
+		, m_bWaterFogFroxel(0) // Code Modification - Water Fog Froxels
 		, m_reserved(0)
 	{}
 
@@ -85,7 +87,11 @@ struct SCompiledWaterVolume : NoCopy
 	uint32                    m_bValid           : 1; //!< True if compilation succeeded.
 	uint32                    m_bHasTessellation : 1; //!< True if tessellation is enabled
 	uint32                    m_bCaustics        : 1; //!< True if this object can be rendered in caustics gen pass.
-	uint32                    m_reserved         : 29;
+	// Code Modification - Water Fog Froxels: True when the volumetric fog froxels own this medium this frame: the fog
+	// element skips its draw and the surface skips its absorption.
+	uint32                    m_bWaterFogFroxel  : 1;
+	uint32                    m_reserved         : 28;
+	// End of Code Modification - Water Fog Froxels
 };
 }
 
@@ -97,6 +103,9 @@ CREWaterVolume::CREWaterVolume()
 	, m_pOceanParams(nullptr)
 	, m_drawWaterSurface(false)
 	, m_drawFastPath(false)
+	// Code Modification - Water Fog Shadows: Water volumes are the default; the ocean sets this after creation.
+	, m_isOcean(false)
+	// End of Code Modification - Water Fog Shadows
 	, m_vertexBuffer()
 	, m_indexBuffer()
 	, m_vertexBufferQuad()
@@ -154,6 +163,14 @@ bool CREWaterVolume::Compile(CRenderObject* pObj, uint64 objFlags, ERenderElemen
 
 	CRY_ASSERT(rd->m_pRT->IsRenderThread());
 	auto* pWaterStage = pRenderView->GetGraphicsPipeline()->GetStage<CWaterStage>();
+
+	// Code Modification - Water Fog Froxels: The volumetric fog stage selected the froxel media of this frame in the
+	// pipeline Update, which runs before the render elements compile. Values 0 and 1 never select anything.
+	{
+		const auto* pVolFogStage = pRenderView->GetGraphicsPipeline()->GetStage<CVolumetricFogStage>();
+		compiledObj.m_bWaterFogFroxel = (pVolFogStage && pVolFogStage->IsWaterFogFroxelSelected(m_pParams, pRenderView->GetFrameId())) ? 1 : 0;
+	}
+	// End of Code Modification - Water Fog Froxels
 
 	if (!pWaterStage
 	    || !pObj
@@ -253,8 +270,22 @@ bool CREWaterVolume::Compile(CRenderObject* pObj, uint64 objFlags, ERenderElemen
 		// TODO: replace this shader flag with shader constant to avoid shader permutation after removing old graphics pipeline.
 		// forward shadow runtime mask. this changes eventual PSOs.
 		// only water fog volume is affected by shadow.
-		bRenderFogShadowWater = (CRenderer::CV_r_FogShadowsWater > 0) && (m_pParams->m_fogShadowing > 0.01f);
-		psoDescription.objectRuntimeMask |= bRenderFogShadowWater ? g_HWSR_MaskBit[HWSR_SAMPLE0] : 0;
+		// Code Modification - Water Fog Shadows: Value 1 (and 2) selects the shadow
+		// march permutation (SAMPLE1) instead of the stock single tap (SAMPLE0). Value 0 keeps the original decision.
+		// Code Modification - Water Fog Froxels: For value 2 this PSO is the fallback used whenever the froxels do not
+		// own the medium this frame; when they do, DrawToCommandList skips the draw.
+		// End of Code Modification - Water Fog Froxels
+		// bRenderFogShadowWater stays true for the march so volFogShadowRange carries the strength slider.
+		const int fogShadowMode = m_isOcean ? CRenderer::CV_r_OceanFogShadows : CRenderer::CV_r_WaterVolumeFogShadows;
+		const bool bFogShadowing = m_pParams->m_fogShadowing > 0.01f;
+		const bool bMarchFogShadow = (fogShadowMode > 0) && bFogShadowing;
+		bRenderFogShadowWater = bMarchFogShadow || ((CRenderer::CV_r_FogShadowsWater > 0) && bFogShadowing);
+		psoDescription.objectRuntimeMask |= bMarchFogShadow ? g_HWSR_MaskBit[HWSR_SAMPLE1] : (bRenderFogShadowWater ? g_HWSR_MaskBit[HWSR_SAMPLE0] : 0);
+		// End of Code Modification - Water Fog Shadows
+		// Code Modification - Water Fog Lights: SAMPLE2 adds the light entity in-scatter; off compiles the original fog.
+		const int fogLightsMode = m_isOcean ? CRenderer::CV_r_OceanFogLights : CRenderer::CV_r_WaterVolumeFogLights;
+		psoDescription.objectRuntimeMask |= (fogLightsMode > 0) ? g_HWSR_MaskBit[HWSR_SAMPLE2] : 0;
+		// End of Code Modification - Water Fog Lights
 
 		// NOTE: PSO caches belong to a material so different material can use different PSO if pass id is same.
 		//       For example, different material is used to render inside water fog volume or outside water fog volume.
@@ -292,6 +323,18 @@ bool CREWaterVolume::Compile(CRenderObject* pObj, uint64 objFlags, ERenderElemen
 			return false;  // Shaders might still compile; try recompiling object later
 		}
 	}
+	// Code Modification - Water Volume Wireframe Debug: Water volume surfaces are drawn by the water
+	// stage, which the wireframe debug view skips, so they need their own wireframe PSO. Built only
+	// in wireframe mode; a failure never blocks the normal surface when shaders cannot compile anymore.
+	if (passMask & CWaterStage::ePassMask_WaterSurface)
+	{
+		if (!pWaterStage->CreateDebugWireframePipelineState(compiledObj.m_psoArray, psoDescription, pResources->m_pipelineStateCache.get())
+		    && CRenderer::CV_r_shadersAllowCompilation)
+		{
+			return false;  // Wireframe shader might still compile; try recompiling object later
+		}
+	}
+	// End of Code Modification - Water Volume Wireframe Debug
 	if (m_pParams->m_numVertices == 0)
 	{
 		return false;
@@ -336,6 +379,15 @@ void CREWaterVolume::DrawToCommandList(CRenderObject* pObj, const struct SGraphi
 #endif
 
 	CRY_ASSERT(ctx.stageID == eStage_Water);
+	// Code Modification - Water Volume Wireframe Debug: Let the water volume wireframe be hidden per type.
+	if (ctx.passID == CWaterStage::DebugWireframePassID && CRendererCVars::CV_r_WaterVolumeWireframe == 0)
+		return;
+	// End of Code Modification - Water Volume Wireframe Debug
+	// Code Modification - Water Fog Froxels: The volumetric fog already integrated this medium; drawing the legacy fog
+	// too would fog it twice. Covers the fog passes before and after the water surface.
+	if (ctx.passID == CWaterStage::ePass_FogVolume && compiledObj.m_bWaterFogFroxel)
+		return;
+	// End of Code Modification - Water Fog Froxels
 	const CDeviceGraphicsPSOPtr& pPso = compiledObj.m_psoArray[ctx.passID];
 
 	if (!pPso || !pPso->IsValid() || !compiledObj.m_pMaterialResourceSet->IsValid())
@@ -477,12 +529,17 @@ void CREWaterVolume::UpdatePerDrawCB(
 
 			// fog color shallow & water level
 			cb->cFogColorShallowWaterLevel = Vec4(m_pOceanParams->m_fogColorShallow.CompMul(PF.pSunColor), -m_pParams->m_fogPlane.d);
+			// Code Modification - Ocean Underwater Fog Darkness: The second component carries the
+			// material slider to the underwater fog pass. It is written whether or not the viewer
+			// is inside the volume, so the value does not depend on the in-scatter term above.
+			float underwaterInScatter = 0.0f;
 			if (m_pParams->m_viewerInsideVolume)
 			{
 				// under water in-scattering constant term = exp2( -fogDensity * ( waterLevel - cameraPos.z) )
-				float c(expf(-m_pOceanParams->m_fogDensity * (-m_pParams->m_fogPlane.d - cameraPos.z)));
-				cb->cUnderWaterInScatterConst = Vec4(c, 0.0f, 0.0f, 0.0f);
+				underwaterInScatter = expf(-m_pOceanParams->m_fogDensity * (-m_pParams->m_fogPlane.d - cameraPos.z));
 			}
+			cb->cUnderWaterInScatterConst = Vec4(underwaterInScatter, m_pOceanParams->m_underwaterFogDarkness, 0.0f, 0.0f);
+			// End of Code Modification - Ocean Underwater Fog Darkness
 		}
 
 		cb->cFogPlane = Vec4(m_pParams->m_fogPlane.n.x, m_pParams->m_fogPlane.n.y, m_pParams->m_fogPlane.n.z, m_pParams->m_fogPlane.d);
@@ -512,7 +569,10 @@ void CREWaterVolume::UpdatePerDrawCB(
 
 	Vec4 viewerColorToWaterPlane(m_pParams->m_viewerCloseToWaterPlane && m_pParams->m_viewerCloseToWaterVolume ? 0.0f : 1.0f,
 	                             m_pParams->m_viewerCloseToWaterVolume ? 2.0f * 2.0f : 0.0f,
-	                             0.0f,
+	                             // Code Modification - Water Fog Froxels: z = 1 on a surface whose medium is in the volumetric
+	                             // fog froxels this frame (WaterVolume.cfx skips its absorption); 0 otherwise, as before.
+	                             (m_drawWaterSurface && compiledObj.m_bWaterFogFroxel) ? 1.0f : 0.0f,
+	                             // End of Code Modification - Water Fog Froxels
 	                             0.0f);
 	cb->cViewerColorToWaterPlane = viewerColorToWaterPlane;
 

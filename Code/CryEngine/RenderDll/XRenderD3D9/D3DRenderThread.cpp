@@ -247,6 +247,9 @@ void CD3D9Renderer::RT_ReleaseRenderResources(uint32 nFlags)
 		m_pActiveGraphicsPipeline.reset();
 		m_graphicsPipelines.clear();
 		m_renderToTexturePipelineKey = SGraphicsPipelineKey::InvalidGraphicsPipelineKey;
+		// Code Modification - Ocean Planar Reflections: Invalidate the ocean pipeline together with the renderer pipeline cache.
+		m_oceanPlanarReflectionPipelineKey = SGraphicsPipelineKey::InvalidGraphicsPipelineKey;
+		// End of Code Modification - Ocean Planar Reflections
 
 		if (nFlags == FRR_SHUTDOWN)
 			CRenderMesh::ShutDown();

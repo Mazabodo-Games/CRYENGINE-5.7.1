@@ -305,8 +305,124 @@ void CMinimumGraphicsPipeline::Execute()
 			GenerateMainViewConstantBuffer();
 		}
 
-	// forward opaque and transparent passes for recursive rendering
-	GetStage<CSceneForwardStage>()->ExecuteMinimum(pColorTex, pDepthTex);
+		if (GetStage<CSceneGBufferStage>()->ExecutePlanarReflectionGBuffer())
+		{
+			GetStage<CSceneDepthStage>()->Execute();
+
+
+			// Code Modification - Water Volume Planar Lighting: This pipeline has no tiled
+			// lighting dispatch to fill the forward masks in single-pass mode.
+			if (bWaterVolumePlanarReflection && CRenderer::CV_r_DeferredShadingTiled > CTiledShadingStage::eDeferredMode_Off)
+			{
+				GetStage<CTiledLightVolumesStage>()->Execute(true);
+			}
+			// End of Code Modification - Water Volume Planar Lighting
+
+			if (bPlanarHeightMapAO && GetStage<CHeightMapAOStage>()->IsStageActive(m_renderingFlags))
+				GetStage<CHeightMapAOStage>()->Execute();
+
+			if (bPlanarSSDO && GetStage<CScreenSpaceObscuranceStage>()->IsStageActive(m_renderingFlags))
+				GetStage<CScreenSpaceObscuranceStage>()->Execute();
+		}
+
+		if (bPlanarOcclusionNeedsRegularProjection)
+		{
+			pRenderView->SetCameras(&occlusionClipped, 1);
+			pRenderView->SetPreviousFrameCameras(&occlusionClippedPrevious, 1);
+			pRenderView->CalculateViewInfo();
+			GenerateMainViewConstantBuffer();
+		}
+		// End of Code Modification - Planar Reflection Screen Space Occlusion Clipping
+	}
+	else
+	{
+		GetStage<CSceneGBufferStage>()->ExecuteMinimumZpass();
+	}
+	// End of Code Modification - Complete Planar Reflection Effects
+
+	// Code Modification - Ocean Planar Reflection Depth Bridge: Clip mode 2 renders one additional regular-projection Z pass for volumetric injection while final color keeps the oblique water-plane clip.
+	if ((bOceanPlanarReflection || bWaterVolumePlanarReflection) && bPlanarVolumetricFog && clipMode == 2)
+	{
+		const int width = max(1, pDepthTex ? pDepthTex->GetWidth() : CRendererResources::s_renderWidth);
+		const int height = max(1, pDepthTex ? pDepthTex->GetHeight() : CRendererResources::s_renderHeight);
+		if (!m_pOceanPlanarUnclippedDepth || m_pOceanPlanarUnclippedDepth->GetWidth() != width || m_pOceanPlanarUnclippedDepth->GetHeight() != height)
+		{
+			m_pOceanPlanarUnclippedDepth = nullptr;
+			m_pOceanPlanarUnclippedDepth = CRendererResources::CreateDepthTarget(width, height, ColorF(Clr_FarPlane_Rev.r, 1, 0, 0), eTF_Unknown);
+		}
+
+		if (CTexture::IsTextureExist(m_pOceanPlanarUnclippedDepth))
+		{
+			const CCamera clippedCamera = pRenderView->GetCamera(CCamera::eEye_Left);
+			const CCamera clippedPreviousCamera = pRenderView->GetPreviousCamera(CCamera::eEye_Left);
+			CCamera unclippedCamera = clippedCamera;
+			CCamera unclippedPreviousCamera = clippedPreviousCamera;
+			unclippedCamera.SetObliqueClipPlaneEnabled(false);
+			unclippedPreviousCamera.SetObliqueClipPlaneEnabled(false);
+
+			pRenderView->SetCameras(&unclippedCamera, 1);
+			pRenderView->SetPreviousFrameCameras(&unclippedPreviousCamera, 1);
+			pRenderView->CalculateViewInfo();
+			GenerateMainViewConstantBuffer();
+			GetStage<CSceneGBufferStage>()->ExecuteMinimumZpass(m_pOceanPlanarUnclippedDepth);
+
+			pRenderView->SetCameras(&clippedCamera, 1);
+			pRenderView->SetPreviousFrameCameras(&clippedPreviousCamera, 1);
+			pRenderView->CalculateViewInfo();
+			GenerateMainViewConstantBuffer();
+			pOceanFogDepthOverride = m_pOceanPlanarUnclippedDepth;
+		}
+	}
+	// End of Code Modification - Ocean Planar Reflection Depth Bridge
+
+	// Code Modification - Complete Planar Reflection Volumetrics: Build fog volumes before forward shading so reflected opaque and transparent materials bind the current recursive camera resources.
+	if (bPlanarVolumetricFog && GetStage<CVolumetricFogStage>()->IsStageActive(m_renderingFlags))
+	{
+		// The froxel volume is built under whatever projection the reflected camera
+		// currently carries. In clip mode 1 that is the oblique projection, and the forward
+		// receivers that sample the volume are generated from the same view constants, so
+		// both sides stay in step. Forcing a regular projection here desynchronizes them.
+
+		// Code Modification - Ocean Planar Reflection Volumetric Fog: The minimum pipeline normally skips clip volumes, but local fog injection needs a current reflected-camera stencil volume before building its independent voxel resources.
+		GetStage<CClipVolumesStage>()->Update();
+		GetStage<CClipVolumesStage>()->GenerateClipVolumeInfo();
+		GetStage<CClipVolumesStage>()->Prepare();
+		GetStage<CClipVolumesStage>()->Execute();
+		// End of Code Modification - Ocean Planar Reflection Volumetric Fog
+		GetStage<CVolumetricFogStage>()->SetOceanPlanarDepthOverride(pOceanFogDepthOverride);
+		GetStage<CVolumetricFogStage>()->Execute();
+		GetStage<CVolumetricFogStage>()->SetOceanPlanarDepthOverride(nullptr);
+	}
+	// End of Code Modification - Complete Planar Reflection Volumetrics
+
+	// Code Modification - Planar Reflection Lighting: The minimum recursive pipeline must build a light list for the reflected camera before forward materials sample tiled lighting.
+	if (bPlanarReflection && !bWaterVolumePlanarReflection)
+	{
+		GetStage<CTiledLightVolumesStage>()->GenerateLightList();
+	}
+	// End of Code Modification - Planar Reflection Lighting
+
+	// Code Modification - Ocean Planar Reflection Exclusive Fog: Fullscreen voxel fog owns
+	// opaque, terrain, detail-layer, decal, and sky receivers in modes 0 and 2. Disable
+	// legacy analytical shader fog before any of those receivers draw, then restore it
+	// immediately before the fullscreen composition. Mode 1 instead selects the forward
+	// volumetric PSO family, whose mutually exclusive shader branch never evaluates normal fog.
+	if (bPlanarVolumetricFog && !bPlanarForwardVolumetricFog)
+		SetPipelineFlags(GetPipelineFlags() | EPipelineFlags::NO_SHADER_FOG);
+
+	// Code Modification - Planar Reflection Shadows: Only the opaque and overlay recursive passes sample the cascades
+	// rendered above. Clearing the request right after them makes every later update of this stage (sky, transparent,
+	// the next capture) bind the placeholder again and keep Params2.x at 0.
+	GetStage<CSceneForwardStage>()->SetPlanarSunShadowCascades(bPlanarSunShadowCascades);
+	// End of Code Modification - Planar Reflection Shadows
+	GetStage<CSceneForwardStage>()->ExecuteMinimumOpaque(
+		pColorTex,
+		pDepthTex,
+		bPlanarVolumetricFog,
+		bPlanarForwardVolumetricFog);
+	// Code Modification - Planar Reflection Shadows: See above.
+	GetStage<CSceneForwardStage>()->SetPlanarSunShadowCascades(false);
+	// End of Code Modification - Planar Reflection Shadows
 
 	if (GetStage<CSkyStage>()->IsStageActive(m_renderingFlags))
 		GetStage<CSkyStage>()->Execute(pColorTex, pDepthTex);

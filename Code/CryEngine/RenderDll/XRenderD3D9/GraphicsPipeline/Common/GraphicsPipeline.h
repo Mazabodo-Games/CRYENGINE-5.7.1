@@ -50,6 +50,12 @@ enum EGraphicsPipelineStage
 	eStage_PostEffect,
 	eStage_Rain,
 	eStage_Snow,
+	// Code Modification - Ocean Wetness: Wet surfaces left by the ocean.
+	eStage_OceanWetness,
+	// End of Code Modification - Ocean Wetness
+	// Code Modification - Strand Hair Stage: Hair drawn as individual strands.
+	eStage_HairStrands,
+	// End of Code Modification - Strand Hair Stage
 	eStage_MobileComposition,
 	eStage_OmniCamera,
 	eStage_DebugRenderTargets,
@@ -309,6 +315,9 @@ public:
 	std::unique_ptr<CDownsamplePass>                            m_DownscalePass;
 	std::unique_ptr<CSharpeningUpsamplePass>                    m_UpscalePass;
 	std::unique_ptr<CAnisotropicVerticalBlurPass>               m_AnisoVBlurPass;
+	// Code Modification - Water Reflection Smoothness Blur: Mip chain of the water-volume planar capture, created on first use.
+	std::unique_ptr<CMipmapGenPass>                             m_WaterVolumePlanarMipmapGenPass;
+	// End of Code Modification - Water Reflection Smoothness Blur
 
 	int                                                         m_nStencilMaskRef;
 

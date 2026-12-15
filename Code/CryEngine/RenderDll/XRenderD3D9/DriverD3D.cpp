@@ -74,6 +74,9 @@ void CD3D9Renderer::InitRenderer()
 	CRenderer::InitRenderer();
 
 	m_renderToTexturePipelineKey = SGraphicsPipelineKey::InvalidGraphicsPipelineKey;
+	// Code Modification - Ocean Planar Reflections: Initialize the independently cached ocean reflection pipeline.
+	m_oceanPlanarReflectionPipelineKey = SGraphicsPipelineKey::InvalidGraphicsPipelineKey;
+	// End of Code Modification - Ocean Planar Reflections
 	m_uLastBlendFlagsPassGroup = 0xFFFFFFFF;
 	m_fAdaptedSceneScaleLBuffer = 1.0f;
 	m_bInitialized = false;

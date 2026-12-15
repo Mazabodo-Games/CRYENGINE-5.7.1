@@ -2,6 +2,8 @@
 
 #include "StdAfx.h"
 #include "Water.h"
+// Code Modification - Water Volume Reflection Debug: Publish the actual water color binding to the overlay.
+#include "DebugRenderTargets.h"
 
 #include "D3DPostProcess.h"
 #include "Common/ReverseDepth.h"
@@ -26,6 +28,23 @@ struct SPerPassWater
 	Matrix44 causticViewProjMatr;
 	Vec4     waterRippleLookup;
 	Vec4     ssrParams;
+	// Code Modification - Water Volume Planar Reflections: Match the water shader's per-view capture payload.
+	Matrix44 waterVolumePlanarViewProjection;
+	Vec4     waterVolumePlanarPlane;
+	Vec4     waterVolumePlanarParams;
+	// End of Code Modification - Water Volume Planar Reflections
+	// Code Modification - Water Reflections: Must match the end of cbPerPassWater in WaterCommon.cfi.
+	Vec4     waterVolumeSsrParams;
+	Vec4     waterVolumeDepthTraceParams;
+	Vec4     oceanDepthTraceParams;
+	Vec4     waterRayTraceParams;
+	Vec4     waterVolumeRayTracePlane;
+	// End of Code Modification - Water Reflections
+	// Code Modification - Ocean Environment Probe: Largest and nearest probe: rgb color, a weight (0 = no probe).
+	Vec4     oceanEnvProbeParams;
+	Vec4     oceanLocalEnvProbeParams;
+	// End of Code Modification - Ocean Environment Probe
+	Vec4     oceanSsrSkyParams; // Code Modification - Ocean SSR Sky: x = 1 when the SSR shows the sky.
 };
 
 // fog parameters
@@ -173,6 +192,12 @@ CWaterStage::CWaterStage(CGraphicsPipeline& graphicsPipeline)
 	, m_passBlurWaterCausticsGen1(&graphicsPipeline)
 	, m_passDeferredWaterVolumeCaustics(&graphicsPipeline)
 	, m_passDeferredOceanCaustics(&graphicsPipeline)
+	, m_passOceanDepthTrace(&graphicsPipeline) // Code Modification - Water Reflections
+	, m_passOceanRayTraceResolve(&graphicsPipeline) // Code Modification - Water Reflections
+	, m_passOceanDepthTraceBlur(&graphicsPipeline) // Code Modification - Ocean Trace Reflection Blur
+	, m_passOceanRayTraceBlur(&graphicsPipeline) // Code Modification - Ocean Trace Reflection Blur
+	, m_passWaterVolumeRayTraceBlur(&graphicsPipeline) // Code Modification - Water Volume Trace Reflection Blur
+	, m_passWaterVolumeRayTraceResolve(&graphicsPipeline) // Code Modification - Water Reflections
 	, m_passCopySceneTargetReflection(&graphicsPipeline)
 	, m_passCopySSReflection(&graphicsPipeline)
 	, m_passWaterReflectionClear(&graphicsPipeline)
@@ -278,6 +303,13 @@ void CWaterStage::Init()
 	m_passWaterCausticsSrcGen.SetFlags(CSceneRenderPass::ePassFlags_ReverseDepth);
 	m_passWaterCausticsSrcGen.SetPassResources(m_pResourceLayout, m_pPerPassResourceSets[ePass_CausticsGen]);
 
+	// Code Modification - Water Wireframe Debug: Shares the water-surface per-pass resources; the
+	// real targets are assigned in Update() and exchanged for the debug view targets when drawing.
+	m_passWaterDebugWireframe.SetLabel("WATER_DEBUG_WIREFRAME");
+	m_passWaterDebugWireframe.SetFlags(CSceneRenderPass::ePassFlags_ReverseDepth);
+	m_passWaterDebugWireframe.SetPassResources(m_pResourceLayout, m_pPerPassResourceSets[ePass_WaterSurface]);
+	// End of Code Modification - Water Wireframe Debug
+
 	for (uint i = 0; i < MAX_GPU_NUM; i++)
 		m_prevViewProj[i] = IDENTITY;
 }
@@ -322,6 +354,13 @@ void CWaterStage::Update()
 	CRenderView* pRenderView = RenderView();
 	const SRenderViewport& viewport = pRenderView->GetViewport();
 
+	// Code Modification - Water Fog Froxels: Select the water media of the volumetric fog froxels for this frame before
+	// the per pass constants below read the ocean flag and before the water render elements compile. Values 0 and 1 of
+	// r_WaterVolumeFogShadows / r_OceanFogShadows leave on the first test.
+	if (auto* pVolFogStage = m_graphicsPipeline.GetStage<CVolumetricFogStage>())
+		pVolFogStage->PrepareWaterFogFroxels();
+	// End of Code Modification - Water Fog Froxels
+
 	auto* pCTexture = m_graphicsPipelineResources.m_pTexHDRTarget;
 	auto* pZTexture = RenderView()->GetDepthTarget();
 
@@ -345,6 +384,11 @@ void CWaterStage::Update()
 	// Dynamic dependencies besides dimensions, re-call de-/allocation code
 	Resize(pZTexture->GetWidth(), pZTexture->GetHeight());
 
+	// Code Modification - Water Reflections: Allocate the depth trace target and switch the water-volume reflection format
+	// before the per-pass resources bind them, so this frame already sees the right textures.
+	UpdateWaterReflectionTargets(pZTexture->GetWidth(), pZTexture->GetHeight());
+	// End of Code Modification - Water Reflections
+
 	for (uint32 i = 0; i < ePass_Count; ++i)
 		UpdatePerPassResources(false, EPass(i));
 
@@ -362,6 +406,12 @@ void CWaterStage::Update()
 
 	m_passWaterFogVolumeAfterWater.SetViewport(viewport);
 	m_passWaterFogVolumeAfterWater.SetRenderTargets(pZTexture, pCTexture);
+
+	// Code Modification - Water Wireframe Debug: Match the formats of the debug view, which draws
+	// into the view color target with a scene-format depth target (see CSceneCustomStage::Update).
+	m_passWaterDebugWireframe.SetViewport(viewport);
+	m_passWaterDebugWireframe.SetRenderTargets(pZTexture, pRenderView->GetColorTarget());
+	// End of Code Modification - Water Wireframe Debug
 
 	// TODO: looks something wrong between rect and viewport?
 	{
@@ -415,6 +465,9 @@ bool CWaterStage::UpdateRenderPasses()
 	result &= m_passWaterFogVolumeBeforeWater.UpdateDeviceRenderPass();
 	result &= m_passWaterSurface.UpdateDeviceRenderPass();
 	result &= m_passWaterFogVolumeAfterWater.UpdateDeviceRenderPass();
+	// Code Modification - Water Wireframe Debug: Keep the debug wireframe render pass current.
+	result &= m_passWaterDebugWireframe.UpdateDeviceRenderPass();
+	// End of Code Modification - Water Wireframe Debug
 
 	// TODO: looks something wrong between rect and viewport?
 	{
@@ -903,8 +956,51 @@ void CWaterStage::Execute()
 	}
 
 	// generate water volume reflection.
-	if (IsReflectionActive())
+	// Code Modification - Water Reflections: The reflection pass only produces SSR, so it is skipped when the water-volume SSR is off.
+	if (IsReflectionActive() && CRenderer::GetWaterVolumeReflectionSSR() > 0)
 		ExecuteReflection();
+
+	// The ocean depth trace reads the pre-water opaque depth and the previous frame, so it runs before the surface.
+	if (m_bOceanDepthTrace && IsSurfaceActive())
+	{
+		ExecuteOceanDepthTrace();
+		ExecuteOceanTraceReflectionBlur(m_passOceanDepthTraceBlur, m_pOceanDepthTraceRT, m_pOceanTraceBlurRT[0], true, m_oceanTraceBlurScale, Vec2(0.0f, -1.0f)); // Code Modification - Ocean Trace Reflection Blur
+	}
+
+	// The ray traced reflection of each family is resolved into the target the surface pass reads.
+	for (int family = 0; family < 2; ++family)
+	{
+		if (m_bWaterRayTrace[family] && IsSurfaceActive())
+		{
+			ExecuteWaterRayTraceResolve(family);
+			// Code Modification - Water Reflections RT Idle: No trace and no held result (no water on screen): nothing changed.
+			if (m_bWaterRayTraceIdle[family])
+				continue;
+			// End of Code Modification - Water Reflections RT Idle
+			// Code Modification - Ocean Trace Reflection Blur: Separate target; the resolve output is next frame's history.
+			if (family == 0)
+				ExecuteOceanTraceReflectionBlur(m_passOceanRayTraceBlur, m_pWaterRayTraceRT[0][m_waterRayTraceWrite[0]], m_pOceanTraceBlurRT[1], false, m_oceanTraceBlurScale, Vec2(0.0f, -1.0f));
+			else // Code Modification - Water Volume Trace Reflection Blur
+				ExecuteOceanTraceReflectionBlur(m_passWaterVolumeRayTraceBlur, m_pWaterRayTraceRT[1][m_waterRayTraceWrite[1]], m_pOceanTraceBlurRT[2], false, m_waterVolumeTraceBlurScale, m_waterVolumeTraceBlurDir);
+			// End of Code Modification - Ocean Trace Reflection Blur
+			// Code Modification - Water Reflection Smoothness Blur: Mips of the texture the surface reads (the same choice as the
+			// binding), so the surface can blur it by smoothness. Off, or targets without mips, generate nothing.
+			if (family == 1 && CRenderer::CV_r_watervolumereflections_smoothness_blur > 0)
+			{
+				const bool bBlurred = m_waterVolumeTraceBlurScale > 0.0f && CTexture::IsTextureExist(m_pOceanTraceBlurRT[2]);
+				const int mipIndex = bBlurred ? 2 : m_waterRayTraceWrite[1];
+				CTexture* pMipTarget = bBlurred ? m_pOceanTraceBlurRT[2].get() : m_pWaterRayTraceRT[1][m_waterRayTraceWrite[1]].get();
+				if (CTexture::IsTextureExist(pMipTarget) && pMipTarget->GetNumMips() > 1)
+				{
+					if (!m_pWaterVolumeRayTraceMipmapGen[mipIndex])
+						m_pWaterVolumeRayTraceMipmapGen[mipIndex].reset(new CMipmapGenPass(&m_graphicsPipeline));
+					m_pWaterVolumeRayTraceMipmapGen[mipIndex]->Execute(pMipTarget);
+				}
+			}
+			// End of Code Modification - Water Reflection Smoothness Blur
+		}
+	}
+	// End of Code Modification - Water Reflections
 
 	// render water volume and ocean surfaces.
 	if (IsSurfaceActive())
@@ -914,6 +1010,78 @@ void CWaterStage::Execute()
 	if (IsFogVolumeActive())
 		ExecuteSceneRenderPass(m_passWaterFogVolumeAfterWater, ePass_FogVolume, FB_GENERAL, FB_BELOW_WATER, EFSLIST_WATER_VOLUMES);
 }
+
+// Code Modification - Water Wireframe Debug: The wireframe debug view (CSceneCustomStage::ExecuteDebugger)
+// replaces the normal pipeline, so water render elements are drawn here into its targets.
+void CWaterStage::ExecuteDebugWireframe(CTexture* pColorTarget, CTexture* pDepthTarget)
+{
+	if (!pColorTarget || !pDepthTarget || !IsDebugWireframeActive() || !IsSurfaceActive())
+		return;
+
+	PROFILE_LABEL_SCOPE("WATER_DEBUG_WIREFRAME");
+
+	m_passWaterDebugWireframe.SetViewport(RenderView()->GetViewport());
+	m_passWaterDebugWireframe.ExchangeRenderTarget(0, pColorTarget);
+	m_passWaterDebugWireframe.ExchangeDepthTarget(pDepthTarget);
+
+	ExecuteSceneRenderPass(m_passWaterDebugWireframe, DebugWireframePassID, FB_GENERAL, 0, EFSLIST_WATER);
+}
+
+bool CWaterStage::IsDebugWireframeActive()
+{
+	return gcpRendD3D->GetWireframeMode() != R_SOLID_MODE
+		&& (CRendererCVars::CV_r_OceanWireframe != 0 || CRendererCVars::CV_r_WaterVolumeWireframe != 0);
+}
+
+bool CWaterStage::CreateDebugWireframePipelineState(DevicePipelineStatesArray& stateArray, const SGraphicsPipelineStateDescription& stateDesc, CGraphicsPipelineStateLocalCache* pStateCache)
+{
+	stateArray[DebugWireframePassID] = nullptr;
+
+	// Nothing is built while wireframe mode is off, so the normal water path keeps its original cost.
+	if (!IsDebugWireframeActive())
+		return true;
+
+	// DEBUG0 + DEBUG3 together select the water shaders' flat wireframe output, which skips the
+	// reflection/refraction sampling and does not collide with the single debug view modes.
+	SGraphicsPipelineStateDescription wireframeDesc = stateDesc;
+	wireframeDesc.objectRuntimeMask |= g_HWSR_MaskBit[HWSR_DEBUG0] | g_HWSR_MaskBit[HWSR_DEBUG3];
+	wireframeDesc.technique = TTYPE_GENERAL;
+
+	// The runtime mask makes this a distinct cache key, so it never aliases the normal water PSOs.
+	DevicePipelineStatesArray wireframeStates;
+	if (!pStateCache->Find(wireframeDesc, wireframeStates))
+	{
+		if (wireframeDesc.shaderItem.m_pShader->GetShaderType() != eST_Water)
+			return true; // Non-water shaders are not rendered by the water stage.
+
+		CDeviceGraphicsPSODesc psoDesc(m_pResourceLayout, wireframeDesc);
+		if (!CSceneRenderPass::FillCommonScenePassStates(wireframeDesc, psoDesc, m_graphicsPipeline.GetVrProjectionManager()))
+			return true; // Technique doesn't exist, so there is nothing to draw.
+
+		// Built here instead of through CreatePipelineState() because the water-surface case there
+		// overwrites the render state and binds the HDR surface render pass. The lines are depth
+		// tested against the debug depth without writing, so meshes in front still hide them.
+		psoDesc.m_pRenderPass = m_passWaterDebugWireframe.GetRenderPass();
+		psoDesc.m_RenderState = GS_DEPTHFUNC_LEQUAL | GS_WIREFRAME;
+		psoDesc.m_CullMode = eCULL_None;
+
+		// Keep the same permutation flags as the water-surface PSO so only the debug bits differ.
+		if (CRenderer::CV_r_DeferredShadingTiled > CTiledShadingStage::eDeferredMode_Off)
+			psoDesc.m_ShaderFlags_RT |= g_HWSR_MaskBit[HWSR_TILED_SHADING];
+		psoDesc.m_ShaderFlags_RT |= g_HWSR_MaskBit[HWSR_SAMPLE4];
+		psoDesc.m_RenderState = ReverseDepthHelper::ConvertDepthFunc(psoDesc.m_RenderState);
+
+		wireframeStates[DebugWireframePassID] = GetDeviceObjectFactory().CreateGraphicsPSO(psoDesc);
+		if (!wireframeStates[DebugWireframePassID])
+			return false;
+
+		pStateCache->Put(wireframeDesc, wireframeStates);
+	}
+
+	stateArray[DebugWireframePassID] = wireframeStates[DebugWireframePassID];
+	return true;
+}
+// End of Code Modification - Water Wireframe Debug
 
 bool CWaterStage::CreatePipelineStates(uint32 passMask, DevicePipelineStatesArray& stateArray, const SGraphicsPipelineStateDescription& stateDesc, CGraphicsPipelineStateLocalCache* pStateCache)
 {
@@ -1010,8 +1178,17 @@ bool CWaterStage::CreatePipelineState(
 	case CWaterStage::ePass_WaterSurface:
 		{
 			psoDesc.m_pRenderPass = m_passWaterSurface.GetRenderPass();
+			// Code Modification - Ocean Plunging Breaker Depth: The folded lip must hide the face behind it, which the
+			// ocean without depth writes cannot do. Only the breaker permutation keeps the requested depth write.
+			const bool bBreakerDepthWrite = (psoDesc.m_RenderState & GS_DEPTHWRITE) != 0 &&
+				(psoDesc.m_ShaderFlags_RT & g_HWSR_MaskBit[HWSR_SAMPLE6]) != 0;
+			// End of Code Modification - Ocean Plunging Breaker Depth
 			psoDesc.m_RenderState = (psoDesc.m_RenderState & ~(GS_NODEPTHTEST | GS_DEPTHWRITE | GS_DEPTHFUNC_MASK));
 			psoDesc.m_RenderState = GS_DEPTHFUNC_LEQUAL;
+			// Code Modification - Ocean Plunging Breaker Depth
+			if (bBreakerDepthWrite)
+				psoDesc.m_RenderState |= GS_DEPTHWRITE;
+			// End of Code Modification - Ocean Plunging Breaker Depth
 
 			if (CRenderer::CV_r_DeferredShadingTiled > CTiledShadingStage::eDeferredMode_Off)
 				psoDesc.m_ShaderFlags_RT |= g_HWSR_MaskBit[HWSR_TILED_SHADING];
@@ -1076,6 +1253,15 @@ bool CWaterStage::PrepareDefaultPerInstanceResources()
 	{
 		res.SetTexture(ePerInstanceTexture_Foam, m_pFoamTex, EDefaultResourceViews::Default, EShaderStage_Pixel);
 		res.SetTexture(ePerInstanceTexture_Displacement, CRendererResources::s_ptexBlack, EDefaultResourceViews::Default, EShaderStage_Vertex | EShaderStage_Domain);
+		// Code Modification - Ocean Shore Waves: Water volumes and the default ocean never read the shoreline
+		// field; a black texture keeps the shared resource layout complete for them.
+		res.SetTexture(ePerInstanceTexture_ShoreField, CRendererResources::s_ptexBlack, EDefaultResourceViews::Default, EShaderStage_Vertex | EShaderStage_Domain | EShaderStage_Pixel);
+		// End of Code Modification - Ocean Shore Waves
+		// Code Modification - Ocean Local Simulation: Same reason as the shoreline field: keeps the shared layout complete.
+		// Code Modification - Ocean Local Simulation GPU: The pixel shader reads the simulation too.
+		res.SetTexture(ePerInstanceTexture_LocalSim, CRendererResources::s_ptexBlack, EDefaultResourceViews::Default, EShaderStage_Vertex | EShaderStage_Domain | EShaderStage_Pixel);
+		// End of Code Modification - Ocean Local Simulation GPU
+		// End of Code Modification - Ocean Local Simulation
 
 		if (!pRenderer->m_bPauseTimer)
 		{
@@ -1186,12 +1372,79 @@ bool CWaterStage::UpdatePerPassResources(bool bOnInit, EPass passId)
 			resources.SetTexture(ePerPassTexture_SceneLinearDepth, m_graphicsPipelineResources.m_pTexLinearDepth, EDefaultResourceViews::Default, EShaderStage_Pixel);
 		}
 
+		// Code Modification - Water Volume Planar Reflections: Bind a fallback at initialization and when no visible volume was captured.
+		CTexture* waterVolumePlanarTarget = bOnInit ? nullptr : pRenderView->m_waterVolumePlanarTarget.get();
+		resources.SetTexture(ePerPassTexture_WaterVolumePlanar,
+			waterVolumePlanarTarget ? waterVolumePlanarTarget : CRendererResources::s_ptexBlack,
+			EDefaultResourceViews::Default, EShaderStage_Pixel);
+		// End of Code Modification - Water Volume Planar Reflections
+
+		// Code Modification - Water Volume Reflection Debug: Resolve SSR ping-pong while the current water view is available.
+		if (!bOnInit && passId == ePass_WaterSurface)
+		{
+			if (auto* debugStage = m_graphicsPipeline.GetStage<CDebugRenderTargetsStage>())
+			{
+				const auto* reflection = CTexture::IsTextureExist(waterVolumePlanarTarget) ? waterVolumePlanarTarget : pCurrWaterVolRefl;
+				debugStage->SetWaterVolumeReflection(reflection ? reflection->GetNameCRC() : CCryNameTSCRC(""));
+			}
+		}
+		// End of Code Modification - Water Volume Reflection Debug
+
+		// Code Modification - Ocean SSR Fallback: Use pre-water scene buffers instead of an SSR result whose ray direction belongs to opaque geometry below the ocean.
+		resources.SetTexture(ePerPassTexture_OceanSsrLinearDepth, m_graphicsPipelineResources.m_pTexLinearDepthScaled[0], EDefaultResourceViews::Default, EShaderStage_Pixel);
+		resources.SetTexture(ePerPassTexture_OceanSsrSceneNormals, m_graphicsPipelineResources.m_pTexSceneNormalsMap, EDefaultResourceViews::Default, EShaderStage_Pixel);
+		resources.SetTexture(ePerPassTexture_OceanSsrSceneSpecular, m_graphicsPipelineResources.m_pTexSceneSpecular, EDefaultResourceViews::Default, EShaderStage_Pixel);
+		resources.SetTexture(ePerPassTexture_OceanSsrSceneColor, m_graphicsPipelineResources.m_pTexSceneTarget, EDefaultResourceViews::Default, EShaderStage_Pixel);
+		// End of Code Modification - Ocean SSR Fallback
+
+		// Code Modification - Ocean Environment Probe: The ocean materials have no environment map, so the Cubemap + SSR mode
+		// read the black default cube: no sky on open water and only the on-screen rocks from the SSR. The level's own
+		// environment probe is what lights everything else around the camera.
+		if (!bOnInit)
+			SelectOceanEnvironmentProbe();
+		resources.SetTexture(ePerPassTexture_OceanEnvironmentProbe,
+			(!bOnInit && m_pOceanEnvProbe[0]) ? m_pOceanEnvProbe[0].get() : CRendererResources::s_ptexBlackCM,
+			EDefaultResourceViews::Default, EShaderStage_Pixel);
+		resources.SetTexture(ePerPassTexture_OceanLocalEnvironmentProbe,
+			(!bOnInit && m_pOceanEnvProbe[1]) ? m_pOceanEnvProbe[1].get() : CRendererResources::s_ptexBlackCM,
+			EDefaultResourceViews::Default, EShaderStage_Pixel);
+		// End of Code Modification - Ocean Environment Probe
+
+		// Code Modification - Water Reflections: Black while the depth trace is off, so the layout stays fixed and the shader reads no coverage.
+		const bool bOceanDepthTraceBound = !bOnInit && m_bOceanDepthTrace && CTexture::IsTextureExist(m_pOceanDepthTraceRT);
+		// Code Modification - Ocean Trace Reflection Blur: The blurred copy replaces the trace only while the slider is above zero.
+		const bool bOceanDepthTraceBlurred = bOceanDepthTraceBound && m_oceanTraceBlurScale > 0.0f && CTexture::IsTextureExist(m_pOceanTraceBlurRT[0]);
+		resources.SetTexture(ePerPassTexture_OceanDepthTrace, bOceanDepthTraceBound ? (bOceanDepthTraceBlurred ? m_pOceanTraceBlurRT[0].get() : m_pOceanDepthTraceRT.get()) : CRendererResources::s_ptexBlack, EDefaultResourceViews::Default, EShaderStage_Pixel);
+		// End of Code Modification - Ocean Trace Reflection Blur
+		// The ray traced reflection resolved this frame, black (no coverage) while the Ray Trace mode is off.
+		for (int family = 0; family < 2; ++family)
+		{
+			CTexture* pRayTrace = m_pWaterRayTraceRT[family][m_waterRayTraceWrite[family]];
+			const bool bRayTraceBound = !bOnInit && m_bWaterRayTrace[family] && CTexture::IsTextureExist(pRayTrace);
+			// Code Modification - Ocean Trace Reflection Blur: The blurred copy of each family while its slider is above zero (Water Volume Trace Reflection Blur: family 1).
+			const int blurIndex = family == 0 ? 1 : 2;
+			const float blurScale = family == 0 ? m_oceanTraceBlurScale : m_waterVolumeTraceBlurScale;
+			if (bRayTraceBound && blurScale > 0.0f && CTexture::IsTextureExist(m_pOceanTraceBlurRT[blurIndex]))
+				pRayTrace = m_pOceanTraceBlurRT[blurIndex];
+			// End of Code Modification - Ocean Trace Reflection Blur
+			resources.SetTexture(family == 0 ? ePerPassTexture_OceanRayTrace : ePerPassTexture_WaterVolumeRayTrace,
+				bRayTraceBound ? pRayTrace : CRendererResources::s_ptexBlack, EDefaultResourceViews::Default, EShaderStage_Pixel);
+		}
+		// End of Code Modification - Water Reflections
+
 		// forward shadow textures.
 		CShadowUtils::SShadowCascades cascades;
 		if (bOnInit)
 		{
 			std::fill(std::begin(cascades.pShadowMap), std::end(cascades.pShadowMap), CRendererResources::s_ptexFarPlane);
 		}
+		// Code Modification - Water Fog Shadows: The fog pass takes the cached sun cascades too while a water fog
+		// shadow switch is on, so the shafts reach past the dynamic cascade range. Off keeps the original binding.
+		else if (passId == ePass_FogVolume && (CRenderer::CV_r_WaterVolumeFogShadows > 0 || CRenderer::CV_r_OceanFogShadows > 0))
+		{
+			CShadowUtils::GetShadowCascadesWithCached(cascades, RenderView());
+		}
+		// End of Code Modification - Water Fog Shadows
 		else
 		{
 			CShadowUtils::GetShadowCascades(cascades, RenderView());
@@ -1264,6 +1517,72 @@ bool CWaterStage::UpdatePerPassResources(bool bOnInit, EPass passId)
 	return pResourceSet->Update(resources);
 }
 
+// Code Modification - Ocean Environment Probe: Among the enabled environment probes whose box holds the camera, the
+// largest one (the level's global probe) is the base and the smallest one (the nearest local probe) is laid over it,
+// each faded by its own falloff towards its box faces, like the deferred probes blend over each other.
+void CWaterStage::SelectOceanEnvironmentProbe()
+{
+	for (int i = 0; i < 2; ++i)
+	{
+		m_pOceanEnvProbe[i] = nullptr;
+		m_oceanEnvProbeParams[i] = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
+	}
+
+	CRenderView* pRenderView = RenderView();
+	if (!pRenderView || !CRendererCVars::CV_r_DeferredShadingEnvProbes)
+		return;
+
+	const Vec3 cameraPos = GetCurrentViewInfo().cameraOrigin;
+	float largestSize = 0.0f;
+	float smallestSize = FLT_MAX;
+	for (const SRenderLight& renderLight : pRenderView->GetLightsArray(eDLT_DeferredCubemap))
+	{
+		if (renderLight.m_Flags & DLF_FAKE)
+			continue;
+		CTexture* pSpecular = (CTexture*)renderLight.GetSpecularCubemap();
+		const float volumeSize = renderLight.m_ProbeExtents.len();
+		if (!CTexture::IsTextureExist(pSpecular))
+			continue;
+
+		const Vec3 rel = cameraPos - renderLight.GetPosition();
+		const Vec3 extents = renderLight.m_ProbeExtents;
+		Vec3 pos(renderLight.m_ObjMatrix.GetColumn0().GetNormalized().dot(rel) / max(extents.x, 0.001f),
+		         renderLight.m_ObjMatrix.GetColumn1().GetNormalized().dot(rel) / max(extents.y, 0.001f),
+		         renderLight.m_ObjMatrix.GetColumn2().GetNormalized().dot(rel) / max(extents.z, 0.001f));
+		if (fabs(pos.x) >= 1.0f || fabs(pos.y) >= 1.0f || fabs(pos.z) >= 1.0f)
+			continue;
+
+		const Vec3 pos2 = pos.CompMul(pos);
+		const Vec3 t(sqrt(1.0f - 0.5f * pos2.y - 0.5f * pos2.z + 0.333f * pos2.y * pos2.z),
+		             sqrt(1.0f - 0.5f * pos2.z - 0.5f * pos2.x + 0.333f * pos2.z * pos2.x),
+		             sqrt(1.0f - 0.5f * pos2.x - 0.5f * pos2.y + 0.333f * pos2.x * pos2.y));
+		pos = pos.CompMul(t);
+		float falloff = clamp_tpl(1.0f - pos.Dot(pos), 0.0f, 1.0f);
+		falloff = min(1.0f, falloff / max(renderLight.GetFalloffMax(), 0.2f));
+
+		const Vec4 params(renderLight.m_Color.r, renderLight.m_Color.g, renderLight.m_Color.b, falloff * falloff * (3.0f - 2.0f * falloff));
+		if (volumeSize > largestSize)
+		{
+			largestSize = volumeSize;
+			m_pOceanEnvProbe[0] = pSpecular;
+			m_oceanEnvProbeParams[0] = params;
+		}
+		if (volumeSize < smallestSize)
+		{
+			smallestSize = volumeSize;
+			m_pOceanEnvProbe[1] = pSpecular;
+			m_oceanEnvProbeParams[1] = params;
+		}
+	}
+	// One probe around the camera is the base alone; it is not laid over itself.
+	if (m_pOceanEnvProbe[1] == m_pOceanEnvProbe[0])
+	{
+		m_pOceanEnvProbe[1] = nullptr;
+		m_oceanEnvProbeParams[1] = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
+	}
+}
+// End of Code Modification - Ocean Environment Probe
+
 void CWaterStage::UpdatePerPassResources(EPass passId)
 {
 	auto threadID = gRenDev->GetRenderThreadID();
@@ -1300,11 +1619,60 @@ void CWaterStage::UpdatePerPassResources(EPass passId)
 		cbWater.reprojectToPrev = GetCurrentViewInfo().GetReprojection();
 		cbWater.causticViewProjMatr = causticInfo.m_mCausticMatr;
 		cbWater.waterRippleLookup = pWaterRipplesStage->GetWaterRippleLookupParam();
+		// Code Modification - Ocean Environment Probe
+		cbWater.oceanEnvProbeParams = m_oceanEnvProbeParams[0];
+		cbWater.oceanLocalEnvProbeParams = m_oceanEnvProbeParams[1];
+		// Code Modification - Ocean SSR Sky: x = ocean sky, y = water-volume sky (Water Volume SSR Sky), z = water volumes in Cubemap + SSR mode.
+		cbWater.oceanSsrSkyParams = Vec4(CRenderer::CV_r_oceanreflections_ssr_sky > 0 ? 1.0f : 0.0f,
+			CRenderer::CV_r_watervolumereflections_ssr_sky > 0 ? 1.0f : 0.0f,
+			CRenderer::GetWaterVolumeReflectionMode() == CRenderer::eWaterReflectionMode_CubemapSSR ? 1.0f : 0.0f,
+			// Code Modification - Water Fog Froxels: w = 1 while the ocean medium is in the volumetric fog froxels this
+			// frame, so the ocean surface skips its own absorption (the froxels already applied it). 0 otherwise.
+			(pVolFogStage && pVolFogStage->IsOceanFroxelSelected()) ? 1.0f : 0.0f);
+			// End of Code Modification - Water Fog Froxels
+		// End of Code Modification - Ocean SSR Sky
+		// End of Code Modification - Ocean Environment Probe
+		// Code Modification - Ocean SSR Fallback: Publish live CVar state through the per-pass buffer because the compiled ocean per-draw buffer is not rebuilt when a console variable changes.
+		// Code Modification - Water Reflections: y is the resolved ocean SSR (0 off, 1 simple, 2 depth trace) and z/w its own
+		// distance and samples, so the ocean SSR no longer follows r_SSReflections or the GI settings.
 		cbWater.ssrParams = Vec4(
-			false ? 2.0f : 1.0f,
-			false ? 2.0f : 1.0f,
-			CRenderer::CV_r_SSReflDistance,
-			CRenderer::CV_r_SSReflSamples * 1.0f);
+			(CRenderer::GetOceanPlanarReflectionLevel() > 0) ? 1.0f : 0.0f,
+			float(CRenderer::GetOceanReflectionSSR()),
+			CRenderer::CV_r_oceanreflections_ssr_distance,
+			float(CRenderer::CV_r_oceanreflections_ssr_samples));
+		// End of Code Modification - Water Reflections
+		// End of Code Modification - Ocean SSR Fallback
+
+		// Code Modification - Water Volume Planar Reflections: Enable sampling only for a capture submitted for this view.
+		cbWater.waterVolumePlanarViewProjection = RenderView()->m_waterVolumePlanarViewProjection;
+		cbWater.waterVolumePlanarPlane = RenderView()->m_waterVolumePlanarPlane;
+		cbWater.waterVolumePlanarParams = Vec4(RenderView()->m_waterVolumePlanarTarget ? 1.0f : 0.0f,
+			clamp_tpl(CRenderer::CV_r_watervolumeplanarreflection_ripple_distortion, 0.0f, 4.0f), RenderView()->m_waterVolumePlanarBlend, 0);
+		// End of Code Modification - Water Volume Planar Reflections
+
+		// Code Modification - Water Reflections: Water-volume SSR (mode, layer flag, distance, samples) and depth trace settings.
+		const bool bDepthTraceHistory = HasDepthTraceHistory();
+		cbWater.waterVolumeSsrParams = Vec4(
+			float(CRenderer::GetWaterVolumeReflectionSSR()),
+			IsWaterVolumeSSRLayer() ? 1.0f : 0.0f,
+			CRenderer::CV_r_watervolumereflections_ssr_distance,
+			float(CRenderer::CV_r_watervolumereflections_ssr_samples));
+		cbWater.waterVolumeDepthTraceParams = Vec4(
+			float(clamp_tpl(CRenderer::CV_r_watervolumereflections_ssr_depthtrace_steps, 4, 128)),
+			max(CRenderer::CV_r_watervolumereflections_ssr_depthtrace_thickness, 0.01f),
+			max(CRenderer::CV_r_watervolumereflections_ssr_depthtrace_max_distance, 1.0f),
+			bDepthTraceHistory ? 1.0f : 0.0f);
+		cbWater.oceanDepthTraceParams = Vec4(
+			float(clamp_tpl(CRenderer::CV_r_oceanreflections_ssr_depthtrace_steps, 4, 128)),
+			max(CRenderer::CV_r_oceanreflections_ssr_depthtrace_thickness, 0.01f),
+			max(CRenderer::CV_r_oceanreflections_ssr_depthtrace_max_distance, 1.0f),
+			m_bOceanDepthTrace ? 1.0f : 0.0f);
+		// Ray Trace mode per family; the water volume plane goes from dot(n, p) = w to dot(plane, (p, 1)) = 0.
+		const Vec4 rayTracePlane = RenderView()->m_waterVolumeRayTracePlane;
+		cbWater.waterRayTraceParams = Vec4(m_bWaterRayTrace[0] ? 1.0f : 0.0f, m_bWaterRayTrace[1] ? 1.0f : 0.0f,
+			CRenderer::CV_r_watervolumereflections_smoothness_blur > 0 ? 1.0f : 0.0f, 0.0f); // Code Modification - Water Reflection Smoothness Blur: z switches the shader blur.
+		cbWater.waterVolumeRayTracePlane = Vec4(rayTracePlane.x, rayTracePlane.y, rayTracePlane.z, -rayTracePlane.w);
+		// End of Code Modification - Water Reflections
 
 		// fog
 		auto& cbFog = cb->cbPerPassFog;
@@ -1359,7 +1727,16 @@ void CWaterStage::UpdatePerPassResources(EPass passId)
 
 		// forward shadow sampling parameters.
 		CShadowUtils::SShadowCascadesSamplingInfo shadowSamplingInfo;
-		CShadowUtils::GetShadowCascadesSamplingInfo(shadowSamplingInfo, RenderView());
+		// Code Modification - Water Fog Shadows: Same cascade placement as the fog pass textures (UpdatePerPassResources).
+		if (passId == ePass_FogVolume && (CRenderer::CV_r_WaterVolumeFogShadows > 0 || CRenderer::CV_r_OceanFogShadows > 0))
+		{
+			CShadowUtils::GetShadowCascadesSamplingInfoWithCached(shadowSamplingInfo, RenderView());
+		}
+		else
+		{
+			CShadowUtils::GetShadowCascadesSamplingInfo(shadowSamplingInfo, RenderView());
+		}
+		// End of Code Modification - Water Fog Shadows
 		cb->cbShadowSampling = shadowSamplingInfo;
 
 		CRY_ASSERT(m_pPerPassCB[passId]);
@@ -1739,3 +2116,347 @@ int32 CWaterStage::GetPreviousFrameID(const int32 frameID) const
 {
 	return (frameID + 1) % 2;
 }
+
+// Code Modification - Water Reflections: Ocean depth trace SSR pass and its targets.
+bool CWaterStage::IsWaterVolumeSSRLayer() const
+{
+	// In Cubemap + SSR mode the reflection pass keeps filling misses with the cubemap (the original path);
+	// over planar or ray trace it outputs only the SSR with coverage, which needs an alpha channel.
+	// Code Modification - Water Volume Mode Zero Reflection Normal: Mode 0 uses the layer too, so the per-pixel cubemap
+	// with the flattened material and wave normal sits under the SSR, like the ocean (the pass only has a flat normal).
+	return CRenderer::GetWaterVolumeReflectionSSR() > 0;
+	// End of Code Modification - Water Volume Mode Zero Reflection Normal
+}
+
+bool CWaterStage::HasDepthTraceHistory() const
+{
+	// Same validity rule as the indirect lighting screen trace: the copy must come from the previous frame of
+	// this view and match the current size, otherwise the reprojected radiance is unrelated to the scene.
+	const CRenderView* pView = RenderView();
+	if (!pView || pView->IsRecursive())
+		return false;
+	const int eye = pView->GetCurrentEye();
+	CTexture* pHistory = m_graphicsPipelineResources.m_pTexHDRTargetPrev[eye];
+	CTexture* pCurrent = m_graphicsPipelineResources.m_pTexHDRTarget;
+	return m_graphicsPipelineResources.m_hdrTargetPrevFrame[eye] >= 0
+		&& m_graphicsPipelineResources.m_hdrTargetPrevFrame[eye] + 1 == pView->GetFrameId()
+		&& CTexture::IsTextureExist(pHistory) && CTexture::IsTextureExist(pCurrent)
+		&& pHistory->GetWidth() == pCurrent->GetWidth() && pHistory->GetHeight() == pCurrent->GetHeight();
+}
+
+void CWaterStage::UpdateWaterReflectionTargets(int renderWidth, int renderHeight)
+{
+	const int threadID = gRenDev->GetRenderThreadID();
+	const N3DEngineCommon::SOceanInfo& oceanInfo = gcpRendD3D->m_p3DEngineCommon[threadID].m_OceanInfo;
+	const CRenderView* pView = RenderView();
+	m_bOceanDepthTrace = CRenderer::GetOceanReflectionSSR() == 2
+		&& (oceanInfo.m_nOceanRenderFlags & OCR_OCEANVOLUME_VISIBLE) != 0
+		&& pView && !pView->IsRecursive();
+
+	// The target exists only while the depth trace is selected, so the other modes allocate nothing.
+	const ETEX_Format traceFormat = eTF_R16G16B16A16F;
+	if (m_bOceanDepthTrace)
+	{
+		const int divider = CRenderer::CV_r_oceanreflections_ssr_depthtrace_resolution > 0 ? 1 : 2;
+		const int width = max(1, (renderWidth + divider - 1) / divider);
+		const int height = max(1, (renderHeight + divider - 1) / divider);
+		if (!m_pOceanDepthTraceRT)
+		{
+			const std::string name = "$OceanDepthTraceReflection" + m_graphicsPipeline.GetUniqueIdentifierName();
+			m_pOceanDepthTraceRT = CTexture::GetOrCreateTextureObjectPtr(name.c_str(), width, height, 1, eTT_2D, FT_NOMIPS | FT_DONT_STREAM | FT_USAGE_RENDERTARGET, traceFormat);
+		}
+		if (m_pOceanDepthTraceRT && (m_pOceanDepthTraceRT->Invalidate(width, height, traceFormat) || !CTexture::IsTextureExist(m_pOceanDepthTraceRT)))
+			m_pOceanDepthTraceRT->CreateRenderTarget(traceFormat, Clr_Transparent);
+	}
+	else if (m_pOceanDepthTraceRT && CTexture::IsTextureExist(m_pOceanDepthTraceRT))
+	{
+		m_pOceanDepthTraceRT->ReleaseDeviceTexture(false);
+	}
+
+	// Ray Trace mode: two history targets per family at the trace resolution, only while the mode is selected.
+	for (int family = 0; family < 2; ++family)
+	{
+		const bool bOcean = family == 0;
+		m_bWaterRayTrace[family] = pView && !pView->IsRecursive() && (bOcean
+			? CRenderer::GetOceanReflectionMode() == CRenderer::eWaterReflectionMode_RayTrace && (oceanInfo.m_nOceanRenderFlags & OCR_OCEANVOLUME_VISIBLE) != 0
+			: CRenderer::GetWaterVolumeReflectionMode() == CRenderer::eWaterReflectionMode_RayTrace);
+		if (m_bWaterRayTrace[family])
+		{
+			const float scale = clamp_tpl(bOcean ? CRenderer::CV_r_oceanreflections_rt_resolution_scale : CRenderer::CV_r_watervolumereflections_rt_resolution_scale, 0.25f, 1.0f);
+			const int width = max(int(renderWidth * scale), 1);
+			const int height = max(int(renderHeight * scale), 1);
+			for (int index = 0; index < 2; ++index)
+			{
+				_smart_ptr<CTexture>& pTarget = m_pWaterRayTraceRT[family][index];
+				// Code Modification - Water Reflection Smoothness Blur: The water-volume trace keeps a mip chain the surface blurs
+				// with by smoothness. The flag is fixed at creation, so a toggle of the switch recreates the target.
+				const bool bWantMips = !bOcean && CRenderer::CV_r_watervolumereflections_smoothness_blur > 0;
+				if (pTarget && CTexture::IsTextureExist(pTarget) && (pTarget->GetNumMips() > 1) != bWantMips)
+					pTarget = nullptr;
+				if (!pTarget)
+				{
+					const std::string name = std::string(bOcean ? "$OceanRayTraceReflection" : "$WaterVolumeRayTraceReflection")
+						+ (index ? "1" : "0") + (bWantMips ? "Mips" : "") + m_graphicsPipeline.GetUniqueIdentifierName();
+					pTarget = CTexture::GetOrCreateTextureObjectPtr(name.c_str(), width, height, 1, eTT_2D,
+						(bWantMips ? FT_FORCE_MIPS : FT_NOMIPS) | FT_DONT_STREAM | FT_USAGE_RENDERTARGET, traceFormat);
+				}
+				// End of Code Modification - Water Reflection Smoothness Blur
+				if (pTarget && (pTarget->Invalidate(width, height, traceFormat) || !CTexture::IsTextureExist(pTarget)))
+				{
+					pTarget->CreateRenderTarget(traceFormat, Clr_Transparent);
+					m_waterRayTraceHistoryFrame[family] = -1;
+					m_waterRayTraceClearedTargets[family] = 0; // Code Modification - Water Reflections RT Idle: a new target is cleared by the resolve
+				}
+			}
+			m_waterRayTraceWrite[family] = pView->GetFrameId() & 1;
+		}
+		else
+		{
+			for (_smart_ptr<CTexture>& pTarget : m_pWaterRayTraceRT[family])
+			{
+				if (pTarget && CTexture::IsTextureExist(pTarget))
+					pTarget->ReleaseDeviceTexture(false);
+			}
+			m_waterRayTraceHistoryFrame[family] = -1;
+		}
+	}
+
+	// Code Modification - Ocean Trace Reflection Blur: Same scale as the planar blur, from the same ocean material slider
+	// and camera height (D3DFXPipeline fAnisoScale). Slider 0 allocates nothing and binds the original targets.
+	m_oceanTraceBlurScale = 0.0f;
+	if (m_bOceanDepthTrace || m_bWaterRayTrace[0])
+	{
+		float materialBlurScale = 0.0f;
+		for (const SRendItem& renderItem : RenderView()->GetRenderItems(EFSLIST_WATER))
+		{
+			if (!renderItem.pElem || renderItem.pElem->mfGetType() != eDATA_WaterOcean)
+				continue;
+			SShaderItem shaderItem;
+			SRendItem::ExtractShaderItem(renderItem.SortVal, renderItem.nBatchFlags, shaderItem);
+			if (OceanPlanarReflections::TryGetBlurScale(shaderItem, materialBlurScale))
+				break;
+		}
+		const float cameraHeight = fabs(fabs(oceanInfo.m_fWaterLevel) - GetCurrentViewInfo().cameraOrigin.z);
+		m_oceanTraceBlurScale = OceanPlanarReflections::ComputeBlurPixelScale(cameraHeight, materialBlurScale);
+	}
+	// Code Modification - Water Volume Trace Reflection Blur: Same slider and pixel scale as the water-volume planar blur, with
+	// the camera distance measured to the selected (possibly tilted) plane and the gather direction projected from its normal.
+	m_waterVolumeTraceBlurScale = 0.0f;
+	m_waterVolumeTraceBlurDir = Vec2(0.0f, -1.0f);
+	if (m_bWaterRayTrace[1] && RenderView()->m_bWaterVolumeRayTracePlane)
+	{
+		const Vec4 plane = RenderView()->m_waterVolumeRayTracePlane; // dot(n, p) = w
+		const Vec3 normal(plane.x, plane.y, plane.z);
+		const CCamera& camera = RenderView()->GetCamera(CCamera::eEye_Left);
+		const float distance = fabsf(normal.Dot(camera.GetPosition()) - plane.w);
+		m_waterVolumeTraceBlurScale = OceanPlanarReflections::ComputeBlurPixelScale(distance, RenderView()->m_waterVolumeRayTraceBlurScale);
+		const Matrix34& cameraMatrix = camera.GetMatrix();
+		const Vec2 direction(normal.Dot(cameraMatrix.GetColumn0()), -normal.Dot(cameraMatrix.GetColumn2()));
+		if (direction.GetLength2() > 1e-6f)
+			m_waterVolumeTraceBlurDir = direction.GetNormalized();
+	}
+	// End of Code Modification - Water Volume Trace Reflection Blur
+	CTexture* const pBlurSources[3] = {
+		m_bOceanDepthTrace ? m_pOceanDepthTraceRT.get() : nullptr,
+		m_bWaterRayTrace[0] ? m_pWaterRayTraceRT[0][0].get() : nullptr,
+		m_bWaterRayTrace[1] ? m_pWaterRayTraceRT[1][0].get() : nullptr }; // Code Modification - Water Volume Trace Reflection Blur
+	for (int index = 0; index < 3; ++index)
+	{
+		_smart_ptr<CTexture>& pTarget = m_pOceanTraceBlurRT[index];
+		CTexture* pSource = pBlurSources[index];
+		const float blurScale = index == 2 ? m_waterVolumeTraceBlurScale : m_oceanTraceBlurScale; // Code Modification - Water Volume Trace Reflection Blur
+		if (blurScale > 0.0f && pSource && CTexture::IsTextureExist(pSource))
+		{
+			const int width = pSource->GetWidth();
+			const int height = pSource->GetHeight();
+			// Code Modification - Water Reflection Smoothness Blur: Mips only for the water-volume blur; a toggle recreates it.
+			const bool bWantMips = index == 2 && CRenderer::CV_r_watervolumereflections_smoothness_blur > 0;
+			if (pTarget && CTexture::IsTextureExist(pTarget) && (pTarget->GetNumMips() > 1) != bWantMips)
+				pTarget = nullptr;
+			// End of Code Modification - Water Reflection Smoothness Blur
+			if (!pTarget)
+			{
+				static const char* const blurNames[3] = { "$OceanDepthTraceReflectionBlur", "$OceanRayTraceReflectionBlur", "$WaterVolumeRayTraceReflectionBlur" };
+				const std::string name = std::string(blurNames[index]) + m_graphicsPipeline.GetUniqueIdentifierName();
+				// Code Modification - Water Reflection Smoothness Blur: The water-volume blur output keeps a mip chain too.
+				pTarget = CTexture::GetOrCreateTextureObjectPtr((name + (bWantMips ? "Mips" : "")).c_str(), width, height, 1, eTT_2D,
+					(bWantMips ? FT_FORCE_MIPS : FT_NOMIPS) | FT_DONT_STREAM | FT_USAGE_RENDERTARGET, traceFormat);
+				// End of Code Modification - Water Reflection Smoothness Blur
+			}
+			if (pTarget && (pTarget->Invalidate(width, height, traceFormat) || !CTexture::IsTextureExist(pTarget)))
+				pTarget->CreateRenderTarget(traceFormat, Clr_Transparent);
+		}
+		else if (pTarget && CTexture::IsTextureExist(pTarget))
+		{
+			pTarget->ReleaseDeviceTexture(false);
+		}
+	}
+	// End of Code Modification - Ocean Trace Reflection Blur
+
+	// The water-volume reflection texture has no alpha by default; the SSR layer needs coverage in alpha.
+	// The original format comes back as soon as the layer is no longer used.
+	const ETEX_Format reflectionFormat = IsWaterVolumeSSRLayer() ? CRendererResources::GetHDRFormat(true, false) : CRendererResources::GetHDRFormat(false, true);
+	for (CTexture* pReflection : m_graphicsPipelineResources.m_pTexWaterVolumeRefl)
+	{
+		if (CTexture::IsTextureExist(pReflection) && pReflection->GetSrcFormat() != reflectionFormat && pReflection->Invalidate(0, 0, reflectionFormat))
+			pReflection->CreateRenderTarget(reflectionFormat, Clr_Unknown);
+	}
+}
+
+// Resolve of the ray traced water reflection. The trace comes from the indirect lighting renderer, which ran
+// earlier this frame; the resolve writes the target bound to the surface pass for this frame.
+void CWaterStage::ExecuteWaterRayTraceResolve(int family)
+{
+	PROFILE_LABEL_SCOPE("WATER_RAY_TRACE_RESOLVE");
+
+	CRenderView* pRenderView = RenderView();
+	const int frame = pRenderView->GetFrameId();
+	const int write = m_waterRayTraceWrite[family];
+	CTexture* pOutput = m_pWaterRayTraceRT[family][write];
+	CTexture* pHistory = m_pWaterRayTraceRT[family][write ^ 1];
+	if (!CTexture::IsTextureExist(pOutput))
+		return;
+
+	CTexture* pTrace = nullptr;
+#if defined(FEATURE_SVO_GI)
+	if (CSvoRenderer* pSvo = CSvoRenderer::GetInstance())
+		pTrace = pSvo->GetWaterReflectionTrace(family, pRenderView);
+#endif
+	if (pTrace)
+		m_waterRayTraceTraceFrame[family] = frame;
+
+	const bool bHistory = m_waterRayTraceHistoryFrame[family] >= 0 && m_waterRayTraceHistoryFrame[family] + 1 == frame
+		&& CTexture::IsTextureExist(pHistory) && pHistory->GetWidth() == pOutput->GetWidth() && pHistory->GetHeight() == pOutput->GetHeight();
+	// Without a trace (shader compile, scene warm-up) the last result is kept for a short while; after that the water
+	// falls back to the cubemap and SSR. It never falls back to the Planar mode, which would allocate its capture.
+	const bool bHold = !pTrace && bHistory && frame - m_waterRayTraceTraceFrame[family] <= 60;
+	// Code Modification - Water Reflections RT Idle: With the Ray Trace mode on and no water surface on screen, every frame
+	// cleared a full trace-resolution target (and rebuilt its mips) only to read as empty. Both alternating targets are cleared
+	// once; after that the frame skips the work until a trace or a held result writes them again.
+	m_bWaterRayTraceIdle[family] = false;
+	if (!pTrace && !bHold)
+	{
+		m_waterRayTraceHistoryFrame[family] = -1;
+		if (m_waterRayTraceClearedTargets[family] >= 2)
+		{
+			m_bWaterRayTraceIdle[family] = true;
+			return;
+		}
+		++m_waterRayTraceClearedTargets[family];
+		CClearSurfacePass::Execute(pOutput, Clr_Transparent);
+		return;
+	}
+	m_waterRayTraceClearedTargets[family] = 0;
+	// End of Code Modification - Water Reflections RT Idle
+
+	const bool bOcean = family == 0;
+	// Mode 3 (NRD) belongs to the opaque reflections; the water uses the temporal and spatial filter instead.
+	const int denoiser = min(clamp_tpl(bOcean ? CRenderer::CV_r_oceanreflections_rt_denoiser : CRenderer::CV_r_watervolumereflections_rt_denoiser, 0, 3), 2);
+	Vec4 plane(0.0f, 0.0f, 1.0f, 0.0f);
+	if (bOcean)
+	{
+		const int threadID = gRenDev->GetRenderThreadID();
+		plane.w = gcpRendD3D->m_p3DEngineCommon[threadID].m_OceanInfo.m_fWaterLevel;
+	}
+	else
+	{
+		plane = pRenderView->m_waterVolumeRayTracePlane;
+	}
+
+	auto& pass = bOcean ? m_passOceanRayTraceResolve : m_passWaterVolumeRayTraceResolve;
+	static CCryNameTSCRC techName("WaterRayTraceResolve");
+	pass.SetTechnique(CShaderMan::s_ShaderDeferredCaustics, techName, 0);
+	pass.SetRenderTarget(0, pOutput);
+	pass.SetState(GS_NODEPTHTEST);
+	pass.SetTexture(0, pTrace ? pTrace : CRendererResources::s_ptexBlack);
+	pass.SetTexture(1, bHistory ? pHistory : CRendererResources::s_ptexBlack);
+	pass.SetSampler(0, EDefaultSamplerStates::TrilinearClamp);
+	pass.SetSampler(1, EDefaultSamplerStates::PointClamp);
+	pass.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_PS);
+	pass.SetPrimitiveType(CRenderPrimitive::ePrim_ProceduralTriangle);
+	pass.SetRequirePerViewConstantBuffer(true);
+
+	pass.BeginConstantUpdate();
+	static CCryNameR paramResolve("waterRayTraceResolveParams");
+	static CCryNameR paramResolve2("waterRayTraceResolveParams2");
+	static CCryNameR paramPlane("waterRayTraceResolvePlane");
+	static CCryNameR paramReproject("waterRayTraceResolveReproject");
+	const bool bUseHistory = bHistory && (denoiser > 0 || bHold);
+	pass.SetConstant(paramResolve, Vec4(float(denoiser), pTrace ? 1.0f : 0.0f, bUseHistory ? 1.0f : 0.0f, denoiser >= 2 ? 0.9f : 0.85f));
+	const float fullResScale = float(m_graphicsPipelineResources.m_pTexLinearDepth->GetWidth()) / float(max(1, pOutput->GetWidth()));
+	pass.SetConstant(paramResolve2, Vec4(fullResScale, 0.0f, 0.0f, 0.0f));
+	pass.SetConstant(paramPlane, plane);
+	const Matrix44 reprojectToPrev = GetCurrentViewInfo().GetReprojection();
+	pass.SetConstantArray(paramReproject, (const Vec4*)reprojectToPrev.GetData(), 4);
+
+	pass.Execute();
+	m_waterRayTraceHistoryFrame[family] = frame;
+}
+
+void CWaterStage::ExecuteOceanDepthTrace()
+{
+	PROFILE_LABEL_SCOPE("OCEAN_DEPTH_TRACE_REFLECTION");
+
+	CRenderView* pRenderView = RenderView();
+	const int eye = pRenderView->GetCurrentEye();
+	const int threadID = gRenDev->GetRenderThreadID();
+	const N3DEngineCommon::SOceanInfo& oceanInfo = gcpRendD3D->m_p3DEngineCommon[threadID].m_OceanInfo;
+
+	auto& pass = m_passOceanDepthTrace;
+	static CCryNameTSCRC techName("OceanDepthTraceReflection");
+	pass.SetTechnique(CShaderMan::s_ShaderDeferredCaustics, techName, 0);
+	pass.SetRenderTarget(0, m_pOceanDepthTraceRT);
+	pass.SetState(GS_NODEPTHTEST);
+	pass.SetTexture(0, m_graphicsPipelineResources.m_pTexLinearDepthScaled[0]);
+	pass.SetTexture(1, m_graphicsPipelineResources.m_pTexSceneNormalsMap);
+	pass.SetTexture(2, m_graphicsPipelineResources.m_pTexHDRTargetPrev[eye]);
+	pass.SetTexture(3, m_graphicsPipelineResources.m_pTexLinearDepth);
+	pass.SetSampler(0, EDefaultSamplerStates::TrilinearClamp);
+	pass.SetSampler(1, EDefaultSamplerStates::PointClamp);
+	pass.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_PS);
+	pass.SetPrimitiveType(CRenderPrimitive::ePrim_ProceduralTriangle);
+	pass.SetRequirePerViewConstantBuffer(true);
+
+	pass.BeginConstantUpdate();
+
+	static CCryNameR paramTrace("oceanDepthTraceParams");
+	static CCryNameR paramTrace2("oceanDepthTraceParams2");
+	static CCryNameR paramReproject("oceanDepthTraceReproject");
+	const float fullResScale = float(m_graphicsPipelineResources.m_pTexLinearDepth->GetWidth()) / float(max(1, m_pOceanDepthTraceRT->GetWidth()));
+	pass.SetConstant(paramTrace, Vec4(oceanInfo.m_fWaterLevel,
+		float(clamp_tpl(CRenderer::CV_r_oceanreflections_ssr_depthtrace_steps, 4, 128)),
+		max(CRenderer::CV_r_oceanreflections_ssr_depthtrace_thickness, 0.01f),
+		max(CRenderer::CV_r_oceanreflections_ssr_depthtrace_max_distance, 1.0f)));
+	pass.SetConstant(paramTrace2, Vec4(fullResScale, HasDepthTraceHistory() ? 1.0f : 0.0f, 0.07f, 0.0f));
+	const Matrix44 reprojectToPrev = GetCurrentViewInfo().GetReprojection();
+	pass.SetConstantArray(paramReproject, (const Vec4*)reprojectToPrev.GetData(), 4);
+
+	pass.Execute();
+}
+
+// Code Modification - Ocean Trace Reflection Blur: Planar-matched one-sided blur of a traced ocean reflection layer.
+void CWaterStage::ExecuteOceanTraceReflectionBlur(CFullscreenPass& pass, CTexture* pSource, CTexture* pTarget, bool bPremultiplied, float blurScale, const Vec2& direction)
+{
+	if (blurScale <= 0.0f || !CTexture::IsTextureExist(pSource) || !CTexture::IsTextureExist(pTarget))
+		return;
+
+	PROFILE_LABEL_SCOPE("OCEAN_TRACE_REFLECTION_BLUR");
+	static CCryNameTSCRC techName("OceanTraceReflectionBlur");
+	pass.SetTechnique(CShaderMan::s_ShaderDeferredCaustics, techName, 0);
+	pass.SetRenderTarget(0, pTarget);
+	pass.SetState(GS_NODEPTHTEST);
+	pass.SetTexture(0, pSource);
+	pass.SetSampler(0, EDefaultSamplerStates::TrilinearClamp);
+	pass.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_PS);
+	pass.SetPrimitiveType(CRenderPrimitive::ePrim_ProceduralTriangle);
+	pass.BeginConstantUpdate();
+	// The planar capture is mirrored vertically against the screen (an upright camera below the water), so its +v
+	// gather is -v here. The same field of view and the fixed 423-pixel reference keep the planar screen footprint.
+	static CCryNameR paramBlur("oceanTraceBlurParams");
+	// Code Modification - Water Volume Trace Reflection Blur: Direction and scale come from the caller (ocean: (0, -1)).
+	pass.SetConstant(paramBlur, Vec4(direction.x * blurScale / 423.0f, direction.y * blurScale / 423.0f, bPremultiplied ? 1.0f : 0.0f, 0.0f));
+	// End of Code Modification - Water Volume Trace Reflection Blur
+	pass.Execute();
+}
+// End of Code Modification - Ocean Trace Reflection Blur
+// End of Code Modification - Water Reflections

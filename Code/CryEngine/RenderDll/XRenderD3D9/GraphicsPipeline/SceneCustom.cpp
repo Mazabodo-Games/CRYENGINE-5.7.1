@@ -7,6 +7,9 @@
 #include "Common/ReverseDepth.h"
 #include "Common/Include_HLSL_CPP_Shared.h"
 #include "Common/TypedConstantBuffer.h"
+// Code Modification - Water Wireframe Debug: The debug view hands the wireframe draw to the water stage.
+#include "Water.h"
+// End of Code Modification - Water Wireframe Debug
 
 CSceneCustomStage::CSceneCustomStage(CGraphicsPipeline& graphicsPipeline)
 	: CGraphicsPipelineStage(graphicsPipeline)
@@ -586,6 +589,15 @@ bool CSceneCustomStage::ExecuteDebugger()
 		renderItemDrawer.JobifyDrawSubmission();
 		renderItemDrawer.WaitForDrawSubmission();
 	}
+
+	// Code Modification - Water Wireframe Debug: Ocean and water volume meshes are generated and
+	// drawn by the water stage with their own PSOs, so the stage draws them into this debug view.
+	if (bViewWireframe)
+	{
+		if (CWaterStage* pWaterStage = m_graphicsPipeline.GetStage<CWaterStage>())
+			pWaterStage->ExecuteDebugWireframe(pTargetRT, pTargetDS);
+	}
+	// End of Code Modification - Water Wireframe Debug
 
 	if (bViewOverdraw)
 	{

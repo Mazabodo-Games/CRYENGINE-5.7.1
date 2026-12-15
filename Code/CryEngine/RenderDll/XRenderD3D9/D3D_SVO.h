@@ -297,6 +297,19 @@ struct SSvoPrimitivePasses
 
 	SGraphicsPipelineKey currentKey;
 
+	// Code Modification - Water Volume Planar SVOGI: History belongs to the camera that traced it.
+	Matrix44A reprojection = IDENTITY;
+	Matrix44A previousView = IDENTITY;
+	Matrix44A previousProjection = IDENTITY;
+	Matrix44A previousViewProjection = IDENTITY;
+	int reprojectionFrame = -1;
+	// Code Modification - SVOGI Voxel History: Keep the history key local to the view's render targets.
+	int historyTreeTextureId = 0;
+	int historyDiffuseMode = -1;
+	bool historyTreeReady = false;
+	// End of Code Modification - SVOGI Voxel History
+	// End of Code Modification - Water Volume Planar SVOGI
+
 	SSvoPrimitivePasses(CGraphicsPipeline* pGraphicsPipeline);
 };
 
@@ -318,6 +331,11 @@ public:
 	static bool          ReplacesScreenSpaceReflections(); // Code Modification - RT Reflections Replace SSR
 	void                 UpdateCompute(CRenderView* pRenderView);
 	void                 UpdateRender(CRenderView* pRenderView);
+	// Code Modification - Water Volume Planar SVOGI: Expose only the current reflected view's completed GI.
+	void                 UpdateWaterVolumePlanar(CRenderView* pRenderView);
+	CTexture*            GetWaterVolumePlanarDiffuse(const CRenderView* pRenderView) const;
+	CTexture*            GetWaterVolumePlanarSpecular(const CRenderView* pRenderView) const;
+	// End of Code Modification - Water Volume Planar SVOGI
 	int                  GetIntegratioMode() const;
 	int                  GetIntegratioMode(bool& bSpecTracingInUse) const;
 	int                  GetIndependentSpecularResolve() const; // Code Modification - Independent Indirect Lighting
@@ -919,6 +937,8 @@ protected:
 	  INIT_SVO_CVAR(int, e_svoTI_ResScaleSpecular);                 \
 	  INIT_SVO_CVAR(int, e_svoTI_Active);                           \
 	  INIT_SVO_CVAR(int, e_svoTI_IntegrationMode);                  \
+	  INIT_SVO_CVAR(int, e_svoTI_ReflectionMethod);                  \
+	  INIT_SVO_CVAR(int, e_svoTI_LegacyReflectionComposition);       \
 	  INIT_SVO_CVAR(float, e_svoTI_InjectionMultiplier);            \
 	  INIT_SVO_CVAR(float, e_svoTI_SkyColorMultiplier);             \
 	  INIT_SVO_CVAR(float, e_svoTI_DiffuseAmplifier);               \

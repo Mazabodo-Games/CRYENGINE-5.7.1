@@ -797,3 +797,83 @@ void CSceneGBufferStage::ExecuteMinimumZpass()
 		rendItemDrawer.WaitForDrawSubmission();
 	}
 }
+
+// Code Modification - Ocean Planar Reflection Depth Bridge: Temporarily redirect only the Z prepass so volumetric fog mode 2 receives an unclipped reflected depth field.
+void CSceneGBufferStage::ExecuteMinimumZpass(CTexture* pDepthTarget)
+{
+	if (!pDepthTarget)
+	{
+		ExecuteMinimumZpass();
+		return;
+	}
+
+	CTexture* pOriginalDepthTarget = RenderView()->GetDepthTarget();
+	CClearSurfacePass::Execute(pDepthTarget, CLEAR_ZBUFFER | CLEAR_STENCIL, Clr_FarPlane_Rev.r, STENCIL_VALUE_OUTDOORS);
+	m_depthPrepass.ExchangeDepthTarget(pDepthTarget);
+	ExecuteMinimumZpass();
+	m_depthPrepass.ExchangeDepthTarget(pOriginalDepthTarget);
+}
+// End of Code Modification - Ocean Planar Reflection Depth Bridge
+
+// Code Modification - Planar Reflection Mini GBuffer: Populate the dedicated recursive pipeline resources without borrowing or resizing the primary camera's GBuffer.
+// Code Modification - Planar Reflection Clip Plane Depth: Stored rather than applied at once,
+// because the per-pass constant buffer is written during the stage update.
+void CSceneGBufferStage::SetPlanarReflectionClipPlane(const Vec4& plane, bool bEnable)
+{
+	m_planarReflectionClipPlane = bEnable ? plane : Vec4(0.0f, 0.0f, 0.0f, 0.0f);
+	m_bPlanarReflectionClipPlane = bEnable;
+}
+// End of Code Modification - Planar Reflection Clip Plane Depth
+
+bool CSceneGBufferStage::ExecutePlanarReflectionGBuffer()
+{
+	FUNCTION_PROFILER_RENDERER();
+	PROFILE_LABEL_SCOPE("PLANAR_REFLECTION_GBUFFER");
+
+	CRenderView* pRenderView = RenderView();
+	if (!pRenderView || (m_graphicsPipeline.GetRenderFlags() & SHDF_PLANAR_REFLECTION) == 0)
+		return false;
+
+	CTexture* pDepthTarget = pRenderView->GetDepthTarget();
+	if (!pDepthTarget || !m_graphicsPipelineResources.m_pTexSceneNormalsMap ||
+	    !m_graphicsPipelineResources.m_pTexSceneDiffuse || !m_graphicsPipelineResources.m_pTexSceneSpecular)
+	{
+		return false;
+	}
+
+	CClearSurfacePass::Execute(pDepthTarget, CLEAR_ZBUFFER | CLEAR_STENCIL, Clr_FarPlane_Rev.r, STENCIL_VALUE_OUTDOORS);
+	CClearSurfacePass::Execute(m_graphicsPipelineResources.m_pTexSceneNormalsMap, Clr_Transparent);
+	CClearSurfacePass::Execute(m_graphicsPipelineResources.m_pTexSceneDiffuse, Clr_Empty);
+	CClearSurfacePass::Execute(m_graphicsPipelineResources.m_pTexSceneSpecular, Clr_Empty);
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+	if (m_graphicsPipelineResources.m_pTexSceneSelfShadow)
+		CClearSurfacePass::Execute(m_graphicsPipelineResources.m_pTexSceneSelfShadow, Clr_Transparent);
+// End of Code Modification - Overlay POM
+
+	auto& commandList = GetDeviceObjectFactory().GetCoreCommandList();
+	m_opaquePass.PrepareRenderPassForUse(commandList);
+	m_overlayPass.PrepareRenderPassForUse(commandList);
+
+	auto& renderItemDrawer = pRenderView->GetDrawer();
+	renderItemDrawer.InitDrawSubmission();
+
+	// A zero include mask is intentional in 5.7: the render-list classification and the stage PSO select compatible items, while a combined FB mask would require every bit to be present.
+	m_opaquePass.BeginExecution(m_graphicsPipeline);
+	m_opaquePass.SetupDrawContext(StageID, ePass_FullGBufferFill, TTYPE_Z, 0);
+	m_opaquePass.DrawRenderItems(pRenderView, EFSLIST_NEAREST_OBJECTS);
+	m_opaquePass.DrawRenderItems(pRenderView, EFSLIST_GENERAL);
+	m_opaquePass.EndExecution();
+
+	m_overlayPass.BeginExecution(m_graphicsPipeline);
+	m_overlayPass.SetupDrawContext(StageID, ePass_AttrGBufferFill, TTYPE_Z, 0);
+	m_overlayPass.DrawRenderItems(pRenderView, EFSLIST_TERRAINLAYER);
+	m_overlayPass.DrawRenderItems(pRenderView, EFSLIST_DECAL);
+	m_overlayPass.EndExecution();
+
+	// Code Modification - Water Volume Planar Reflection GBuffer: Record this recursive pass on the render thread before its attachments are read by later passes.
+	renderItemDrawer.JobifyDrawSubmission(pRenderView->IsViewFlag(SRenderViewInfo::eFlags_WaterVolumePlanarReflection));
+	// End of Code Modification - Water Volume Planar Reflection GBuffer
+	renderItemDrawer.WaitForDrawSubmission();
+	return true;
+}
+// End of Code Modification - Planar Reflection Mini GBuffer

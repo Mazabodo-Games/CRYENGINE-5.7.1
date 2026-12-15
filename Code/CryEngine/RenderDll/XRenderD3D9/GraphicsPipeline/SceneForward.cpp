@@ -408,7 +408,14 @@ bool CSceneForwardStage::CreatePipelineState(const SGraphicsPipelineStateDescrip
 
 	outPSO = nullptr;
 
-	const bool bRecursive = (passId == ePass_ForwardRecursive);	
+	// Code Modification - Ocean Planar Reflection Exclusive Fog: These variants are compiled independently from transient CVar state and selected only while executing the tagged ocean view.
+	const bool bPlanarVolumetricPass =
+		passId == ePass_ForwardRecursivePlanarVolumetric ||
+		passId == ePass_ForwardRecursivePlanarVolumetricForward;
+	const bool bPlanarForwardVolumetricPass =
+		passId == ePass_ForwardRecursivePlanarVolumetricForward;
+	const bool bRecursive = passId == ePass_ForwardRecursive || bPlanarVolumetricPass;
+	// End of Code Modification - Ocean Planar Reflection Exclusive Fog
 	const bool bMobile    = (passId == ePass_ForwardMobile);
 
 	const uint64 objectFlags = desc.objectFlags;
@@ -432,6 +439,17 @@ bool CSceneForwardStage::CreatePipelineState(const SGraphicsPipelineStateDescrip
 			//       CREParticle is rendered for recursive pass without shadow and depth buffer access.
 			//       CREFogVolume isn't rendered for recursive pass.
 			psoDesc.m_ShaderFlags_RT &= ~(g_HWSR_MaskBit[HWSR_PARTICLE_SHADOW] | g_HWSR_MaskBit[HWSR_SOFT_PARTICLE]);
+
+			// Code Modification - Ocean Planar Reflection Exclusive Fog: Late/custom recursive draws always need the reflection-local volume after the opaque fullscreen composition point.
+			if (bPlanarVolumetricPass)
+			{
+				psoDesc.m_ShaderFlags_RT |= g_HWSR_MaskBit[HWSR_FOG] | g_HWSR_MaskBit[HWSR_VOLUMETRIC_FOG];
+			}
+			else
+			{
+				psoDesc.m_ShaderFlags_RT &= ~g_HWSR_MaskBit[HWSR_VOLUMETRIC_FOG];
+			}
+			// End of Code Modification - Ocean Planar Reflection Exclusive Fog
 		}
 	}
 	else
@@ -478,8 +496,22 @@ bool CSceneForwardStage::CreatePipelineState(const SGraphicsPipelineStateDescrip
 
 		if (bRecursive)
 		{
-			if (!(objectFlags & FOB_NO_FOG))
+			// Code Modification - Ocean Planar Reflection Exclusive Fog: Mode 1 applies voxel fog in every forward receiver. Modes 0 and 2 omit fog only from opaque/terrain/decal receivers covered by the fullscreen pass; transparent geometry still samples the local volume once at its own depth.
+			psoDesc.m_ShaderFlags_RT &= ~g_HWSR_MaskBit[HWSR_VOLUMETRIC_FOG];
+			const bool bFullscreenVolumetricFogReceiver =
+				bPlanarVolumetricPass && !bPlanarForwardVolumetricPass &&
+				(bOpaquePass || bOverlay || bEyeOverlay);
+			if (bFullscreenVolumetricFogReceiver)
+			{
+				psoDesc.m_ShaderFlags_RT &= ~g_HWSR_MaskBit[HWSR_FOG];
+			}
+			else if (!(objectFlags & FOB_NO_FOG) || bPlanarVolumetricPass)
+			{
 				psoDesc.m_ShaderFlags_RT |= g_HWSR_MaskBit[HWSR_FOG];
+				if (bPlanarVolumetricPass)
+					psoDesc.m_ShaderFlags_RT |= g_HWSR_MaskBit[HWSR_VOLUMETRIC_FOG];
+			}
+			// End of Code Modification - Ocean Planar Reflection Exclusive Fog
 
 			if (bOpaquePass)
 			{
@@ -685,6 +717,10 @@ bool CSceneForwardStage::CreatePipelineStates(DevicePipelineStatesArray* pStateA
 	bFullyCompiled &= CreatePipelineState(_stateDesc, stageStates[ePass_Forward], ePass_Forward);
 	bFullyCompiled &= CreatePipelineState(_stateDesc, stageStates[ePass_ForwardPrepassed], ePass_ForwardPrepassed);
 	bFullyCompiled &= CreatePipelineState(_stateDesc, stageStates[ePass_ForwardRecursive], ePass_ForwardRecursive);
+	// Code Modification - Ocean Planar Reflection Exclusive Fog: Compile both policies up front so live clip-mode changes cannot reuse a stale recursive permutation.
+	bFullyCompiled &= CreatePipelineState(_stateDesc, stageStates[ePass_ForwardRecursivePlanarVolumetric], ePass_ForwardRecursivePlanarVolumetric);
+	bFullyCompiled &= CreatePipelineState(_stateDesc, stageStates[ePass_ForwardRecursivePlanarVolumetricForward], ePass_ForwardRecursivePlanarVolumetricForward);
+	// End of Code Modification - Ocean Planar Reflection Exclusive Fog
 #endif
 
 #if RENDERER_ENABLE_MOBILE_PIPELINE
@@ -933,10 +969,16 @@ bool CSceneForwardStage::UpdatePerPassResources(bool bOnInit, bool bShadowMask, 
 		if (pVolFogStage) pVolFogStage->FillForwardParams(cb->cbVoxelFog, bFog);
 
 #if defined(FEATURE_SVO_GI)
-		if (auto pSVOGIStage = CSvoRenderer::GetInstance())
+		// Code Modification - Water Volume Planar SVOGI: Preserve ambient and probe lighting in the reflected view.
+		cb->cbSVOGI.IntegrationMode = Vec4(0.0f, -1.0f, 0.0f, 0.0f);
+		if (bUseForwardSVOGI)
 		{
-			pSVOGIStage->FillForwardParams(cb->cbSVOGI, pSVOGIStage->IsActive());
+			pSVOGIStage->FillForwardParams(cb->cbSVOGI, true);
+			if (bWaterVolumePlanarView && !pGiSpecular)
+				cb->cbSVOGI.IntegrationMode.y = min(cb->cbSVOGI.IntegrationMode.y, 1.0f);
+			cb->cbPlanarReflection.Params.x = bWaterVolumePlanarView ? 1.0f : 0.0f;
 		}
+		// End of Code Modification - Water Volume Planar SVOGI
 #endif
 
 		m_pPerPassCB->UpdateBuffer(cb, cbSize);
@@ -1514,9 +1556,10 @@ void CSceneForwardStage::ExecuteMobile()
 	}
 }
 
-void CSceneForwardStage::ExecuteMinimum(CTexture* pColorTex, CTexture* pDepthTex)
+// Code Modification - Ocean Planar Reflection Exclusive Fog: Draw depth-owning receivers before the mode-dependent fullscreen fog point.
+void CSceneForwardStage::ExecuteMinimumOpaque(CTexture* pColorTex, CTexture* pDepthTex, const bool bPlanarVolumetricFog, const bool bPlanarForwardVolumetricFog)
 {
-	PROFILE_LABEL_SCOPE("FORWARD_MINIMUM");
+	PROFILE_LABEL_SCOPE("FORWARD_MINIMUM_OPAQUE");
 
 	CRenderView* pRenderView = RenderView();
 	auto& renderItemDrawer = pRenderView->GetDrawer();
@@ -1567,11 +1610,10 @@ void CSceneForwardStage::ExecuteMinimum(CTexture* pColorTex, CTexture* pDepthTex
 	m_forwardOverlayRecursivePass.ExchangeRenderTarget(0, pColorTex);
 	m_forwardOverlayRecursivePass.ExchangeDepthTarget(pDepthTex);
 
-	m_forwardTransparentRecursivePass.ExchangeRenderTarget(0, pColorTex);
-	m_forwardTransparentRecursivePass.ExchangeDepthTarget(pDepthTex);
-
 	const bool bShadowMask = false;
+	// Code Modification - Ocean Planar Reflection Exclusive Fog: The PSO family, not zeroed normal-fog constants, owns exclusivity. Mode 1 therefore receives valid local voxel constants while mode 2 opaque PSOs compile without any forward fog branch.
 	const bool bFog = RenderView()->IsGlobalFogEnabled();
+	// End of Code Modification - Ocean Planar Reflection Exclusive Fog
 	UpdatePerPassResources(false, bShadowMask, bFog);
 
 	auto& RESTRICT_REFERENCE commandList = GetDeviceObjectFactory().GetCoreCommandList();
@@ -1587,7 +1629,7 @@ void CSceneForwardStage::ExecuteMinimum(CTexture* pColorTex, CTexture* pDepthTex
 		renderItemDrawer.InitDrawSubmission();
 
 		m_forwardOpaqueRecursivePass.BeginExecution(m_graphicsPipeline);
-		m_forwardOpaqueRecursivePass.SetupDrawContext(StageID, ePass_ForwardRecursive, TTYPE_GENERAL, FB_GENERAL);
+		m_forwardOpaqueRecursivePass.SetupDrawContext(StageID, recursivePass, TTYPE_GENERAL, recursiveBatchFilter);
 		m_forwardOpaqueRecursivePass.DrawRenderItems(pRenderView, EFSLIST_FORWARD_OPAQUE_NEAREST);
 		m_forwardOpaqueRecursivePass.DrawRenderItems(pRenderView, EFSLIST_FORWARD_OPAQUE);
 		// Code Modification - Complete Planar Reflection Scene: Render the list that owns terrain base, brushes, vegetation, roads, merged meshes, geometry caches, and deferred-capable entity materials.
@@ -1597,22 +1639,84 @@ void CSceneForwardStage::ExecuteMinimum(CTexture* pColorTex, CTexture* pDepthTex
 		m_forwardOpaqueRecursivePass.EndExecution();
 
 		m_forwardOverlayRecursivePass.BeginExecution(m_graphicsPipeline);
-		m_forwardOverlayRecursivePass.SetupDrawContext(StageID, ePass_ForwardRecursive, TTYPE_GENERAL, FB_GENERAL);
+		m_forwardOverlayRecursivePass.SetupDrawContext(StageID, recursivePass, TTYPE_GENERAL, recursiveBatchFilter);
 		m_forwardOverlayRecursivePass.DrawRenderItems(pRenderView, EFSLIST_TERRAINLAYER);
 		m_forwardOverlayRecursivePass.DrawRenderItems(pRenderView, EFSLIST_DECAL);
-		m_forwardOverlayRecursivePass.DrawRenderItems(pRenderView, EFSLIST_SKY);
+		// Code Modification - Ocean Planar Reflection Exclusive Fog: CSkyStage owns the
+		// reflected sky immediately after this pass. Submitting EFSLIST_SKY here as a
+		// forward material would evaluate voxel fog once in this PSO and again during the
+		// dedicated fullscreen/sky composition, while terrain and objects receive it once.
+		// End of Code Modification - Ocean Planar Reflection Exclusive Fog
 		m_forwardOverlayRecursivePass.EndExecution();
-
-		m_forwardTransparentRecursivePass.BeginExecution(m_graphicsPipeline);
-		m_forwardTransparentRecursivePass.SetupDrawContext(StageID, ePass_ForwardRecursive, TTYPE_GENERAL, FB_GENERAL);
-		m_forwardTransparentRecursivePass.DrawRenderItems(pRenderView, EFSLIST_TRANSP_BW);
-		m_forwardTransparentRecursivePass.DrawRenderItems(pRenderView, EFSLIST_TRANSP_AW);
-		m_forwardTransparentRecursivePass.DrawRenderItems(pRenderView, EFSLIST_TRANSP_NEAREST);
-		m_forwardTransparentRecursivePass.EndExecution();
 
 		renderItemDrawer.JobifyDrawSubmission();
 		renderItemDrawer.WaitForDrawSubmission();
 	}
+}
+// End of Code Modification - Ocean Planar Reflection Exclusive Fog
+
+// Code Modification - Ocean Planar Reflection Exclusive Fog: Transparent receivers render after fullscreen fog and sample the reflection-local voxel volume at their actual surface depth.
+void CSceneForwardStage::ExecuteMinimumTransparent(CTexture* pColorTex, CTexture* pDepthTex, const bool bPlanarVolumetricFog, const bool bPlanarForwardVolumetricFog)
+{
+	PROFILE_LABEL_SCOPE("FORWARD_MINIMUM_TRANSPARENT");
+
+	CRenderView* pRenderView = RenderView();
+	auto& renderItemDrawer = pRenderView->GetDrawer();
+	const bool bPlanarReflection = OceanPlanarReflections::IsPlanarRenderView(pRenderView);
+	const uint32 recursiveBatchFilter = bPlanarReflection ? 0 : FB_GENERAL;
+	const EPass recursivePass = bPlanarForwardVolumetricFog
+		? ePass_ForwardRecursivePlanarVolumetricForward
+		: (bPlanarVolumetricFog ? ePass_ForwardRecursivePlanarVolumetric : ePass_ForwardRecursive);
+
+	D3DViewPort viewport = RenderViewportToD3D11Viewport(pRenderView->GetViewport());
+	if (pRenderView->IsRecursive())
+		viewport = { 0.f, 0.f, float(pColorTex->GetWidth()), float(pColorTex->GetHeight()), 0.0f, 1.0f };
+
+	m_forwardTransparentRecursivePass.ExchangeRenderTarget(0, pColorTex);
+	m_forwardTransparentRecursivePass.ExchangeDepthTarget(pDepthTex);
+
+	UpdatePerPassResources(false, false, pRenderView->IsGlobalFogEnabled());
+
+	auto& RESTRICT_REFERENCE commandList = GetDeviceObjectFactory().GetCoreCommandList();
+	m_forwardTransparentRecursivePass.PrepareRenderPassForUse(commandList);
+	m_forwardTransparentRecursivePass.SetViewport(viewport);
+
+	renderItemDrawer.InitDrawSubmission();
+	m_forwardTransparentRecursivePass.BeginExecution(m_graphicsPipeline);
+	m_forwardTransparentRecursivePass.SetupDrawContext(StageID, recursivePass, TTYPE_GENERAL, recursiveBatchFilter);
+	m_forwardTransparentRecursivePass.DrawRenderItems(pRenderView, EFSLIST_TRANSP_BW);
+	m_forwardTransparentRecursivePass.DrawRenderItems(pRenderView, EFSLIST_TRANSP_AW);
+	// Code Modification - Ocean Planar Reflection Particles: The traversal CVar already
+	// controls particle submission, but the minimum recursive pipeline must explicitly
+	// consume the half-resolution particle list or the submitted items never reach the RT.
+	const bool bOceanPlanarReflection = OceanPlanarReflections::IsRenderView(pRenderView);
+	// Code Modification - Water Reflections: Ocean and water-volume captures read their own particle
+	// switch; other planar views (material mirrors) keep reading the water-volume switch as before.
+	const bool bPlanarParticles = bPlanarReflection &&
+		(bOceanPlanarReflection
+			? CRendererCVars::CV_r_oceanplanarreflection_particles > 0
+			: CRendererCVars::CV_r_watervolumeplanarreflection_particles > 0);
+	// End of Code Modification - Water Reflections
+	if (bPlanarParticles)
+		m_forwardTransparentRecursivePass.DrawRenderItems(pRenderView, EFSLIST_HALFRES_PARTICLES);
+	// End of Code Modification - Ocean Planar Reflection Particles
+	m_forwardTransparentRecursivePass.DrawRenderItems(pRenderView, EFSLIST_TRANSP_NEAREST);
+	m_forwardTransparentRecursivePass.EndExecution();
+	renderItemDrawer.JobifyDrawSubmission();
+	renderItemDrawer.WaitForDrawSubmission();
+}
+// End of Code Modification - Ocean Planar Reflection Exclusive Fog
+
+void CSceneForwardStage::ExecuteMinimum(CTexture* pColorTex, CTexture* pDepthTex)
+{
+	const CRenderView* pRenderView = RenderView();
+	const bool bOceanVolumetricFog = pRenderView &&
+		pRenderView->IsViewFlag(SRenderViewInfo::eFlags_OceanPlanarReflection) &&
+		CRendererCVars::CV_r_oceanplanarreflection_volumetric_fog > 0 &&
+		gRenDev->m_bVolumetricFogEnabled;
+	const bool bForwardVolumetricFog = bOceanVolumetricFog && OceanPlanarReflections::UsesClippedDepthForFogInjection();
+	ExecuteMinimumOpaque(pColorTex, pDepthTex, bOceanVolumetricFog, bForwardVolumetricFog);
+	ExecuteMinimumTransparent(pColorTex, pDepthTex, bOceanVolumetricFog, bForwardVolumetricFog);
 }
 
 void CSceneForwardStage::FillCloudShadingParams(SCloudShadingParams& cloudParams, bool enable) const

@@ -186,7 +186,26 @@ bool CWaterRipplesStage::RefreshParameters()
 
 	if (!m_updateMask)
 	{
-		const Vec3& cameraPos = viewInfo.cameraOrigin;
+		// Code Modification - Ocean Interaction Area: The simulated area can be fixed at a placed point instead of following the camera.
+		Vec3 cameraPos = viewInfo.cameraOrigin;
+		static ICVar* pInteractionMode = gEnv->pConsole->GetCVar("e_WaterOceanInteraction");
+		static ICVar* pInteractionX = gEnv->pConsole->GetCVar("e_WaterOceanInteractionCenterX");
+		static ICVar* pInteractionY = gEnv->pConsole->GetCVar("e_WaterOceanInteractionCenterY");
+		if (pInteractionMode && pInteractionX && pInteractionY && pInteractionMode->GetIVal() == 2)
+		{
+			cameraPos.x = pInteractionX->GetFVal();
+			cameraPos.y = pInteractionY->GetFVal();
+		}
+		// Code Modification - Ocean Interaction Area Boxes: In mode 0 a placed box near the camera picks the centre
+		// (the 3D engine chose it on the main thread); without an active box the original camera centre stays.
+		Vec2 areaCenter;
+		if (pInteractionMode && pInteractionMode->GetIVal() == 0 && gEnv->p3DEngine && gEnv->p3DEngine->GetOceanInteractionCenter(areaCenter))
+		{
+			cameraPos.x = areaCenter.x;
+			cameraPos.y = areaCenter.y;
+		}
+		// End of Code Modification - Ocean Interaction Area Boxes
+		// End of Code Modification - Ocean Interaction Area
 		const float xsnap = ceilf(cameraPos.x / m_simGridSnapRange) * m_simGridSnapRange;
 		const float ysnap = ceilf(cameraPos.y / m_simGridSnapRange) * m_simGridSnapRange;
 

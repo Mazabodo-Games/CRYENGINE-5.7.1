@@ -36,6 +36,9 @@
 #include "PostEffects.h"
 #include "Rain.h"
 #include "Snow.h"
+// Code Modification - Ocean Wetness
+#include "OceanWetness.h"
+// End of Code Modification - Ocean Wetness
 #include "MobileComposition.h"
 #include "OmniCamera.h"
 #include "TiledLightVolumes.h"
@@ -88,6 +91,9 @@ void CStandardGraphicsPipeline::Init()
 	RegisterStage<CPostEffectStage>();
 	RegisterStage<CRainStage>();
 	RegisterStage<CSnowStage>();
+	// Code Modification - Ocean Wetness
+	RegisterStage<COceanWetnessStage>();
+	// End of Code Modification - Ocean Wetness
 	RegisterStage<CSceneDepthStage>();
 	RegisterStage<COmniCameraStage>();
 	RegisterStage<CVolumetricFogStage>();
@@ -318,8 +324,9 @@ void CStandardGraphicsPipeline::Execute()
 		if (GetStage<CDeferredDecalsStage>()->IsStageActive(m_renderingFlags))
 			GetStage<CDeferredDecalsStage>()->Execute();
 
-		if (GetStage<CSceneGBufferStage>()->IsGBufferVisualizationEnabled())
-			GetStage<CSceneGBufferStage>()->ExecuteGBufferVisualization();
+		// Code Modification - GBuffer Debug View: The visualization moved below the GBuffer modifiers, which copy the
+		// albedo into the same SceneDiffuseTmp target and overwrote every r_DebugGBuffer mode with plain albedo.
+		// End of Code Modification - GBuffer Debug View
 
 		// GBuffer modifiers
 		if (GetStage<CRainStage>()->IsDeferredRainEnabled())
@@ -327,6 +334,18 @@ void CStandardGraphicsPipeline::Execute()
 
 		if (GetStage<CSnowStage>()->IsDeferredSnowEnabled())
 			GetStage<CSnowStage>()->ExecuteDeferredSnowGBuffer();
+
+		// Code Modification - Ocean Wetness: After the decals and before anything reads the GBuffer for lighting or
+		// reflections, so all of them see the wet albedo and smoothness.
+		if (GetStage<COceanWetnessStage>()->IsStageActive(m_renderingFlags))
+			GetStage<COceanWetnessStage>()->Execute();
+		// End of Code Modification - Ocean Wetness
+
+		// Code Modification - GBuffer Debug View: Run after rain, snow and ocean wetness so the view shows the final
+		// GBuffer and no modifier copy overwrites its output.
+		if (GetStage<CSceneGBufferStage>()->IsGBufferVisualizationEnabled())
+			GetStage<CSceneGBufferStage>()->ExecuteGBufferVisualization();
+		// End of Code Modification - GBuffer Debug View
 
 		// Generate cloud volume textures for shadow mapping.
 		if (GetStage<CVolumetricCloudsStage>()->IsStageActive(m_renderingFlags))

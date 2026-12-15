@@ -350,6 +350,66 @@ struct CVars : public Cry3DEngineBase
 	int   e_ScreenShotHeight;
 	DeclareConstIntCVar(e_VegetationBoneInfo, 0);
 	int   e_WaterOceanFFT;
+	// Code Modification - Ocean Shore Waves: Controls for the shoreline wave mode selected per level.
+	int   e_WaterOceanShoreWaves;
+	int   e_WaterOceanShoreFieldResolution;
+	float e_WaterOceanShoreFieldTexelSize;
+	int   e_WaterOceanShoreFieldDebug;
+	// End of Code Modification - Ocean Shore Waves
+	// Code Modification - Ocean Shore Wave Coverage: 0 = fixed field window, 1 = window covering the tessellated ocean patch.
+	int   e_WaterOceanShoreFieldCoverage;
+	// End of Code Modification - Ocean Shore Wave Coverage
+	// Code Modification - Ocean Tessellation Radius: Half size of the tessellated ocean grid, 0 = original 500 m.
+	float e_WaterOceanTessellationRadius;
+	// End of Code Modification - Ocean Tessellation Radius
+	// Code Modification - Ocean Plunging Breaker Controls: Console overrides of the level's shoreline wave shape (-1 =
+	// level value) and the settings of the plunging breaker.
+	float e_WaterOceanShoreWaveHeight;
+	float e_WaterOceanShoreWaveLength;
+	float e_WaterOceanShoreWaveSpeed;
+	float e_WaterOceanShoreWaveVariation;
+	float e_WaterOceanShoreWaveFoam;
+	int   e_WaterOceanShoreBreaker;
+	// Code Modification - Ocean Shore Swash: Sheet running up the beach and wave sets of the shoreline waves.
+	int   e_WaterOceanShoreSwash;
+	int   e_WaterOceanShoreWaveSets;
+	// End of Code Modification - Ocean Shore Swash
+	float e_WaterOceanShoreBreakerDistance;
+	float e_WaterOceanShoreBreakerLength;
+	float e_WaterOceanShoreBreakerLipThrow;
+	float e_WaterOceanShoreBreakerPeel;
+	float e_WaterOceanShoreBreakerTessellation;
+	// End of Code Modification - Ocean Plunging Breaker Controls
+	// Code Modification - Ocean Shore Wave Time: Fixed animation time of the shoreline waves, -1 = running time.
+	float e_WaterOceanShoreWavesFixedTime;
+	// End of Code Modification - Ocean Shore Wave Time
+	// Code Modification - Ocean Interaction Area: Simulated ripple area with wakes from moving objects.
+	int   e_WaterOceanInteraction;
+	float e_WaterOceanInteractionCenterX;
+	float e_WaterOceanInteractionCenterY;
+	int   e_WaterOceanInteractionDebug; // Code Modification - Ocean Interaction Area Boxes: Draws the placed boxes and the simulated square.
+	// Code Modification - Ocean Local Simulation: Shallow-water simulation inside placed boxes that ask for it.
+	int   e_WaterOceanLocalSim;
+	// Code Modification - Ocean Local Simulation GPU
+	int   e_WaterOceanLocalSimMesh;
+	// End of Code Modification - Ocean Local Simulation GPU
+	int   e_WaterOceanLocalSimGround; // Code Modification - Ocean Local Simulation Ground
+	int   e_WaterOceanLocalSimIndependent; // Code Modification - Ocean Local Simulation River
+	int   e_WaterOceanLocalSimInflow; // Code Modification - Ocean Local Simulation Source: 0 turns the inflow of every box off.
+	int   e_WaterOceanLocalSimOnlyWhenVisible; // Code Modification - Ocean Local Simulation Pause: -1 = box property.
+	int   e_WaterOceanLocalSimBreaking; // Code Modification - Ocean Local Simulation Breaking: 0 = previous solver, 1 = spill or plunge by height.
+	// End of Code Modification - Ocean Local Simulation
+	// End of Code Modification - Ocean Interaction Area
+	// Code Modification - Ocean Clipmap Mesh: World-space ring mesh around the camera for the ocean surface.
+	int   e_WaterOceanMesh;
+	float e_WaterOceanMeshTileSize;
+	int   e_WaterOceanMeshTileQuads;
+	int   e_WaterOceanMeshLevels;
+	float e_WaterOceanMeshShoreTessellation;
+	int   e_WaterOceanMeshQuality;
+	float e_WaterOceanMeshShoreBandWidth;
+	float e_WaterOceanMeshShoreBandFalloff;
+	// End of Code Modification - Ocean Clipmap Mesh
 	DeclareConstFloatCVar(e_MaxViewDistance);
 	DeclareConstIntCVar(e_AutoPrecacheCameraJumpDist, 16);
 	DeclareConstIntCVar(e_LodsForceUse, 1);

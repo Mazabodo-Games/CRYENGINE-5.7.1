@@ -111,6 +111,29 @@ struct SFogVolumeInjectInfo
 	float3x4	worldToObjMatrix;
 };
 
+// Code Modification - Water Fog Froxels: Mirrors the renderer's water medium buffers (VolumetricFog.cpp). The exact
+// world-space surface triangles define the horizontal coverage of a water volume, the normalized fog plane and the
+// authored depth define its vertical extrusion; the ocean is an analytic half-space below its plane.
+struct SWaterFogVolumeInjectInfo
+{
+	float4 triangleRangeDepthCap;  // first triangle, triangle count, volume depth, cap (0 uncapped, 1 capped, 2 ocean)
+	float4 fogColorDensity;        // effective fog color, physical extinction density
+	float4 fogPlane;               // normalized world-space plane, n.z >= 0
+	float4 boundsMinShadowing;     // world AABB min, entity Fog Shadowing 0..1
+	float4 boundsMax;              // world AABB max, w unused
+	float4 gridMinInvCell;         // projected grid minimum, inverse cell size
+	float4 gridOffsetDimAxis;      // first cell, width, height, dropped projection axis
+	float4 mediumParams;           // x = light entities scatter in this medium (0/1)
+};
+
+struct SWaterFogTriangle
+{
+	float4 v0;
+	float4 v1;
+	float4 v2;
+};
+// End of Code Modification - Water Fog Froxels
+
 float3 vfEncodeInscattering(float3 rawVal)
 {
 	return rawVal.xyz * VOLUMETRIC_FOG_RANGE_SHIFT_INSCATTER;
@@ -133,6 +156,10 @@ Texture3D<float4> BlurredInscatteringInput4 : register(t0);
 Texture3D<float> BlurredDensityInput : register(t1);
 
 Texture2D<float> BlurredDepthMaxInput : register(t2);
+// Code Modification - Water Fog Froxels: Water media of the current frame; the blur never mixes water and non-water
+// froxels, which would leak water fog above the surface. Read only by the SAMPLE2 permutation.
+Texture3D<float4> BlurredWaterFogMediaInput : register(t3);
+// End of Code Modification - Water Fog Froxels
 
 SamplerState BlurredInputSampler : register(s0);
 
@@ -141,6 +168,9 @@ groupshared float SourceColorG[16 * 8];
 groupshared float SourceColorB[16 * 8];
 groupshared float SourceDensity[16 * 8];
 groupshared float SourceDepthMax[16 * 8];
+// Code Modification - Water Fog Froxels: Water density per loaded neighbour; unused (and removed) without SAMPLE2.
+groupshared float SourceWaterDensity[16 * 8];
+// End of Code Modification - Water Fog Froxels
 
 [numthreads(8, 8, 1)]
 void BlurHorizontalInscatteringVolumeCS(uint3 DispatchThreadID : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID, uint3 gid : SV_GroupID)
@@ -192,6 +222,11 @@ void BlurHorizontalInscatteringVolumeCS(uint3 DispatchThreadID : SV_DispatchThre
 		SourceColorG[index] = v.g;
 		SourceColorB[index] = v.b;
 		SourceDensity[index] = v.a;
+		// Code Modification - Water Fog Froxels: Classify each loaded neighbour as water or not.
+#if %_RT_SAMPLE2
+		SourceWaterDensity[index] = BlurredWaterFogMediaInput.Load(p).w;
+#endif
+		// End of Code Modification - Water Fog Froxels
 
 #if ENABLE_MAX_DEPTH_AWARE_INJECTION_AND_FILTERING
 		float depthMax = BlurredDepthMaxInput.Load(int3(p.xy, 0));
@@ -214,6 +249,11 @@ void BlurHorizontalInscatteringVolumeCS(uint3 DispatchThreadID : SV_DispatchThre
 
 	float4 value = float4(0.0f, 0.0f, 0.0f, 0.0f);
 	float totalWeight = 0.0f;
+	// Code Modification - Water Fog Froxels: Blur only among froxels on the same side of the water boundary.
+#if %_RT_SAMPLE2
+	const bool centerContainsWater = SourceWaterDensity[(gtid.x + 4) + gtid.y * 16] > 1e-6f;
+#endif
+	// End of Code Modification - Water Fog Froxels
 
 	for(int i = -4; i <= 4; ++i)
 	{
@@ -221,6 +261,12 @@ void BlurHorizontalInscatteringVolumeCS(uint3 DispatchThreadID : SV_DispatchThre
 		loc.x += i;
 		float w = weights[i + 4];
 		int index = loc.x + loc.y * 16;
+		// Code Modification - Water Fog Froxels: A neighbour across the water boundary gets no weight.
+#if %_RT_SAMPLE2
+		if ((SourceWaterDensity[index] > 1e-6f) != centerContainsWater)
+			w = 0.0f;
+#endif
+		// End of Code Modification - Water Fog Froxels
 
 #if !ENABLE_MAX_DEPTH_AWARE_INJECTION_AND_FILTERING
 		value.r += w * SourceColorR[index];
@@ -302,6 +348,11 @@ void BlurVerticalInscatteringVolumeCS(uint3 DispatchThreadID : SV_DispatchThread
 		SourceColorG[index] = v.g;
 		SourceColorB[index] = v.b;
 		SourceDensity[index] = v.a;
+		// Code Modification - Water Fog Froxels: Classify each loaded neighbour as water or not.
+#if %_RT_SAMPLE2
+		SourceWaterDensity[index] = BlurredWaterFogMediaInput.Load(p).w;
+#endif
+		// End of Code Modification - Water Fog Froxels
 
 #if ENABLE_MAX_DEPTH_AWARE_INJECTION_AND_FILTERING
 		float depthMax = BlurredDepthMaxInput.Load(int3(p.xy, 0));
@@ -324,6 +375,11 @@ void BlurVerticalInscatteringVolumeCS(uint3 DispatchThreadID : SV_DispatchThread
 
 	float4 value = float4(0.0f, 0.0f, 0.0f, 0.0f);
 	float totalWeight = 0.0f;
+	// Code Modification - Water Fog Froxels: Blur only among froxels on the same side of the water boundary.
+#if %_RT_SAMPLE2
+	const bool centerContainsWater = SourceWaterDensity[gtid.x + (gtid.y + 4) * 8] > 1e-6f;
+#endif
+	// End of Code Modification - Water Fog Froxels
 
 	for(int i = -4; i <= 4; ++i)
 	{
@@ -331,6 +387,12 @@ void BlurVerticalInscatteringVolumeCS(uint3 DispatchThreadID : SV_DispatchThread
 		loc.y += i;
 		float w = weights[i + 4];
 		int index = loc.x + loc.y * 8;
+		// Code Modification - Water Fog Froxels: A neighbour across the water boundary gets no weight.
+#if %_RT_SAMPLE2
+		if ((SourceWaterDensity[index] > 1e-6f) != centerContainsWater)
+			w = 0.0f;
+#endif
+		// End of Code Modification - Water Fog Froxels
 
 #if !ENABLE_MAX_DEPTH_AWARE_INJECTION_AND_FILTERING
 		value.r += w * SourceColorR[index];
@@ -686,6 +748,17 @@ Texture2D FogNoiseTexture : register(t1) = "%ENGINE%/EngineAssets/Textures/rotra
 StructuredBuffer<SFogVolumeInjectInfo> FogVolumeInjectInfo : register(t8);
 StructuredBuffer<SFogVolumeCullInfo> FogVolumeCullInfo : register(t9);
 Texture2D<float> InjectFogDensityMaxDepthInput : register(t10);
+// Code Modification - Water Fog Froxels: Water medium outputs and inputs of the density injection. Declared for every
+// permutation but referenced (and therefore bound) only by SAMPLE2, so values 0 and 1 compile the original shader.
+// u3: rgb = fog color * density, a = physical density. u4: x = density * Fog Shadowing, y = density * light entity switch.
+RWTexture3D<float4> WaterFogMediaOutput : register(u3);
+RWTexture3D<float2> WaterFogLightingOutput : register(u4);
+StructuredBuffer<SFogVolumeCullInfo> WaterFogVolumeCullInfo : register(t16);
+StructuredBuffer<SWaterFogVolumeInjectInfo> WaterFogVolumeInjectInfo : register(t17);
+StructuredBuffer<SWaterFogTriangle> WaterFogTriangles : register(t18);
+StructuredBuffer<uint2> WaterFogGridCellRanges : register(t19);
+Buffer<uint> WaterFogGridTriangleIndices : register(t20);
+// End of Code Modification - Water Fog Froxels
 
 StructuredBuffer<STiledClipVolumeInfo> VL_TiledClipVolumeInfo : register(t23);
 
@@ -695,6 +768,10 @@ float4 InjectFogDensityParams;
 
 groupshared uint countFogVolume;
 groupshared uint indicesFogVolume[MAX_NUM_FOG_VOLUMES];
+// Code Modification - Water Fog Froxels: Per-tile list of water media, filled by CullWaterFogVolume.
+groupshared uint countWaterFogVolume;
+groupshared uint indicesWaterFogVolume[64];
+// End of Code Modification - Water Fog Froxels
 
 void CullFogVolume(in float2 tileScale, in float2 tileBias
                    , in uint numVolumes, in uint GroupIndex
@@ -762,6 +839,216 @@ void CullFogVolume(in float2 tileScale, in float2 tileBias
 
 	GroupMemoryBarrierWithGroupSync();
 }
+
+// Code Modification - Water Fog Froxels: Per-tile culling of the water media, the same OBB test as CullFogVolume on
+// the water cull buffer. It uses group shared memory and group barriers, so every thread of the group must call it.
+void CullWaterFogVolume(in float2 tileScale, in float2 tileBias,
+                        in uint numVolumes, in uint GroupIndex,
+                        in float depth, in float depthFront)
+{
+	if(GroupIndex == 0)
+		countWaterFogVolume = 0;
+
+	GroupMemoryBarrierWithGroupSync();
+
+	float4 col1 = float4(ProjParams.x * tileScale.x, 0.0f, ProjParams.z + tileBias.x, 0.0f);
+	float4 col2 = float4(0.0f, -ProjParams.y * tileScale.y, ProjParams.w + tileBias.y, 0.0f);
+	float4 col4 = float4(0.0f, 0.0f, 1.0f, 0.0f);
+	float4 frustumPlanes[4];
+	frustumPlanes[0] = normalize(col4 - col1);
+	frustumPlanes[1] = normalize(col4 + col1);
+	frustumPlanes[2] = normalize(col4 - col2);
+	frustumPlanes[3] = normalize(col4 + col2);
+
+	[branch] if(GroupIndex < min(numVolumes, 64u))
+	{
+		SFogVolumeCullInfo ci = WaterFogVolumeCullInfo[GroupIndex];
+		float2 depthBounds = float2(ci.posRad.z - ci.posRad.w, ci.posRad.z + ci.posRad.w);
+		bool inFrustum = depthBounds.x <= depth && depthBounds.y >= depthFront;
+		if(inFrustum)
+		{
+			float4 dists;
+			[unroll] for(uint fp = 0; fp < 4; ++fp)
+				dists[fp] = dot(frustumPlanes[fp], float4(ci.posRad.xyz, 1.0f));
+			float4 u0 = ci.volumeParams0;
+			float4 u1 = ci.volumeParams1;
+			float4 u2 = ci.volumeParams2;
+			[unroll] for(uint j = 0; j < 4; ++j)
+			{
+				float r = dot(float3(u0.w, u1.w, u2.w),
+					float3(abs(dot(frustumPlanes[j].xyz, u0.xyz)), abs(dot(frustumPlanes[j].xyz, u1.xyz)), abs(dot(frustumPlanes[j].xyz, u2.xyz))));
+				inFrustum = inFrustum && (-dists[j] <= r);
+			}
+		}
+		if(inFrustum)
+		{
+			uint index;
+			InterlockedAdd(countWaterFogVolume, 1, index);
+			indicesWaterFogVolume[index] = GroupIndex;
+		}
+	}
+
+	GroupMemoryBarrierWithGroupSync();
+}
+// End of Code Modification - Water Fog Froxels
+
+// Code Modification - Water Fog Froxels: Barycentric test of a point projected onto the water plane against one
+// surface triangle, with a small tolerance so shared triangle edges leave no gaps.
+bool IsPointInsideWaterSurfaceTriangle(float3 samplePosition, SWaterFogTriangle surfaceTriangle)
+{
+	const float3 a = surfaceTriangle.v0.xyz;
+	const float3 v0 = surfaceTriangle.v1.xyz - a;
+	const float3 v1 = surfaceTriangle.v2.xyz - a;
+	const float3 v2 = samplePosition - a;
+	const float d00 = dot(v0, v0);
+	const float d01 = dot(v0, v1);
+	const float d11 = dot(v1, v1);
+	const float d20 = dot(v2, v0);
+	const float d21 = dot(v2, v1);
+	const float denominator = d00 * d11 - d01 * d01;
+	if(abs(denominator) <= 1e-8f)
+		return false;
+	const float v = (d11 * d20 - d01 * d21) / denominator;
+	const float w = (d00 * d21 - d01 * d20) / denominator;
+	return v >= -0.001f && w >= -0.001f && v + w <= 1.001f;
+}
+// End of Code Modification - Water Fog Froxels
+
+// Code Modification - Water Fog Froxels: A world position is inside a water volume when it lies in the AABB, below
+// the plane, above the authored depth when the fog is capped, and its projection onto the plane hits a surface
+// triangle. The spatial grid keeps long rivers cheap; the linear loop is the fallback when the grid did not fit.
+bool IsPointInsideWaterFogVolume(float3 worldPosition, SWaterFogVolumeInjectInfo volume)
+{
+	if(any(worldPosition < volume.boundsMinShadowing.xyz) || any(worldPosition > volume.boundsMax.xyz))
+		return false;
+
+	const float signedDistance = dot(volume.fogPlane.xyz, worldPosition) + volume.fogPlane.w;
+	if(signedDistance > 0.0f)
+		return false;
+	if(volume.triangleRangeDepthCap.w > 1.5f)
+		return true; // analytic ocean half-space
+	if(volume.triangleRangeDepthCap.w > 0.5f && signedDistance < -volume.triangleRangeDepthCap.z)
+		return false;
+
+	const float3 projectedPosition = worldPosition - volume.fogPlane.xyz * signedDistance;
+	const uint gridWidth = (uint)volume.gridOffsetDimAxis.y;
+	const uint gridHeight = (uint)volume.gridOffsetDimAxis.z;
+	if(gridWidth > 0u && gridHeight > 0u)
+	{
+		float2 projectedUV;
+		const uint projectionAxis = (uint)volume.gridOffsetDimAxis.w;
+		if(projectionAxis == 0u)
+			projectedUV = projectedPosition.yz;
+		else if(projectionAxis == 1u)
+			projectedUV = projectedPosition.xz;
+		else
+			projectedUV = projectedPosition.xy;
+
+		const float2 cellPosition = (projectedUV - volume.gridMinInvCell.xy) * volume.gridMinInvCell.zw;
+		if(any(cellPosition < 0.0f) || cellPosition.x >= (float)gridWidth || cellPosition.y >= (float)gridHeight)
+			return false;
+		const uint2 cellCoord = min((uint2)cellPosition, uint2(gridWidth - 1u, gridHeight - 1u));
+		const uint cellIndex = (uint)volume.gridOffsetDimAxis.x + cellCoord.y * gridWidth + cellCoord.x;
+		const uint2 cellRange = WaterFogGridCellRanges[cellIndex];
+		[loop] for(uint cellTriangleOffset = 0; cellTriangleOffset < cellRange.y; ++cellTriangleOffset)
+		{
+			const uint triangleIndex = WaterFogGridTriangleIndices[cellRange.x + cellTriangleOffset];
+			if(IsPointInsideWaterSurfaceTriangle(projectedPosition, WaterFogTriangles[triangleIndex]))
+				return true;
+		}
+		return false;
+	}
+
+	const uint firstTriangle = (uint)volume.triangleRangeDepthCap.x;
+	const uint triangleCount = (uint)volume.triangleRangeDepthCap.y;
+	[loop] for(uint triangleOffset = 0; triangleOffset < triangleCount; ++triangleOffset)
+		if(IsPointInsideWaterSurfaceTriangle(projectedPosition, WaterFogTriangles[firstTriangle + triangleOffset]))
+			return true;
+	return false;
+}
+// End of Code Modification - Water Fog Froxels
+
+// Code Modification - Water Fog Froxels: Accumulates the water media of one froxel. Point samples would quantize
+// shallow water into a few density levels and show the logarithmic Z slices as contour lines, so the ray interval of
+// the froxel is first clipped analytically against the water plane and the depth cap; footprint samples are only
+// needed for the irregular side edges of rivers and lakes. The infinite ocean medium is limited to cells affected by
+// the sun (outside interiors), otherwise it would fill rooms and terrain below sea level that legacy only fogs when
+// seen through the surface.
+void AccumulateWaterFogMedia(inout float waterDensity,
+                             inout float3 waterColorDensity,
+                             inout float2 waterLightingDensity,
+                             uint numVolumes, float3 normalizedCamVec,
+                             float depth, float depthFront, float maxLinearDepth, uint sampleCount,
+                             bool affectedBySun)
+{
+	const float invSampleCount = rcp((float)max(sampleCount, 1u));
+	[loop] for(uint volumeListIndex = 0; volumeListIndex < numVolumes; ++volumeListIndex)
+	{
+		const SWaterFogVolumeInjectInfo volume = WaterFogVolumeInjectInfo[indicesWaterFogVolume[volumeListIndex]];
+		const bool isFiniteWaterVolume = volume.triangleRangeDepthCap.w <= 1.5f;
+		const bool hasDepthCap = volume.triangleRangeDepthCap.w > 0.5f && isFiniteWaterVolume;
+		const float cameraPlaneDistance = dot(volume.fogPlane.xyz, PS_WorldViewPos.xyz) + volume.fogPlane.w;
+		const float rayPlaneSlope = dot(volume.fogPlane.xyz, normalizedCamVec);
+		float segmentStart = max(depthFront, 0.0f);
+		float segmentEnd = min(depth, maxLinearDepth);
+		bool hasWaterInterval = segmentEnd > segmentStart;
+
+		[branch] if (hasWaterInterval)
+		{
+			[branch] if (abs(rayPlaneSlope) <= 1e-6f)
+			{
+				hasWaterInterval = cameraPlaneDistance <= 0.0f &&
+					(!hasDepthCap || cameraPlaneDistance >= -volume.triangleRangeDepthCap.z);
+			}
+			else
+			{
+				const float surfaceDepth = -cameraPlaneDistance / rayPlaneSlope;
+				if (rayPlaneSlope < 0.0f)
+					segmentStart = max(segmentStart, surfaceDepth);
+				else
+					segmentEnd = min(segmentEnd, surfaceDepth);
+
+				[branch] if (hasDepthCap)
+				{
+					const float bottomDepth = (-volume.triangleRangeDepthCap.z - cameraPlaneDistance) / rayPlaneSlope;
+					if (rayPlaneSlope < 0.0f)
+						segmentEnd = min(segmentEnd, bottomDepth);
+					else
+						segmentStart = max(segmentStart, bottomDepth);
+				}
+				hasWaterInterval = segmentEnd > segmentStart;
+			}
+		}
+
+		float coverage = 0.0f;
+		[branch] if (hasWaterInterval)
+		{
+			const float intervalCoverage = saturate((segmentEnd - segmentStart) / max(depth - depthFront, 1e-4f));
+			[branch] if (!isFiniteWaterVolume)
+			{
+				coverage = affectedBySun ? intervalCoverage : 0.0f;
+			}
+			else
+			{
+				float footprintCoverage = 0.0f;
+				[loop] for(uint sampleIndex = 0; sampleIndex < sampleCount; ++sampleIndex)
+				{
+					const float samplePosition = ((float)sampleIndex + 0.5f) * invSampleCount;
+					const float linearDepth = lerp(segmentStart, segmentEnd, samplePosition);
+					const float3 worldPosition = PS_WorldViewPos.xyz + normalizedCamVec * linearDepth;
+					footprintCoverage += IsPointInsideWaterFogVolume(worldPosition, volume) ? invSampleCount : 0.0f;
+				}
+				coverage = intervalCoverage * footprintCoverage;
+			}
+		}
+
+		const float physicalDensity = volume.fogColorDensity.w * coverage;
+		waterDensity += physicalDensity;
+		waterColorDensity += volume.fogColorDensity.xyz * physicalDensity;
+		waterLightingDensity += physicalDensity * float2(saturate(volume.boundsMinShadowing.w), saturate(volume.mediumParams.x));
+	}
+}
+// End of Code Modification - Water Fog Froxels
 
 void AccumulateDensityFogVolume(inout float density, inout float3 densityColor, inout float3 emissive
 																, in uint numVolumes, in uint clipVolumeIndex, in float3 eyeRay
@@ -922,6 +1209,17 @@ void InjectFogDensityCS(uint3 DispatchThreadID : SV_DispatchThreadID
 	// read number of volumes from group shared memory after culling.
 	numVolumes = countFogVolume;
 
+	// Code Modification - Water Fog Froxels: Cull the water media for this tile. Called by every thread outside the
+	// max-depth rejection below because the culling uses group barriers.
+#if %_RT_SAMPLE2
+	CullWaterFogVolume(tileScale, tileBias, (uint)InjectFogDensityParams.z, GroupIndex, depthGridBack, depthGridFront);
+	const uint numWaterVolumes = countWaterFogVolume;
+	float waterDensity = 0.0f;
+	float3 waterColorDensity = float3(0.0f, 0.0f, 0.0f);
+	float2 waterLightingDensity = float2(0.0f, 0.0f);
+#endif
+	// End of Code Modification - Water Fog Froxels
+
 
 	const float3 pixelCoord = DispatchThreadID.xyz;
 
@@ -982,6 +1280,16 @@ void InjectFogDensityCS(uint3 DispatchThreadID : SV_DispatchThreadID
 	float invDist = (depth - depthFront) > 0.000001f ? (1.0f / (depth - depthFront)) : 0.0f;
 	AccumulateDensityFogVolume(density.x, densityColor.xyz, emissive.xyz, numVolumes, clipVolumeIndex, normalizedCamVec, depth, depthFront, jitter, invDist);
 
+	// Code Modification - Water Fog Froxels: Physical water density stays in its own volume; the inscattering pass adds
+	// it to the raymarch density, so the atmospheric density blur never spreads water above its surface. Two footprint
+	// samples per froxel (fixed) resolve the side edges of rivers and lakes.
+#if %_RT_SAMPLE2
+	AccumulateWaterFogMedia(waterDensity, waterColorDensity, waterLightingDensity,
+		numWaterVolumes, normalizedCamVec, depth, depthFront, maxLinearDepth, (uint)InjectFogDensityParams.w,
+		(clipVolumeData & CLIPVOLUME_AFFECTED_BY_SUN) != 0);
+#endif
+	// End of Code Modification - Water Fog Froxels
+
 #if ENABLE_MAX_DEPTH_AWARE_INJECTION_AND_FILTERING
 	}
 #endif
@@ -991,6 +1299,12 @@ void InjectFogDensityCS(uint3 DispatchThreadID : SV_DispatchThreadID
 		VolumetricFogDensityOutput[DispatchThreadID.xyz] = density.x;
 		VolumetricFogColorDensityOutput[DispatchThreadID.xyz] = densityColor.rgb;
 		VolumetricFogEmissiveOutput[DispatchThreadID.xyz] = emissive.rgb;
+		// Code Modification - Water Fog Froxels: Froxels rejected by max depth write zero water.
+#if %_RT_SAMPLE2
+		WaterFogMediaOutput[DispatchThreadID.xyz] = float4(waterColorDensity, waterDensity);
+		WaterFogLightingOutput[DispatchThreadID.xyz] = waterLightingDensity;
+#endif
+		// End of Code Modification - Water Fog Froxels
 	}
 }
 
@@ -1425,6 +1739,11 @@ Texture3D<float3> VolumetricFogDensityColorInput : register(t13);
 
 Texture3D<float> VolumetricFogDensityInput : register(t14);
 Texture3D<float3> VolumetricFogEmissiveInput : register(t15);
+// Code Modification - Water Fog Froxels: Water media and lighting weights written by InjectFogDensity. Referenced
+// (and bound) only by the SAMPLE2 permutation.
+Texture3D<float4> WaterFogMediaInput : register(t16);
+Texture3D<float2> WaterFogLightingInput : register(t17);
+// End of Code Modification - Water Fog Froxels
 
 TextureCubeArray<float4> VL_DiffuseCubeArray : register(t18);
 Texture2DArray<float4> VL_SpotTexArray : register(t19);
@@ -1437,6 +1756,48 @@ float4 InjectInscatteringParams;
 
 groupshared uint gridLightCount;
 groupshared uint gridLightIndices[TILED_SHADING_MAX_NUM_LIGHTS];
+
+// Code Modification - Water Fog Froxels: The water is a thin planar medium in a grid of 32 logarithmic slices, so raw
+// per-slice values can reveal the Z partition when the camera looks down at it. Smooth along Z only among froxels
+// that contain water and skip empty neighbours, which keeps the fog from spreading above the surface. The slice count
+// comes from the texture because this pass does not set ScreenInfo.
+float4 LoadWaterFogMediaZSmoothed(uint3 pixelCoord, out float2 waterLightingDensity)
+{
+	const float4 centerMedia = WaterFogMediaInput[pixelCoord];
+	waterLightingDensity = WaterFogLightingInput[pixelCoord];
+
+	if(centerMedia.w <= 1e-6f)
+		return centerMedia;
+
+	uint mediaWidth, mediaHeight, mediaDepth;
+	WaterFogMediaInput.GetDimensions(mediaWidth, mediaHeight, mediaDepth);
+	const int maxZ = max((int)mediaDepth - 1, 0);
+
+	float4 accumulatedMedia = centerMedia * 0.375f;
+	float2 accumulatedLighting = waterLightingDensity * 0.375f;
+	float accumulatedWeight = 0.375f;
+
+	[unroll]
+	for(int offsetIndex = 0; offsetIndex < 4; ++offsetIndex)
+	{
+		const int zOffset = offsetIndex < 2 ? (offsetIndex == 0 ? -1 : 1) : (offsetIndex == 2 ? -2 : 2);
+		const float sampleWeight = abs(zOffset) == 1 ? 0.25f : 0.0625f;
+		const uint3 sampleCoord = uint3(pixelCoord.xy, (uint)clamp((int)pixelCoord.z + zOffset, 0, maxZ));
+		const float4 sampleMedia = WaterFogMediaInput[sampleCoord];
+
+		if(sampleMedia.w > 1e-6f)
+		{
+			accumulatedMedia += sampleMedia * sampleWeight;
+			accumulatedLighting += WaterFogLightingInput[sampleCoord] * sampleWeight;
+			accumulatedWeight += sampleWeight;
+		}
+	}
+
+	const float invAccumulatedWeight = rcp(max(accumulatedWeight, 1e-5f));
+	waterLightingDensity = accumulatedLighting * invAccumulatedWeight;
+	return accumulatedMedia * invAccumulatedWeight;
+}
+// End of Code Modification - Water Fog Froxels
 
 void AccumulateInscatteringRegularLights(inout float3 inscatter, in float depth, in float depthFront, in float3 eyeRay, in float3 normalizedEyeRay, in float jitter, in float maxLinearZ, uint clipVolumeData, uint clipVolumeStencilID)
 {
@@ -1932,8 +2293,22 @@ void InjectVolumetricInscatteringCS(uint3 DispatchThreadID : SV_DispatchThreadID
 
 	GroupMemoryBarrierWithGroupSync();
 
+	// Code Modification - Water Fog Froxels: Water media of this froxel (Z smoothed among water froxels).
+#if %_RT_SAMPLE2
+	float2 waterLightingDensity = float2(0.0f, 0.0f);
+	const float4 waterMedia = LoadWaterFogMediaZSmoothed(DispatchThreadID.xyz, waterLightingDensity);
+#endif
+	// End of Code Modification - Water Fog Froxels
+
 #if !%_RT_SAMPLE3
 	float globalAndLocalFogDensity = VolumetricFogDensityInput[DispatchThreadID.xyz].x;
+	// Code Modification - Water Fog Froxels: Add the water extinction to the density the raymarch integrates, so the
+	// water is integrated once; the following inscattering blur keeps it on the water side of the boundary (SAMPLE2).
+	// Dividing by the extinction coefficient cancels the raymarch's multiplication and leaves the physical density.
+#if %_RT_SAMPLE2
+	globalAndLocalFogDensity += waterMedia.w / max(vfScatteringParams.y, 1e-5f);
+#endif
+	// End of Code Modification - Water Fog Froxels
 #endif
 
 	float3 localFogColor = VolumetricFogDensityColorInput[DispatchThreadID.xyz].xyz;
@@ -2029,6 +2404,26 @@ void InjectVolumetricInscatteringCS(uint3 DispatchThreadID : SV_DispatchThreadID
 #endif
 
 		inscatter = CombineInscatteringSunAndRegularLights(inscatterRegularLights, localFogColor, globalFogDensity, shadowSun, normalizedEyeRay, exec);
+
+		// Code Modification - Water Fog Froxels: Water source term before the shared blur, reprojection and raymarch, so
+		// the water gets the fog sun cascades and the tiled light entities of this froxel. The Fog Shadowing weight
+		// blends the sun term toward the shadowed one; the light switch of each medium scales the light entities.
+		// Water ignores clip volumes in the legacy fog, so a froxel not affected by the sun keeps full sun visibility
+		// instead of turning indoor water black. Dividing by the scattering coefficient cancels the raymarch's
+		// multiplication, which gives color * (1 - exp(-density * distance)) for neutral lighting.
+#if %_RT_SAMPLE2
+		[branch] if(waterMedia.w > 1e-6f)
+		{
+			const float invWaterDensity = rcp(waterMedia.w);
+			const float shadowStrength = saturate(waterLightingDensity.x * invWaterDensity);
+			const float lightStrength = saturate(waterLightingDensity.y * invWaterDensity);
+			const float sunVisibility = exec ? shadowSun : 1.0f;
+			const float3 waterSunSource = waterMedia.xyz * lerp(1.0f, sunVisibility, shadowStrength);
+			const float3 waterLightSource = waterMedia.xyz * inscatterRegularLights * lightStrength;
+			inscatter += (waterSunSource + waterLightSource) / max(vfScatteringParams.x, 1e-5f);
+		}
+#endif
+		// End of Code Modification - Water Fog Froxels
 
 		// add emissive from participating media.
 		inscatter += VolumetricFogEmissiveInput[DispatchThreadID.xyz].xyz;
@@ -2146,6 +2541,10 @@ Texture3D<float> CurFrameFogDensityInput : register(t2);
 Texture3D<float> PrevFrameFogDensityInput : register(t3);
 
 Texture2D<float> ReprojectMaxDepthInput : register(t4);
+// Code Modification - Water Fog Froxels: Current water media; used by SAMPLE2 to reject history across the water
+// boundary, which moves through the froxel grid in steps when the camera or the surface moves.
+Texture3D<float4> ReprojectWaterFogMediaInput : register(t5);
+// End of Code Modification - Water Fog Froxels
 
 SamplerState ReprojectInputSampler : register(s0);
 
@@ -2171,6 +2570,11 @@ void ReprojectVolumetricFogCS(uint3 DispatchThreadID : SV_DispatchThreadID, uint
 #else
 	float4 current = CurFrameInscatteringInput4[DispatchThreadID.xyz].xyzw;
 #endif
+	// Code Modification - Water Fog Froxels: Water part of the current density, in the units of the inscatter alpha.
+#if %_RT_SAMPLE2
+	const float currentWaterDensity = ReprojectWaterFogMediaInput[DispatchThreadID.xyz].w / max(vfScatteringParams.y, 1e-5f);
+#endif
+	// End of Code Modification - Water Fog Froxels
 
 	current.xyz = vfDecodeInscattering(current.xyz);
 
@@ -2275,6 +2679,15 @@ void ReprojectVolumetricFogCS(uint3 DispatchThreadID : SV_DispatchThreadID, uint
 #else
 		float4 prev = PrevFrameInscatteringInput4.SampleLevel(ReprojectInputSampler, tc, 0).xyzw;
 		float prevDensity = prev.w;
+		// Code Modification - Water Fog Froxels: Reject the history when its density differs from the current one by more
+		// than a quarter of the current water density, so an old underwater froxel cannot leak above the surface.
+#if %_RT_SAMPLE2
+		const float waterBoundaryThreshold = max(currentWaterDensity * 0.25f, 1e-4f);
+		if(abs(prevDensity - current.w) > waterBoundaryThreshold &&
+			(currentWaterDensity > 1e-6f || prevDensity > current.w + waterBoundaryThreshold))
+			blendFactor = 0.0f;
+#endif
+		// End of Code Modification - Water Fog Froxels
 #endif
 
 #if ENABLE_MAX_DEPTH_AWARE_INJECTION_AND_FILTERING

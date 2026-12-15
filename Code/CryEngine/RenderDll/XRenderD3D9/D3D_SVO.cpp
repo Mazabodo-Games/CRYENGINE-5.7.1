@@ -205,6 +205,30 @@ void CSvoRenderer::UpdateCompute(CRenderView* pRenderView)
 
 	m_pRenderView = pRenderView;
 
+	// Code Modification - Water Volume Planar SVOGI Sun Injection: The reflected view
+	// runs before the main shadow pass and can lack a sun frustum of its own.
+	m_pWaterVolumeSunDepth = nullptr;
+	m_pWaterVolumeSunColor = nullptr;
+	m_pWaterVolumeSunNormals = nullptr;
+	if (!pRenderView->IsRecursive() && CRenderer::GetWaterVolumePlanarReflectionLevel() > 0 && // Code Modification - Water Reflections: Planar mode only.
+	    CRenderer::CV_r_watervolumeplanarreflection_svogi > 0)
+	{
+		if (const ShadowMapFrustum* pSun = GetRsmSunFrustum(pRenderView))
+		{
+			auto& pipeline = *pRenderView->GetGraphicsPipeline();
+			m_pWaterVolumeSunColor = GetRsmColorMap(pipeline, *pSun);
+			if (m_pWaterVolumeSunColor && CTexture::IsTextureExist(pSun->pDepthTex))
+			{
+				const auto setup = gcpRendD3D->ConfigShadowTexgen(pRenderView, pSun, 0);
+				m_pWaterVolumeSunDepth = pSun->pDepthTex;
+				m_pWaterVolumeSunNormals = GetRsmNormlMap(pipeline, *pSun);
+				m_waterVolumeSunProjection = setup.ShadowMat;
+				m_waterVolumeSunRecpFar = setup.RecpFarDist;
+			}
+		}
+	}
+	// End of Code Modification - Water Volume Planar SVOGI Sun Injection
+
 	m_arrNodesForUpdateIncr.Clear();
 	m_arrNodesForUpdateNear.Clear();
 
@@ -1191,6 +1215,45 @@ void CSvoRenderer::DrawPonts(PodArray<SVF_P3F_C4B_T2F>& arrVerts)
 	ASSERT_LEGACY_PIPELINE
 	//gRenDev->DrawPrimitivesInternal(&strip, arrVerts.Count() / max(1, e_svoRender), eptPointList);
 }
+
+// Code Modification - Water Volume Planar SVOGI: Reuse the voxel scene, then trace the reflected GBuffer into independent screen-space targets.
+void CSvoRenderer::UpdateWaterVolumePlanar(CRenderView* pRenderView)
+{
+	m_pWaterVolumeOutputView = nullptr;
+	m_bWaterVolumeSpecularReady = false;
+	m_bWaterVolumeDiffuseReady = false;
+	if (!e_svoEnabled || !e_svoTI_Active || !e_svoTI_Apply || !e_svoRender ||
+	    !m_pShader || !m_texInfo.bSvoReady || m_texInfo.bSvoFreeze || !m_texInfo.pTexTree
+	    || m_texInfo.bDiffuseGIOff) // Code Modification - GI Off Mode: The water view traces only diffuse GI; it keeps its probes.
+		return;
+
+	auto pPipeline = pRenderView->GetGraphicsPipeline();
+	if (!m_pWaterVolumePasses || m_pWaterVolumePasses->currentKey != pPipeline->GetKey())
+		m_pWaterVolumePasses = stl::make_unique<SSvoPrimitivePasses>(pPipeline.get());
+
+	m_pPasses.swap(m_pWaterVolumePasses);
+	m_bTracingWaterVolume = true;
+	UpdateRender(pRenderView);
+	m_bTracingWaterVolume = false;
+	m_pPasses.swap(m_pWaterVolumePasses);
+
+	m_pWaterVolumeOutputView = pRenderView;
+	m_waterVolumeOutputFrame = pRenderView->GetFrameId();
+}
+
+CTexture* CSvoRenderer::GetWaterVolumePlanarDiffuse(const CRenderView* pRenderView) const
+{
+	if (!m_bWaterVolumeDiffuseReady || (pRenderView && (pRenderView != m_pWaterVolumeOutputView || pRenderView->GetFrameId() != m_waterVolumeOutputFrame)))
+		return nullptr;
+	return m_pWaterVolumePasses->m_tsDiff.pRT_FIN_OUT_0;
+}
+
+CTexture* CSvoRenderer::GetWaterVolumePlanarSpecular(const CRenderView* pRenderView) const
+{
+	return m_bWaterVolumeSpecularReady && GetWaterVolumePlanarDiffuse(pRenderView)
+		? m_pWaterVolumePasses->m_tsSpec.pRT_FIN_OUT_0.get() : nullptr;
+}
+// End of Code Modification - Water Volume Planar SVOGI
 
 void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 {
@@ -2988,7 +3051,16 @@ void CSvoRenderer::SetupRsmSunTextures(T& rp)
 	CTexture* pRsmColorMap = CRendererResources::s_ptexBlack;
 	CTexture* pRsmNormalMap = CRendererResources::s_ptexBlack;
 
-	if (ShadowMapFrustum* pRsmFrustum = GetRsmSunFrustum(RenderView()))
+	// Code Modification - Water Volume Planar SVOGI Sun Injection: Use a matched depth,
+	// color and normal set from the main sun RSM if the recursive view has no RSM.
+	if (m_bTracingWaterVolume && m_pWaterVolumeSunDepth)
+	{
+		pRsmDepthMap = m_pWaterVolumeSunDepth;
+		pRsmColorMap = m_pWaterVolumeSunColor;
+		if (m_pWaterVolumeSunNormals)
+			pRsmNormalMap = m_pWaterVolumeSunNormals;
+	}
+	else if (ShadowMapFrustum* pRsmFrustum = GetRsmSunFrustum(RenderView()))
 	{
 		assert(!pRsmFrustum->bUseShadowsPool);
 
@@ -3001,6 +3073,7 @@ void CSvoRenderer::SetupRsmSunTextures(T& rp)
 			pRsmNormalMap = pNormalMap;
 	}
 
+	// End of Code Modification - Water Volume Planar SVOGI Sun Injection
 	rp.SetTexture(rsmDepthTexSlot, pRsmDepthMap);
 	rp.SetTexture(rsmColorTexSlot, pRsmColorMap);
 	rp.SetTexture(rsmNormlTexSlot, pRsmNormalMap);
@@ -3019,21 +3092,27 @@ void CSvoRenderer::SetupRsmSunConstants(T& rp)
 
 	const auto& viewInfo = RenderView()->GetViewInfo(CCamera::eEye_Left);
 
-	if (pRsmFrustum && GetRsmColorMap(*m_pRenderView->GetGraphicsPipeline().get(), *pRsmFrustum))
+	// Code Modification - Water Volume Planar SVOGI Sun Injection: Translate the
+	// world-space sun projection by the reflected camera origin used by cone tracing.
+	const bool bUseMainSun = m_bTracingWaterVolume && m_pWaterVolumeSunDepth;
+	if (bUseMainSun || (pRsmFrustum && GetRsmColorMap(*m_pRenderView->GetGraphicsPipeline(), *pRsmFrustum)))
 	{
-		CShadowUtils::SShadowsSetupInfo shadowsSetup = gcpRendD3D->ConfigShadowTexgen(RenderView(), pRsmFrustum, 0);
-
-		assert(!pRsmFrustum->bUseShadowsPool);
-
-		// set up shadow matrix
-		shadowMat = shadowsSetup.ShadowMat;
+		float recpFar = m_waterVolumeSunRecpFar;
+		shadowMat = m_waterVolumeSunProjection;
+		if (!bUseMainSun)
+		{
+			assert(!pRsmFrustum->bUseShadowsPool);
+			const auto setup = gcpRendD3D->ConfigShadowTexgen(RenderView(), pRsmFrustum, 0);
+			shadowMat = setup.ShadowMat;
+			recpFar = setup.RecpFarDist;
+		}
 		const Vec4 vEye(viewInfo.cameraOrigin, 0.f);
 		Vec4 vecTranslation(vEye.Dot((Vec4&)shadowMat.m00), vEye.Dot((Vec4&)shadowMat.m10), vEye.Dot((Vec4&)shadowMat.m20), vEye.Dot((Vec4&)shadowMat.m30));
 		shadowMat.m03 += vecTranslation.x;
 		shadowMat.m13 += vecTranslation.y;
 		shadowMat.m23 += vecTranslation.z;
 		shadowMat.m33 += vecTranslation.w;
-		(Vec4&)shadowMat.m20 *= shadowsSetup.RecpFarDist;
+		(Vec4&)shadowMat.m20 *= recpFar;
 		rp.SetConstantArray(lightProjParamName, alias_cast<Vec4*>(&shadowMat), 4);
 
 		Vec4 vData(gEnv->p3DEngine->GetSunColor(), e_svoTI_InjectionMultiplier);
@@ -3054,6 +3133,8 @@ ISvoRenderer* CD3D9Renderer::GetISvoRenderer()
 {
 	return CSvoRenderer::GetInstance(true);
 }
+
+// End of Code Modification - Water Volume Planar SVOGI Sun Injection
 
 template<class T>
 void CSvoRenderer::BindTiledLights(PodArray<I3DEngine::SLightTI>& lightsTI, T& rp, bool useReflectiveShadowMaps) // Code Modification - Independent Indirect Lighting
