@@ -363,6 +363,46 @@ float CRendererCVars::CV_r_armourPulseSpeedMultiplier;
 float CRendererCVars::CV_r_maxSuitPulseSpeedMultiplier;
 
 AllocateConstIntCVar(CRendererCVars, CV_r_customvisions);
+// Code Modification - Anime Outline Controls
+AllocateConstIntCVar(CRendererCVars, CV_r_AnimeOutline);
+float CRendererCVars::CV_r_AnimeOutlineThickness;
+float CRendererCVars::CV_r_AnimeOutlineOpacity;
+float CRendererCVars::CV_r_AnimeOutlineModelColor;
+float CRendererCVars::CV_r_AnimeOutlineModelColorBrightness;
+float CRendererCVars::CV_r_AnimeOutlineModelColorSaturation;
+AllocateConstIntCVar(CRendererCVars, CV_r_AnimeOutlineInternalOcclusion);
+float CRendererCVars::CV_r_AnimeOutlineOcclusionThreshold;
+// Code Modification - Anime Outline Edge Controls
+float CRendererCVars::CV_r_AnimeOutlineInternalThickness;
+float CRendererCVars::CV_r_AnimeOutlineNormalEdgeThreshold;
+float CRendererCVars::CV_r_AnimeOutlineViewAngleCompensation;
+// Code Modification - Anime Internal Outline Distance Fade
+float CRendererCVars::CV_r_AnimeOutlineInternalFadeStart;
+float CRendererCVars::CV_r_AnimeOutlineInternalFadeEnd;
+float CRendererCVars::CV_r_AnimeOutlineInternalMinOpacity;
+// End of Code Modification - Anime Internal Outline Distance Fade
+// End of Code Modification - Anime Outline Edge Controls
+// Code Modification - Anime Edge Highlight
+AllocateConstIntCVar(CRendererCVars, CV_r_AnimeEdgeHighlight);
+float CRendererCVars::CV_r_AnimeEdgeHighlightWidth;
+float CRendererCVars::CV_r_AnimeEdgeHighlightOpacity;
+float CRendererCVars::CV_r_AnimeEdgeHighlightSoftness;
+float CRendererCVars::CV_r_AnimeEdgeHighlightColorR;
+float CRendererCVars::CV_r_AnimeEdgeHighlightColorG;
+float CRendererCVars::CV_r_AnimeEdgeHighlightColorB;
+// End of Code Modification - Anime Edge Highlight
+// Code Modification - Anime Sharp Received Shadows: Keep this switch separate from the
+// outline controls because it changes only how Anime receives geometric Sun and
+// Light Entity shadows; registering the storage here does not enable an extra render pass.
+AllocateConstIntCVar(CRendererCVars, CV_r_AnimeSharpReceivedShadows);
+// Code Modification - Anime Shadow Stability
+float CRendererCVars::CV_r_AnimeShadowStability;
+// End of Code Modification - Anime Shadow Stability
+// End of Code Modification - Anime Sharp Received Shadows
+// Code Modification - Anime Smooth Seams
+float CRendererCVars::CV_r_AnimeOutlineSmoothSeams;
+// End of Code Modification - Anime Smooth Seams
+// End of Code Modification - Anime Outline Controls
 AllocateConstIntCVar(CRendererCVars, CV_r_DebugLayerEffect);
 AllocateConstIntCVar(CRendererCVars, CV_r_VrProjectionType);
 AllocateConstIntCVar(CRendererCVars, CV_r_VrProjectionPreset);
@@ -1674,6 +1714,110 @@ void CRendererCVars::InitCVars()
 	                    "Enables custom visions, like heatvision, binocular view, etc.\n"
 	                    "Usage: r_CustomVisions [0/1/2/3]\n"
 	                    "Default is 0 (disabled). 1 enables. 2 - cheaper version, no post processing. 3 - cheaper post version");
+
+	// Code Modification - Anime Outline Controls: Keep the default enabled while preserving a
+	// zero-GPU-work path for profiling and lower-end configurations. Mode zero retains only the
+	// inexpensive CPU CVar gates required for runtime re-enabling; it performs no anime item
+	// collection, target allocation, clear, draw, scene-color copy, or fullscreen resolve.
+	DefineConstIntCVar3("r_AnimeOutline", CV_r_AnimeOutline, 1, VF_NULL,
+	                    "Enables the independent anime silhouette pass.\n"
+	                    "0: no item collection, mask draw, clear, or fullscreen resolve.\n"
+	                    "1: render objects whose shaders declare AnimeOutline (default).\n"
+	                    "2: display the generated object mask in red for diagnostics.");
+	// Code Modification - Anime Outline Distance Readability: Preserve the approved seven-pixel 4K
+	// authored width. The resolve converts this reference width to the active render resolution and
+	// independently reduces distant coverage, so restoring the close-range weight cannot turn small
+	// characters into the former solid black mass.
+	REGISTER_CVAR3("r_AnimeOutlineThickness", CV_r_AnimeOutlineThickness, 7.0f, VF_NULL,
+	               "Anime outline width at the 2160p reference resolution. Values from 1 to 8 are supported; default is 7.");
+	// End of Code Modification - Anime Outline Distance Readability
+	REGISTER_CVAR3("r_AnimeOutlineOpacity", CV_r_AnimeOutlineOpacity, 0.8f, VF_NULL,
+	               "Global anime outline opacity. 0 is transparent and 1 preserves full opacity.");
+	REGISTER_CVAR3("r_AnimeOutlineModelColor", CV_r_AnimeOutlineModelColor, 0.6f, VF_NULL,
+	               "Adapts each exterior and internal outline pixel to the visible model color.\n"
+	               "0 keeps the original black outline without copying the scene.\n"
+	               "0.5 uses the sampled model color; values above 0.5 multiply its brightness while preserving hue; default is 0.6.");
+	REGISTER_CVAR3("r_AnimeOutlineModelColorBrightness", CV_r_AnimeOutlineModelColorBrightness, 0.37f, VF_NULL,
+	               "Adjusts brightness after the outline has inherited the model color.\n"
+	               "0 darkens to black, 0.5 preserves the inherited color, and 1 brightens it by 50 percent; default is 0.37.");
+	REGISTER_CVAR3("r_AnimeOutlineModelColorSaturation", CV_r_AnimeOutlineModelColorSaturation, 2.0f, VF_NULL,
+	               "Controls saturation of the inherited outline color.\n"
+	               "0 is grayscale, 1 preserves the source saturation, and the default value of 2 doubles it.");
+	DefineConstIntCVar3("r_AnimeOutlineInternalOcclusion", CV_r_AnimeOutlineInternalOcclusion, 1, VF_NULL,
+	                    "Enables automatic internal contours where one visible surface occludes another.\n"
+	                    "0: exterior silhouette only.\n"
+	                    "1: add one-sided contours for hair, capes, and clothing layers regardless of material IDs (default).");
+	REGISTER_CVAR3("r_AnimeOutlineOcclusionThreshold", CV_r_AnimeOutlineOcclusionThreshold, 0.5f, VF_NULL,
+	               "Normalized internal depth-edge threshold from 0 to 1.\n"
+	               "0 uses the minimum useful threshold; 0.1 approximates the former 0.001 raw value; default is 0.5.");
+	// Code Modification - Anime Outline Edge Controls: These parameters affect only the existing
+	// fullscreen resolve and therefore add no render-list, mask, or fullscreen cost when r_AnimeOutline is 0.
+	REGISTER_CVAR3("r_AnimeOutlineInternalThickness", CV_r_AnimeOutlineInternalThickness, 2.0f, VF_NULL,
+	               "Internal depth/normal outline width in pixels authored at 2160p.\n"
+	               "It is scaled with resolution independently from the exterior silhouette; default is 2.");
+	REGISTER_CVAR3("r_AnimeOutlineNormalEdgeThreshold", CV_r_AnimeOutlineNormalEdgeThreshold, 0.25f, VF_NULL,
+	               "Normal discontinuity required for an internal anime outline.\n"
+	               "0 detects very subtle curvature changes, while 1 keeps only the strongest creases; default is 0.25.");
+	REGISTER_CVAR3("r_AnimeOutlineViewAngleCompensation", CV_r_AnimeOutlineViewAngleCompensation, 0.75f, VF_NULL,
+	               "Raises the depth-edge threshold on grazing surfaces to reject false perspective lines.\n"
+	               "0 disables compensation and 1 applies the full correction; default is 0.75.");
+	// Code Modification - Anime Internal Outline Distance Fade: The approved 8-to-28-unit behavior
+	// remains the default while exposing its range and residual opacity for scene-specific art direction.
+	REGISTER_CVAR3("r_AnimeOutlineInternalFadeStart", CV_r_AnimeOutlineInternalFadeStart, 8.0f, VF_NULL,
+	               "World-space distance where internal anime outlines begin fading; default is 8.");
+	REGISTER_CVAR3("r_AnimeOutlineInternalFadeEnd", CV_r_AnimeOutlineInternalFadeEnd, 28.0f, VF_NULL,
+	               "World-space distance where internal anime outlines reach minimum opacity; default is 28.");
+	REGISTER_CVAR3("r_AnimeOutlineInternalMinOpacity", CV_r_AnimeOutlineInternalMinOpacity, 0.0f, VF_NULL,
+	               "Internal outline opacity retained beyond the fade end distance.\n"
+	               "0 removes distant internal details and 1 disables opacity fading; default is 0.");
+	// End of Code Modification - Anime Internal Outline Distance Fade
+	// End of Code Modification - Anime Outline Edge Controls
+	// Code Modification - Anime Edge Highlight: This inverted silhouette is resolved inside the
+	// existing Anime mask. Disabling it skips all additional neighborhood samples, while
+	// r_AnimeOutline=0 also removes the parent mask and fullscreen pass entirely.
+	DefineConstIntCVar3("r_AnimeEdgeHighlight", CV_r_AnimeEdgeHighlight, 1, VF_NULL,
+	                    "Enables the material-controlled bright edge inside Anime silhouettes.\n"
+	                    "0 skips all highlight neighborhood samples. 1 enables the effect (default).");
+	REGISTER_CVAR3("r_AnimeEdgeHighlightWidth", CV_r_AnimeEdgeHighlightWidth, 25.0f, VF_NULL,
+	               "Maximum edge-highlight width in pixels at the 2160p reference resolution.\n"
+	               "The material Edge Highlight Width slider multiplies this value; default is 25.");
+	REGISTER_CVAR3("r_AnimeEdgeHighlightOpacity", CV_r_AnimeEdgeHighlightOpacity, 1.0f, VF_NULL,
+	               "Global edge-highlight opacity multiplied by each material's opacity; default is 1.");
+	REGISTER_CVAR3("r_AnimeEdgeHighlightSoftness", CV_r_AnimeEdgeHighlightSoftness, 0.0f, VF_NULL,
+	               "Controls the inward edge profile with one finishing control.\n"
+	               "0 produces a sharp solid band and 1 produces the strongest inward gradient; default is 0.");
+	REGISTER_CVAR3("r_AnimeEdgeHighlightColorR", CV_r_AnimeEdgeHighlightColorR, 1.0f, VF_NULL,
+	               "Red component of the global edge-highlight color; default is 1.");
+	REGISTER_CVAR3("r_AnimeEdgeHighlightColorG", CV_r_AnimeEdgeHighlightColorG, 1.0f, VF_NULL,
+	               "Green component of the global edge-highlight color; default is 1.");
+	REGISTER_CVAR3("r_AnimeEdgeHighlightColorB", CV_r_AnimeEdgeHighlightColorB, 1.0f, VF_NULL,
+	               "Blue component of the global edge-highlight color; default is 1.");
+	// End of Code Modification - Anime Edge Highlight
+	// Code Modification - Anime Sharp Received Shadows: This affects only Anime
+	// forward shading and does not enable the outline render list or fullscreen resolve.
+	DefineConstIntCVar3("r_AnimeSharpReceivedShadows", CV_r_AnimeSharpReceivedShadows, 1, VF_NULL,
+	                    "Enables clean cel-style reception of Sun and local-light shadow maps on Anime materials.\n"
+	                    "0: use conventional filtered shadow attenuation on Anime.\n"
+	                    "1: use the material Cast Shadow Blur/Sharpness and Face Shadow Tint controls (default).\n"
+	                    "This is independent from r_AnimeOutline and has no shader cost for conventional PBR materials.");
+	// Code Modification - Anime Spatial Shadow Stability: The global shadow mask changes when Time of Day
+	// rotates the Sun or animates its PCF jitter radius. Cel thresholding magnifies those subpixel
+	// changes, so Anime reconstructs current-frame spatial coverage before applying the cel edge.
+	REGISTER_CVAR3("r_AnimeShadowStability", CV_r_AnimeShadowStability, 1.0f, VF_DUMPTODISK,
+	               "Reduces Anime cast-shadow crawling while the Sun/Time of Day moves.\n"
+	               "0: exact original Anime shadow resolve.\n"
+	               "0..1: continuous current-frame spatial reconstruction; 1 uses the maximum 7x7 binomial resolve.\n"
+	               "The maximum setting costs 49 current-frame mask taps per Anime Sun visibility evaluation.\n"
+	               "No previous-frame texture is allocated or sampled.\n"
+	               "This affects only Anime shading and never changes the shared Sun cascades or conventional PBR materials. Default is 1.");
+	// End of Code Modification - Anime Spatial Shadow Stability
+	// End of Code Modification - Anime Sharp Received Shadows
+	REGISTER_CVAR3("r_AnimeOutlineSmoothSeams", CV_r_AnimeOutlineSmoothSeams, 0.8f, VF_NULL,
+	               "Amount of narrow unwelded-seam suppression from 0 to 1.\n"
+	               "0 preserves every detected exterior and internal outline.\n"
+	               "1 applies complete normal-guided smoothing; default is 0.8.");
+	// End of Code Modification - Anime Outline Controls
+
 
 	DefineConstIntCVar3("r_DebugLayerEffect", CV_r_DebugLayerEffect, 0, VF_NULL,
 	                    "Enables debug mode (independent from game code) for layer effects\n"

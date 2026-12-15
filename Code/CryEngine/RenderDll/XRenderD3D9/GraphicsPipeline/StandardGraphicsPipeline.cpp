@@ -501,6 +501,12 @@ void CStandardGraphicsPipeline::Execute()
 			if (GetStage<CPostEffectStage>()->IsStageActive(m_renderingFlags))
 				GetStage<CPostEffectStage>()->Execute();
 			else
+			{
+				// Code Modification - Anime Outline PostAA Fallback: Without the post-effect stage the display
+				// target is copied straight to the output, so composite the outline into it first.
+				if (CRenderer::CV_r_AnimeOutline)
+					GetStage<CSceneCustomStage>()->ExecuteAnimeOutline(m_pipelineResources.m_pTexDisplayTargetDst);
+				// End of Code Modification - Anime Outline PostAA Fallback
 				m_PostToFramePass->Execute(m_pipelineResources.m_pTexDisplayTargetDst, pRenderView->GetRenderOutput()->GetColorTarget());
 			}
 

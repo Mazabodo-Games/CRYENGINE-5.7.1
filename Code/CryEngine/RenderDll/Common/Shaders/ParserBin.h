@@ -689,6 +689,10 @@ enum EToken
 	eT_$AutoGS_MultiRes,
 	eT_Billboard,
 	eT_DebugHelper,
+	// Code Modification - Anime Outline Marking: Append the custom token after every existing
+	// one so serialized token values stay stable for the engine shader cache.
+	eT_AnimeOutline,
+	// End of Code Modification - Anime Outline Marking
 
 	eT_max,
 	eT_user_first = eT_max + 1

@@ -589,6 +589,54 @@ public:
 	DeclareStaticConstIntCVar(CV_r_snow_displacement, 0);
 	DeclareStaticConstIntCVar(CV_r_snowFlakeClusters, 100);
 	DeclareStaticConstIntCVar(CV_r_customvisions, CUSTOMVISIONS_DEFAULT_VAL);
+	// Code Modification - Anime Outline Controls: Disabling the feature also disables render-list
+	// collection, mask rendering, and the fullscreen resolve so only the CVar branch remains.
+	DeclareStaticConstIntCVar(CV_r_AnimeOutline, 1);
+	static float CV_r_AnimeOutlineThickness;
+	static float CV_r_AnimeOutlineOpacity;
+	static float CV_r_AnimeOutlineModelColor;
+	static float CV_r_AnimeOutlineModelColorBrightness;
+	static float CV_r_AnimeOutlineModelColorSaturation;
+	DeclareStaticConstIntCVar(CV_r_AnimeOutlineInternalOcclusion, 1);
+	static float CV_r_AnimeOutlineOcclusionThreshold;
+	// Code Modification - Anime Outline Edge Controls: Keep exterior dilation and internal feature
+	// detection independently tunable because character silhouettes need a heavier line than facial,
+	// clothing, and hard-surface details.
+	static float CV_r_AnimeOutlineInternalThickness;
+	static float CV_r_AnimeOutlineNormalEdgeThreshold;
+	static float CV_r_AnimeOutlineViewAngleCompensation;
+	// Code Modification - Anime Internal Outline Distance Fade: Artists can preserve, soften, or
+	// completely remove secondary internal details as a character becomes small on screen.
+	static float CV_r_AnimeOutlineInternalFadeStart;
+	static float CV_r_AnimeOutlineInternalFadeEnd;
+	static float CV_r_AnimeOutlineInternalMinOpacity;
+	// End of Code Modification - Anime Internal Outline Distance Fade
+	// End of Code Modification - Anime Outline Edge Controls
+	// Code Modification - Anime Edge Highlight: Global finishing controls complement the two
+	// material multipliers without adding more per-material sliders or another render target.
+	DeclareStaticConstIntCVar(CV_r_AnimeEdgeHighlight, 1);
+	static float CV_r_AnimeEdgeHighlightWidth;
+	static float CV_r_AnimeEdgeHighlightOpacity;
+	static float CV_r_AnimeEdgeHighlightSoftness;
+	static float CV_r_AnimeEdgeHighlightColorR;
+	static float CV_r_AnimeEdgeHighlightColorG;
+	static float CV_r_AnimeEdgeHighlightColorB;
+	// End of Code Modification - Anime Edge Highlight
+	// Code Modification - Anime Sharp Received Shadows: This material-only switch is
+	// independent from the fullscreen outline pass so Anime can retain cel shadows
+	// while realistic/PBR scenes keep their original compiled shading path.
+	DeclareStaticConstIntCVar(CV_r_AnimeSharpReceivedShadows, 1);
+	// Code Modification - Anime Spatial Shadow Stability: A continuous 0..1 control reconstructs
+	// current-frame Anime coverage without allocating temporal history. Zero preserves the
+	// original shader path, and conventional PBR materials never consume this stabilization.
+	static float CV_r_AnimeShadowStability;
+	// End of Code Modification - Anime Spatial Shadow Stability
+	// End of Code Modification - Anime Sharp Received Shadows
+	// Code Modification - Anime Smooth Seams: A continuous amount preserves the established result
+	// at zero while allowing artists to blend seam suppression instead of accepting a binary switch.
+	static float CV_r_AnimeOutlineSmoothSeams;
+	// End of Code Modification - Anime Smooth Seams
+	// End of Code Modification - Anime Outline Controls
 	DeclareStaticConstIntCVar(CV_r_DebugLayerEffect, 0);
 	DeclareStaticConstIntCVar(CV_r_VrProjectionType, 0);
 	DeclareStaticConstIntCVar(CV_r_VrProjectionPreset, 0);

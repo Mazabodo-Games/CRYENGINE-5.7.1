@@ -721,6 +721,10 @@ void CParserBin::Init()
 	FX_REGISTER_TOKEN($AutoGS_MultiRes);
 	FX_REGISTER_TOKEN(Billboard);
 	FX_REGISTER_TOKEN(DebugHelper);
+	// Code Modification - Anime Outline Parser Token: Register the material opt-in so binary FX
+	// parsing recognizes AnimeOutline instead of discarding it as an unknown directive.
+	FX_REGISTER_TOKEN(AnimeOutline);
+	// End of Code Modification - Anime Outline Parser Token
 
 	FXMacroItor it;
 	for (it = sStaticMacros.begin(); it != sStaticMacros.end(); it++)

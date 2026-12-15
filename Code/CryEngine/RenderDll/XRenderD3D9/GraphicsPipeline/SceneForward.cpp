@@ -15,6 +15,11 @@
 #include "GraphicsPipeline/ClipVolumes.h"
 #include "GraphicsPipeline/TiledShading.h"
 #include "GraphicsPipeline/ShadowMap.h"
+// Code Modification - Forward Material Screen Space Reflections
+#include "GraphicsPipeline/ScreenSpaceReflections.h"
+// End of Code Modification - Forward Material Screen Space Reflections
+#include "GraphicsPipeline/PlanarReflections/OceanPlanarReflections/OceanPlanarReflectionPass.h"
+#include "GraphicsPipeline/PlanarReflections/OceanPlanarReflections/OceanPlanarReflectionFog.h"
 
 struct SPerPassConstantBuffer
 {
@@ -1069,6 +1074,23 @@ bool CSceneForwardStage::UpdatePerPassResources(bool bOnInit, bool bShadowMask, 
 
 			resources.SetTexture(48, CRendererResources::s_ptexLTC1, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
 			resources.SetTexture(49, CRendererResources::s_ptexLTC2, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
+			// Code Modification - Forward Material Screen Space Reflections: Same slot in every forward resource set.
+			resources.SetTexture(58, pForwardSsr, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
+			// End of Code Modification - Forward Material Screen Space Reflections
+
+			// Code Modification - Planar Reflection Shadows: Same slot in every forward resource set, so the layouts
+			// baked at init stay identical. Only the opaque set (opaque and overlay recursive passes) can receive the
+			// capture's cascade array; the transparent and eye-overlay sets always keep the placeholder.
+			// Every pipeline needs the slot, not only the planar captures: each forward stage compiles the recursive
+			// (secondary view) PSOs of every object, and material mirrors and render-to-texture views draw with them, so a
+			// layout without t59 makes DX12 reject those PSOs and retry them every frame. A single slot is used because
+			// binding four extra slots crashed the driver in the capture's forward passes, while one works.
+			{
+				const bool bOpaqueSet = !!(resourceSubset & eResSubset_TiledShadingOpaque);
+				CTexture* pPlanarShadowMaps = (bOpaqueSet && bPlanarSunShadowCascades) ? m_pPlanarSunShadowCascades.get() : pPlanarSunShadowPlaceholder;
+				resources.SetTexture(59, pPlanarShadowMaps, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
+			}
+			// End of Code Modification - Planar Reflection Shadows
 
 			// Overwrite resources for transparent pass (need to be careful that the layout is still the same)
 			if (includeForwardShadowResources)

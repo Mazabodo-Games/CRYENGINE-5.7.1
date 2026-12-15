@@ -1742,6 +1742,10 @@ enum ERenderListID : uint8
 	EFSLIST_ZPREPASS_NEAREST,        //!< Nearest z-prepass.
 	EFSLIST_CUSTOM,                  //!< Custom scene pass.
 	EFSLIST_HIGHLIGHT,               //!< Candidate for selection objects
+	// Code Modification - Anime Outline Render List: Keep marked materials in an independent
+	// list so the outline mask never reuses editor-selection state.
+	EFSLIST_ANIME_OUTLINE,           //!< Objects explicitly marked for the anime silhouette mask.
+	// End of Code Modification - Anime Outline Render List
 
 	EFSLIST_NUM
 };
@@ -1806,6 +1810,10 @@ enum ERenderListID : uint8
 // SShader::Flags2
 // Additional Different useful flags
 
+// Code Modification - Anime Outline Material Flag: Persist the shader opt-in after FX parsing
+// so rigid and skinned render items can be collected without material-name heuristics.
+#define EF2_ANIME_OUTLINE          0x1
+// End of Code Modification - Anime Outline Material Flag
 #define EF2_PREPR_SCANWATER        0x4
 #define EF2_NOCASTSHADOWS          0x8
 #define EF2_NODRAW                 0x10

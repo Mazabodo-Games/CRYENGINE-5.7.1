@@ -68,6 +68,9 @@ Texture2DArray<float4>                 Fwd_SpotTexArray : register(t22);
 Texture2D<float4>                      Fwd_ShadowPool : register(t23);
 Texture2D<float4>                      Fwd_RandomRotations : register(t24);
 Texture2D<float4>                      Fwd_EnvironmentBRDF : register(t40);
+// Code Modification - Forward Material Screen Space Reflections: Half-resolution SSR result of the main view.
+Texture2D<float4>                      Fwd_SSReflectionRT : register(t58);
+// End of Code Modification - Forward Material Screen Space Reflections
 
 #if FEATURE_SVO_GI
 Texture2D<float4>                      Fwd_GiDiffuseRT : register(t46);
@@ -102,10 +105,57 @@ float GetClipVolumeWeightBinary(uint nClipVolumeID, uint nLightStencilID)
 }
 
 #if FEATURE_SVO_GI
-void ApplyGI(inout float3 specularAcc, inout float3 diffuseAcc, float3 diffuseForwAcc, uint2 pixelCoord, float3 surfGloss, float3 surfSpecCol,
-             Texture2D<float4> TexGiDiffuse, Texture2D<float4> TexGiSpecular, SamplerState samplerTrilinearClamp, const int nIntegrMode, float4 fParms)
+float ApplyGI(inout float3 specularAcc, inout float3 diffuseAcc, float3 diffuseForwAcc, uint2 pixelCoord, float3 surfGloss, float3 surfSpecCol,
+             Texture2D<float4> TexGiDiffuse, Texture2D<float4> TexGiSpecular, SamplerState samplerTrilinearClamp, const int nIntegrMode, float4 fParms,
+             const int specularResolve = 0, // Code Modification - Independent Indirect Lighting
+             const bool useComposedTrace = false, float4 composedTrace = 0) // Code Modification - RT Reflections Compose In Shading
 {
-	if(nIntegrMode == 0) // AO only mode
+    float probeContactVisibility = 1.0f;
+	// Code Modification - GI Reflections Off: Resolve 1 keeps the probe specular exactly as computed; modes 0 and 1 below scale it
+	// by the diffuse GI, so it is restored at the end. In mode 2 resolve 1 already left it untouched, so that case is unchanged.
+	float3 probeSpecularAcc = specularAcc; // Code Modification - Probe GI Specular Occlusion: mode 3 occludes it below
+	// End of Code Modification - GI Reflections Off
+	// Code Modification - Probe GI: Replace only diffuse irradiance while retaining independent specular composition.
+	if (int(fParms.y) == 3)
+	{
+		const float3 envDiffuseAcc = diffuseAcc; // Code Modification - Probe GI Specular Occlusion
+		const float4 probeGI = TexGiDiffuse[pixelCoord];
+		if (probeGI.a < 0.0f)
+		{
+			// Code Modification - Probe GI Upsampling: Fill uncertain field samples gradually with environment lighting.
+			// Code Modification - Probe Coverage Precision: Decode the single weight without the contact bit split.
+			float coverage;
+			if (probeGI.a > -1.0f)
+			{
+				coverage = saturate((-probeGI.a - 0.25f) * 2.0f);
+			}
+			else
+			{
+				const uint weights = (uint)round(saturate(-probeGI.a - 1.0f) * 1024.0f);
+				coverage = float(weights >> 5u) / 31.0f;
+				probeContactVisibility = lerp(1.0f, float(weights & 31u) / 31.0f, coverage);
+			}
+			// End of Code Modification - Probe Coverage Precision
+			diffuseAcc = lerp(diffuseAcc, max(probeGI.rgb, 0.0f), coverage);
+			// End of Code Modification - Probe GI Upsampling
+		}
+		// Code Modification - Probe GI Specular Occlusion: The probe specular stayed at full strength where the GI diffuse is far
+		// darker than the cubemap (shadowed foliage, skin), giving them a grey sheen. Normalize it, as SVOGI Basic (mode 1) does, by
+		// the ratio of the GI diffuse, contact visibility included, to the probe's own diffuse at this pixel: the cubemap was captured
+		// without this pixel's occlusion, the GI was not. With no field coverage the ratio is 1. Two departures from mode 1: the
+		// ratio stops at 1, so occlusion never adds energy the cubemap does not have, and the denominator is the probe diffuse alone
+		// (the forward callers pass the same probe diffuse a second time as diffuseForwAcc, which would halve the ratio).
+		if (((int)fParms.z & 1) != 0)
+		{
+			const float giToProbe = saturate(GetLuminance(diffuseAcc * probeContactVisibility) / (GetLuminance(envDiffuseAcc) + 0.001f));
+			const float specularOcclusion = lerp(giToProbe, 1.0f, saturate(GetLuminance(surfGloss) * GetLuminance(surfSpecCol) * fParms.x));
+			specularAcc *= specularOcclusion;
+			probeSpecularAcc *= specularOcclusion;
+		}
+		// End of Code Modification - Probe GI Specular Occlusion
+	}
+	// End of Code Modification - Probe GI
+	else if(nIntegrMode == 0) // AO only mode
 	{
 		float4 vSkyLightIrradiance = TexGiDiffuse[pixelCoord];
 		specularAcc *= lerp(vSkyLightIrradiance.xyz, 1.f, surfGloss * GetLuminance(surfSpecCol));
@@ -120,8 +170,38 @@ void ApplyGI(inout float3 specularAcc, inout float3 diffuseAcc, float3 diffuseFo
 	else if(nIntegrMode == 2) // Full GI mode
 	{
 		diffuseAcc = TexGiDiffuse[pixelCoord];
-		specularAcc = TexGiSpecular[pixelCoord];
+		if (specularResolve == 0)
+			specularAcc = TexGiSpecular[pixelCoord];
 	}
+	// Code Modification - Independent Indirect Lighting: Blend only indirect specular, before direct lights accumulate.
+	if (specularResolve == 2)
+		specularAcc = TexGiSpecular[pixelCoord].rgb;
+	else if (specularResolve == 3)
+	{
+		// Code Modification - RT Reflections Compose In Shading: Tiled shading passes the reflection it upsampled itself;
+		// every other caller passes the literal false, so its code stays as before.
+		float4 traced;
+		[branch] if (useComposedTrace)
+			traced = composedTrace;
+		else
+			traced = TexGiSpecular[pixelCoord];
+		// End of Code Modification - RT Reflections Compose In Shading
+		// Code Modification - RT Reflections Replace Env Probes: Where the ray traced reflection does not cover the pixel (surfaces
+		// below r_RT_Reflections_MinSmoothness, misses), the base is the GI instead of the environment probe specular, which the
+		// tiled pass then no longer samples. For a rough lobe the prefiltered radiance tends to the cosine-weighted average of the
+		// incoming radiance, which is what the GI diffuse term holds (before albedo), so the GI diffuse stands in for it.
+		if (int(fParms.y) == 3 && ((int)fParms.z & 2) != 0)
+			specularAcc = traced.rgb + diffuseAcc * probeContactVisibility * (1.0f - traced.a);
+		else
+		// End of Code Modification - RT Reflections Replace Env Probes
+		specularAcc = traced.rgb + specularAcc * (1.0f - traced.a);
+	}
+	// End of Code Modification - Independent Indirect Lighting
+	// Code Modification - GI Reflections Off
+	if (specularResolve == 1)
+		specularAcc = probeSpecularAcc;
+	// End of Code Modification - GI Reflections Off
+    return probeContactVisibility;
 }
 #endif
 
@@ -131,12 +211,52 @@ int GetNextTileLightIndex(uint lightMask, int startIndex)
 	return firstbitlow(lightMask & mask);
 }
 
+// Code Modification - Planar Reflection Scene Probes: Planar reflection RTs can
+// have a different resolution than the main viewport, so their local probe lighting
+// must not depend on the screen-space tiled mask generated for the main depth chain.
+int GetNextForwardLightIndex(const bool bUseLinearLightList, const uint lightCount, const uint bufferIdx, inout int lightIndex, inout uint maskIndex, inout uint curMask)
+{
+	if (bUseLinearLightList)
+	{
+		++lightIndex;
+		return lightIndex < min(lightCount, (uint)TILED_SHADING_MAX_NUM_LIGHTS) ? lightIndex : -1;
+	}
+
+	while (maskIndex < 8)
+	{
+		lightIndex = GetNextTileLightIndex(curMask, lightIndex);
+		if (lightIndex >= 0)
+			return lightIndex;
+
+		++maskIndex;
+		if (maskIndex < 8)
+			curMask = Fwd_TileLightMask[maskIndex + bufferIdx];
+	}
+
+	return -1;
+}
+// End of Code Modification - Planar Reflection Scene Probes
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 #if !TILED_DEFERRED_SHADING_TECHNIQUE
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void TiledForwardShading(in ForwardShadingAttribs attribs, inout float3 diffuseAcc, inout float3 specularAcc, SamplerState ssTrilinearClamp, SamplerComparisonState ssComparison,
-                         const bool shadowHighQualityFiltering, const bool applyProbes, const bool applyNonProbes, const bool bSkipSpecularProbes = false, const bool bOpaque = false)
+                         const bool shadowHighQualityFiltering, const bool applyProbes, const bool applyNonProbes, const bool bSkipSpecularProbes = false, const bool bOpaque = false,
+                         const float ssdoAmountAmbient = 1.0f, const float ssdoAmountReflection = 1.5f,
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+                         const bool bUseLinearLightList = false, const uint linearLightCount = TILED_SHADING_MAX_NUM_LIGHTS, half2 localSelfShadow = 0,
+// End of Code Modification - Overlay POM
+// Code Modification - Forward Reflection Parity: bApplyGI lets a light-only call keep the filtered opaque shadow
+// lookup without running the GI step again. bDeferredReflectionParity composes probes, GI/RT specular, SSDO, SSR
+// and Fresnel in the same order as tiled deferred shading. Both defaults keep every existing caller unchanged.
+                         const bool bApplyGI = true, const bool bDeferredReflectionParity = false,
+// Code Modification - Anime Local Light Shadows: true hands the local-light shadow visibility to the material callback
+// (shaders that define FORWARD_LOCAL_SHADOW_VISIBILITY) instead of darkening the light, so a cel material can
+// select its authored shadow colour. The default keeps every existing caller unchanged.
+                         const bool bSeparateLocalShadowVisibility = false)
+// End of Code Modification - Anime Local Light Shadows
+// End of Code Modification - Forward Reflection Parity
 {
 	uint2 numTiles = ceil( CV_ScreenSize.xy / float2(TILED_SHADING_TILE_SIZE_X, TILED_SHADING_TILE_SIZE_Y) );
 	
@@ -154,36 +274,39 @@ void TiledForwardShading(in ForwardShadingAttribs attribs, inout float3 diffuseA
 
 	float2 occlusion = float2(1, 1);
     float occlSpec = 1;
+	// Code Modification - Forward Reflection Parity: Deferred shading occludes and Fresnel-weights the composed
+	// specular after GI and SSR; with parity the probe loop stays unweighted and the same terms are applied below.
+	const bool bParityCompose = bDeferredReflectionParity && bOpaque && bApplyGI;
+	const float3 probeFresnel = bParityCompose ? float3(1, 1, 1) : envFresnel;
+	// End of Code Modification - Forward Reflection Parity
 	if (bOpaque)
 	{
 		float aoAmount = Fwd_RandomRotations[attribs.screenUV * CV_ScreenSize.xy].w;
-		float occlDiff = saturate(1 - aoAmount * 1.0);
-		occlSpec = saturate(1 - aoAmount * 1.5);
+		float occlDiff = saturate(1 - aoAmount * ssdoAmountAmbient);
+		occlSpec = saturate(1 - aoAmount * ssdoAmountReflection);
 		occlusion.x = occlDiff * occlDiff;
 		occlusion.y = DeriveSpecularOcclusion(NdotV, max(occlSpec * occlSpec, 0.3), attribs.smoothness);
 	}
 	
 	int lightIndex = -1;
 	uint maskIndex = 0;
-	uint curMask = Fwd_TileLightMask[bufferIdx];
-	
+	uint curMask = bUseLinearLightList ? 0 : Fwd_TileLightMask[bufferIdx];
+	lightIndex = GetNextForwardLightIndex(bUseLinearLightList, linearLightCount, bufferIdx, lightIndex, maskIndex, curMask);
+
 	[loop]
 	for (;;)
 	{
-		while (maskIndex < 8)
-		{
-			lightIndex = GetNextTileLightIndex(curMask, lightIndex);
-			if (lightIndex >= 0) break;
-			else curMask = Fwd_TileLightMask[++maskIndex + bufferIdx];
-		}
+		[branch]
+		if (lightIndex < 0)
+			break;
 
 		uint lightShadeInfoIdx = lightIndex + maskIndex * 32;
 		int lightType = Fwd_TiledLightsShadeInfo[lightShadeInfoIdx].lightType;
-		
+
 		[branch]
-		if (lightIndex < 0 || lightType > LIGHT_TYPE_AMBIENT_AREA)
+		if (lightType > LIGHT_TYPE_AMBIENT_AREA)
 			break;
-			
+
 		if (applyProbes)
 		{
 			const float clipVolumeWeight = 1;  // TODO
@@ -210,7 +333,7 @@ void TiledForwardShading(in ForwardShadingAttribs attribs, inout float3 diffuseA
 					// Diffuse
 					float4 diffuseProbe = Fwd_DiffuseCubeArray.SampleLevel( ssTrilinearClamp, float4( attribs.normal, resIndexClamps.x ), resIndexClamps.y );
 					diffuseProbe.rgb = DecodeHDRCubemap( diffuseProbe );
-					diffuseAcc += diffuseProbe.rgb * (lightColor.rgb * probeWeight) * occlusion.x;
+					diffuseAcc += diffuseProbe.rgb * (lightColor.rgb * probeWeight) * (bParityCompose ? 1.0f : occlusion.x); // Code Modification - Forward Reflection Parity
 			
 					if (!bSkipSpecularProbes)
 					{
@@ -219,8 +342,10 @@ void TiledForwardShading(in ForwardShadingAttribs attribs, inout float3 diffuseA
 						float3 tmpReflVec = reflect(-viewVec, attribs.normalSpecProbe);
 						CubemapBoxParallaxCorrection( tmpReflVec, lightVec, Fwd_TiledLightsShadeInfo[lightShadeInfoIdx].shadowMatrix[0].xyz, Fwd_TiledLightsShadeInfo[lightShadeInfoIdx].shadowMatrix[1].xyz, tmpGloss );
 						float4 specularProbe = Fwd_SpecCubeArray.SampleLevel( ssTrilinearClamp, float4( tmpReflVec, resIndexClamps.x ), max(resIndexClamps.z, specCubeLod) );
-						specularProbe.rgb = DecodeHDRCubemap( specularProbe ) * envFresnel;
-						specularAcc += specularProbe.rgb * (lightColor.rgb * probeWeight) * occlusion.y * lightColor.a;
+						// Code Modification - Forward Reflection Parity
+						specularProbe.rgb = DecodeHDRCubemap( specularProbe ) * probeFresnel;
+						specularAcc += specularProbe.rgb * (lightColor.rgb * probeWeight) * (bParityCompose ? 1.0f : occlusion.y) * lightColor.a;
+						// End of Code Modification - Forward Reflection Parity
 					}	
 #else
                     Callback_ShadingProbe(attribs, Fwd_TiledLightsShadeInfo[lightShadeInfoIdx], lightVec,
@@ -232,15 +357,39 @@ void TiledForwardShading(in ForwardShadingAttribs attribs, inout float3 diffuseA
 				}
 			}
 		}
+
+		lightIndex = GetNextForwardLightIndex(bUseLinearLightList, linearLightCount, bufferIdx, lightIndex, maskIndex, curMask);
 	}
-		
+
 #if FEATURE_SVO_GI
-	if (bOpaque)
+	if (bOpaque && bApplyGI) // Code Modification - Forward Reflection Parity: light-only calls skip GI
 	{
-		ApplyGI(specularAcc, diffuseAcc, diffuseAcc, int2(attribs.screenUV * CV_ScreenSize.xy), attribs.smoothness, attribs.reflectance,
-			Fwd_GiDiffuseRT, Fwd_GiSpecularRT, ssTrilinearClamp, (int)(cbSVOGI.IntegrationMode.y), cbSVOGI.IntegrationMode);
+		// Code Modification - Forward Reflection Parity: Deferred passes no forward diffuse here; passing the probe
+		// diffuse twice halves the mode 1 specular ratio.
+		const float contactVisibility = ApplyGI(specularAcc, diffuseAcc, bParityCompose ? float3(0, 0, 0) : diffuseAcc, int2(attribs.screenUV * CV_ScreenSize.xy), attribs.smoothness, attribs.reflectance,
+		// End of Code Modification - Forward Reflection Parity
+			Fwd_GiDiffuseRT, Fwd_GiSpecularRT, ssTrilinearClamp, (int)(cbSVOGI.IntegrationMode.y), cbSVOGI.IntegrationMode,
+			(int)(4.0f * frac(cbSVOGI.IntegrationMode.y))); // Code Modification - Independent Indirect Lighting
+        diffuseAcc *= contactVisibility; // Code Modification - Probe GI Contact Occlusion
 	}
 #endif
+	// Code Modification - Forward Reflection Parity: Same order as tiled deferred shading: SSDO on the composed
+	// diffuse and specular, then SSR, then the receiver Fresnel, so voxel and ray traced reflections are weighted
+	// like on Illum surfaces.
+	[branch]
+	if (bParityCompose)
+	{
+		diffuseAcc *= occlusion.x;
+		specularAcc *= occlusion.y;
+		[branch]
+		if (cbPlanarReflection.Params3.w > 0.5f)
+		{
+			const float4 ssReflection = Fwd_SSReflectionRT.SampleLevel(ssTrilinearClamp, attribs.screenUV, 0);
+			specularAcc = lerp(specularAcc, ssReflection.rgb, ssReflection.a);
+		}
+		specularAcc *= envFresnel;
+	}
+	// End of Code Modification - Forward Reflection Parity
 	
 	[loop]
 	for (;;)
@@ -268,6 +417,9 @@ void TiledForwardShading(in ForwardShadingAttribs attribs, inout float3 diffuseA
 			
 			float attenuation = GetPhysicalLightAttenuation( length( lightVec ), rcp(posRad.w), Fwd_TiledLightsShadeInfo[lightShadeInfoIdx].attenuationParams.x );
 			lightParams.illuminance *= attenuation;
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+			lightParams.illuminance *= 1 - GetMaterialSelfShadowForLocalLight(posRad, localSelfShadow);
+// End of Code Modification - Overlay POM
 			
 			const float clipVolumeWeight = 1;
 
@@ -310,7 +462,10 @@ void TiledForwardShading(in ForwardShadingAttribs attribs, inout float3 diffuseA
 					
 					bool bAllowHighQualityShadows = false;
 					
-					if (bOpaque)
+					// Code Modification - Planar Reflection Local-Light Shadows: A recursive linear list
+					// has no matching screen-space shadow mask, so each light samples its own shadow pool.
+					if (bOpaque && !bUseLinearLightList)
+					// End of Code Modification - Planar Reflection Local-Light Shadows
 					{
 						int3 sampleCoords = int3(attribs.screenUV * CV_ScreenSize.xy, Fwd_TiledLightsShadeInfo[lightShadeInfoIdx].shadowMaskIndex);
 						shadowOccl = 1 - Fwd_SunShadowMask[sampleCoords];
@@ -351,7 +506,15 @@ void TiledForwardShading(in ForwardShadingAttribs attribs, inout float3 diffuseA
 					}
 				}
 
+				// Code Modification - Anime Local Light Shadows: Lights without a shadow map report -1 (no visibility).
+				#ifdef FORWARD_LOCAL_SHADOW_VISIBILITY
+					attribs.custom.localShadowVisibility = (bSeparateLocalShadowVisibility && shadowMap) ? (half)shadowOccl : -1.0h;
+					if (!(bSeparateLocalShadowVisibility && shadowMap))
+						lightParams.illuminance *= shadowOccl;
+				#else
 				lightParams.illuminance *= shadowOccl;
+				#endif
+				// End of Code Modification - Anime Local Light Shadows
 
                 float3 diffuseTerm = 0;
                 float3 specularTerm = 0;
@@ -368,12 +531,7 @@ void TiledForwardShading(in ForwardShadingAttribs attribs, inout float3 diffuseA
             }
 		}
 		
-		while (maskIndex < 8)
-		{
-			lightIndex = GetNextTileLightIndex(curMask, lightIndex);
-			if (lightIndex >= 0) break;
-			else curMask = Fwd_TileLightMask[++maskIndex + bufferIdx];
-		}
+		lightIndex = GetNextForwardLightIndex(bUseLinearLightList, linearLightCount, bufferIdx, lightIndex, maskIndex, curMask);
 	}
 }
 
@@ -413,6 +571,9 @@ Texture2D<float4> AOColorBleedRT : register(t9);
 Texture2D<float4> GiDiffuseRT : register(t10);
 Texture2D<float4> GiSpecularRT : register(t11);
 Texture2D<float3> CausticsRT : register(t12);
+// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+Texture2D<float4> OverlaySelfShadow : register(t13);
+// End of Code Modification - Overlay POM
 
 Buffer<uint>                           TileLightMask : register(t16);
 StructuredBuffer<STiledLightCullInfo>  TiledLightsCullInfo : register(t16);
@@ -421,7 +582,77 @@ StructuredBuffer<STiledClipVolumeInfo> TiledClipVolumeInfo : register(t18);
 TextureCubeArray<float4>               SpecCubeArray : register(t19);
 TextureCubeArray<float4>               DiffuseCubeArray : register(t20);
 Texture2DArray<float4>                 SpotTexArray : register(t21);
+// Code Modification - Live Sky Global Probe: The live sky, filtered into the same 7 roughness levels as the probe atlas.
+TextureCube<float4>                    LiveSkyProbeCube : register(t50);
+float4                                 LiveSkyProbeParams; // x = atlas slot of the global probe read from it, -1 = none
+// End of Code Modification - Live Sky Global Probe
 
+
+// Code Modification - RT Reflections Compose In Shading: With GI off, the reflection compose pass only upsampled the trace
+// resolution result to a full resolution target that this pass then read once per pixel. With HWSR_SAMPLE6 the pass
+// binds the trace resolution result to GiSpecularRT and runs the same upsample here: the four nearest traced pixels,
+// weighted by depth, normal and smoothness similarity, with the constants the compose pass would have used
+// (BvhReflectionCompose in Total_Illumination.cfx, reconstructed path below full resolution).
+#if FEATURE_SVO_GI
+float4 GiSpecularFoldTraceSize;   // trace width, height, 1 / width, 1 / height
+float4 GiSpecularFoldParams;      // depth target width, height, empty pixel skip flag, unused
+SamplerState SampStatePointClamp : register(s13);
+
+// Same addressing as SampleLinearDepth in CommonSVO.cfi; DepthRT is the same linear depth target the compose reads.
+float LoadComposeDepth(float2 uv)
+{
+	const int3 coord = int3(max(min(uv * GiSpecularFoldParams.xy, GiSpecularFoldParams.xy - float2(1.0f, 1.0f)), float2(0.0f, 0.0f)), 0);
+	return DepthRT.Load(coord).x;
+}
+
+float4 ComposeTracedSpecular(float2 uv, float3 receiverNormal, float receiverSmoothness)
+{
+	float4 vTrace = 0;
+	bool skipEmpty = false;
+	[branch]
+	if (GiSpecularFoldParams.z > 0.0f)
+	{
+		const float2 vGatherTC = (floor(uv * GiSpecularFoldTraceSize.xy - 0.5f) + 1.0f) * GiSpecularFoldTraceSize.zw;
+		skipEmpty = all(GiSpecularRT.GatherAlpha(SampStatePointClamp, vGatherTC) <= 0.0f);
+	}
+	[branch]
+	if (!skipEmpty)
+	{
+		const float fDepthC = LoadComposeDepth(uv);
+		float2 vTexel = uv * GiSpecularFoldTraceSize.xy - 0.5f;
+		float2 vBase = floor(vTexel);
+		float2 vFrac = vTexel - vBase;
+		float fSum = 0;
+
+		for (int i = 0; i < 4; ++i)
+		{
+			float2 vTap = float2(i & 1, i >> 1);
+			float2 vTapTC = (vBase + vTap + 0.5f) * GiSpecularFoldTraceSize.zw;
+			float fDepthTap = LoadComposeDepth(vTapTC);
+			float2 vBilinear = lerp(1.0f - vFrac, vFrac, vTap);
+			float fW = vBilinear.x * vBilinear.y * saturate(1.0f - abs(fDepthTap - fDepthC) / max(fDepthC, 1e-6f) * 50.0f);
+			const float3 tapNormal = DecodeGBufferNormal(NormalRT.SampleLevel(SampStatePointClamp, vTapTC, 0));
+			const float tapSmoothness = SpecularRT.SampleLevel(SampStatePointClamp, vTapTC, 0).x;
+			fW *= saturate(dot(receiverNormal, tapNormal) * 8.0f - 7.0f)
+				* saturate(1.0f - abs(receiverSmoothness - tapSmoothness) * 12.0f);
+			float4 vSample = GiSpecularRT.SampleLevel(SampStatePointClamp, vTapTC, 0);
+			// Premultiplied, so a neighbour without a hit contributes no colour; sparse holes (alpha < 0) count for nothing.
+			const float validWeight = vSample.a >= 0.0f ? fW : 0.0f;
+			vTrace += float4(vSample.rgb * max(vSample.a, 0.0f), max(vSample.a, 0.0f)) * validWeight;
+			fSum += validWeight;
+		}
+
+		vTrace /= max(fSum, 1e-5f);
+		vTrace.rgb /= max(vTrace.a, 1e-4f);
+	}
+	float4 composed;
+	composed.a = saturate(vTrace.a);
+	composed.rgb = vTrace.rgb * composed.a;
+	// The compose pass stored this in an RGBA16F target; round the same way so the lighting sees the same values.
+	return f16tof32(f32tof16(composed));
+}
+#endif
+// End of Code Modification - RT Reflections Compose In Shading
 
 groupshared uint sTileLightCount;
 groupshared uint sTileLightIndices[TILED_SHADING_MAX_NUM_LIGHTS];
@@ -683,7 +914,8 @@ void TiledDeferredShadingCS( uint3 GroupID : SV_GroupID,
 	bool emptyTile = sTileLightCount == 0;
 	float linearZ = DepthRT[pixelCoord];
 #endif
-	
+
+
 	// ==============================================================================================
 	// Overdraw visualization
 	// ==============================================================================================
@@ -710,6 +942,11 @@ void TiledDeferredShadingCS( uint3 GroupID : SV_GroupID,
 	
 #if %_RT_SAMPLE0
 	MaterialAttribsCommon attribs = DecodeGBuffer( NormalRT[pixelCoord], DiffuseRT[pixelCoord], SpecularRT[pixelCoord] );
+	// Code Modification - Overlay POM: All lights at this pixel share one material mask lookup.
+	half3 materialShadow = 0;
+	[branch] if (CV_TerrainInfo.z > 0.5f)
+		materialShadow = OverlaySelfShadow[pixelCoord].rgb;
+	// End of Code Modification - Overlay POM
 	float3 surfNormal = attribs.NormalWorld;
 	bool surfIsTranslucent = attribs.LightingModel == LIGHTINGMODEL_TRANSMITTANCE;
 	float3 surfTransmittanceColor = attribs.Transmittance;
@@ -728,6 +965,13 @@ void TiledDeferredShadingCS( uint3 GroupID : SV_GroupID,
 	const uint  clipVolumeData = TiledClipVolumeInfo[clipVolumeStencilID & MAX_CLIPVOLUMES].data;
 	const float clipVolumeBlendFactor = ClipVolumeIndexRT[pixelCoord].y;
 	
+	// Code Modification - RT Reflections Replace Env Probes: With the ray traced reflection resolved over a GI base (mode 3,
+	// specular resolve 3), ApplyGI replaces the probe specular, so the cubemap is not sampled at all.
+	bool skipProbeSpecular = false;
+#if FEATURE_SVO_GI && %_RT_SAMPLE5
+	skipProbeSpecular = (int)ForwGiIntegrationMode.y == 3 && (int)(4.0f * frac(ForwGiIntegrationMode.y)) == 3 && ((int)ForwGiIntegrationMode.z & 2) != 0;
+#endif
+	// End of Code Modification - RT Reflections Replace Env Probes
 	// ==============================================================================================
 	// Environment probes
 	// ==============================================================================================
@@ -773,12 +1017,21 @@ void TiledDeferredShadingCS( uint3 GroupID : SV_GroupID,
 					diffuseAcc += diffuseProbe.rgb * (lightColor.rgb * probeWeight);
 			
 					// Specular
+					[branch] if (!skipProbeSpecular) // Code Modification - RT Reflections Replace Env Probes
+					{
 					float tmpGloss = 0;
 					float3 tmpReflVec = reflVec;
 					CubemapBoxParallaxCorrection( tmpReflVec, lightVec, TiledLightsShadeInfo[lightIndex].shadowMatrix[0].xyz, TiledLightsShadeInfo[lightIndex].shadowMatrix[1].xyz, tmpGloss );
 					float4 specularProbe = SpecCubeArray.SampleLevel( SampStateTrilinearClamp, float4( tmpReflVec, resIndexClamps.x ), max(specCubeLod, resIndexClamps.z) );
 					specularProbe.rgb = DecodeHDRCubemap( specularProbe );
+					// Code Modification - Live Sky Global Probe: The sky is infinitely far, so it takes the unprojected
+					// reflection vector. The probe's colour and specular multiplier still apply, as the level set them.
+					[branch] if ((int)resIndexClamps.x == (int)LiveSkyProbeParams.x)
+						specularAcc += LiveSkyProbeCube.SampleLevel( SampStateTrilinearClamp, reflVec, specCubeLod ).rgb * (lightColor.rgb * probeWeight) * lightColor.a;
+					else
+					// End of Code Modification - Live Sky Global Probe
 					specularAcc += specularProbe.rgb * (lightColor.rgb * probeWeight) * lightColor.a;
+					}
 					
 					probeWeightSum += probeWeight;
 				}
@@ -789,6 +1042,7 @@ void TiledDeferredShadingCS( uint3 GroupID : SV_GroupID,
 		}
 	}
 
+    float probeContactVisibility = 1.0f;
 #if FEATURE_SVO_GI
 	// ==============================================================================================
 	// Global Illumination
@@ -803,8 +1057,26 @@ void TiledDeferredShadingCS( uint3 GroupID : SV_GroupID,
 		nIntegrMode = 2;
 		#endif
 
-		ApplyGI(specularAcc, diffuseAcc, 0, pixelCoord, surfGloss, surfSpecCol,
-		        GiDiffuseRT, GiSpecularRT, SampStateTrilinearClamp, nIntegrMode, ForwGiIntegrationMode);
+		// Code Modification - Independent Indirect Lighting: Keep legacy deferred shading permutations unchanged.
+		#if %_RT_SAMPLE5
+		const int specularResolve = (int)(4.0f * frac(ForwGiIntegrationMode.y));
+		#else
+		const int specularResolve = 0;
+		#endif
+		// Code Modification - RT Reflections Compose In Shading: Resolve 3 upsamples the trace resolution reflection here.
+		#if %_RT_SAMPLE6
+		float4 composedTrace = 0;
+		[branch] if (specularResolve == 3)
+			composedTrace = ComposeTracedSpecular(pixelUV, attribs.NormalWorld, attribs.Smoothness);
+		probeContactVisibility = ApplyGI(specularAcc, diffuseAcc, 0, pixelCoord, surfGloss, surfSpecCol,
+		        GiDiffuseRT, GiSpecularRT, SampStateTrilinearClamp, nIntegrMode, ForwGiIntegrationMode, specularResolve,
+		        specularResolve == 3, composedTrace);
+		#else
+		probeContactVisibility = ApplyGI(specularAcc, diffuseAcc, 0, pixelCoord, surfGloss, surfSpecCol,
+		        GiDiffuseRT, GiSpecularRT, SampStateTrilinearClamp, nIntegrMode, ForwGiIntegrationMode, specularResolve);
+		#endif
+		// End of Code Modification - RT Reflections Compose In Shading
+		// End of Code Modification - Independent Indirect Lighting
 	}
 #endif
 
@@ -813,21 +1085,38 @@ void TiledDeferredShadingCS( uint3 GroupID : SV_GroupID,
 	// ==============================================================================================
 	float4 occlusionData = DirectionalOccRT[pixelCoord];
 	occlusionData.xyz = occlusionData.xyz * 2 - 1;
+	// Code Modification - Screen AO Direct Light: the original term only darkens a light by the direction of the occluders, so
+	// in sunlight the AO almost vanished while the AO view showed it strong. SSDOParams.w (r_ssdoDirectLightAO) also applies the
+	// ambient occlusion curve to direct lights and the sun; 0 keeps the original directional term only.
+	float directLightVisibility = 1.0;
+	// End of Code Modification - Screen AO Direct Light
 		
 	{	
 		// Ambient occlusion
-		float occlDiff = saturate( 1 - occlusionData.a * SSDOParams.y );
+		// Code Modification - Probe GI AO Strength: The linear term clips to black once occlusion * strength reaches 1, so strengths
+		// above the 1.65 default turned moderate occlusion (sky edges, openings) into hard black blotches. Up to 1.65 the original
+		// curve is unchanged; the extra strength darkens with an exponential tail that never clips.
+		const float aoStrengthKnee = 1.65;
+		float occlDiff = saturate( 1 - occlusionData.a * min(SSDOParams.y, aoStrengthKnee) );
 		occlDiff *= occlDiff;
+		occlDiff *= exp2( -2.885 * max(SSDOParams.y - aoStrengthKnee, 0) * occlusionData.a );
+		// End of Code Modification - Probe GI AO Strength
+		directLightVisibility = lerp( 1.0, occlDiff, SSDOParams.w ); // Code Modification - Screen AO Direct Light
 
 		// Apply simple color bleeding approximation to AO (1/8 resolution)
 		float3 bleedColor = AOColorBleedRT.SampleLevel( SampStateTrilinearClamp, pixelUV, 0 );
-		diffuseAcc *= pow( occlDiff, 1 - min( bleedColor * bleedColor * bleedColor * 3, 0.7 ) );
+        // Both signals describe local visibility; multiplying them would over-darken the same contact.
+		diffuseAcc *= min(probeContactVisibility, pow(occlDiff, 1 - min(bleedColor * bleedColor * bleedColor * 3, 0.7)));
 		
 		// Specular occlusion
 		float NdotV = dot( -normalize( position ), surfNormal );
 		float ao = saturate( 1 - occlusionData.a * SSDOParams.z );
 		float occlSpec = DeriveSpecularOcclusion( NdotV, max(ao * ao, 0.3), surfGloss );
-		specularAcc *= occlSpec;
+		// Code Modification - Screen AO Direct Light: mirror-like floors and walls show mostly reflections, which only had the
+		// weak specular term (capped at 70%), so the AO seen in the AO view was missing on them. With r_ssdoDirectLightAO the
+		// reflections also get the ambient occlusion curve.
+		specularAcc *= min( occlSpec, directLightVisibility );
+		// End of Code Modification - Screen AO Direct Light
 	}
 		
 	// ==============================================================================================
@@ -1004,10 +1293,20 @@ void TiledDeferredShadingCS( uint3 GroupID : SV_GroupID,
 						shadowTerm = 1 - ShadowMaskRT[sampleCoords];
 					}
 				
+					// Code Modification - Overlay POM: Match each occlusion ray to its incident light.
+					[branch] if (CV_TerrainInfo.z > 0.5f)
+					{
+						if (lightType == LIGHT_TYPE_SUN)
+							shadowTerm *= 1 - materialShadow.x;
+						else if (CV_SelfShadowLocalLightPos0.w > 0)
+							shadowTerm *= 1 - GetMaterialSelfShadowForLocalLight(TiledLightsShadeInfo[lightIndex].posRad, materialShadow.yz);
+					}
+					// End of Code Modification - Overlay POM
 					[branch] if (shadowTerm > 0)
 					{
 						float lightOccl = 1.0 - saturate( dot( lightVec, occlusionData.xyz ) * SSDOParams.x );
 						lightOccl *= lightOccl;
+						lightOccl = min( lightOccl, directLightVisibility ); // Code Modification - Screen AO Direct Light: the darker of both, never twice
 						lightTerm *= attenuation * shadowTerm * lightOccl;
 
 						float3 diffuseTerm = 0;

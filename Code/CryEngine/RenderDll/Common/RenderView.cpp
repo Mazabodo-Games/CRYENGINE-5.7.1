@@ -1696,11 +1696,38 @@ inline void CRenderView::AddRenderItemToRenderLists(const SRendItem& ri, uint64 
 			UpdateRenderListBatchFlags<isConcurrent>(m_batchFlags[EFSLIST_CUSTOM], nBatchFlags);
 		}
 
-		if (isSelectable)
+		// Code Modification - Anime Outline Fast Path: Mode zero executes the original selection-list
+		// behavior and never reads anime shader metadata. One predictable CPU CVar branch is retained
+		// per submitted item so the feature can still be enabled at runtime without rebuilding render
+		// objects; no anime list insertion or GPU work occurs while it is disabled.
+		if (!CRenderer::CV_r_AnimeOutline)
 		{
-			m_renderItems[EFSLIST_HIGHLIGHT].push_back(PrepareRenderItemForRenderList(ri, nBatchFlags, objFlags, pObj, objDistance, EFSLIST_HIGHLIGHT, shaderItem));
-			UpdateRenderListBatchFlags<isConcurrent>(m_batchFlags[EFSLIST_HIGHLIGHT], nBatchFlags);
+			if (isSelectable)
+			{
+				m_renderItems[EFSLIST_HIGHLIGHT].push_back(PrepareRenderItemForRenderList(ri, nBatchFlags, objFlags, pObj, objDistance, EFSLIST_HIGHLIGHT, shaderItem));
+				UpdateRenderListBatchFlags<isConcurrent>(m_batchFlags[EFSLIST_HIGHLIGHT], nBatchFlags);
+			}
 		}
+		else
+		{
+			const bool isAnimeOutlineShader = shaderItem.m_pShader && (shaderItem.m_pShader->GetFlags2() & EF2_ANIME_OUTLINE) != 0;
+
+			if (isSelectable && !isAnimeOutlineShader)
+			{
+				m_renderItems[EFSLIST_HIGHLIGHT].push_back(PrepareRenderItemForRenderList(ri, nBatchFlags, objFlags, pObj, objDistance, EFSLIST_HIGHLIGHT, shaderItem));
+				UpdateRenderListBatchFlags<isConcurrent>(m_batchFlags[EFSLIST_HIGHLIGHT], nBatchFlags);
+			}
+
+			// Code Modification - Anime Outline Collection: Duplicating only explicitly marked items
+			// keeps unrelated geometry out of the mask for both rigid and skinned meshes.
+			if (isAnimeOutlineShader)
+			{
+				m_renderItems[EFSLIST_ANIME_OUTLINE].push_back(PrepareRenderItemForRenderList(ri, nBatchFlags, objFlags, pObj, objDistance, EFSLIST_ANIME_OUTLINE, shaderItem));
+				UpdateRenderListBatchFlags<isConcurrent>(m_batchFlags[EFSLIST_ANIME_OUTLINE], nBatchFlags);
+			}
+			// End of Code Modification - Anime Outline Collection
+		}
+		// End of Code Modification - Anime Outline Fast Path
 	}
 
 	m_renderItems[renderList].push_back(PrepareRenderItemForRenderList(ri, nBatchFlags, objFlags, pObj, objDistance, renderList, shaderItem));
@@ -2425,6 +2452,15 @@ void CRenderView::Job_SortRenderItemsInList(ERenderListID renderList)
 			SRendItem::mfSortByLight(&renderItems[nStart], n, true, false, renderList == EFSLIST_DECAL);
 		}
 		break;
+	// Code Modification - Anime Outline Render List: The mask pass only needs state-coherent
+	// batching, so it uses the same light/state sorting as other non-blended scene lists.
+	case EFSLIST_ANIME_OUTLINE:
+		{
+			PROFILE_FRAME(State_SortingAnimeOutline);
+			SRendItem::mfSortByLight(&renderItems[nStart], n, true, false, false);
+		}
+		break;
+	// End of Code Modification - Anime Outline Render List
 	case EFSLIST_TERRAINLAYER:
 		{
 			PROFILE_FRAME(State_SortingLight_TerrainLayers);

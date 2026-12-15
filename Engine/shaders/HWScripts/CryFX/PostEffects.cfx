@@ -2326,4 +2326,444 @@ technique OverdrawComplexity
 	}
 }
 
+// Code Modification - Anime Outline Resolve: This pass is independent from editor selection and
+// custom vision. It combines an exterior dilation with selective depth/normal contours, allowing
+// readable internal character detail without treating material IDs themselves as visible seams.
+Texture2D<float4> AnimeOutlineMask : register(t0);
+SamplerState AnimeOutlineSampler : register(s0);
+Texture2D<float4> AnimeOutlineSceneNormals : register(t1);
+SamplerState AnimeOutlineSceneNormalsSampler : register(s1);
+Texture2D<float4> AnimeOutlineModelColor : register(t2);
+SamplerState AnimeOutlineLinearSampler : register(s2);
+
+float4 animeOutlineParams;
+float4 animeOutlineInternalParams;
+float4 animeOutlineSmoothParams;
+float4 animeOutlineColorParams;
+float4 animeOutlineEdgeParams;
+float4 animeOutlineDistanceParams;
+float4 animeEdgeHighlightParams;
+float4 animeEdgeHighlightColor;
+
+float DecodeAnimeOutlineDepth(float3 maskSample)
+{
+	const float coverage = max(maskSample.r, 1.0f / 255.0f);
+	const float2 encodedDepth = saturate(maskSample.gb / coverage);
+	return dot(encodedDepth, float2(1.0f, 1.0f / 255.0f)) * 64.0f;
+}
+
+// Code Modification - Anime Edge Highlight: Decode two four-bit material controls carried by the
+// existing R8 alpha channel. Quantization is intentional: it avoids a second full-resolution target
+// while still providing sixteen stable artistic steps for width and opacity.
+float2 DecodeAnimeEdgeHighlight(float packedMaterialData)
+{
+	const float packedByte = floor(saturate(packedMaterialData) * 255.0f + 0.5f);
+	const float opacity = fmod(packedByte, 16.0f) * (1.0f / 15.0f);
+	const float width = floor(packedByte * (1.0f / 16.0f)) * (1.0f / 15.0f);
+	return float2(width, opacity);
+}
+
+// Code Modification - Anime Edge Highlight Depth Isolation: Coverage alone cannot identify the
+// visible character boundary when another Anime object occupies the pixels behind it. Treat a
+// sufficiently deeper mask sample as open background so props behind a character cannot erase the
+// inward highlight. The conservative world-space/relative tolerance keeps nearby layers belonging
+// to the same character closed and therefore avoids turning ordinary internal overlap into a rim.
+float GetAnimeEdgeHighlightSurfaceCoverage(float2 sampleTC, float centerDepth)
+{
+	const float4 maskSample = GetTexture2D(AnimeOutlineMask, AnimeOutlineSampler, sampleTC);
+	const float coverage = maskSample.r;
+	if (coverage <= (1.0f / 255.0f))
+	{
+		return 0.0f;
+	}
+
+	const float sampleDepth = DecodeAnimeOutlineDepth(maskSample.rgb);
+	const float backgroundSeparation = max(0.15f, centerDepth * 0.015f);
+	const float isSeparatedBackground = step(
+		backgroundSeparation, sampleDepth - centerDepth);
+	return coverage * (1.0f - isSeparatedBackground);
+}
+// End of Code Modification - Anime Edge Highlight Depth Isolation
+
+// A minimum-coverage ring measures how far a covered pixel is from the silhouette. Three rings
+// provide a useful inward gradient without allocating a distance-field target or affecting pixels
+// whose material disables the highlight.
+float SampleAnimeEdgeHighlightRing(float2 baseTC, float2 ringOffset, float centerDepth)
+{
+	const float diagonalScale = 0.70710678f;
+	float minimumCoverage = 1.0f;
+	minimumCoverage = min(minimumCoverage, GetAnimeEdgeHighlightSurfaceCoverage(baseTC + float2(-ringOffset.x, 0.0f), centerDepth));
+	minimumCoverage = min(minimumCoverage, GetAnimeEdgeHighlightSurfaceCoverage(baseTC + float2( ringOffset.x, 0.0f), centerDepth));
+	minimumCoverage = min(minimumCoverage, GetAnimeEdgeHighlightSurfaceCoverage(baseTC + float2(0.0f, -ringOffset.y), centerDepth));
+	minimumCoverage = min(minimumCoverage, GetAnimeEdgeHighlightSurfaceCoverage(baseTC + float2(0.0f,  ringOffset.y), centerDepth));
+	minimumCoverage = min(minimumCoverage, GetAnimeEdgeHighlightSurfaceCoverage(baseTC + float2(-ringOffset.x, -ringOffset.y) * diagonalScale, centerDepth));
+	minimumCoverage = min(minimumCoverage, GetAnimeEdgeHighlightSurfaceCoverage(baseTC + float2( ringOffset.x, -ringOffset.y) * diagonalScale, centerDepth));
+	minimumCoverage = min(minimumCoverage, GetAnimeEdgeHighlightSurfaceCoverage(baseTC + float2(-ringOffset.x,  ringOffset.y) * diagonalScale, centerDepth));
+	minimumCoverage = min(minimumCoverage, GetAnimeEdgeHighlightSurfaceCoverage(baseTC + float2( ringOffset.x,  ringOffset.y) * diagonalScale, centerDepth));
+	return minimumCoverage;
+}
+// End of Code Modification - Anime Edge Highlight
+
+// Code Modification - Anime Smooth Seams: The GBuffer already carries the rendered surface
+// normal at full precision, so seam filtering can remain independent from the proven mask layout.
+float3 GetAnimeOutlineNormal(float2 screenTC)
+{
+	return normalize(DecodeGBufferNormal(
+		GetTexture2D(AnimeOutlineSceneNormals, AnimeOutlineSceneNormalsSampler, screenTC)));
+}
+
+// Code Modification - Anime Outline Model Color and Distance Stability: Remember both the covered
+// neighbor and its premultiplied linear depth. The depth is recovered from the same filtered sample
+// that generated the edge, avoiding an unstable second lookup on either side of the silhouette.
+void AccumulateAnimeOutlineExterior(float2 sampleTC, inout float expanded,
+	inout float2 modelColorTC, inout float nearestModelDepth)
+{
+	const float4 maskSample = GetTexture2D(AnimeOutlineMask, AnimeOutlineLinearSampler, sampleTC);
+	const float coverage = maskSample.r;
+	if (coverage > 1.0f / 255.0f)
+	{
+		nearestModelDepth = min(nearestModelDepth, DecodeAnimeOutlineDepth(maskSample.rgb));
+	}
+	if (coverage > expanded)
+	{
+		expanded = coverage;
+		modelColorTC = sampleTC;
+	}
+}
+
+void SampleAnimeOutlineExteriorRing(float2 baseTC, float2 ringOffset,
+	inout float expanded, inout float2 modelColorTC, inout float nearestModelDepth)
+{
+	const float diagonalScale = 0.70710678f;
+	AccumulateAnimeOutlineExterior(baseTC + float2(-ringOffset.x, 0.0f), expanded, modelColorTC, nearestModelDepth);
+	AccumulateAnimeOutlineExterior(baseTC + float2( ringOffset.x, 0.0f), expanded, modelColorTC, nearestModelDepth);
+	AccumulateAnimeOutlineExterior(baseTC + float2(0.0f, -ringOffset.y), expanded, modelColorTC, nearestModelDepth);
+	AccumulateAnimeOutlineExterior(baseTC + float2(0.0f,  ringOffset.y), expanded, modelColorTC, nearestModelDepth);
+	AccumulateAnimeOutlineExterior(baseTC + float2(-ringOffset.x, -ringOffset.y) * diagonalScale, expanded, modelColorTC, nearestModelDepth);
+	AccumulateAnimeOutlineExterior(baseTC + float2( ringOffset.x, -ringOffset.y) * diagonalScale, expanded, modelColorTC, nearestModelDepth);
+	AccumulateAnimeOutlineExterior(baseTC + float2(-ringOffset.x,  ringOffset.y) * diagonalScale, expanded, modelColorTC, nearestModelDepth);
+	AccumulateAnimeOutlineExterior(baseTC + float2( ringOffset.x,  ringOffset.y) * diagonalScale, expanded, modelColorTC, nearestModelDepth);
+}
+// End of Code Modification - Anime Outline Model Color and Distance Stability
+
+// End of Code Modification - Anime Smooth Seams
+
+pixout AnimeOutlineResolvePS(vtxOutTexToTex IN)
+{
+	pixout OUT = (pixout)0;
+	const float2 texelOffset = max(animeOutlineParams.xy, 0.0f);
+	const float4 centerSample = GetTexture2D(AnimeOutlineMask, AnimeOutlineSampler, IN.baseTC);
+	const float center = centerSample.r;
+	if (animeOutlineParams.z > 1.5f)
+	{
+		OUT.Color = float4(1.0f, 0.0f, 0.0f, saturate(center) * 0.75f);
+		return OUT;
+	}
+
+	float expanded = 0.0f;
+	float2 exteriorModelColorTC = IN.baseTC;
+	float nearestExteriorDepth = 65504.0f;
+	// Code Modification - Anime Outline Reconstruction: Normalized diagonal vectors prevent the
+	// corner samples from becoming sqrt(2) thicker than cardinal samples. Linear coverage provides
+	// stable fractional widths when the 4K-authored thickness is scaled to a smaller resolution.
+	SampleAnimeOutlineExteriorRing(IN.baseTC, texelOffset,
+		expanded, exteriorModelColorTC, nearestExteriorDepth);
+	// End of Code Modification - Anime Outline Reconstruction
+
+	// Code Modification - Anime Outline Distance Stability: A fixed screen-space width becomes a
+	// black blob when the projected character is only a few pixels tall. Beyond eight world units,
+	// reconstruct one ring at the distance-adjusted radius instead of blending two independently
+	// dilated masks. Blending the masks left low-alpha coverage outside the sharp line, which looked
+	// like a blurred halo around distant characters. The second ring is evaluated only on exterior
+	// candidates, keeping empty screen and character interiors on the original eight-sample path.
+	float exteriorDistanceThickness = 1.0f;
+	[branch]
+	if (expanded > center && nearestExteriorDepth < 65504.0f)
+	{
+		exteriorDistanceThickness = saturate(8.0f / max(nearestExteriorDepth, 8.0f));
+		[branch]
+		if (exteriorDistanceThickness < 0.999f)
+		{
+			const float2 minimumRingOffset = min(
+				texelOffset, animeOutlineInternalParams.zw * 0.75f);
+			const float2 distanceRingOffset = lerp(
+				minimumRingOffset, texelOffset, exteriorDistanceThickness);
+			expanded = 0.0f;
+			exteriorModelColorTC = IN.baseTC;
+			float unusedMinimumDepth = 65504.0f;
+			SampleAnimeOutlineExteriorRing(IN.baseTC, distanceRingOffset,
+				expanded, exteriorModelColorTC, unusedMinimumDepth);
+		}
+	}
+	// End of Code Modification - Anime Outline Distance Stability
+
+	float exteriorEdge = saturate(expanded - center);
+	// Code Modification - Anime Outline Distant Coverage: Linear mask reconstruction is useful for
+	// subpixel antialiasing, but its weakest samples become a visible glow when the inherited outline
+	// color is bright. Gradually contract only that low-alpha tail as distance increases; close-up
+	// coverage and the independently resolved internal contours retain their established response.
+	const float distantCoverage = smoothstep(0.15f, 0.85f, exteriorEdge);
+	exteriorEdge = lerp(distantCoverage, exteriorEdge, exteriorDistanceThickness);
+	// End of Code Modification - Anime Outline Distant Coverage
+	// Code Modification - Anime Smooth Seams: Only an uncovered pixel bracketed by nearly equal
+	// depth and merged tangent normals is treated as a false unwelded crack. With the CVar disabled,
+	// this branch is skipped and exteriorEdge remains the established result exactly.
+	[branch]
+	if (animeOutlineSmoothParams.x > 0.0001f && center < 0.5f && exteriorEdge > 0.0f)
+	{
+		const float2 pixelOffset = animeOutlineInternalParams.zw;
+		static const float2 seamDirections[4] =
+		{
+			float2(1.0f, 0.0f), float2(0.0f, 1.0f),
+			float2(1.0f, 1.0f), float2(1.0f, -1.0f)
+		};
+		float smoothGap = 0.0f;
+		[unroll]
+		for (int seamDirection = 0; seamDirection < 4; ++seamDirection)
+		{
+			const float2 directionOffset = seamDirections[seamDirection] * pixelOffset;
+			const float4 sideA = GetTexture2D(AnimeOutlineMask, AnimeOutlineSampler, IN.baseTC + directionOffset);
+			const float4 sideB = GetTexture2D(AnimeOutlineMask, AnimeOutlineSampler, IN.baseTC - directionOffset);
+			if (sideA.r > 0.5f && sideB.r > 0.5f)
+			{
+				const float depthDifference = abs(DecodeAnimeOutlineDepth(sideA.rgb) - DecodeAnimeOutlineDepth(sideB.rgb));
+				const float normalSimilarity = dot(
+					GetAnimeOutlineNormal(IN.baseTC + directionOffset),
+					GetAnimeOutlineNormal(IN.baseTC - directionOffset));
+				const float continuousDepth = 1.0f - step(animeOutlineSmoothParams.z, depthDifference);
+				const float continuousNormal = step(animeOutlineSmoothParams.y, normalSimilarity);
+				smoothGap = max(smoothGap, continuousDepth * continuousNormal);
+			}
+		}
+		exteriorEdge *= 1.0f - smoothGap * saturate(animeOutlineSmoothParams.x);
+	}
+	// End of Code Modification - Anime Smooth Seams
+
+	float internalEdge = 0.0f;
+	float2 internalModelColorTC = IN.baseTC;
+	[branch]
+	if (animeOutlineInternalParams.x > 0.5f && center > 0.5f &&
+		max(animeOutlineEdgeParams.z, animeOutlineEdgeParams.w) > 0.0f)
+	{
+		const float centerDepth = DecodeAnimeOutlineDepth(centerSample.rgb);
+		// Code Modification - Anime Internal Outline Distance Stability: Internal details are sampled
+		// from a covered pixel, so their own packed depth provides a stable distance before any neighbor
+		// lookup. Reduce the authored radius toward half a pixel and progressively attenuate sub-pixel
+		// creases as the model shrinks; otherwise many valid hair and clothing edges merge into a black
+		// mass. The independent exterior silhouette remains unaffected by this internal-detail LOD.
+		const float internalDistanceThickness = saturate(8.0f / max(centerDepth, 8.0f));
+		// Code Modification - Anime Internal Outline Viewport Independence: Point sampling cannot
+		// reliably detect a discontinuity with a half-texel step because both lookups may resolve to
+		// the same mask pixel in small or freely-sized Sandbox viewports. Keep the artistic radius,
+		// but never reduce its distance LOD below one physical mask texel.
+		const float2 minimumInternalOffset = min(
+			animeOutlineEdgeParams.zw, animeOutlineInternalParams.zw);
+		// End of Code Modification - Anime Internal Outline Viewport Independence
+		const float2 pixelOffset = lerp(
+			minimumInternalOffset, animeOutlineEdgeParams.zw, internalDistanceThickness);
+		// Internal contours are secondary details, not part of the character silhouette. Fade them
+		// over the artist-defined range so depth and normal discontinuities do not collapse into opaque
+		// black patterns after the character becomes only a few pixels tall. Minimum opacity permits a
+		// faint distant line without changing the independent exterior silhouette.
+		const float internalDistanceFade = 1.0f - smoothstep(
+			animeOutlineDistanceParams.x, animeOutlineDistanceParams.y, centerDepth);
+		const float internalDistanceVisibility = lerp(
+			saturate(animeOutlineDistanceParams.z), 1.0f, internalDistanceFade);
+		// End of Code Modification - Anime Internal Outline Distance Stability
+		const float3 centerNormal = GetAnimeOutlineNormal(IN.baseTC);
+		// Code Modification - Anime Outline View-Angle Compensation: Perspective makes ordinary
+		// surface slopes look like depth discontinuities near grazing angles. Reconstruct the camera
+		// ray from the packed linear depth and raise only the depth threshold there; real normal edges
+		// remain independently detectable.
+		// Code Modification - Anime Internal Outline Viewport Coordinates: SV_POSITION contains the
+		// actual resolve viewport pixel. Deriving it from normalized mask UV fails when Sandbox uses
+		// Window Resolution because its viewport and backing render-target dimensions can differ.
+		const int2 pixelPosition = int2(IN.HPosition.xy);
+		// End of Code Modification - Anime Internal Outline Viewport Coordinates
+		const float3 relativeWorldPosition = ReconstructWorldPos(pixelPosition, centerDepth, true);
+		const float3 worldViewDirection = normalize(-relativeWorldPosition);
+		const float grazingAngle = 1.0f - abs(dot(centerNormal, worldViewDirection));
+		const float viewThresholdScale = lerp(
+			1.0f, 1.0f + 4.0f * grazingAngle * grazingAngle,
+			saturate(animeOutlineEdgeParams.y));
+		const float threshold = max(animeOutlineInternalParams.y * viewThresholdScale, 0.0001f);
+		// End of Code Modification - Anime Outline View-Angle Compensation
+		static const float2 internalDirections[8] =
+		{
+			float2(-1.0f, 0.0f), float2(1.0f, 0.0f),
+			float2(0.0f, -1.0f), float2(0.0f, 1.0f),
+			float2(-1.0f, -1.0f), float2(1.0f, -1.0f),
+			float2(-1.0f, 1.0f), float2(1.0f, 1.0f)
+		};
+		static const int oppositeDirection[8] = { 1, 0, 3, 2, 7, 6, 5, 4 };
+		float neighborCoverage[8];
+		float neighborDepth[8];
+		float3 neighborNormal[8];
+
+		// Code Modification - Anime Internal Occlusion: Cache the complete neighborhood so a depth
+		// discontinuity can be distinguished from the ordinary slope of a curved foreground surface.
+		[unroll]
+		for (int sampleDirection = 0; sampleDirection < 8; ++sampleDirection)
+		{
+			const float4 neighborSample = GetTexture2D(AnimeOutlineMask, AnimeOutlineSampler,
+				IN.baseTC + internalDirections[sampleDirection] * pixelOffset);
+			neighborCoverage[sampleDirection] = neighborSample.r;
+			neighborDepth[sampleDirection] = DecodeAnimeOutlineDepth(neighborSample.rgb);
+			neighborNormal[sampleDirection] = GetAnimeOutlineNormal(
+				IN.baseTC + internalDirections[sampleDirection] * pixelOffset);
+		}
+
+		[unroll]
+		for (int edgeDirection = 0; edgeDirection < 8; ++edgeDirection)
+		{
+			const int opposite = oppositeDirection[edgeDirection];
+			if (neighborCoverage[edgeDirection] > 0.5f && neighborCoverage[opposite] > 0.5f)
+			{
+				const float forwardJump = neighborDepth[edgeDirection] - centerDepth;
+				const float foregroundSlope = abs(centerDepth - neighborDepth[opposite]);
+				const float correctedJump = forwardJump - foregroundSlope * 1.5f;
+				const float depthEdge = smoothstep(threshold, threshold * 2.0f, correctedJump);
+				// Code Modification - Anime Outline Normal Edges: Depth alone misses creases and authored
+				// hard-normal transitions on a continuous surface. A half-angle normal metric maps the full
+				// range to 0..1 and gives artists a practical threshold independent from scene scale.
+				const float normalDifference = saturate(
+					(1.0f - dot(centerNormal, neighborNormal[edgeDirection])) * 0.5f);
+				const float normalThreshold = max(animeOutlineEdgeParams.x, 0.0001f);
+				const float normalEdge = smoothstep(
+					normalThreshold, min(normalThreshold + 0.1f, 1.0f), normalDifference);
+				float edgeCandidate = max(depthEdge, normalEdge);
+				// End of Code Modification - Anime Outline Normal Edges
+				// Code Modification - Anime Smooth Seams: Disconnected vertices intentionally retain
+				// identical merged normals even though their positions are not welded. A very narrow
+				// full-precision normal comparison removes that false cut without matching ordinary layers.
+				if (animeOutlineSmoothParams.x > 0.0001f)
+				{
+					const float normalSimilarity = dot(centerNormal, neighborNormal[edgeDirection]);
+					// Code Modification - Anime Smooth Seams Occlusion Preservation: Similar merged
+					// normals alone cannot identify an unwelded seam because legitimate layered geometry,
+					// such as hair over a face or cloth over a body, can share the same normal direction.
+					// Suppress only shallow depth gaps near the configured threshold; deeper occlusion
+					// remains an internal contour regardless of normal similarity.
+					const float shallowGap = 1.0f - smoothstep(
+						threshold * 2.0f, threshold * 4.0f, abs(forwardJump));
+					const float smoothJoin = smoothstep(
+						animeOutlineSmoothParams.y, 0.99995f, normalSimilarity) * shallowGap;
+					edgeCandidate *= 1.0f - smoothJoin * saturate(animeOutlineSmoothParams.x);
+					// End of Code Modification - Anime Smooth Seams Occlusion Preservation
+				}
+				// End of Code Modification - Anime Smooth Seams
+				if (edgeCandidate > internalEdge)
+				{
+					internalEdge = edgeCandidate;
+					// Move away from the depth boundary toward the foreground surface color.
+					internalModelColorTC = saturate(IN.baseTC +
+						internalDirections[opposite] * pixelOffset * 2.0f);
+				}
+			}
+		}
+		// End of Code Modification - Anime Internal Occlusion
+		internalEdge *= internalDistanceVisibility;
+	}
+
+	const float finalEdge = max(exteriorEdge, internalEdge);
+	// Keep the nearest covered silhouette pixel before model-color sampling deliberately moves farther
+	// inside the object; material controls must remain associated with the edge that created the line.
+	// Code Modification - Anime Outline Model Color: Internal contours use the visible surface at
+	// their own pixel, while exterior contours inherit the closest covered model sample. The piecewise
+	// mapping makes 0.5 color-neutral and permits both darker and lighter variants from one slider.
+	float3 outlineColor = 0.0f;
+	[branch]
+	if (animeOutlineSmoothParams.w > 0.0001f)
+	{
+		// Exterior detection initially lands on the antialiased/rim-lit boundary. Moving farther in
+		// follows the same mask direction while recovering a more representative surface base color.
+		exteriorModelColorTC = saturate(IN.baseTC +
+			(exteriorModelColorTC - IN.baseTC) * 1.75f);
+		const float2 modelColorTC = internalEdge >= exteriorEdge
+			? internalModelColorTC : exteriorModelColorTC;
+		const float3 modelColor = GetTexture2D(
+			AnimeOutlineModelColor, AnimeOutlineLinearSampler, modelColorTC).rgb;
+		const float colorAmount = saturate(animeOutlineSmoothParams.w);
+		// Multiplication preserves the source hue instead of washing bright anime palettes toward white.
+		const float brightnessScale = colorAmount <= 0.5f
+			? colorAmount * 2.0f
+			: 1.0f + (colorAmount - 0.5f);
+		const float inheritedBrightness = saturate(animeOutlineColorParams.x);
+		const float inheritedBrightnessScale = inheritedBrightness <= 0.5f
+			? inheritedBrightness * 2.0f
+			: 1.0f + (inheritedBrightness - 0.5f);
+		outlineColor = modelColor * brightnessScale * inheritedBrightnessScale;
+		// Rec. 709 luminance keeps perceived brightness stable while saturation is adjusted.
+		const float outlineLuminance = dot(outlineColor, float3(0.2126f, 0.7152f, 0.0722f));
+		outlineColor = lerp(outlineLuminance.xxx, outlineColor,
+			clamp(animeOutlineColorParams.y, 0.0f, 2.0f));
+	}
+	// Code Modification - Anime Edge Highlight: Unlike the dark outline, this highlight contracts
+	// into the visible surface. Three concentric rings turn the binary mask into a controllable band:
+	// the material supplies only width/opacity, while one global softness control blends a solid graphic
+	// edge with a stepped inward gradient. Disabled mode and disabled materials skip all 24 ring samples.
+	float edgeHighlight = 0.0f;
+	float edgeHighlightOpacity = 0.0f;
+	[branch]
+	if (animeEdgeHighlightParams.w > 0.5f && center > (1.0f / 255.0f))
+	{
+		const float2 highlightControls = DecodeAnimeEdgeHighlight(centerSample.a);
+		[branch]
+		if (highlightControls.x > 0.0f && highlightControls.y > 0.0f)
+		{
+			const float centerHighlightDepth = DecodeAnimeOutlineDepth(centerSample.rgb);
+			const float2 fullOffset = max(
+				animeEdgeHighlightParams.xy * highlightControls.x,
+				animeOutlineInternalParams.zw * 0.75f);
+			const float nearEdge = saturate(center - SampleAnimeEdgeHighlightRing(
+				IN.baseTC, fullOffset * (1.0f / 3.0f), centerHighlightDepth));
+			const float middleEdge = saturate(center - SampleAnimeEdgeHighlightRing(
+				IN.baseTC, fullOffset * (2.0f / 3.0f), centerHighlightDepth));
+			const float farEdge = saturate(center - SampleAnimeEdgeHighlightRing(
+				IN.baseTC, fullOffset, centerHighlightDepth));
+			const float solidBand = step(1.0f / 255.0f, farEdge) * saturate(center);
+			const float gradientBand = saturate(nearEdge * 0.5f + middleEdge * 0.3f + farEdge * 0.2f);
+			edgeHighlight = lerp(solidBand, gradientBand, saturate(animeEdgeHighlightColor.w));
+			edgeHighlightOpacity = edgeHighlight * highlightControls.y * saturate(animeEdgeHighlightParams.z);
+		}
+	}
+
+	const float outlineOpacity = finalEdge * saturate(animeOutlineParams.w);
+	const float combinedOpacity = saturate(max(outlineOpacity, edgeHighlightOpacity));
+	const float highlightMix = combinedOpacity > 0.0001f
+		? saturate(edgeHighlightOpacity / combinedOpacity) : 0.0f;
+	// Code Modification - Anime Outline Highlight Contribution: Keep the inward edge highlight at its
+	// authored global color (white by default). Only exterior silhouette pixels receive this additive
+	// color: internal depth/normal contours represent overlapping hair, clothing, and rear geometry and
+	// must retain the ordinary adaptive outline color. This prevents hidden layers from glowing white.
+	float outlineHighlightAmount = 0.0f;
+	[branch]
+	if (animeEdgeHighlightParams.w > 0.5f && exteriorEdge > (1.0f / 255.0f))
+	{
+		const float outlineMaterialData = GetTexture2D(
+			AnimeOutlineMask, AnimeOutlineSampler, saturate(exteriorModelColorTC)).a;
+		const float2 outlineHighlightControls = DecodeAnimeEdgeHighlight(outlineMaterialData);
+		outlineHighlightAmount = outlineHighlightControls.y * saturate(animeEdgeHighlightParams.z);
+	}
+	const float3 edgeHighlightColor = saturate(animeEdgeHighlightColor.rgb);
+	const float3 highlightedOutlineColor = saturate(
+		outlineColor + edgeHighlightColor * outlineHighlightAmount);
+	const float3 combinedColor = lerp(highlightedOutlineColor, edgeHighlightColor, highlightMix);
+	// End of Code Modification - Anime Outline Highlight Contribution
+	OUT.Color = float4(combinedColor, combinedOpacity);
+	// End of Code Modification - Anime Edge Highlight
+	// End of Code Modification - Anime Outline Model Color
+	return OUT;
+}
+
+technique AnimeOutlineResolve
+{
+	pass p0
+	{
+		VertexShader = TexToTexVS();
+		PixelShader = AnimeOutlineResolvePS();
+	}
+}
+// End of Code Modification - Anime Outline Resolve
+
 /////////////////////// eof ///

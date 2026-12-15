@@ -246,7 +246,21 @@ pixout Common_DebugPassPS(vert2fragDebug IN, uint c0 : SV_Coverage)
 #endif
 
 // Set the color in debug mode.	
-#if %_RT_SAMPLE1  // Selection Pass
+#if %_RT_SAMPLE1 && %_RT_SAMPLE2 // Independent anime outline mask
+	// Code Modification - Anime Outline Mask: Store binary coverage plus a two-channel linear depth
+	// encoding. The resolve pass compares neighbouring depths to place internal occlusion contours.
+	const float normalizedDepth = min(saturate(IN.WPos.w * (1.0f / 64.0f)), 65534.0f / 65535.0f);
+	float2 encodedDepth = frac(normalizedDepth * float2(1.0f, 255.0f));
+	encodedDepth.x -= encodedDepth.y * (1.0f / 255.0f);
+	// Code Modification - Anime Edge Highlight: Anime defines packed per-material data before
+	// including this shared pass. Other shaders retain zero so the common debug path stays generic.
+	#ifndef ANIME_OUTLINE_MATERIAL_DATA
+		#define ANIME_OUTLINE_MATERIAL_DATA 0.0f
+	#endif
+	OUT.Color = float4(1.0f, encodedDepth, ANIME_OUTLINE_MATERIAL_DATA);
+	// End of Code Modification - Anime Edge Highlight
+	// End of Code Modification - Anime Outline Mask
+#elif %_RT_SAMPLE1  // Selection Pass
 	// We are passing the actual texture coordinate here for use in alpha testing
 	OUT.Color = float4(IN.baseTC.x, IN.baseTC.y, 0, 0);
 #elif %_RT_SAMPLE2 // DebugDraw Pass
@@ -254,7 +268,9 @@ pixout Common_DebugPassPS(vert2fragDebug IN, uint c0 : SV_Coverage)
 #endif
 
 	// Selection Pass
-#if %_RT_SAMPLE1
+// Code Modification - Anime Outline Mask: The SAMPLE1+SAMPLE2 pair is the anime mask, not selection IDs.
+#if %_RT_SAMPLE1 && !%_RT_SAMPLE2
+// End of Code Modification - Anime Outline Mask
 	// ID flags. Make sure those are synced between PostEffects.cfx and IRenderNode
 	#define SELECTED_FLAG    (1)
 	#define HIGHLIGHTED_FLAG (1 << 1)
