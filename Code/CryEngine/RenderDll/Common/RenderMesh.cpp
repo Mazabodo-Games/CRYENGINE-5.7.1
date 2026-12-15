@@ -5174,8 +5174,20 @@ void CRenderMesh::Render(CRenderObject* pObj, const SRenderingPassInfo& passInfo
 	const int nAW = (pObj->m_ObjFlags & FOB_AFTER_WATER) || (pObj->m_ObjFlags & FOB_NEAREST) ? 1 : 0;
 
 	//////////////
+	// Code Modification - DLSS Detail Recovery: braces added so the merged-grass velocity-stream check below runs under the same
+	// motion-vector condition as CMotionBlur::SetupObject.
 	if (gRenDev->CV_r_MotionVectors && passInfo.IsGeneralPass() && ((pObj->m_ObjFlags & FOB_DYNAMIC_OBJECT) != 0))
+	{
 		CMotionBlur::SetupObject(pObj, passInfo);
+		// Merged grass is simulated on the CPU and, while DLSS needs vegetation
+		// motion vectors, writes the per-vertex previous-frame offset into a velocity stream. Its node does not move, so
+		// it has no stored previous matrix; with that stream present it joins the velocity pass (current matrix as the
+		// previous one) and the shader adds the vertex velocity.
+		if (CRendererCVars::CV_r_DLSS_VegetationVelocityActive && (pObj->m_ObjFlags & FOB_MOTION_BLUR) && !(pObj->m_ObjFlags & FOB_SKINNED) &&
+		    m_VBStream[VSF_VERTEX_VELOCITY] != nullptr && passInfo.IsGeneralPass() && !passInfo.IsRecursivePass())
+			pObj->m_ObjFlags |= FOB_HAS_PREVMATRIX;
+	}
+	// End of Code Modification - DLSS Detail Recovery
 
 	TRenderChunkArray* pChunks = bSkinned ? &m_ChunksSkinned : &m_Chunks;
 	// for rendering with multiple drawcalls, use ChunksSubObjects

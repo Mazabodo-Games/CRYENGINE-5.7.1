@@ -3,6 +3,9 @@
 #include "StdAfx.h"
 #include "DX12AsyncCommandQueue.hpp"
 #include "DX12CommandList.hpp"
+// Code Modification - DLSS Reflex and Frame Generation
+#include <GraphicsPipeline/DLSS/StreamlineDLSS.h>
+// End of Code Modification - DLSS Reflex and Frame Generation
 
 #ifdef DX12_LINKEDADAPTER
 	#include "Redirections/D3D12Device.inl"
@@ -68,8 +71,13 @@ void CAsyncCommandQueue::SPresentBackbuffer::Process(const STaskArgs& args)
 
 	if (result == S_OK)
 	{
+		// Code Modification - DLSS Reflex and Frame Generation: The present markers bracket the real Present on this thread;
+		// DLSS-G uses them to match the presented frame with its constants. No-op while Reflex markers are off.
+		CStreamlineDLSS::Get().OnPresent(true, FrameIndex);
+		// End of Code Modification - DLSS Reflex and Frame Generation
 		// Code Modification - DX12 Swap Chain Present: Report the last result without racing the render thread.
 		pPresentResult->store(pSwapChain->Present(SyncInterval, Flags), std::memory_order_relaxed);
+		CStreamlineDLSS::Get().OnPresent(false, FrameIndex); // Code Modification - DLSS Reflex and Frame Generation
 	}
 
 	CryInterlockedDecrement(args.QueueFramesCounter);
@@ -213,6 +221,7 @@ void CAsyncCommandQueue::Present(IDXGISwapChain3ToCall* pSwapChain, std::atomic<
 	task.Data.PresentBackbuffer.Desc = &Desc;
 	task.Data.PresentBackbuffer.SyncInterval = SyncInterval;
 	task.Data.PresentBackbuffer.pPresentPending = &presentPending;
+	task.Data.PresentBackbuffer.FrameIndex = uint32(gRenDev->GetRenderFrameID()); // Code Modification - DLSS Reflex and Frame Generation
 
 	AddTask<SPresentBackbuffer>(task);
 

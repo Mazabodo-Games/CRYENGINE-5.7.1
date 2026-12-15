@@ -117,6 +117,8 @@ private:
 		const DXGI_SWAP_CHAIN_DESC* Desc;
 		// Code Modification - DX12 Swap Chain Present: The chain waits for this task before destroying its state.
 		std::atomic<bool>*          pPresentPending;
+		// Code Modification - DLSS Reflex and Frame Generation: Render frame id of the presented frame (PCL present markers).
+		uint32                      FrameIndex;
 
 		void                        Process(const STaskArgs& args);
 	};

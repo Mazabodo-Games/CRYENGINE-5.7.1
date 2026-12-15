@@ -68,4 +68,5 @@ private:
 
 private:
 	void ExecuteHDRPostProcessing();
+	bool ExecuteDLSSHDR(); // Code Modification - DLSS HDR Evaluate: DLSS + output-size tone mapping (r_DLSS_HDR 1)
 };

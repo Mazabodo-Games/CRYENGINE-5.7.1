@@ -223,8 +223,14 @@ float4 Pos_Prev_VS_General(float4x4 VPMatrix, inout streamPos IN)
 		float4(0,0,0,1)
 	};
   
-	Matrix_Inst_General_Prev(IN);	// Apply instanced matrix 
+	// Code Modification - DLSS Detail Recovery: With vegetation velocity enabled (DLSS only), bending and wind are
+	// evaluated with the previous frame's time and world matrix, so moving leaves and grass get real motion vectors.
+	const float4x4 matInstPrev = Matrix_Inst_General_Prev(IN);	// Apply instanced matrix
+	s_BendingPrevFrame = CV_DLSSParams.z > 0.5f;
+	s_BendingPrevWorldMatrix = matInstPrev;
 	HPosition = _pos_Modificators(IN.InstMatrix, MatrixIdentity, IN, true, true, 1.f);
+	s_BendingPrevFrame = false;
+	// End of Code Modification - DLSS Detail Recovery
    
 	return HPosition;
 }

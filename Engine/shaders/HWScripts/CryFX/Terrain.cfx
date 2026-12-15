@@ -459,7 +459,9 @@ void GatherMaterialAttribs(in half3x3 mTangentToWS, in float2 baseTC, in float2 
 		else if(bHasMicroDisplacement && mdQuality == MICRO_DETAIL_QUALITY_POM)
 		{
 	#if %PARALLAX_OCCLUSION_MAPPING
-			const float lod = ComputeTextureLOD(baseTC.xy, normalTexRes.xy);
+			// Code Modification - DLSS Detail Recovery: Explicit material LOD follows the DLSS mip bias.
+			const float lod = ComputeMaterialTextureLOD(baseTC.xy, normalTexRes.xy);
+			// End of Code Modification - DLSS Detail Recovery
 			// Code Modification - Terrain POM Step Control: Keep the selected integer
 			// count identical for every pixel in this terrain material.
 			const int pomStepCount = CV_TerrainInfo.z > 0.5f ? GetTerrainPomStepCount(PomSteps) : 15;
@@ -564,7 +566,9 @@ void GatherMaterialAttribs(in half3x3 mTangentToWS, in float2 baseTC, in float2 
 		float2 pomHeightTexRes;
 		heightTex.GetDimensions(pomHeightTexRes.x, pomHeightTexRes.y);
 		const float maxPomHeightLod = log2(max(pomHeightTexRes.x, pomHeightTexRes.y));
-		const float pomHeightLod = clamp(ComputeTextureLOD(baseTC.xy, pomHeightTexRes), 0, maxPomHeightLod);
+		// Code Modification - DLSS Detail Recovery: Explicit material LOD follows the DLSS mip bias.
+		const float pomHeightLod = clamp(ComputeMaterialTextureLOD(baseTC.xy, pomHeightTexRes), 0, maxPomHeightLod);
+		// End of Code Modification - DLSS Detail Recovery
 		const float2 pomHeightTexelSize = rcp(pomHeightTexRes) * exp2(pomHeightLod);
 
 		const float heightLeft = GetHeightTexLod(heightTex, float4(

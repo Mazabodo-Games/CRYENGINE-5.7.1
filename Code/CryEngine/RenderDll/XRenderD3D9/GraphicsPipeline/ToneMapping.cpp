@@ -9,10 +9,27 @@
 
 #include <Common/RenderDisplayContext.h>
 
+// Code Modification - DLSS HDR Evaluate: The tone mapping pass body is shared by the native call (render-size HDR target
+// into the display target, unchanged) and the DLSS HDR path (display-size DLSS output into the display-size output).
 void CToneMappingStage::Execute()
 {
 	FUNCTION_PROFILER_RENDERER();
 	PROFILE_LABEL_SCOPE("TONEMAPPING");
+	ExecutePass(m_passToneMapping, m_graphicsPipelineResources.m_pTexHDRTarget, m_graphicsPipelineResources.m_pTexDisplayTargetDst);
+}
+
+void CToneMappingStage::ExecuteOutputResolution(CTexture* pHDRInput, CTexture* pOutput)
+{
+	FUNCTION_PROFILER_RENDERER();
+	PROFILE_LABEL_SCOPE("TONEMAPPING_DLSS_OUTPUT");
+	// Bloom, sun shafts, vignetting and the luminance are sampled by UV/at texel 0, so the render-size textures of the
+	// frame are valid inputs for an output-size pass; the scene itself is loaded per pixel from pHDRInput.
+	ExecutePass(m_passToneMappingOutput, pHDRInput, pOutput);
+}
+
+void CToneMappingStage::ExecutePass(CFullscreenPass& passToneMapping, CTexture* pHDRInput, CTexture* pOutput)
+{
+// End of Code Modification - DLSS HDR Evaluate
 
 	CSunShaftsStage* pSunShaftsStage = m_graphicsPipeline.GetStage<CSunShaftsStage>();
 	CBloomStage* pBloomStage = m_graphicsPipeline.GetStage<CBloomStage>();
@@ -42,7 +59,10 @@ void CToneMappingStage::Execute()
 	int featureMask = ((int)bSunShaftsEnabled << 1) | ((int)bColorGradingEnabled << 2) | ((int)bBloomEnabled << 3) |
 	                  ((CRenderer::CV_r_HDREyeAdaptationMode & 0xF) << 5) | ((CRenderer::CV_r_HDRDebug & 0xF) << 9);
 
-	if (m_passToneMapping.IsDirty(featureMask, pSunShaftsTex->GetTextureID(), pColorChartTex->GetTextureID(), CRendererResources::s_ptexCurLumTexture->GetTextureID()))
+	// Code Modification - DLSS HDR Evaluate: Input/output are part of the state (the DLSS output can be re-created).
+	if (passToneMapping.IsDirty(featureMask, pSunShaftsTex->GetTextureID(), pColorChartTex->GetTextureID(), CRendererResources::s_ptexCurLumTexture->GetTextureID(),
+	                            pHDRInput->GetTextureID(), pOutput->GetTextureID()))
+	// End of Code Modification - DLSS HDR Evaluate
 	{
 		uint64 rtMask = 0;
 		if (CRenderer::CV_r_HDREyeAdaptationMode == 2)
@@ -59,24 +79,27 @@ void CToneMappingStage::Execute()
 			rtMask |= g_HWSR_MaskBit[HWSR_SAMPLE6];
 
 		// TODO: CPostEffectContext::GetDstBackBufferTexture() pre-EnableAltBackBuffer()
+		// Code Modification - DLSS HDR Evaluate: passToneMapping/pHDRInput/pOutput are m_passToneMapping, the HDR target and
+		// the display target on the native path.
 		static CCryNameTSCRC techToneMapping("HDRFinalPass");
-		m_passToneMapping.SetTechnique(pShader, techToneMapping, rtMask);
-		m_passToneMapping.SetRenderTarget(0, m_graphicsPipelineResources.m_pTexDisplayTargetDst);
-		m_passToneMapping.SetState(GS_NODEPTHTEST);
-		m_passToneMapping.SetFlags(CPrimitiveRenderPass::ePassFlags_RequireVrProjectionConstants);
-		m_passToneMapping.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants);	// Enables reflection constants addition in the shader
+		passToneMapping.SetTechnique(pShader, techToneMapping, rtMask);
+		passToneMapping.SetRenderTarget(0, pOutput);
+		passToneMapping.SetState(GS_NODEPTHTEST);
+		passToneMapping.SetFlags(CPrimitiveRenderPass::ePassFlags_RequireVrProjectionConstants);
+		passToneMapping.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants);	// Enables reflection constants addition in the shader
 
 		CTexture* pBloomTex = bBloomEnabled ? m_graphicsPipelineResources.m_pTexHDRFinalBloom : CRendererResources::s_ptexBlack;
 
-		m_passToneMapping.SetSampler(0, EDefaultSamplerStates::LinearClamp);
-		m_passToneMapping.SetTexture(0, m_graphicsPipelineResources.m_pTexHDRTarget);
-		m_passToneMapping.SetTexture(1, CRendererResources::s_ptexCurLumTexture);
-		m_passToneMapping.SetTexture(2, pBloomTex);
-		m_passToneMapping.SetTexture(7, CRendererResources::s_ptexVignettingMap);
-		m_passToneMapping.SetTexture(8, pColorChartTex);
-		m_passToneMapping.SetTexture(9, pSunShaftsTex);
-		m_passToneMapping.SetRequireWorldPos(true);
-		m_passToneMapping.SetRequirePerViewConstantBuffer(true);
+		passToneMapping.SetSampler(0, EDefaultSamplerStates::LinearClamp);
+		passToneMapping.SetTexture(0, pHDRInput);
+		passToneMapping.SetTexture(1, CRendererResources::s_ptexCurLumTexture);
+		passToneMapping.SetTexture(2, pBloomTex);
+		passToneMapping.SetTexture(7, CRendererResources::s_ptexVignettingMap);
+		passToneMapping.SetTexture(8, pColorChartTex);
+		passToneMapping.SetTexture(9, pSunShaftsTex);
+		passToneMapping.SetRequireWorldPos(true);
+		passToneMapping.SetRequirePerViewConstantBuffer(true);
+		// End of Code Modification - DLSS HDR Evaluate
 	}
 
 	static CCryNameR eyeAdaptationName("HDREyeAdaptation");
@@ -85,15 +108,17 @@ void CToneMappingStage::Execute()
 	static CCryNameR bloomColorName("HDRBloomColor");
 	static CCryNameR shaftsSunColName("SunShafts_SunCol");
 
-	m_passToneMapping.BeginConstantUpdate();
+	passToneMapping.BeginConstantUpdate(); // Code Modification - DLSS HDR Evaluate: shared pass body
 
 	Vec4 hdrSetupParams[5];
 	gEnv->p3DEngine->GetHDRSetupParams(hdrSetupParams);
 
-	m_passToneMapping.SetConstant(eyeAdaptationName, CRenderer::CV_r_HDREyeAdaptationMode == 2 ? hdrSetupParams[4] : hdrSetupParams[3], eHWSC_Pixel);
-	m_passToneMapping.SetConstant(filmCurveName, hdrSetupParams[0], eHWSC_Pixel);
-	m_passToneMapping.SetConstant(colorBalanceName, hdrSetupParams[2], eHWSC_Pixel);
-	m_passToneMapping.SetConstant(bloomColorName, hdrSetupParams[1] * Vec4(Vec3(1.0f / 8.0f), 1.0f), eHWSC_Pixel); // Division by 8.0f was done in shader before, remove this at some point
+	// Code Modification - DLSS HDR Evaluate: shared pass body
+	passToneMapping.SetConstant(eyeAdaptationName, CRenderer::CV_r_HDREyeAdaptationMode == 2 ? hdrSetupParams[4] : hdrSetupParams[3], eHWSC_Pixel);
+	passToneMapping.SetConstant(filmCurveName, hdrSetupParams[0], eHWSC_Pixel);
+	passToneMapping.SetConstant(colorBalanceName, hdrSetupParams[2], eHWSC_Pixel);
+	passToneMapping.SetConstant(bloomColorName, hdrSetupParams[1] * Vec4(Vec3(1.0f / 8.0f), 1.0f), eHWSC_Pixel); // Division by 8.0f was done in shader before, remove this at some point
+	// End of Code Modification - DLSS HDR Evaluate
 
 	Vec4 shaftsSunCol(0, 0, 0, 0);
 	if (bSunShaftsEnabled)
@@ -105,9 +130,11 @@ void CToneMappingStage::Execute()
 		sunColor.SetLerp(Vec3(sunShaftParams[0].x, sunShaftParams[0].y, sunShaftParams[0].z), sunColor, sunShaftParams[1].w);
 		shaftsSunCol = Vec4(sunColor * sunShaftParams[1].z, 1);
 	}
-	m_passToneMapping.SetConstant(shaftsSunColName, shaftsSunCol, eHWSC_Pixel);
+	// Code Modification - DLSS HDR Evaluate: shared pass body
+	passToneMapping.SetConstant(shaftsSunColName, shaftsSunCol, eHWSC_Pixel);
 
-	m_passToneMapping.Execute();
+	passToneMapping.Execute();
+	// End of Code Modification - DLSS HDR Evaluate
 
 	m_pColorChartTex = pColorChartTex; // Keep a ref count on color chart to make sure it is destroyed after m_passToneMapping
 }

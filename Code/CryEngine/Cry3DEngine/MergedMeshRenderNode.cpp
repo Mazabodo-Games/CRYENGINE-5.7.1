@@ -2003,6 +2003,7 @@ CMergedMeshRenderNode::CMergedMeshRenderNode()
 	, m_renderMeshes()
 	, m_pReadStream()
 	, m_SpinesActive()
+	, m_VelocityWritten() // Code Modification - DLSS Velocity Distance
 {
 	GetInstCount(GetRenderNodeType())++;
 
@@ -2535,6 +2536,16 @@ void CMergedMeshRenderNode::CreateRenderMesh(RENDERMESH_UPDATE_TYPE type, const 
 	if (GetCVars()->e_MergedMeshesDebug) VisualizeWindField(m_wind, m_internalAABB, true, true);
 #endif
 
+	// Code Modification - DLSS Detail Recovery: Simulated grass writes a per-vertex velocity stream only while the renderer
+	// asks for vegetation motion vectors (DLSS active, r_DLSS_VegetationVelocity 1). Static updates are not simulated.
+	// Code Modification - DLSS Velocity Distance: r_DLSS_VegetationVelocity 2 limits the second CPU skinning pass to nodes
+	// near the camera. The render path reads m_VelocityWritten, so the draw flag always matches the stream just written.
+	const bool bWriteVelocity = type == RUT_DYNAMIC && use_spines && m_SpinesActive && WantsVegetationVelocity(passInfo);
+	if (type == RUT_DYNAMIC)
+		m_VelocityWritten = bWriteVelocity;
+	// End of Code Modification - DLSS Velocity Distance
+	// End of Code Modification - DLSS Detail Recovery
+
 	// Loop over the rendermeshes and dispatch the update passes
 	for (size_t i = 0, nrm = renderMeshes.size(); i < nrm; ++i)
 	{
@@ -2604,12 +2615,35 @@ done:
 				tgtBuf.data = (SPipTangents*)rm->GetTangentPtr(tgtBuf.iStride, FSL_CREATE_MODE);
 			idxBuf = rm->GetIndexPtr(FSL_CREATE_MODE);
 
+			// Code Modification - DLSS Detail Recovery: Velocity stream, cleared here so rigid and non-simulated chunks
+			// report no motion; the spine jobs fill the simulated blades. The stream is unlocked with the others by
+			// CRenderMesh::SyncAsyncUpdate.
+			Vec3* velBuf = NULL;
+			if (bWriteVelocity)
+			{
+				int32 velStride = 0;
+				velBuf = (Vec3*)rm->GetVelocityPtr(velStride, FSL_CREATE_MODE);
+				if (velBuf && velStride == sizeof(Vec3))
+				{
+					memset(velBuf, 0, sizeof(Vec3) * iv);
+					m_SizeInVRam += sizeof(Vec3) * iv;
+				}
+				else
+				{
+					if (velBuf)
+						rm->UnlockStream(VSF_VERTEX_VELOCITY);
+					velBuf = NULL;
+				}
+			}
+			// End of Code Modification - DLSS Detail Recovery
+
 			if (!rm->CanUpdate() || !vtxBuf || !idxBuf ||
 			    (mesh->hasNormals && !nrmBuf) ||
 			    (mesh->hasTangents && (!tgtBuf)))
 			{
 				rm->UnlockStream(VSF_GENERAL);
 				rm->UnlockStream(VSF_TANGENTS);
+				rm->UnlockStream(VSF_VERTEX_VELOCITY); // Code Modification - DLSS Detail Recovery
 				rm->UnlockIndexStream();
 				rm->UnLockForThreadAccess();
 				continue;
@@ -2636,6 +2670,7 @@ done:
 				update->wind = m_wind;
 				update->use_spines = use_spines && m_SpinesActive;
 				update->frame_count = passInfo.GetMainFrameID();
+				update->velocity = velBuf; // Code Modification - DLSS Detail Recovery
 #if MMRM_USE_BOUNDS_CHECK
 				for (size_t u = 0; u < update->chunks.size(); ++u)
 				{
@@ -2912,6 +2947,40 @@ bool CMergedMeshRenderNode::GroupsCastShadows(RENDERMESH_UPDATE_TYPE type)
 	return false;
 }
 
+// Code Modification - DLSS Detail Recovery: Effective vegetation motion vector state published by the renderer
+// (r_DLSS_VegetationVelocityActive: DLSS requested, r_MotionVectors and r_DLSS_VegetationVelocity on).
+bool CMergedMeshRenderNode::IsVegetationVelocityRequested()
+{
+	static ICVar* s_pVegetationVelocity = NULL;
+	if (!s_pVegetationVelocity && gEnv->pConsole)
+		s_pVegetationVelocity = gEnv->pConsole->GetCVar("r_DLSS_VegetationVelocityActive");
+	return s_pVegetationVelocity && s_pVegetationVelocity->GetIVal() != 0;
+}
+// End of Code Modification - DLSS Detail Recovery
+
+// Code Modification - DLSS Velocity Distance: The merged grass velocity costs a second dual-quaternion skinning of every
+// simulated vertex on the job threads (measured +6.5 ms of worker time per frame in dense woodland). Blades far away move
+// by a fraction of a pixel, so mode 2 (r_DLSS_VegetationVelocityActive carries the mode) only writes velocity for nodes whose
+// bounds are within r_DLSS_VegetationVelocityDistance of the camera; the others keep the original camera-only motion.
+bool CMergedMeshRenderNode::WantsVegetationVelocity(const SRenderingPassInfo& passInfo) const
+{
+	static ICVar* s_pVegetationVelocity = NULL;
+	static ICVar* s_pVelocityDistance = NULL;
+	if (!s_pVegetationVelocity && gEnv->pConsole)
+	{
+		s_pVegetationVelocity = gEnv->pConsole->GetCVar("r_DLSS_VegetationVelocityActive");
+		s_pVelocityDistance = gEnv->pConsole->GetCVar("r_DLSS_VegetationVelocityDistance");
+	}
+	const int mode = s_pVegetationVelocity ? s_pVegetationVelocity->GetIVal() : 0;
+	if (mode == 0)
+		return false;
+	if (mode != 2 || !s_pVelocityDistance)
+		return true;
+	const float maxDistance = max(s_pVelocityDistance->GetFVal(), 0.0f);
+	return Distance::Point_AABBSq(passInfo.GetCamera().GetPosition(), m_visibleAABB) <= maxDistance * maxDistance;
+}
+// End of Code Modification - DLSS Velocity Distance
+
 void CMergedMeshRenderNode::RenderRenderMesh(
   RENDERMESH_UPDATE_TYPE type
   , const float distance
@@ -2960,6 +3029,11 @@ void CMergedMeshRenderNode::RenderRenderMesh(
 	ro->m_fAlpha = m_rendParams.fAlpha;
 	ro->m_ObjFlags = FOB_TRANS_MASK | FOB_INSHADOW | FOB_DYNAMIC_OBJECT;
 	ro->m_ObjFlags |= (m_dwRndFlags & ERF_FOB_ALLOW_TERRAIN_LAYER_BLEND) ? FOB_ALLOW_TERRAIN_LAYER_BLEND : FOB_NONE;
+	// Code Modification - DLSS Detail Recovery: Marks the simulated meshes as carrying vertex motion; the renderer only
+	// routes them into the velocity pass when the mesh really has the velocity stream written this frame.
+	if (type == RUT_DYNAMIC && passInfo.IsGeneralPass() && m_VelocityWritten && IsVegetationVelocityRequested()) // Code Modification - DLSS Velocity Distance: only nodes whose last update wrote velocity
+		ro->m_ObjFlags |= FOB_MOTION_BLUR;
+	// End of Code Modification - DLSS Detail Recovery
 
 	if (pTerrainTexInfo)
 	{

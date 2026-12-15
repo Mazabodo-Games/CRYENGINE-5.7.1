@@ -329,7 +329,9 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
   {
 #if %PARALLAX_OCCLUSION_MAPPING // still needed to compile as we refer to IN.viewTS
   #if !%TEMP_VEGETATION
-    const float lod = ComputeTextureLOD(IN.baseTC.xy, normalTexRes.xy);
+    // Code Modification - DLSS Detail Recovery: Explicit material LOD follows the DLSS mip bias.
+    const float lod = ComputeMaterialTextureLOD(IN.baseTC.xy, normalTexRes.xy);
+    // End of Code Modification - DLSS Detail Recovery
 
     // Code Modification - POM Step Control: Roads and regular geometry share the same
     // material-controlled, view-dependent ray-march budget.
@@ -344,7 +346,9 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
   {
 #if %SILHOUETTE_PARALLAX_OCCLUSION_MAPPING // still needed to compile as we refer to IN.viewTS
 	#if !%TEMP_VEGETATION
-		const float lod = ComputeTextureLOD(IN.baseTC.xy, normalTexRes.xy);
+		// Code Modification - DLSS Detail Recovery: Explicit material LOD follows the DLSS mip bias.
+		const float lod = ComputeMaterialTextureLOD(IN.baseTC.xy, normalTexRes.xy);
+		// End of Code Modification - DLSS Detail Recovery
 
 		const float numStepsScale = 1 - pow(abs(vViewTS.z), SilPomStepSizeViewDep);
 		const float numSteps = numStepsScale * SilPomNumSteps + 1.0;
@@ -443,7 +447,9 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
 		float2 pomHeightTexRes;
 		heightTex.GetDimensions(pomHeightTexRes.x, pomHeightTexRes.y);
 		const float maxPomHeightLod = log2(max(pomHeightTexRes.x, pomHeightTexRes.y));
-		const float pomHeightLod = clamp(ComputeTextureLOD(IN.baseTC.xy, pomHeightTexRes), 0, maxPomHeightLod);
+		// Code Modification - DLSS Detail Recovery: Explicit material LOD follows the DLSS mip bias.
+		const float pomHeightLod = clamp(ComputeMaterialTextureLOD(IN.baseTC.xy, pomHeightTexRes), 0, maxPomHeightLod);
+		// End of Code Modification - DLSS Detail Recovery
 		const float2 pomHeightTexelSize = rcp(pomHeightTexRes) * exp2(pomHeightLod);
 
 		float heightLeft = GetHeightTexLod(heightTex, float4(

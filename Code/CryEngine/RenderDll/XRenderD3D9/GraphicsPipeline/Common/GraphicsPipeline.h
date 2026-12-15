@@ -50,6 +50,12 @@ enum EGraphicsPipelineStage
 	eStage_PostEffect,
 	eStage_Rain,
 	eStage_Snow,
+	// Code Modification - Ocean Wetness: Wet surfaces left by the ocean.
+	eStage_OceanWetness,
+	// End of Code Modification - Ocean Wetness
+	// Code Modification - Strand Hair Stage: Hair drawn as individual strands.
+	eStage_HairStrands,
+	// End of Code Modification - Strand Hair Stage
 	eStage_MobileComposition,
 	eStage_OmniCamera,
 	eStage_DebugRenderTargets,
@@ -276,6 +282,11 @@ public:
 
 	CConstantBufferPtr                             GetMainViewConstantBuffer()                { return m_mainViewConstantBuffer.GetDeviceConstantBuffer(); }
 	std::array<SamplerStateHandle, EFSS_MAX>       GetDefaultMaterialSamplers()         const;
+	// Code Modification - DLSS Detail Recovery: DLSS mip bias for the trilinear material samplers and explicit material LODs
+	// (0 outside DLSS), and the animation time of the previous render frame for vegetation motion vectors.
+	static float                                  GetDLSSMaterialMipBias();
+	static float                                  GetPreviousAnimationTime(float currentAnimTime);
+	// End of Code Modification - DLSS Detail Recovery
 
 	const std::string&                             GetUniqueIdentifierName() const            { return m_uniquePipelineIdentifierName; }
 

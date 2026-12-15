@@ -3221,6 +3221,36 @@ static void TraceWindSample(const Vec3& offs, const Vec3& dw, const SMMRMInstanc
 
 ////////////////////////////////////////////////////////////////////////////////
 // Merge instance geometry into a list of buffers
+// Code Modification - DLSS Velocity Cost: Per-vertex motion of the simulated blades from per-bone delta matrices
+// (previous bone - current bone, built once per instance). The former second dual-quaternion skinning of every vertex
+// cost ~3 us per instance update (+5.5 ms of worker time per frame in dense woodland); this is one 3x4 transform per
+// weight. Blending the deltas linearly differs from the blended dual quaternions only at second order, which is far below
+// a pixel for motion vectors, and a still blade (prev == current bones) still gets exactly zero velocity.
+static void UpdateSpineVertexVelocities(
+  Vec3* out_velocity
+  , const SMMRMSkinVertex* in
+  , const Matrix34A* deltaBones
+  , float fScale
+  , size_t maxSpines
+  , size_t count)
+{
+	const size_t numWeights = min(maxSpines, (size_t)4);
+	for (size_t i = 0; i < count; ++i)
+	{
+		const Vec3 pos = in[i].pos * fScale;
+		Vec3 delta(ZERO);
+		float weightSum = 0.0f;
+		for (size_t w = 0; w < numWeights; ++w)
+		{
+			const float weight = in[i].weights[w];
+			delta += (deltaBones[in[i].boneIds[w]] * pos) * weight;
+			weightSum += weight;
+		}
+		out_velocity[i] = weightSum > 0.0f ? delta * (1.0f / weightSum) : Vec3(ZERO);
+	}
+}
+// End of Code Modification - DLSS Velocity Cost
+
 static void MergeInstanceList(SMMRMInstanceContext& context)
 {
 	using namespace NVMath;
@@ -3267,6 +3297,21 @@ static void MergeInstanceList(SMMRMInstanceContext& context)
 		mmrm_printf("alloced %#x bytes\n", sizeof(Vec3A) * (geom->numSpineVtx));
 		memset(nvel, 0x0, sizeof(Vec3A) * (geom->numSpineVtx));
 	}
+	// Code Modification - DLSS Detail Recovery: The spine pose loaded at the start of this update is the one rendered last
+	// frame. It is kept (world space) to build the previous bones and write per-vertex motion vectors. Only allocated
+	// while a velocity stream is requested.
+	Vec3* velocity = spines ? update->velocity : NULL;
+	PREFAST_SUPPRESS_WARNING(6255)
+	Vec3A * popt = velocity && geom->numSpineVtx ? CryStackAllocVector(Vec3A, geom->numSpineVtx, CRY_PLATFORM_ALIGNMENT) : NULL;
+	PREFAST_SUPPRESS_WARNING(6255)
+	DualQuatA * prevBones = popt ? CryStackAllocVector(DualQuatA, (geom->numSpineVtx + 1), CRY_PLATFORM_ALIGNMENT) : NULL;
+	if (prevBones) { memset(prevBones, 0x0, sizeof(DualQuatA) * (geom->numSpineVtx + 1)); }
+	if (!prevBones) velocity = NULL;
+	// Code Modification - DLSS Velocity Cost: Per-bone delta matrices (previous - current), rebuilt per instance.
+	PREFAST_SUPPRESS_WARNING(6255)
+	Matrix34A * deltaBones = prevBones ? CryStackAllocVector(Matrix34A, (geom->numSpineVtx + 1), CRY_PLATFORM_ALIGNMENT) : NULL;
+	// End of Code Modification - DLSS Velocity Cost
+	// End of Code Modification - DLSS Detail Recovery
 	primitives::sphere* colliders = context.colliders;
 	SMMRMProjectile* projectiles = context.projectiles;
 	PREFAST_SUPPRESS_WARNING(6255)
@@ -3386,6 +3431,10 @@ static void MergeInstanceList(SMMRMInstanceContext& context)
 		{
 			MMRM_FRAME_PROFILER("PVRN SPINES");
 			bones[0] = wq;
+			// Code Modification - DLSS Detail Recovery: The root bone of a static instance is the same in both frames.
+			if (prevBones)
+				prevBones[0] = wq;
+			// End of Code Modification - DLSS Detail Recovery
 			boneIdx = 1;
 			for (j = 0, off = 0; j < nspines; ++j)
 			{
@@ -3414,6 +3463,13 @@ static void MergeInstanceList(SMMRMInstanceContext& context)
 					nvel[off + i] = Vec3(sv_x / (float)(1 << 8), sv_y / (float)(1 << 8), sv_z / (float)(1 << 8));
 #endif
 				}
+				// Code Modification - DLSS Detail Recovery: Keep the pose rendered last frame for the previous bones.
+				if (popt)
+				{
+					for (i = 0; i < (int)geomSpineInfo[j].nSpineVtx; ++i)
+						popt[off + i] = opt[off + i];
+				}
+				// End of Code Modification - DLSS Detail Recovery
 				for (size_t lc = 0; lc < geom->numSpineVtx; contacts[lc++].i = -1)
 					;
 				while (dtcur > fixedStep)
@@ -3884,6 +3940,17 @@ static void MergeInstanceList(SMMRMInstanceContext& context)
 					p1p0 *= (float)isqrt_tpl(max(p1p0.len2(), sqr(FLT_EPSILON)));
 					Quat ql = Quat::CreateRotationV0V1(opt_normal, p1p0);
 					bones[boneIdx + i] = wq * DualQuat(ql, (p0 - ql * (geomSpines[off + i].pt)));
+					// Code Modification - DLSS Detail Recovery: Same construction for the pose rendered last frame,
+					// converted to the instance space exactly like the current pose above.
+					if (prevBones)
+					{
+						const Vec3 pp0 = (iwmat * popt[off + i]) * rScale;
+						Vec3 pp1p0 = ((iwmat * popt[off + i + 1]) * rScale) - pp0;
+						pp1p0 *= (float)isqrt_tpl(max(pp1p0.len2(), sqr(FLT_EPSILON)));
+						const Quat qlPrev = Quat::CreateRotationV0V1(opt_normal, pp1p0);
+						prevBones[boneIdx + i] = wq * DualQuat(qlPrev, (pp0 - qlPrev * (geomSpines[off + i].pt)));
+					}
+					// End of Code Modification - DLSS Detail Recovery
 				}
 				off += geomSpineInfo[j].nSpineVtx;
 				boneIdx += geomSpineInfo[j].nSpineVtx - 1;
@@ -3894,6 +3961,27 @@ static void MergeInstanceList(SMMRMInstanceContext& context)
 		// Bake the geometry into the buffer
 		{
 			MMRM_FRAME_PROFILER("PVRN BAKING");
+			// Code Modification - DLSS Velocity Cost: Linear delta of each bone between the two poses. Unused entries are
+			// zero in both arrays, so their delta is zero as well.
+			if (velocity && spines)
+			{
+				for (size_t b = 0; b < geom->numSpineVtx + 1; ++b)
+				{
+					// Bone slots this instance does not use stay zero quaternions; they have no matrix form.
+					if ((bones[b].nq | bones[b].nq) < 1e-6f || (prevBones[b].nq | prevBones[b].nq) < 1e-6f)
+					{
+						memset(&deltaBones[b], 0, sizeof(Matrix34));
+						continue;
+					}
+					const Matrix34 prev(static_cast<const DualQuat&>(prevBones[b]));
+					const Matrix34 curr(static_cast<const DualQuat&>(bones[b]));
+					Matrix34A& d = deltaBones[b];
+					d.m00 = prev.m00 - curr.m00; d.m01 = prev.m01 - curr.m01; d.m02 = prev.m02 - curr.m02; d.m03 = prev.m03 - curr.m03;
+					d.m10 = prev.m10 - curr.m10; d.m11 = prev.m11 - curr.m11; d.m12 = prev.m12 - curr.m12; d.m13 = prev.m13 - curr.m13;
+					d.m20 = prev.m20 - curr.m20; d.m21 = prev.m21 - curr.m21; d.m22 = prev.m22 - curr.m22; d.m23 = prev.m23 - curr.m23;
+				}
+			}
+			// End of Code Modification - DLSS Velocity Cost
 			for (size_t n = 0; n < geom->numChunks[nLod]; ++n)
 			{
 				const SMMRMChunk& chunk = geom->pChunks[nLod][n];
@@ -3920,6 +4008,11 @@ static void MergeInstanceList(SMMRMInstanceContext& context)
 						  , fScale
 						  , geom->maxSpinesPerVtx
 						  , chunk.nvertices);
+					// Code Modification - DLSS Detail Recovery: Motion vectors of the simulated blades (the velocity
+					// stream is cleared when it is created, so rigid chunks keep zero).
+					if (velocity)
+						UpdateSpineVertexVelocities(velocity + iv, chunk.skin_vertices, deltaBones, fScale, geom->maxSpinesPerVtx, chunk.nvertices); // Code Modification - DLSS Velocity Cost
+					// End of Code Modification - DLSS Detail Recovery
 				}
 				else
 				{

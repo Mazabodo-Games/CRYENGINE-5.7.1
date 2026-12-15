@@ -6,6 +6,9 @@
 #include "DX12View.hpp"
 #include "DX12SamplerState.hpp"
 #include "DX12/GI/CCryDX12SwapChain.hpp"
+// Code Modification - DLSS Reflex and Frame Generation
+#include <GraphicsPipeline/DLSS/StreamlineDLSS.h>
+// End of Code Modification - DLSS Reflex and Frame Generation
 
 #define DX12_REPLACE_BACKBUFFER
 
@@ -1250,7 +1253,12 @@ bool CCommandListPool::Init(D3D12_COMMAND_LIST_TYPE eType, UINT nodeMask)
 		queueDesc.NodeMask = m_nodeMask = nodeMask;
 
 		ID3D12CommandQueue* pCmdQueue = NULL;
-		if (S_OK != m_pDevice->GetD3D12Device()->CreateCommandQueue(&queueDesc, IID_GFX_ARGS(&pCmdQueue)))
+		// Code Modification - DLSS Reflex and Frame Generation: DLSS-G hooks the creation of the graphics queue (it presents
+		// the generated frames in sync with it); only with sl.dlss_g loaded is the queue created through SL's device proxy.
+		const bool bSLQueue = (eType == D3D12_COMMAND_LIST_TYPE_DIRECT) &&
+		                      CStreamlineDLSS::Get().CreateGraphicsQueue(m_pDevice->GetD3D12Device(), &queueDesc, reinterpret_cast<void**>(&pCmdQueue));
+		if (!bSLQueue && S_OK != m_pDevice->GetD3D12Device()->CreateCommandQueue(&queueDesc, IID_GFX_ARGS(&pCmdQueue)))
+		// End of Code Modification - DLSS Reflex and Frame Generation
 		{
 			DX12_ERROR("Could not create command queue");
 			return false;

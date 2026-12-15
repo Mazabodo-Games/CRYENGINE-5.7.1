@@ -13,9 +13,13 @@ public:
 	CToneMappingStage(CGraphicsPipeline& graphicsPipeline)
 		: CGraphicsPipelineStage(graphicsPipeline)
 		, m_passToneMapping(&graphicsPipeline)
-		, m_passFixedExposureToneMapping(&graphicsPipeline) {}
+		, m_passFixedExposureToneMapping(&graphicsPipeline)
+		, m_passToneMappingOutput(&graphicsPipeline) {} // Code Modification - DLSS HDR Evaluate
 
 	void Execute();
+	// Code Modification - DLSS HDR Evaluate: Tone maps the display-size DLSS HDR output (r_DLSS_HDR 1) into pOutput.
+	void ExecuteOutputResolution(CTexture* pHDRInput, CTexture* pOutput);
+	// End of Code Modification - DLSS HDR Evaluate
 	void ExecuteDebug();
 	void ExecuteFixedExposure(CTexture* pColorTex, CTexture* pDepthTex);
 
@@ -25,7 +29,10 @@ public:
 	bool IsDebugDrawEnabled() const { return CRendererCVars::CV_r_HDRDebug > 1 && !RenderView()->IsRecursive(); }
 
 private:
+	void ExecutePass(CFullscreenPass& passToneMapping, CTexture* pHDRInput, CTexture* pOutput); // Code Modification - DLSS HDR Evaluate
+
 	_smart_ptr<CTexture> m_pColorChartTex;
 	CFullscreenPass      m_passToneMapping;
+	CFullscreenPass      m_passToneMappingOutput; // Code Modification - DLSS HDR Evaluate: output-size pass of the DLSS HDR path
 	CFullscreenPass      m_passFixedExposureToneMapping;
 };

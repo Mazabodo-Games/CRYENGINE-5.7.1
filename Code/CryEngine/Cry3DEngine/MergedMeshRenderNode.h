@@ -345,12 +345,23 @@ class CMergedMeshRenderNode final
 
 	// Are spines active and present in memory?
 	bool m_SpinesActive : 1;
+	// Code Modification - DLSS Velocity Distance: True when the last dynamic mesh update wrote the velocity stream, so
+	// a node that left the near range (r_DLSS_VegetationVelocity 2) is not routed into the velocity pass with a stale stream.
+	bool m_VelocityWritten : 1;
+	// End of Code Modification - DLSS Velocity Distance
 
 	// Debug visualization (gets the lod passed the rendernode has selected in)
 	void DebugRender(int nLod);
 
 	// Checks if a member of a group requests to cast shadows
 	bool GroupsCastShadows(RENDERMESH_UPDATE_TYPE type);
+
+	// Code Modification - DLSS Detail Recovery: True while the renderer wants vegetation motion vectors (DLSS only).
+	static bool IsVegetationVelocityRequested();
+	// Code Modification - DLSS Velocity Distance: Whether this node writes grass motion vectors in its next dynamic update.
+	bool WantsVegetationVelocity(const SRenderingPassInfo& passInfo) const;
+	// End of Code Modification - DLSS Velocity Distance
+	// End of Code Modification - DLSS Detail Recovery
 
 	// Submits the merged rendermesh to the renderer
 	void RenderRenderMesh(

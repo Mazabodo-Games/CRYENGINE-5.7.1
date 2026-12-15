@@ -92,7 +92,11 @@ public:
 	bool                   IsMainViewport() const            { return m_bMainViewport; }
 	bool                   IsMainContext() const             { return IsMainViewport(); }
 	bool                   IsEditorDisplay() const;
-	bool                   IsScalable() const                { return IsMainViewport() && !IsEditorDisplay(); }
+	// Code Modification - DLSS Editor Viewports: An editor viewport becomes scalable while DLSS renders it below the
+	// display size (set each frame by CalculateResolutions; false otherwise, so the original editor sizing is kept).
+	bool                   IsScalable() const                { return IsMainViewport() && (!IsEditorDisplay() || m_bUpscalerOwnsScaling); }
+	bool                   m_bUpscalerOwnsScaling = false;
+	// End of Code Modification - DLSS Editor Viewports
 	bool                   IsSuperSamplingEnabled() const    { return m_nSSSamplesX * m_nSSSamplesY > 1; }
 	bool                   IsNativeScalingEnabled() const;
 	bool                   IsHighDynamicRangeDisplay() const { return false; /* CRendererCVars::CV_r_HDRSwapChain */ }
