@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Code Modification - Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
+<!--
+  Specular (reflectance) colour maps.
+
+  Format: <Alias name="..."/> inside <Type name="..."> or <Packed r="" g="" b="" a="">.
+  Names ignore case and the separators _ - . space, so "base_color", "BaseColor" and "basecolor"
+  are one entry. The longest name ending the file name wins. standardOutput="1" marks a suffix that
+  already is an engine ready name. One name may exist only once in the whole folder.
+
+  One letter names are ambiguous. They count only as the last word of the name and only when
+  another texture in the same folder shares the rest of the name ("wall_m" alone is ignored).
+  "s" = specular.
+-->
+<NameAliases>
+	<Type name="Specular">
+		<Alias name="specular"/>
+		<Alias name="spec" standardOutput="1"/>
+		<Alias name="spc"/>
+		<Alias name="specularity"/>
+		<Alias name="specular_map"/>
+		<Alias name="spec_map"/>
+		<Alias name="specular_color"/>
+		<Alias name="specular_colour"/>
+		<Alias name="spec_color"/>
+		<Alias name="spec_col"/>
+		<Alias name="specular_level"/>
+		<Alias name="specular_texture"/>
+		<Alias name="reflectance"/>
+		<Alias name="reflect"/>
+		<Alias name="reflection"/>
+		<Alias name="refl"/>
+		<Alias name="reflectivity"/>
+		<Alias name="reflection_map"/>
+		<Alias name="reflectance_map"/>
+		<Alias name="especular"/>
+		<Alias name="reflexo"/>
+		<Alias name="f0"/>
+		<Alias name="s"/>
+	</Type>
+</NameAliases>
+<!-- End of Code Modification - Texture Toolkit Alias Files -->

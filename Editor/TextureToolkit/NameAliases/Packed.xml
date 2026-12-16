@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Code Modification - Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
+<!--
+  Several maps packed into the channels of one image. r/g/b/a name the map type held by each
+  channel (empty = unused). Add a <Packed> block for a layout that is not listed.
+
+  Format: <Alias name="..."/> inside <Type name="..."> or <Packed r="" g="" b="" a="">.
+  Names ignore case and the separators _ - . space, so "base_color", "BaseColor" and "basecolor"
+  are one entry. The longest name ending the file name wins. standardOutput="1" marks a suffix that
+  already is an engine ready name. One name may exist only once in the whole folder.
+
+  A compound such as "rusty_metal_roughness" is read as the single map "roughness" of "rusty_metal"
+  when the neighbouring files use that base. "mr" and "rm" are absent: their channel order varies.
+-->
+<NameAliases>
+	<!-- R occlusion, G roughness, B metal (the user's packing script reads ORM, MRA and ARM this way). -->
+	<Packed r="AmbientOcclusion" g="Roughness" b="Metallic" a="">
+		<Alias name="orm"/>
+		<Alias name="arm"/>
+		<Alias name="mra"/>
+		<Alias name="occlusion_roughness_metallic"/>
+		<Alias name="occlusion_roughness_metalness"/>
+		<Alias name="occlusion_rough_metal"/>
+		<Alias name="ambient_occlusion_roughness_metallic"/>
+		<Alias name="ambient_occlusion_roughness_metalness"/>
+		<Alias name="ao_roughness_metallic"/>
+		<Alias name="ao_roughness_metalness"/>
+		<Alias name="ao_rough_metal"/>
+		<Alias name="orm_map"/>
+		<Alias name="arm_map"/>
+	</Packed>
+	<!-- R roughness, G metal, B occlusion. -->
+	<Packed r="Roughness" g="Metallic" b="AmbientOcclusion" a="">
+		<Alias name="rma"/>
+		<Alias name="roughness_metallic_ao"/>
+		<Alias name="roughness_metallic_occlusion"/>
+		<Alias name="roughness_metallic_ambient_occlusion"/>
+		<Alias name="rough_metal_ao"/>
+		<Alias name="rma_map"/>
+	</Packed>
+	<!-- R metal, G roughness, B occlusion. -->
+	<Packed r="Metallic" g="Roughness" b="AmbientOcclusion" a="">
+		<Alias name="mrao"/>
+		<Alias name="metallic_roughness_ao"/>
+		<Alias name="metallic_roughness_occlusion"/>
+		<Alias name="metallic_roughness_ambient_occlusion"/>
+		<Alias name="metal_rough_ao"/>
+		<Alias name="mrao_map"/>
+	</Packed>
+	<!-- Occlusion, roughness, metal and height. -->
+	<Packed r="AmbientOcclusion" g="Roughness" b="Metallic" a="Height">
+		<Alias name="ormh"/>
+		<Alias name="ormd"/>
+		<Alias name="armd"/>
+		<Alias name="armh"/>
+	</Packed>
+	<!-- Interchange layout: R unused, G roughness, B metal. -->
+	<Packed r="" g="Roughness" b="Metallic" a="">
+		<Alias name="metallic_roughness"/>
+		<Alias name="metalness_roughness"/>
+		<Alias name="metal_roughness"/>
+		<Alias name="metal_rough"/>
+		<Alias name="roughness_metallic"/>
+		<Alias name="roughness_metalness"/>
+		<Alias name="rough_metal"/>
+		<Alias name="metallic_roughness_map"/>
+	</Packed>
+	<!-- R metal, A smoothness. -->
+	<Packed r="Metallic" g="" b="" a="Glossiness">
+		<Alias name="metallic_smoothness"/>
+		<Alias name="metallic_smooth"/>
+		<Alias name="metal_smooth"/>
+		<Alias name="metal_smoothness"/>
+		<Alias name="metalness_smoothness"/>
+		<Alias name="metallic_gloss"/>
+		<Alias name="metallic_gloss_map"/>
+		<Alias name="metalness_gloss"/>
+		<Alias name="metal_gloss"/>
+		<Alias name="metallic_glossiness"/>
+	</Packed>
+	<!-- Mask map: R metal, G occlusion, B detail mask (unused), A smoothness. -->
+	<Packed r="Metallic" g="AmbientOcclusion" b="" a="Glossiness">
+		<Alias name="mask_map"/>
+	</Packed>
+	<!-- RGB specular colour, A gloss. -->
+	<Packed r="Specular" g="Specular" b="Specular" a="Glossiness">
+		<Alias name="spec_gloss"/>
+		<Alias name="spec_glossiness"/>
+		<Alias name="specular_glossiness"/>
+		<Alias name="specular_gloss"/>
+		<Alias name="specular_smoothness"/>
+		<Alias name="spec_smooth"/>
+		<Alias name="specular_smooth"/>
+		<Alias name="spec_gloss_map"/>
+	</Packed>
+	<!-- RGB colour, A smoothness. -->
+	<Packed r="Albedo" g="Albedo" b="Albedo" a="Glossiness">
+		<Alias name="albedo_smoothness"/>
+		<Alias name="albedo_gloss"/>
+		<Alias name="base_color_smoothness"/>
+		<Alias name="diffuse_gloss"/>
+		<Alias name="diffuse_smoothness"/>
+	</Packed>
+	<!-- RGB colour, A roughness. -->
+	<Packed r="Albedo" g="Albedo" b="Albedo" a="Roughness">
+		<Alias name="albedo_roughness"/>
+		<Alias name="base_color_roughness"/>
+		<Alias name="diffuse_roughness"/>
+		<Alias name="color_roughness"/>
+	</Packed>
+</NameAliases>
+<!-- End of Code Modification - Texture Toolkit Alias Files -->

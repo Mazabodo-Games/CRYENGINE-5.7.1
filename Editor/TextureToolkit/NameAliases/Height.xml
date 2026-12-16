@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Code Modification - Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
+<!--
+  Height / displacement maps (the value is written to the alpha of _displ).
+
+  Format: <Alias name="..."/> inside <Type name="..."> or <Packed r="" g="" b="" a="">.
+  Names ignore case and the separators _ - . space, so "base_color", "BaseColor" and "basecolor"
+  are one entry. The longest name ending the file name wins. standardOutput="1" marks a suffix that
+  already is an engine ready name. One name may exist only once in the whole folder.
+
+  One letter names are ambiguous. They count only as the last word of the name and only when
+  another texture in the same folder shares the rest of the name ("wall_m" alone is ignored).
+  "h" = height.
+-->
+<NameAliases>
+	<Type name="Height">
+		<Alias name="height"/>
+		<Alias name="height_map"/>
+		<Alias name="hight"/>
+		<Alias name="heigth"/>
+		<Alias name="hgt"/>
+		<Alias name="displacement"/>
+		<Alias name="displacment"/>
+		<Alias name="displace"/>
+		<Alias name="displ" standardOutput="1"/>
+		<Alias name="disp"/>
+		<Alias name="dsp"/>
+		<Alias name="disp_map"/>
+		<Alias name="displacement_map"/>
+		<Alias name="displ_map"/>
+		<Alias name="parallax"/>
+		<Alias name="parallax_map"/>
+		<Alias name="pom"/>
+		<Alias name="relief"/>
+		<Alias name="altura"/>
+		<Alias name="deslocamento"/>
+		<Alias name="mapa_de_altura"/>
+		<Alias name="h"/>
+	</Type>
+</NameAliases>
+<!-- End of Code Modification - Texture Toolkit Alias Files -->

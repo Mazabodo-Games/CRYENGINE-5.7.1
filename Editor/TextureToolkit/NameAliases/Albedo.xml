@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Code Modification - Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
+<!--
+  Colour maps (albedo, base colour, diffuse). Alpha, when present, is used as opacity.
+
+  Format: <Alias name="..."/> inside <Type name="..."> or <Packed r="" g="" b="" a="">.
+  Names ignore case and the separators _ - . space, so "base_color", "BaseColor" and "basecolor"
+  are one entry. The longest name ending the file name wins. standardOutput="1" marks a suffix that
+  already is an engine ready name. One name may exist only once in the whole folder.
+
+  One letter names are ambiguous. They count only as the last word of the name and only when
+  another texture in the same folder shares the rest of the name ("wall_m" alone is ignored).
+  "d" = diffuse, "c" = colour. "b" is deliberately absent because it usually marks a variant.
+  "ob" is kept on the user's request.
+-->
+<NameAliases>
+	<Type name="Albedo">
+		<Alias name="albedo" standardOutput="1"/>
+		<Alias name="alb"/>
+		<Alias name="albedo_map"/>
+		<Alias name="albedo_color"/>
+		<Alias name="albedo_colour"/>
+		<Alias name="albedo_tex"/>
+		<Alias name="albedo_texture"/>
+		<Alias name="albedo_transparency"/>
+		<Alias name="albedo_tranparency"/>
+		<Alias name="albedo_opacity"/>
+		<Alias name="albedo_alpha"/>
+		<Alias name="base_color"/>
+		<Alias name="base_colour"/>
+		<Alias name="base_color_map"/>
+		<Alias name="base_colour_map"/>
+		<Alias name="base_color_texture"/>
+		<Alias name="base_col"/>
+		<Alias name="base_map"/>
+		<Alias name="base_color_alpha"/>
+		<Alias name="base_color_opacity"/>
+		<Alias name="base_color_transparency"/>
+		<Alias name="col_base"/>
+		<Alias name="color_base"/>
+		<Alias name="diffuse"/>
+		<Alias name="diff" standardOutput="1"/>
+		<Alias name="dif"/>
+		<Alias name="diffus"/>
+		<Alias name="difuse"/>
+		<Alias name="dfs"/>
+		<Alias name="dff"/>
+		<Alias name="diffuse_map"/>
+		<Alias name="diffuse_color"/>
+		<Alias name="diffuse_colour"/>
+		<Alias name="diffuse_texture"/>
+		<Alias name="diffuse_opacity"/>
+		<Alias name="diffuse_alpha"/>
+		<Alias name="diff_alpha"/>
+		<Alias name="diffuse_transparency"/>
+		<Alias name="color"/>
+		<Alias name="colour"/>
+		<Alias name="col"/>
+		<Alias name="color_map"/>
+		<Alias name="colour_map"/>
+		<Alias name="col_map"/>
+		<Alias name="color_texture"/>
+		<Alias name="color_alpha"/>
+		<Alias name="color_opacity"/>
+		<Alias name="color_transparency"/>
+		<Alias name="main_color"/>
+		<Alias name="bc"/>
+		<Alias name="bcol"/>
+		<Alias name="cor"/>
+		<Alias name="cor_base"/>
+		<Alias name="difuso"/>
+		<Alias name="difusa"/>
+		<Alias name="textura_difusa"/>
+		<Alias name="mapa_difuso"/>
+		<Alias name="mapa_de_cor"/>
+		<Alias name="d"/>
+		<Alias name="c"/>
+		<Alias name="ob"/>
+	</Type>
+</NameAliases>
+<!-- End of Code Modification - Texture Toolkit Alias Files -->

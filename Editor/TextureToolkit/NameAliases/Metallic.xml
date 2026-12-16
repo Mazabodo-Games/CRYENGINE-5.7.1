@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Code Modification - Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
+<!--
+  Metal masks. Packed metalness is listed in Packed.xml.
+
+  Format: <Alias name="..."/> inside <Type name="..."> or <Packed r="" g="" b="" a="">.
+  Names ignore case and the separators _ - . space, so "base_color", "BaseColor" and "basecolor"
+  are one entry. The longest name ending the file name wins. standardOutput="1" marks a suffix that
+  already is an engine ready name. One name may exist only once in the whole folder.
+
+  One letter names are ambiguous. They count only as the last word of the name and only when
+  another texture in the same folder shares the rest of the name ("wall_m" alone is ignored).
+  "m" = metallic.
+-->
+<NameAliases>
+	<Type name="Metallic">
+		<Alias name="metallic"/>
+		<Alias name="metalness"/>
+		<Alias name="metal"/>
+		<Alias name="met"/>
+		<Alias name="mtl"/>
+		<Alias name="metalic"/>
+		<Alias name="metalnes"/>
+		<Alias name="metallicness"/>
+		<Alias name="metallic_map"/>
+		<Alias name="metal_map"/>
+		<Alias name="metalness_map"/>
+		<Alias name="metal_mask"/>
+		<Alias name="metallic_mask"/>
+		<Alias name="metalico"/>
+		<Alias name="metalicidade"/>
+		<Alias name="metalizado"/>
+		<Alias name="m"/>
+	</Type>
+</NameAliases>
+<!-- End of Code Modification - Texture Toolkit Alias Files -->

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Code Modification - Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
+<!--
+  Roughness maps; they are inverted into gloss. Packed roughness is listed in Packed.xml.
+
+  Format: <Alias name="..."/> inside <Type name="..."> or <Packed r="" g="" b="" a="">.
+  Names ignore case and the separators _ - . space, so "base_color", "BaseColor" and "basecolor"
+  are one entry. The longest name ending the file name wins. standardOutput="1" marks a suffix that
+  already is an engine ready name. One name may exist only once in the whole folder.
+
+  One letter names are ambiguous. They count only as the last word of the name and only when
+  another texture in the same folder shares the rest of the name ("wall_m" alone is ignored).
+  "r" = roughness.
+-->
+<NameAliases>
+	<Type name="Roughness">
+		<Alias name="roughness"/>
+		<Alias name="rough"/>
+		<Alias name="rgh"/>
+		<Alias name="rougness"/>
+		<Alias name="roughnes"/>
+		<Alias name="rouhgness"/>
+		<Alias name="roug"/>
+		<Alias name="roughness_map"/>
+		<Alias name="rough_map"/>
+		<Alias name="rgh_map"/>
+		<Alias name="micro_roughness"/>
+		<Alias name="rugosidade"/>
+		<Alias name="rugosidad"/>
+		<Alias name="aspereza"/>
+		<Alias name="mapa_de_rugosidade"/>
+		<Alias name="r"/>
+	</Type>
+</NameAliases>
+<!-- End of Code Modification - Texture Toolkit Alias Files -->
