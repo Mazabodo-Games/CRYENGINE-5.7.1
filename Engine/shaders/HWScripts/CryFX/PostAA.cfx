@@ -1054,7 +1054,9 @@ technique UpscaleImage
 {
 	pass p0
 	{
-		VertexShader = BaseVS();
+		// Code Modification - DX12 Upscale: This pass uses only the procedural triangle UVs, so it needs no legacy screen-size constants.
+		VertexShader = FullscreenTriVS();
+		// End of Code Modification - DX12 Upscale
 		PixelShader = UpscaleImagePS() PostAA_PS;
 	}
 }

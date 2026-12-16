@@ -806,6 +806,8 @@ int CRendererCVars::CV_r_ConsoleBackbufferWidth;
 int CRendererCVars::CV_r_ConsoleBackbufferHeight;
 
 int CRendererCVars::CV_r_CustomResMaxSize;
+// Code Modification - Internal Render Scale: The legacy range remains the default.
+int CRendererCVars::CV_r_CustomResExtendedRange;
 int CRendererCVars::CV_r_CustomResWidth;
 int CRendererCVars::CV_r_CustomResHeight;
 int CRendererCVars::CV_r_CustomResPreview;
@@ -4349,7 +4351,10 @@ void CRendererCVars::InitCVars()
 	               "Usage: r_StereoGammaAdjustment [offset]"
 	               "0: off");
 
-	REGISTER_CVAR3("r_CustomResMaxSize", CV_r_CustomResMaxSize, 4096, VF_REQUIRE_APP_RESTART, "Maximum resolution of custom resolution rendering");
+	// Code Modification - Internal Render Scale: Allow 2x at 4K while retaining the device texture limit.
+	REGISTER_CVAR3("r_CustomResMaxSize", CV_r_CustomResMaxSize, 8192, VF_REQUIRE_APP_RESTART, "Maximum resolution of custom resolution rendering");
+	REGISTER_CVAR3("r_CustomResExtendedRange", CV_r_CustomResExtendedRange, 0, VF_RENDERER_CVAR, "Allow custom rendering sizes of 20 to 200 percent of the display size.");
+	// End of Code Modification - Internal Render Scale
 	REGISTER_CVAR3("r_CustomResWidth", CV_r_CustomResWidth, 0, VF_DUMPTODISK | VF_RENDERER_CVAR, "Width of custom resolution rendering");
 	REGISTER_CVAR3("r_CustomResHeight", CV_r_CustomResHeight, 0, VF_DUMPTODISK | VF_RENDERER_CVAR, "Height of custom resolution rendering");
 	REGISTER_CVAR3("r_CustomResPreview", CV_r_CustomResPreview, 1, VF_NULL, "Enable/disable preview of custom resolution rendering in viewport"
