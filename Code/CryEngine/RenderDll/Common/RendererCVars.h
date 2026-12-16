@@ -39,6 +39,11 @@ public:
 
 	static int GetCustomResWidth(bool custom = false, int maxTextureSize = 0, int textureWidth = 0)
 	{
+		// Code Modification - DLSS Streamline: While DLSS owns scaling, the main scalable output renders at the size
+		// returned by the runtime. Matching the display width keeps auxiliary contexts on their own sizing.
+		if (custom && s_DLSSRenderWidth > 0 && textureWidth == s_DLSSDisplayWidth) return s_DLSSRenderWidth;
+		// End of Code Modification - DLSS Streamline
+
 		if (!CV_r_CustomResWidth || !custom) return textureWidth;
 
 		// Code Modification - Internal Render Scale: Use the same limits for both axes.
@@ -48,6 +53,10 @@ public:
 
 	static int GetCustomResHeight(bool custom = false, int maxTextureSize = 0, int textureHeight = 0)
 	{
+		// Code Modification - DLSS Streamline: See GetCustomResWidth.
+		if (custom && s_DLSSRenderHeight > 0 && textureHeight == s_DLSSDisplayHeight) return s_DLSSRenderHeight;
+		// End of Code Modification - DLSS Streamline
+
 		if (!CV_r_CustomResHeight || !custom) return textureHeight;
 
 		// Code Modification - Internal Render Scale: Use the same limits for both axes.
@@ -855,6 +864,64 @@ public:
 	static float CV_r_AntialiasingTSAAMipBias;
 	static float CV_r_AntialiasingTSAASubpixelDetection;
 	static float CV_r_AntialiasingTSAASmoothness;
+
+	// Code Modification - DLSS Streamline: Controls for DLSS Super Resolution/DLAA. r_DLSS_Enable 0 keeps the native AA and
+	// upscaler path unchanged; r_DLSS_Streamline 0 (default) does not even load the SDK.
+	static int   CV_r_DLSS_Streamline;
+	static int   CV_r_DLSS_AllowOTA;
+	// Code Modification - DLSS Default Mode
+	static int   CV_r_DLSS_Enable;
+	static int   CV_r_DLSS_QualityPreset;
+	// End of Code Modification - DLSS Default Mode
+	static int   CV_r_DLSS_Preset;
+	// Code Modification - DLSS Model Generation: Player-facing model choice (DLSS 3 CNN / DLSS 4.5).
+	static int   CV_r_DLSS_Model;
+	static int   CV_r_DLSS_ScalePercent; // Code Modification - DLSS Render Scale
+	// End of Code Modification - DLSS Model Generation
+	static float CV_r_DLSS_MipBiasOffset;
+	// Code Modification - DLSS Detail Recovery: Texture detail, vegetation motion vector and sharpening controls for DLSS frames.
+	static int   CV_r_DLSS_MipBiasCoverage;
+	static int   CV_r_DLSS_VegetationVelocity;
+	static int   CV_r_DLSS_VegetationVelocityActive;
+	static float CV_r_DLSS_VegetationVelocityDistance; // Code Modification - DLSS Velocity Distance: near range of mode 2
+	static float CV_r_DLSS_Sharpness;
+	// End of Code Modification - DLSS Detail Recovery
+	static int   CV_r_DLSS_JitterSign;
+	static int   CV_r_DLSS_Reset;
+	static float CV_r_DLSS_ResetDistance;
+	static int   CV_r_DLSS_Log;
+	// Code Modification - DLSS Menu Contract: Read-only state a settings menu can query to show only valid options.
+	static int   CV_r_DLSS_Status;
+	static int   CV_r_DLSS_RenderWidth;
+	static int   CV_r_DLSS_RenderHeight;
+	static int   CV_r_DLSS_FrameGenMax;
+	// End of Code Modification - DLSS Menu Contract
+	// Code Modification - DLSS Reflex and Frame Generation: Latency and frame generation controls (Streamline Reflex/PCL
+	// and DLSS-G). 0 keeps the original frame loop: no markers, no sleep, no SL swap chain.
+	static int   CV_r_DLSS_Reflex;
+	static int   CV_r_DLSS_ReflexFPSLimit;
+	static int   CV_r_DLSS_FG;
+	static float CV_r_DLSS_FG_TargetFPS;
+	// End of Code Modification - DLSS Reflex and Frame Generation
+	// Code Modification - DLSS Presented Frame Rate: written by the presenting thread while Frame Generation runs
+	static float CV_r_DLSS_PresentedFPS;
+	static int   CV_r_DLSS_FG_Preload; // Code Modification - DLSS Frame Generation Preload
+	static float CV_r_DLSS_RenderedFPS;
+	// End of Code Modification - DLSS Presented Frame Rate
+	static int   CV_r_DLSS_Editor; // Code Modification - DLSS Editor Viewports: DLSS in Sandbox perspective viewports
+	// Code Modification - DLSS HDR Evaluate: Evaluate before tone mapping (HDR input) and Ray Reconstruction. Both 0 by
+	// default, which keeps the LDR evaluate at the end of the pipeline.
+	static int   CV_r_DLSS_HDR;
+	static int   CV_r_DLSS_RR;
+	static int   CV_r_DLSS_TagLifecycle; // Code Modification - DLSS Performance: tag lifecycle of the evaluate inputs/output
+	static int   CV_r_DLSS_OutputCopy;   // Code Modification - DLSS Performance: resource copy of the output to the back buffer
+	// End of Code Modification - DLSS HDR Evaluate
+	// Render size published by CStreamlineDLSS for the current display size (0 when DLSS does not own scaling).
+	static int   s_DLSSDisplayWidth;
+	static int   s_DLSSDisplayHeight;
+	static int   s_DLSSRenderWidth;
+	static int   s_DLSSRenderHeight;
+	// End of Code Modification - DLSS Streamline
 
 	static float CV_r_FogDepthTest;
 #if defined(VOLUMETRIC_FOG_SHADOWS)

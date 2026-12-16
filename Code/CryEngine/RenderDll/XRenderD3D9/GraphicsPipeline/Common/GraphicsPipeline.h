@@ -282,6 +282,11 @@ public:
 
 	CConstantBufferPtr                             GetMainViewConstantBuffer()                { return m_mainViewConstantBuffer.GetDeviceConstantBuffer(); }
 	std::array<SamplerStateHandle, EFSS_MAX>       GetDefaultMaterialSamplers()         const;
+	// Code Modification - DLSS Detail Recovery: DLSS mip bias for the trilinear material samplers and explicit material LODs
+	// (0 outside DLSS), and the animation time of the previous render frame for vegetation motion vectors.
+	static float                                  GetDLSSMaterialMipBias();
+	static float                                  GetPreviousAnimationTime(float currentAnimTime);
+	// End of Code Modification - DLSS Detail Recovery
 
 	const std::string&                             GetUniqueIdentifierName() const            { return m_uniquePipelineIdentifierName; }
 
@@ -291,6 +296,7 @@ public:
 
 	// Partial pipeline functions, will be removed once the entire pipeline is implemented in Execute()
 	void                                           ExecutePostAA();
+	void ExecutePlanarReflectionBlur(CTexture* color, CTexture* depth, float scale, const Vec2& direction, bool preserveUndilutedBase);
 	void                                           ExecuteAnisotropicVerticalBlur(CTexture* pTex, int nAmount, float fScale, float fDistribution, bool bAlphaOnly);
 
 	static void                                    ApplyShaderQuality(CDeviceGraphicsPSODesc& psoDesc, const SShaderProfile& shaderProfile);

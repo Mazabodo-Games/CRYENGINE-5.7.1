@@ -7,6 +7,9 @@
 #include "GraphicsPipeline/ColorGrading.h"
 
 #include <Common/RenderDisplayContext.h>
+// Code Modification - DLSS Streamline
+#include "GraphicsPipeline/DLSS/StreamlineDLSS.h"
+// End of Code Modification - DLSS Streamline
 
 struct PostAAConstants
 {
@@ -110,6 +113,19 @@ void CPostAAStage::CalculateJitterOffsets(int renderWidth, int renderHeight, CRe
 {
 	pRenderView->m_vProjMatrixSubPixoffset = Vec2(0.0f, 0.0f);
 
+	// Code Modification - DLSS Streamline: DLSS needs jitter even though the native TAA is bypassed, and its own
+	// Halton(2,3) sequence whose length depends on the upscale ratio. Only the main output is jittered.
+	if (CStreamlineDLSS::Get().IsActive() && renderWidth == CRendererCVars::s_DLSSRenderWidth && renderHeight == CRendererCVars::s_DLSSRenderHeight)
+	{
+		// Code Modification - DLSS Editor Viewports: per-viewport jitter phase in the editor (frame counter in the game).
+		const Vec2 sample = CStreamlineDLSS::Get().GetJitterSample(CStreamlineDLSS::Get().GetJitterIndex(SPostEffectsUtils::m_iFrameCounter));
+		// End of Code Modification - DLSS Editor Viewports
+		pRenderView->m_vProjMatrixSubPixoffset.x = sample.x * 2.0f / (float)renderWidth;
+		pRenderView->m_vProjMatrixSubPixoffset.y = sample.y * 2.0f / (float)renderHeight;
+		return;
+	}
+	// End of Code Modification - DLSS Streamline
+
 	// TODO: Support temporal AA in the editor
 	uint32 aaMode = CRenderer::FX_GetAntialiasingType();
 
@@ -192,6 +208,11 @@ void CPostAAStage::Init()
 
 	m_passTemporalAA.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_VS);
 	m_passTemporalAA.AllocateTypedConstantBuffer<PostAAConstants>(eConstantBufferShaderSlot_PerPrimitive, EShaderStage_Pixel);
+
+	// Code Modification - DLSS Streamline: Same constant layout as the TAA pass (cbPostAA).
+	m_passDLSSMotionVectors.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_VS);
+	m_passDLSSMotionVectors.AllocateTypedConstantBuffer<PostAAConstants>(eConstantBufferShaderSlot_PerPrimitive, EShaderStage_Pixel);
+	// End of Code Modification - DLSS Streamline
 }
 
 void CPostAAStage::ApplySMAA(CTexture*& pCurrRT, CTexture*& pDestRT)
@@ -504,6 +525,24 @@ void CPostAAStage::Execute()
 	if (aaMode && gcpRendD3D->IsEditorMode())
 		aaMode = 1U << (eAT_SMAA_1X * CRenderer::CV_r_AntialiasingModeEditor);
 
+	// Code Modification - DLSS Streamline: DLSS is the only temporal AA/upscaler while active. SMAA/TAA are skipped
+	// (their history ages out and restarts when DLSS is turned off) and the dense motion vectors are produced here.
+	m_bDLSSFrame = ShouldUseDLSS();
+	if (m_bDLSSFrame)
+	{
+		// Code Modification - DLSS HDR Evaluate: Already written before tone mapping this frame (r_DLSS_HDR 1).
+		if (m_dlssMotionVectorsFrame != RenderView()->GetFrameId() || !m_pTexDLSSMotionVectors)
+			ExecuteDLSSMotionVectors();
+		// End of Code Modification - DLSS HDR Evaluate
+		aaMode = 0;
+	}
+	else if (m_pTexDLSSMotionVectors && !CStreamlineDLSS::Get().IsActive())
+	{
+		// DLSS turned off: drop the motion vector target so the native path keeps no DLSS allocation.
+		m_pTexDLSSMotionVectors.reset();
+	}
+	// End of Code Modification - DLSS Streamline
+
 	if (aaMode & eAT_SMAA_MASK)
 		ApplySMAA(pCurrRT, pTempRT);
 
@@ -528,6 +567,175 @@ void CPostAAStage::Execute()
 		pMgpuRT->MgpuResourceUpdate(false);
 	}
 }
+
+// Code Modification - DLSS Streamline
+bool CPostAAStage::ShouldUseDLSS() const
+{
+	if (!CStreamlineDLSS::Get().IsActive() || RenderView()->IsRecursive())
+		return false;
+	// Only the pipeline that renders the main output at the DLSS input size (not reflections, previews, cubemaps).
+	CTexture* pColor = RenderView()->GetColorTarget();
+	return pColor && pColor->GetWidth() == CRendererCVars::s_DLSSRenderWidth && pColor->GetHeight() == CRendererCVars::s_DLSSRenderHeight &&
+	       RenderView()->GetCurrentEye() == CCamera::eEye_Left;
+}
+
+void CPostAAStage::ExecuteDLSSMotionVectors()
+{
+	PROFILE_LABEL_SCOPE("DLSS_MOTION_VECTORS");
+
+	const int width = m_graphicsPipeline.GetRenderResolution().x;
+	const int height = m_graphicsPipeline.GetRenderResolution().y;
+	if (!m_pTexDLSSMotionVectors || m_pTexDLSSMotionVectors->GetWidth() != width || m_pTexDLSSMotionVectors->GetHeight() != height)
+	{
+		const std::string name = "$DLSSMotionVectors" + m_graphicsPipeline.GetUniqueIdentifierName();
+		// GetOrCreateRenderTargetPtr adopts the creation reference; assigning the raw pointer to the smart pointer would
+		// add a second one and leak the texture.
+		m_pTexDLSSMotionVectors = CTexture::GetOrCreateRenderTargetPtr(name.c_str(), width, height, Clr_Transparent, eTT_2D,
+		                                                               FT_NOMIPS | FT_DONT_STREAM | FT_USAGE_RENDERTARGET, eTF_R16G16F);
+	}
+	if (!CTexture::IsTextureExist(m_pTexDLSSMotionVectors))
+	{
+		m_bDLSSFrame = false;
+		return;
+	}
+	m_dlssMotionVectorsFrame = RenderView()->GetFrameId(); // Code Modification - DLSS HDR Evaluate
+
+	{
+		static CCryNameTSCRC techMotionVectors("DLSSMotionVectors");
+		m_passDLSSMotionVectors.SetPrimitiveFlags(CRenderPrimitive::eFlags_None);
+		m_passDLSSMotionVectors.SetTechnique(CShaderMan::s_shPostAA, techMotionVectors, 0);
+		m_passDLSSMotionVectors.SetRenderTarget(0, m_pTexDLSSMotionVectors);
+		m_passDLSSMotionVectors.SetState(GS_NODEPTHTEST);
+		m_passDLSSMotionVectors.SetRequireWorldPos(true);
+		m_passDLSSMotionVectors.SetRequirePerViewConstantBuffer(true);
+		m_passDLSSMotionVectors.SetTexture(3, GetUtils().GetVelocityObjectRT(RenderView()));
+		m_passDLSSMotionVectors.SetTexture(16, RenderView()->GetDepthTarget());
+		m_passDLSSMotionVectors.SetSampler(1, EDefaultSamplerStates::PointClamp);
+	}
+
+	m_passDLSSMotionVectors.BeginConstantUpdate();
+	{
+		auto constants = m_passDLSSMotionVectors.BeginTypedConstantUpdate<PostAAConstants>(eConstantBufferShaderSlot_PerPrimitive, EShaderStage_Pixel);
+		constants->screenSize = Vec4((float)width, (float)height, 1.0f / (float)width, 1.0f / (float)height);
+		constants->params = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
+		// Code Modification - DLSS Editor Viewports: Camera motion from the viewport's own previous camera (editor only;
+		// the game view info is used unchanged).
+		SRenderViewInfo viewInfo = RenderView()->GetViewInfo(CCamera::eEye_Left);
+		CStreamlineDLSS::Get().AdjustPreviousView(viewInfo);
+		constants->matReprojection = viewInfo.GetReprojection();
+		// End of Code Modification - DLSS Editor Viewports
+		m_passDLSSMotionVectors.EndTypedConstantUpdate(constants);
+	}
+	m_passDLSSMotionVectors.Execute();
+}
+
+// Code Modification - DLSS HDR Evaluate
+bool CPostAAStage::PrepareDLSSMotionVectors()
+{
+	m_bDLSSFrame = ShouldUseDLSS();
+	if (m_bDLSSFrame)
+		ExecuteDLSSMotionVectors(); // clears m_bDLSSFrame if the target cannot be created
+	return m_bDLSSFrame;
+}
+// End of Code Modification - DLSS HDR Evaluate
+
+// Code Modification - DLSS Ray Reconstruction
+bool CPostAAStage::PrepareDLSSRRGuides(CTexture*& pDiffuseAlbedo, CTexture*& pSpecularAlbedo, CTexture*& pNormalRoughness)
+{
+	PROFILE_LABEL_SCOPE("DLSS_RR_GUIDES");
+
+	const int width = m_graphicsPipeline.GetRenderResolution().x;
+	const int height = m_graphicsPipeline.GetRenderResolution().y;
+	const std::string suffix = m_graphicsPipeline.GetUniqueIdentifierName();
+	auto ensure = [&](_smart_ptr<CTexture>& tex, const char* name, ETEX_Format format)
+	{
+		if (!tex || tex->GetWidth() != width || tex->GetHeight() != height)
+			tex = CTexture::GetOrCreateRenderTargetPtr((name + suffix).c_str(), width, height, Clr_Transparent, eTT_2D,
+			                                           FT_NOMIPS | FT_DONT_STREAM | FT_USAGE_RENDERTARGET, format);
+		return CTexture::IsTextureExist(tex);
+	};
+	if (!ensure(m_pTexRRNormalRoughness, "$DLSSRRNormalRoughness", eTF_R16G16B16A16F) ||
+	    !ensure(m_pTexRRDiffuseAlbedo, "$DLSSRRDiffuseAlbedo", eTF_R8G8B8A8) ||
+	    !ensure(m_pTexRRSpecularAlbedo, "$DLSSRRSpecularAlbedo", eTF_R8G8B8A8))
+		return false;
+
+	{
+		static CCryNameTSCRC techGuides("DLSSRRGuides");
+		m_passDLSSRRGuides.SetPrimitiveFlags(CRenderPrimitive::eFlags_None);
+		m_passDLSSRRGuides.SetPrimitiveType(CRenderPrimitive::ePrim_ProceduralTriangle);
+		m_passDLSSRRGuides.SetTechnique(CShaderMan::s_shPostAA, techGuides, 0);
+		m_passDLSSRRGuides.SetRenderTarget(0, m_pTexRRNormalRoughness);
+		m_passDLSSRRGuides.SetRenderTarget(1, m_pTexRRDiffuseAlbedo);
+		m_passDLSSRRGuides.SetRenderTarget(2, m_pTexRRSpecularAlbedo);
+		m_passDLSSRRGuides.SetState(GS_NODEPTHTEST);
+		m_passDLSSRRGuides.SetTexture(0, m_graphicsPipelineResources.m_pTexSceneNormalsMap);
+		m_passDLSSRRGuides.SetTexture(1, m_graphicsPipelineResources.m_pTexSceneDiffuse);
+		m_passDLSSRRGuides.SetTexture(2, m_graphicsPipelineResources.m_pTexSceneSpecular);
+	}
+	m_passDLSSRRGuides.BeginConstantUpdate();
+	m_passDLSSRRGuides.Execute();
+
+	pNormalRoughness = m_pTexRRNormalRoughness.get();
+	pDiffuseAlbedo = m_pTexRRDiffuseAlbedo.get();
+	pSpecularAlbedo = m_pTexRRSpecularAlbedo.get();
+	return true;
+}
+
+void CPostAAStage::ReleaseDLSSRRGuides()
+{
+	m_pTexRRNormalRoughness.reset();
+	m_pTexRRDiffuseAlbedo.reset();
+	m_pTexRRSpecularAlbedo.reset();
+}
+// End of Code Modification - DLSS Ray Reconstruction
+
+// Code Modification - DLSS Editor Viewports: Nearest upscale of the render-size device depth into the display-size
+// overlay depth of an editor viewport (see CD3D9Renderer::ResolveDLSS). Not used in the game.
+void CPostAAStage::ExecuteDLSSDepthUpscale(CTexture* pSrcDepth, CTexture* pDstDepth)
+{
+	PROFILE_LABEL_SCOPE("DLSS_EDITOR_DEPTH_UPSCALE");
+
+	if (m_passDLSSDepthUpscale.IsDirty(pSrcDepth->GetTextureID(), pDstDepth->GetTextureID()))
+	{
+		static CCryNameTSCRC techDepthUpscale("DLSSDepthUpscale");
+		m_passDLSSDepthUpscale.SetPrimitiveFlags(CRenderPrimitive::eFlags_None);
+		m_passDLSSDepthUpscale.SetPrimitiveType(CRenderPrimitive::ePrim_ProceduralTriangle);
+		m_passDLSSDepthUpscale.SetTechnique(CShaderMan::s_shPostAA, techDepthUpscale, 0);
+		m_passDLSSDepthUpscale.SetDepthTarget(pDstDepth);
+		m_passDLSSDepthUpscale.SetState(GS_NODEPTHTEST | GS_DEPTHWRITE);
+		m_passDLSSDepthUpscale.SetTexture(0, pSrcDepth);
+	}
+	m_passDLSSDepthUpscale.BeginConstantUpdate();
+	m_passDLSSDepthUpscale.Execute();
+}
+// End of Code Modification - DLSS Editor Viewports
+
+// Code Modification - DLSS Detail Recovery: Native TAA sharpens its display-resolution output in PostAAComposites
+// (r_AntialiasingTAASharpening, 0.2 by default). DLSS frames skip TAA, and that composite runs at render resolution before
+// DLSS, so the reconstruction was presented without it. The same 4-tap filter is applied here on the DLSS output while
+// it is copied to the back buffer, which replaces the plain resolve copy (one full-screen pass either way).
+void CPostAAStage::ExecuteDLSSSharpen(CTexture* pSrc, CTexture* pDst, float sharpness)
+{
+	PROFILE_LABEL_SCOPE("DLSS_SHARPEN");
+
+	if (m_passDLSSSharpen.IsDirty(pSrc->GetTextureID(), pDst->GetTextureID()))
+	{
+		static CCryNameTSCRC techSharpen("DLSSSharpen");
+		m_passDLSSSharpen.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_PS);
+		m_passDLSSSharpen.SetPrimitiveType(CRenderPrimitive::ePrim_ProceduralTriangle);
+		m_passDLSSSharpen.SetTechnique(CShaderMan::s_shPostAA, techSharpen, 0);
+		m_passDLSSSharpen.SetRenderTarget(0, pDst);
+		m_passDLSSSharpen.SetState(GS_NODEPTHTEST);
+		m_passDLSSSharpen.SetTexture(0, pSrc);
+	}
+
+	m_passDLSSSharpen.BeginConstantUpdate();
+	static CCryNameR paramsName("vDLSSSharpenParams");
+	m_passDLSSSharpen.SetConstant(paramsName, Vec4(1.0f + max(sharpness, 0.0f), 0, 0, 0), eHWSC_Pixel);
+	m_passDLSSSharpen.Execute();
+}
+// End of Code Modification - DLSS Detail Recovery
+// End of Code Modification - DLSS Streamline
 
 #ifndef _RELEASE
 void CPostAAStage::ExecuteDebug(CTexture* pZoomRT, CTexture* pDestRT)

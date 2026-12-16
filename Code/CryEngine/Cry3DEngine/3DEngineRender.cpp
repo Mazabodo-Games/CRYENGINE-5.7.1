@@ -3510,6 +3510,18 @@ void C3DEngine::DisplayInfo(float& fTextPosX, float& fTextPosY, float& fTextStep
 			DrawTextRightAligned(fTextPosX, fTextPosY += fTextStepY, 1.4f, ColorF(1.0f, 1.0f, 0.2f, 1.0f), "FPS %5.1f (%3d..%3d)",
 			                     min(fMax, fFrameRate), (int)min(fMax, fMinFPS), (int)min(fMax, fMaxFPS));
 		}
+		// Code Modification - DLSS Presented Frame Rate: The FPS above counts rendered frames; with Frame Generation the
+		// screen shows more. The renderer publishes the presented rate (0 while FG is off, so nothing extra is drawn).
+		static ICVar* pPresentedFPS = gEnv->pConsole->GetCVar("r_DLSS_PresentedFPS");
+		static ICVar* pRenderedFPS = gEnv->pConsole->GetCVar("r_DLSS_RenderedFPS");
+		const float presentedFPS = pPresentedFPS ? pPresentedFPS->GetFVal() : 0.0f;
+		if (presentedFPS > 0.0f)
+		{
+			const float renderedFPS = pRenderedFPS ? pRenderedFPS->GetFVal() : 0.0f;
+			DrawTextRightAligned(fTextPosX, fTextPosY += fTextStepY, 1.4f, ColorF(0.4f, 1.0f, 0.4f, 1.0f), "FPS %5.1f presented (Frame Generation %.2fx)",
+			                     presentedFPS, renderedFPS > 0.0f ? presentedFPS / renderedFPS : 0.0f);
+		}
+		// End of Code Modification - DLSS Presented Frame Rate
 	}
 
 	if (GetCVars()->e_ParticlesDebug & 1)

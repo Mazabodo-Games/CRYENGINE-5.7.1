@@ -34,6 +34,9 @@
 #include "../Scaleform/ScaleformRender.h"
 
 #include "Shaders/ShaderPublicParams.h"
+// Code Modification - DLSS Editor Viewports
+#include <GraphicsPipeline/DLSS/StreamlineDLSS.h>
+// End of Code Modification - DLSS Editor Viewports
 
 #define PROCESS_TEXTURES_IN_PARALLEL
 
@@ -925,6 +928,14 @@ bool CRenderer::DeleteContext(const SDisplayContextKey& key) threadsafe
 
 	auto deletedContext = std::move(it->second);
 	m_displayContexts.erase(it);
+
+	// Code Modification - DLSS Editor Viewports: Free the SL viewport and output of a closed editor viewport on the render
+	// thread. Only the id is captured: it is never reused, so a context created later cannot be hit by mistake.
+	{
+		const uint32 deletedContextId = deletedContext->GetID();
+		ExecuteRenderThreadCommand([deletedContextId] { CStreamlineDLSS::Get().ReleaseContext(deletedContextId); }, ERenderCommandFlags::None);
+	}
+	// End of Code Modification - DLSS Editor Viewports
 
 	// If deleting active context, set active context to some other context
 	if (m_pActiveContext == deletedContext)

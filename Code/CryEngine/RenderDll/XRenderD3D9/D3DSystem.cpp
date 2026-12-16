@@ -19,6 +19,9 @@
 #include <Gpu/Particles/GpuParticleManager.h>
 #include <GraphicsPipeline/ComputeSkinning.h>
 #include <GraphicsPipeline/Common/SceneRenderPass.h>
+// Code Modification - DLSS Streamline
+#include <GraphicsPipeline/DLSS/StreamlineDLSS.h>
+// End of Code Modification - DLSS Streamline
 
 #if CRY_PLATFORM_WINDOWS
 	#if defined(USE_AMD_API)
@@ -552,6 +555,10 @@ static CryCriticalSection gs_contextLock;
 
 void CD3D9Renderer::RT_ShutDown(uint32 nFlags)
 {
+	// Code Modification - DLSS Streamline: Free the DLSS feature and output while the texture system is alive.
+	CStreamlineDLSS::Get().ReleaseResources();
+	// End of Code Modification - DLSS Streamline
+
 	CSceneRenderPass::Shutdown();
 	m_particleBuffer.Release();
 
@@ -671,6 +678,10 @@ void CD3D9Renderer::ShutDown(bool bReInit)
 
 #if CRY_PLATFORM_IOS || CRY_PLATFORM_ANDROID || CRY_PLATFORM_WINDOWS || CRY_PLATFORM_APPLE || CRY_PLATFORM_LINUX
 #if defined(SUPPORT_DEVICE_INFO)
+	// Code Modification - DLSS Streamline: The guide requires slShutdown after the swap chains are gone (display
+	// contexts were cleared above) and before the device and factory are destroyed.
+	CStreamlineDLSS::Get().Shutdown();
+	// End of Code Modification - DLSS Streamline
 	m_devInfo.Release();
 #endif
 #endif
@@ -1636,11 +1647,34 @@ bool CD3D9Renderer::CreateDeviceDesktop()
 
 	// DirectX9 and DirectX10 device creating
 #if defined(SUPPORT_DEVICE_INFO)
+	// Code Modification - DLSS Streamline: slInit must precede the swap chain creation it hooks. Does nothing unless
+	// r_DLSS_Streamline was set at boot.
+	#if (CRY_RENDERER_DIRECT3D >= 120)
+	CStreamlineDLSS::Get().PreDeviceInit(true);
+	#elif (CRY_RENDERER_DIRECT3D >= 110)
+	CStreamlineDLSS::Get().PreDeviceInit(false);
+	#endif
+	// End of Code Modification - DLSS Streamline
+
 	if (!m_devInfo.CreateDevice(m_zbpp, OnD3D11CreateDevice, CreateWindowCallback))
 		return false;
 
 	//query adapter name
 	const DXGI_ADAPTER_DESC1& desc = m_devInfo.AdapterDesc();
+
+	// Code Modification - DLSS Streamline: Hand SL the native device (the real ID3D12Device under the CryDX12 wrapper)
+	// and query support for this adapter before InitBaseDisplayContext creates the swap chain.
+	#if (CRY_RENDERER_DIRECT3D >= 110)
+	{
+		#if (CRY_RENDERER_DIRECT3D >= 120)
+		void* pNativeDevice = GetDeviceObjectFactory().GetDX12Device() ? GetDeviceObjectFactory().GetDX12Device()->GetD3D12Device() : nullptr;
+		#else
+		void* pNativeDevice = m_devInfo.Device();
+		#endif
+		CStreamlineDLSS::Get().OnDeviceCreated(pNativeDevice, &desc.AdapterLuid, sizeof(desc.AdapterLuid));
+	}
+	#endif
+	// End of Code Modification - DLSS Streamline
 	m_adapterInfo.name = CryStringUtils::WStrToUTF8(desc.Description).c_str();
 	m_adapterInfo.vendorId = desc.VendorId;
 	m_adapterInfo.deviceId = desc.DeviceId;

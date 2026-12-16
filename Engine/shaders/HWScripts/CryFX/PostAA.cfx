@@ -821,6 +821,134 @@ technique PostAA
   }
 }
 
+// Code Modification - DLSS Streamline: Dense motion vectors for DLSS.
+// The velocity target only holds dynamic objects (static pixels stay 0 and the TAA rebuilds camera motion from depth).
+// DLSS needs the full field, so camera motion is reconstructed here exactly like PostAA_PS does it, without the depth
+// dilation and history logic. Output is previous UV - current UV (screen normalized, unjittered), which maps to
+// sl::Constants::mvecScale = {1, 1}.
+pixout DLSSMotionVectorsPS(vtxOutAA IN)
+{
+	pixout OUT = (pixout) 0;
+
+	const float2 tc = IN.baseTC.xy;
+	const float depth = PostAA_DepthTex.Load(int3(IN.WPos.xy, 0)).x;
+
+	float4 vPosHPrev = mul(float4(tc, depth, 1.0), cbPostAA.matReprojection);
+	vPosHPrev.xy /= vPosHPrev.w;
+	float2 v = vPosHPrev.xy - tc;
+
+	const float2 vObj = PostAA_VelObj.Load(int3(IN.WPos.xy, 0)).xy;
+	if (vObj.x != 0)
+		v = DecodeMotionVector(vObj);
+
+	OUT.Color = float4(v, 0, 0);
+	return OUT;
+}
+
+technique DLSSMotionVectors
+{
+  pass p0
+  {
+    VertexShader = PostAA_VS() PostAA_VS;
+    PixelShader = DLSSMotionVectorsPS() PostAA_PS;
+    CullMode = None;
+  }
+}
+// End of Code Modification - DLSS Streamline
+
+// Code Modification - DLSS Editor Viewports: Nearest upscale of the render-size device depth into the display-size
+// overlay depth of an editor viewport, so helpers and gizmos drawn after DLSS keep their occlusion by the scene.
+Texture2D<float4> DLSSDepthUpscale_Src : register(t0);
+
+void DLSSDepthUpscalePS(vtxOut IN, out float Depth : SV_Depth)
+{
+	float2 srcSize;
+	DLSSDepthUpscale_Src.GetDimensions(srcSize.x, srcSize.y);
+	const int2 srcPos = min(int2(IN.baseTC.xy * srcSize), int2(srcSize) - 1);
+	Depth = DLSSDepthUpscale_Src.Load(int3(srcPos, 0)).x;
+}
+
+technique DLSSDepthUpscale
+{
+  pass p0
+  {
+    VertexShader = FullscreenTriVS();
+    PixelShader = DLSSDepthUpscalePS() PostAA_PS;
+    CullMode = None;
+  }
+}
+// End of Code Modification - DLSS Editor Viewports
+
+// Code Modification - DLSS Detail Recovery: Display-resolution sharpening of the DLSS output, the same filter that
+// PostAAComposites applies after native TAA (r_AntialiasingTAASharpening): the centre is extrapolated away from the
+// average of the four diagonal neighbours, in squared (approximately linear) space.
+Texture2D<float4> DLSSSharpen_Src : register(t0);
+float4 vDLSSSharpenParams; // x = 1 + r_DLSS_Sharpness
+
+pixout DLSSSharpenPS(vtxOut IN)
+{
+	pixout OUT = (pixout) 0;
+	const int3 pixel = int3(IN.WPos.xy, 0);
+	OUT.Color = DLSSSharpen_Src.Load(pixel);
+	const half3 cTL = DLSSSharpen_Src.Load(pixel, int2(-1, -1)).rgb;
+	const half3 cTR = DLSSSharpen_Src.Load(pixel, int2( 1, -1)).rgb;
+	const half3 cBL = DLSSSharpen_Src.Load(pixel, int2(-1,  1)).rgb;
+	const half3 cBR = DLSSSharpen_Src.Load(pixel, int2( 1,  1)).rgb;
+	const half3 cFiltered = (sqr(cTL) + sqr(cTR) + sqr(cBL) + sqr(cBR)) * 0.25h;
+	OUT.Color.rgb = sqrt(saturate(lerp(cFiltered, OUT.Color.rgb * OUT.Color.rgb, vDLSSSharpenParams.x)));
+	return OUT;
+}
+
+technique DLSSSharpen
+{
+	pass p0
+	{
+		VertexShader = FullscreenTriVS();
+		PixelShader = DLSSSharpenPS() PostAA_PS;
+		CullMode = None;
+	}
+}
+// End of Code Modification - DLSS Detail Recovery
+
+// Code Modification - DLSS Ray Reconstruction: G-buffer fallback guides for Ray Reconstruction, used only when the ray
+// tracing passes provide none. The G-buffer stores encoded normals, gamma-encoded albedo and YCC reflectance; DLSS-RR
+// needs linear values, so they are decoded once at the render size: world normal + roughness (packed mode), diffuse
+// albedo and specular albedo (F0 reflectance, an approximation of the pre-integrated specular albedo).
+Texture2D<float4> DLSSRR_NormalsRT  : register(t0);
+Texture2D<float4> DLSSRR_DiffuseRT  : register(t1);
+Texture2D<float4> DLSSRR_SpecularRT : register(t2);
+
+struct pixout_DLSSRRGuides
+{
+	float4 NormalRoughness : SV_Target0;
+	float4 DiffuseAlbedo   : SV_Target1;
+	float4 SpecularAlbedo  : SV_Target2;
+};
+
+pixout_DLSSRRGuides DLSSRRGuidesPS(vtxOut IN)
+{
+	const int3 pixel = int3(IN.WPos.xy, 0);
+	MaterialAttribsCommon attribs = DecodeGBuffer(DLSSRR_NormalsRT.Load(pixel), DLSSRR_DiffuseRT.Load(pixel), DLSSRR_SpecularRT.Load(pixel));
+	const float roughness = saturate(1.0 - attribs.Smoothness); // linear (perceptual) roughness, as DLSS-RR expects
+
+	pixout_DLSSRRGuides OUT;
+	OUT.NormalRoughness = float4(attribs.NormalWorld, roughness);
+	OUT.DiffuseAlbedo = float4(attribs.Albedo, 1.0);
+	OUT.SpecularAlbedo = float4(attribs.Reflectance, 1.0);
+	return OUT;
+}
+
+technique DLSSRRGuides
+{
+  pass p0
+  {
+    VertexShader = FullscreenTriVS();
+    PixelShader = DLSSRRGuidesPS() PostAA_PS;
+    CullMode = None;
+  }
+}
+// End of Code Modification - DLSS Ray Reconstruction
+
 // SMAA
 
 technique LumaEdgeDetectionSMAA

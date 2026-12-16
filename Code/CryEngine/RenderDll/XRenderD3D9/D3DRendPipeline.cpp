@@ -645,8 +645,14 @@ void CD3D9Renderer::RT_RenderScene(CRenderView* pRenderView)
 		//
 		// This would happen if the back-buffer is HDR and matches the rendering resolution
 		ResolveSupersampledRendering(pActiveGraphicsPipeline);
-		ResolveSubsampledOutput(pActiveGraphicsPipeline);
-		ResolveHighDynamicRangeDisplay(pActiveGraphicsPipeline);
+		// Code Modification - DLSS Streamline: DLSS writes the display-resolution image itself; the spatial upscale and
+		// the HDR-display copy only run when it did not (Off, unsupported or a failed evaluation).
+		if (!ResolveDLSS(pActiveGraphicsPipeline))
+		{
+			ResolveSubsampledOutput(pActiveGraphicsPipeline);
+			ResolveHighDynamicRangeDisplay(pActiveGraphicsPipeline);
+		}
+		// End of Code Modification - DLSS Streamline
 		// Everything after this location will render directly into the display buffer/resolution
 		//////////////////////////////////////////////////////////////////////////
 

@@ -55,6 +55,7 @@
 #include "../D3DPostProcess.h"
 #include "Common/ReverseDepth.h"
 #include "D3D_SVO.h"
+#include "DLSS/StreamlineDLSS.h" // Code Modification - DLSS HDR Evaluate
 
 CStandardGraphicsPipeline::CStandardGraphicsPipeline(const IRenderer::SGraphicsPipelineDescription& desc, const std::string& uniqueIdentifier, const SGraphicsPipelineKey key)
 	: CGraphicsPipeline(desc, uniqueIdentifier, key)
@@ -259,12 +260,81 @@ void CStandardGraphicsPipeline::ExecuteHDRPostProcessing()
 	if (GetStage<CColorGradingStage>()->IsStageActive(m_renderingFlags))
 		GetStage<CColorGradingStage>()->Execute();
 
+	// Code Modification - DLSS HDR Evaluate: With r_DLSS_HDR 1, DLSS upscales the HDR scene here and tone mapping runs at
+	// the output size; on success the render-size tone mapping is skipped (the LDR chain that follows still runs on the
+	// render-size targets, but CD3D9Renderer::ResolveDLSS presents the output-size result). Any failure keeps the
+	// original tone mapping, so the frame falls back to the LDR evaluate or the native upscale.
+	if (ExecuteDLSSHDR())
+		return;
+	// End of Code Modification - DLSS HDR Evaluate
+
 	// 0 is used for disable debugging and 1 is used to just show the average and estimated luminance, and exposure values.
 	if (GetStage<CToneMappingStage>()->IsDebugDrawEnabled())
 		GetStage<CToneMappingStage>()->ExecuteDebug();
 	else
 		GetStage<CToneMappingStage>()->Execute();
 }
+
+// Code Modification - DLSS HDR Evaluate: DLSS on the HDR scene (before tone mapping), then tone mapping and color grading
+// at the output size into the DLSS output target. Depth of field, motion blur, bloom, sun shafts and the luminance were
+// computed above at the render size: the blurs are therefore upscaled by DLSS, and the low-frequency textures are
+// sampled by UV in the output-size tone mapping.
+bool CStandardGraphicsPipeline::ExecuteDLSSHDR()
+{
+	CStreamlineDLSS& dlss = CStreamlineDLSS::Get();
+	if (!dlss.IsHDREvaluateRequested() || GetStage<CToneMappingStage>()->IsDebugDrawEnabled())
+		return false;
+
+	CRenderView* pRenderView = GetCurrentRenderView();
+	CRenderDisplayContext* pDC = gcpRendD3D->GetActiveDisplayContext();
+	CTexture* pBackBuffer = pDC ? pDC->GetCurrentBackBuffer() : nullptr;
+	if (!pRenderView || pRenderView->IsRecursive() || !pBackBuffer || !pRenderView->GetDepthTarget())
+		return false;
+
+	CPostAAStage* pPostAA = GetStage<CPostAAStage>();
+	if (!pPostAA || !pPostAA->PrepareDLSSMotionVectors())
+		return false; // not the DLSS main view (reflection, preview, size mismatch)
+
+	CTexture* pHDROutput = dlss.GetHDROutputTarget(pBackBuffer->GetWidth(), pBackBuffer->GetHeight());
+	CTexture* pOutput = dlss.GetOutputTarget(pBackBuffer->GetWidth(), pBackBuffer->GetHeight());
+	if (!pHDROutput || !pOutput)
+		return false;
+
+	// Ray Reconstruction: the G-buffer guides are the fallback when the ray tracing passes set none for this frame.
+	CStreamlineDLSS::SRRGuides gbufferGuides;
+	const CStreamlineDLSS::SRRGuides* pFallbackGuides = nullptr;
+	if (dlss.IsRayReconstructionActive())
+	{
+		// Skip the fallback pass when the ray tracing passes already published guides for this frame (the evaluate
+		// would ignore the G-buffer set anyway); its targets stay allocated for frames without ray tracing guides.
+		if (!dlss.HasRayReconstructionGuidesThisFrame() &&
+		    pPostAA->PrepareDLSSRRGuides(gbufferGuides.pDiffuseAlbedo, gbufferGuides.pSpecularAlbedo, gbufferGuides.pNormalRoughness))
+			pFallbackGuides = &gbufferGuides;
+	}
+	else
+		pPostAA->ReleaseDLSSRRGuides();
+
+	bool bEvaluated = false;
+	{
+		PROFILE_LABEL_SCOPE("RESOLVE_DLSS_HDR");
+		const SRenderViewInfo& viewInfo = pRenderView->GetViewInfo(CCamera::eEye_Left);
+		bEvaluated = dlss.Evaluate(m_pipelineResources.m_pTexHDRTarget, pRenderView->GetDepthTarget(), pPostAA->GetDLSSMotionVectors(), pHDROutput,
+		                           viewInfo, pRenderView->m_vProjMatrixSubPixoffset, pRenderView->GetFrameId(), true, pFallbackGuides);
+	}
+	if (!bEvaluated)
+		return false;
+
+	GetStage<CToneMappingStage>()->ExecuteOutputResolution(pHDROutput, pOutput);
+	// Code Modification - Anime Outline DLSS HDR: This output-size target is what gets presented; the render-size
+	// LDR chain that still runs afterwards is discarded, so the outline is composited here. Its resolve samples
+	// the render-size mask by UV, and the call in the post chain is then skipped for this frame.
+	GetStage<CSceneCustomStage>()->ExecuteAnimeOutline(pOutput);
+	// End of Code Modification - Anime Outline DLSS HDR
+	dlss.TagHUDLessColor(pOutput);
+	dlss.MarkHDRFrameResolved(pRenderView->GetFrameId());
+	return true;
+}
+// End of Code Modification - DLSS HDR Evaluate
 
 void CStandardGraphicsPipeline::Execute()
 {

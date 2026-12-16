@@ -8,6 +8,20 @@
 PERLIN_NOISE_MAP
 WIND_GRID_MAP
 
+// Code Modification - DLSS Detail Recovery: The previous-frame position of bending/wind vegetation was evaluated with the
+// current animation time and with an identity instance matrix (so the bending used the camera position as the object
+// position), which made its velocity zero or wrong. Pos_Prev_VS_General sets these while it evaluates the previous
+// frame and the renderer enables it (CV_DLSSParams.z) only while DLSS needs vegetation motion vectors. Every other
+// evaluation keeps s_BendingPrevFrame false, so the code below folds to the original expressions.
+static bool     s_BendingPrevFrame = false;
+static float4x4 s_BendingPrevWorldMatrix = (float4x4)0;
+
+float GetBendingAnimTime()
+{
+	return s_BendingPrevFrame ? CV_DLSSParams.y : g_VS_AnimGenParams.z;
+}
+// End of Code Modification - DLSS Detail Recovery
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 cbuffer CBPerInstance : register(b0)
@@ -89,7 +103,9 @@ float3x4 Get_SPI_ObjWorldMat(int nIndex)
 
 float4 DecodeBending(float3 vPos, float bendingRadius,float bendingScale)
 {
-	const half fTime = g_VS_AnimGenParams.z;
+	// Code Modification - DLSS Detail Recovery: Previous-frame time while the velocity pass evaluates the last frame.
+	const half fTime = GetBendingAnimTime();
+	// End of Code Modification - DLSS Detail Recovery
 	half2 vPhase = vPos.xy * 0.125h;
 
 	float fRadiusVert = bendingRadius;
@@ -754,7 +770,9 @@ void _DetailBending(half3 worldPos, inout float3 vPos, float3 vNormal, half3 vVe
 {
 #if %_VT_TYPE_MODIF || %_VT_TYPE
 	#if %_VT_DET_BEND
-		const half fTime = g_VS_AnimGenParams.z;
+		// Code Modification - DLSS Detail Recovery: Previous-frame time while the velocity pass evaluates the last frame.
+		const half fTime = GetBendingAnimTime();
+		// End of Code Modification - DLSS Detail Recovery
 
 		half fSpeed = vBendDetailParams.w;
 		#if %_VT_GRASS
@@ -796,7 +814,9 @@ void _ExtBending(half3 worldPos, inout float3 vPos, float3 vNormal, half3 vVerte
 {
 #if %_VT_TYPE_MODIF || %_VT_TYPE
 	#if %_VT_DET_BEND
-		const half fTime = g_VS_AnimGenParams.z;
+		// Code Modification - DLSS Detail Recovery: Previous-frame time while the velocity pass evaluates the last frame.
+		const half fTime = GetBendingAnimTime();
+		// End of Code Modification - DLSS Detail Recovery
 	#if %LEAVES || %_VT_GRASS
 		half fSpeed = vBendDetailParams.w;
 		#if %_VT_GRASS
@@ -812,7 +832,9 @@ void _ExtBending(half3 worldPos, inout float3 vPos, float3 vNormal, half3 vVerte
 		#if %LEAVES || %_VT_GRASS
 			half fDetailFreq = vBendDetailParams.x;
 			half fDetailLeafAmp = vBendDetailParams.y;
-			half noiseMap = GetPerlinNoiseTexLod(perlinNoiseTex, float4((worldPos.xy+(g_VS_AnimGenParams.z)*2)*0.05,0,0)).r * 2 + 0.5 ;
+			// Code Modification - DLSS Detail Recovery: Same animation time as the rest of the bending.
+			half noiseMap = GetPerlinNoiseTexLod(perlinNoiseTex, float4((worldPos.xy+(GetBendingAnimTime())*2)*0.05,0,0)).r * 2 + 0.5 ;
+			// End of Code Modification - DLSS Detail Recovery
 			fDetailFreq *= (noiseMap);
 			half fEdgeAtten = vVertexInfo.x;
 			half fVtxPhase = ( dot(vPos, fBranchPhase) );
@@ -936,7 +958,9 @@ void pos_wind_General(inout float4 InPos, float3 vNorm, float4 cVtxColors, strea
   float fAnimPhase = dot( InPos.xyz, AnimPhase );//+WindParams.z;
   float fSpeed = AnimFrequency; //+WindParams.w                
                                                             
-  float4 vWaves = ( frac( (g_VS_AnimGenParams.z + fAnimPhase) * vWavesPhases ) * 2.0 - 1.0 ) *fSpeed;
+  // Code Modification - DLSS Detail Recovery: Previous-frame time while the velocity pass evaluates the last frame.
+  float4 vWaves = ( frac( (GetBendingAnimTime() + fAnimPhase) * vWavesPhases ) * 2.0 - 1.0 ) *fSpeed;
+  // End of Code Modification - DLSS Detail Recovery
   vWaves = TriangleWave( vWaves );
   //vWaves = SmoothTriangleWave( vWaves );
                   
@@ -954,7 +978,9 @@ void _VTModify(inout float4 inPos, float3 vNorm, float4x4 InstMatrix, streamPos 
 {
 	// CM_DeformWave: .x=time*Freq+Phase; .y=Amp; .z=Level; .w=VertDivider
 	
-	const half fTime = g_VS_AnimGenParams.z;
+	// Code Modification - DLSS Detail Recovery: Previous-frame time while the velocity pass evaluates the last frame.
+	const half fTime = GetBendingAnimTime();
+	// End of Code Modification - DLSS Detail Recovery
 	float4 vTC = 0;
  #if !%TEMP_TERRAIN
   vTC = IN.baseTC;
@@ -1020,6 +1046,14 @@ void _VTModify(inout float4 inPos, float3 vNorm, float4x4 InstMatrix, streamPos 
 
   if (nType == VTM_BENDING)
   {
+    // Code Modification - DLSS Detail Recovery: The previous-frame evaluation receives an identity matrix; bend with the
+    // object's previous world matrix instead (absolute position for the wind phase, rotation for the wind direction).
+    if (s_BendingPrevFrame)
+    {
+      InstMatrix = s_BendingPrevWorldMatrix;
+      bRelativeToCam = false;
+    }
+    // End of Code Modification - DLSS Detail Recovery
     half3 worldPos = half3(InstMatrix[0].w, InstMatrix[1].w, InstMatrix[2].w);
     if (bRelativeToCam)
   	  worldPos.xyz += g_VS_WorldViewPos.xyz;

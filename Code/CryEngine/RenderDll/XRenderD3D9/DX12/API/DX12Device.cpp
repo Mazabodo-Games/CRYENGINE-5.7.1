@@ -125,6 +125,10 @@ CDevice* CDevice::Create(CCryDX12GIAdapter* pAdapter, D3D_FEATURE_LEVEL* pFeatur
 		*pFeatureLevel = level;
 	}
 
+	// Code Modification - DLSS Reflex and Frame Generation: Hand the device to Streamline before the command queues are
+	// created in the CDevice constructor (needed only when DLSS-G is loaded; no-op otherwise).
+	CStreamlineDLSS::Get().OnNativeD3D12DeviceCreated(pDevice12);
+	// End of Code Modification - DLSS Reflex and Frame Generation
 	CDevice* result = new CDevice(pDevice12, level, nodeCount, nodeMask);
 
 	pDevice12->Release();

@@ -195,6 +195,12 @@ void CCompiledRenderObject::CompilePerDrawCB(CRenderObject* pRenderObject, const
 	bool bMotionBlurMatrix = CMotionBlur::GetPrevObjToWorldMat(pRenderObject, objFlags, objPrevMatr);
 	if (bMotionBlurMatrix)
 		m_bDynamicInstancingPossible = false;
+	// Code Modification - DLSS Detail Recovery: Bending vegetation in the velocity pass (r_DLSS_VegetationVelocity) has
+	// no stored previous matrix but needs its per-draw world matrix: dynamically instanced draws give the previous-frame
+	// vertex shader an identity matrix, so the bending could not be re-evaluated at the object's position.
+	if ((objFlags & (FOB_HAS_PREVMATRIX | FOB_BENDED)) == (FOB_HAS_PREVMATRIX | FOB_BENDED))
+		m_bDynamicInstancingPossible = false;
+	// End of Code Modification - DLSS Detail Recovery
 
 	// Common shader per instance data.
 	const auto& matrix      = instanceInfo.m_Matrix;

@@ -107,7 +107,6 @@
 #define MMRM_PLASTICITY_TIME (10000)
 
 // The fixed timestep for the simulator
-#define MMRM_FIXED_STEP (0.035f)
 
 // The enable debug visualization of the clusters
 #define MMRM_CLUSTER_VISUALIZATION 1
@@ -346,12 +345,37 @@ class CMergedMeshRenderNode final
 
 	// Are spines active and present in memory?
 	bool m_SpinesActive : 1;
+	// Code Modification - DLSS Velocity Distance: True when the last dynamic mesh update wrote the velocity stream, so
+	// a node that left the near range (r_DLSS_VegetationVelocity 2) is not routed into the velocity pass with a stale stream.
+	bool m_VelocityWritten : 1;
+	// End of Code Modification - DLSS Velocity Distance
+	// Code Modification - Merged Mesh Rebuild Skip: State of the e_MergedMeshesReuseUnchanged path (main thread only).
+	// True when the current dynamic meshes come from a complete merge that followed a tracked cull.
+	bool m_DynamicMeshReusable : 1;
+	// The dynamic meshes were kept alive at dispatch time; PostRender either reuses or deletes them.
+	bool m_DynamicDeletePending : 1;
+	// Whether the merge baked into the current dynamic meshes ran the spine simulation.
+	bool m_DynamicMergeUsedSpines : 1;
+	// Whether the pending cull was started with the spine simulation enabled.
+	bool m_DynamicCullUsedSpines : 1;
+	// Code Modification - Merged Mesh Rebuild Check Ordering: The pending dynamic cull was armed for the check and has not
+	// been consumed by a merge or a reuse yet.
+	bool m_DynamicCullTracked : 1;
+	// End of Code Modification - Merged Mesh Rebuild Check Ordering
+	// End of Code Modification - Merged Mesh Rebuild Skip
 
 	// Debug visualization (gets the lod passed the rendernode has selected in)
 	void DebugRender(int nLod);
 
 	// Checks if a member of a group requests to cast shadows
 	bool GroupsCastShadows(RENDERMESH_UPDATE_TYPE type);
+
+	// Code Modification - DLSS Detail Recovery: True while the renderer wants vegetation motion vectors (DLSS only).
+	static bool IsVegetationVelocityRequested();
+	// Code Modification - DLSS Velocity Distance: Whether this node writes grass motion vectors in its next dynamic update.
+	bool WantsVegetationVelocity(const SRenderingPassInfo& passInfo) const;
+	// End of Code Modification - DLSS Velocity Distance
+	// End of Code Modification - DLSS Detail Recovery
 
 	// Submits the merged rendermesh to the renderer
 	void RenderRenderMesh(

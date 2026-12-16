@@ -2,6 +2,9 @@
 
 #include "StdAfx.h"
 #include "SwapChain.h"
+// Code Modification - DLSS Streamline
+#include <GraphicsPipeline/DLSS/StreamlineDLSS.h>
+// End of Code Modification - DLSS Streamline
 
 void CSwapChain::ReadSwapChainSurfaceDesc()
 {
@@ -134,6 +137,15 @@ CSwapChain CSwapChain::CreateSwapChain(CRY_HWND hWnd, DXGIOutput* pOutput, uint3
 	DXGISwapChain* pSwapChainRawPtr = nullptr;
 
 	CRY_ASSERT(SUCCEEDED(hr) && piSwapChain != nullptr);
+
+#if (CRY_RENDERER_DIRECT3D >= 110) && (CRY_RENDERER_DIRECT3D < 120)
+	// Code Modification - DLSS Streamline: Native D3D11 swap chain -> SL proxy (manual hooking needs it for the
+	// per-present bookkeeping). The D3D12 renderer upgrades its native swap chain in NCryDX12::CSwapChain::Create
+	// instead, because this one is the CryDX12 wrapper there. No-op unless SL was loaded.
+	if (SUCCEEDED(hr) && piSwapChain)
+		CStreamlineDLSS::Get().UpgradeSwapChain(reinterpret_cast<void**>(&piSwapChain));
+	// End of Code Modification - DLSS Streamline
+#endif
 	hr = piSwapChain->QueryInterface(__uuidof(DXGISwapChain), (void**)&pSwapChainRawPtr);
 	CRY_ASSERT(SUCCEEDED(hr) && pSwapChainRawPtr != 0);
 

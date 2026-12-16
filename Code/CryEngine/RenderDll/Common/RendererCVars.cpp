@@ -327,6 +327,59 @@ float CRendererCVars::CV_r_AntialiasingTAAFalloffLowFreq;
 float CRendererCVars::CV_r_AntialiasingTSAAMipBias;
 float CRendererCVars::CV_r_AntialiasingTSAASubpixelDetection;
 float CRendererCVars::CV_r_AntialiasingTSAASmoothness;
+// Code Modification - DLSS Streamline: Storage for the DLSS controls declared in RendererCVars.h.
+int CRendererCVars::CV_r_DLSS_Streamline;
+int CRendererCVars::CV_r_DLSS_AllowOTA;
+// Code Modification - DLSS Default Mode
+int CRendererCVars::CV_r_DLSS_Enable;
+int CRendererCVars::CV_r_DLSS_QualityPreset;
+// End of Code Modification - DLSS Default Mode
+int CRendererCVars::CV_r_DLSS_Preset;
+// Code Modification - DLSS Model Generation
+int CRendererCVars::CV_r_DLSS_Model;
+int CRendererCVars::CV_r_DLSS_ScalePercent; // Code Modification - DLSS Render Scale
+// End of Code Modification - DLSS Model Generation
+float CRendererCVars::CV_r_DLSS_MipBiasOffset;
+// Code Modification - DLSS Detail Recovery: Storage for the DLSS texture detail, vegetation velocity and sharpening controls.
+int CRendererCVars::CV_r_DLSS_MipBiasCoverage;
+int CRendererCVars::CV_r_DLSS_VegetationVelocity;
+int CRendererCVars::CV_r_DLSS_VegetationVelocityActive = 0;
+float CRendererCVars::CV_r_DLSS_VegetationVelocityDistance; // Code Modification - DLSS Velocity Distance
+float CRendererCVars::CV_r_DLSS_Sharpness;
+// End of Code Modification - DLSS Detail Recovery
+int CRendererCVars::CV_r_DLSS_JitterSign;
+int CRendererCVars::CV_r_DLSS_Reset;
+float CRendererCVars::CV_r_DLSS_ResetDistance;
+int CRendererCVars::CV_r_DLSS_Log;
+// Code Modification - DLSS Menu Contract
+int CRendererCVars::CV_r_DLSS_Status = 0;
+int CRendererCVars::CV_r_DLSS_RenderWidth = 0;
+int CRendererCVars::CV_r_DLSS_RenderHeight = 0;
+int CRendererCVars::CV_r_DLSS_FrameGenMax = 0;
+// End of Code Modification - DLSS Menu Contract
+// Code Modification - DLSS Reflex and Frame Generation
+int CRendererCVars::CV_r_DLSS_Reflex;
+int CRendererCVars::CV_r_DLSS_ReflexFPSLimit;
+int CRendererCVars::CV_r_DLSS_FG;
+float CRendererCVars::CV_r_DLSS_FG_TargetFPS;
+// End of Code Modification - DLSS Reflex and Frame Generation
+// Code Modification - DLSS Presented Frame Rate
+float CRendererCVars::CV_r_DLSS_PresentedFPS = 0.0f;
+int CRendererCVars::CV_r_DLSS_FG_Preload = 0; // Code Modification - DLSS Frame Generation Preload
+float CRendererCVars::CV_r_DLSS_RenderedFPS = 0.0f;
+// End of Code Modification - DLSS Presented Frame Rate
+int CRendererCVars::CV_r_DLSS_Editor; // Code Modification - DLSS Editor Viewports
+// Code Modification - DLSS HDR Evaluate
+int CRendererCVars::CV_r_DLSS_HDR;
+int CRendererCVars::CV_r_DLSS_RR;
+int CRendererCVars::CV_r_DLSS_TagLifecycle; // Code Modification - DLSS Performance
+int CRendererCVars::CV_r_DLSS_OutputCopy;   // Code Modification - DLSS Performance
+// End of Code Modification - DLSS HDR Evaluate
+int CRendererCVars::s_DLSSDisplayWidth = 0;
+int CRendererCVars::s_DLSSDisplayHeight = 0;
+int CRendererCVars::s_DLSSRenderWidth = 0;
+int CRendererCVars::s_DLSSRenderHeight = 0;
+// End of Code Modification - DLSS Streamline
 AllocateConstIntCVar(CRendererCVars, CV_r_AntialiasingModeDebug);
 AllocateConstIntCVar(CRendererCVars, CV_r_AntialiasingModeEditor);
 
@@ -1801,6 +1854,292 @@ void CRendererCVars::InitCVars()
 
 	REGISTER_CVAR3("r_AntialiasingTSAASmoothness", CV_r_AntialiasingTSAASmoothness, 40.0f, VF_NULL,
 	               "Adjusts smoothness of image under motion.\n");
+
+	// Code Modification - DLSS Streamline: The SDK has to be loaded before the device is created, so it is loaded by
+	// default (only on NVIDIA adapters) and DLSS itself stays off until r_DLSS_Enable is set; with 0 no DLSS pass,
+	// texture or feature exists and the native AA/scale path runs unchanged.
+	// Code Modification - DLSS Streamline Auto Load: Default -1. Streamline loaded at boot cost frames even with DLSS off,
+	// so it is now only loaded when the launch asks for DLSS or Frame Generation.
+	REGISTER_CVAR3("r_DLSS_Streamline", CV_r_DLSS_Streamline, -1, VF_REQUIRE_APP_RESTART,
+	               "Loads NVIDIA Streamline (sl.interposer.dll next to the renderer)\n"
+	               "at device creation, on NVIDIA adapters only.\n"
+	               // Code Modification - DLSS Menu: the game now always loads it in auto mode so DLSS can be turned on at run time
+	               "  -1: auto (default); the game always loads it (DLSS\n"
+	               "      can be turned on later from the menu or console),\n"
+	               "      the editor only if r_DLSS_Enable > 0 or r_DLSS_FG\n"
+	               "      is 2/3/4/-1 at boot\n"
+	               // End of Code Modification - DLSS Menu
+	               "  0: off (native renderer only, nothing is loaded)\n"
+	               "  1: always on, the interposer must pass the NVIDIA signature check\n"
+	               "  2: always on, skip the signature check\n"
+	               "     (development builds of Streamline only)");
+	// End of Code Modification - DLSS Streamline Auto Load
+	REGISTER_CVAR3("r_DLSS_AllowOTA", CV_r_DLSS_AllowOTA, 1, VF_REQUIRE_APP_RESTART,
+	               "Lets Streamline use NGX over-the-air model updates.\n"
+	               "0 = only the shipped DLLs\n"
+	               "1 = updates downloaded by the driver");
+	// Code Modification - DLSS Default Mode: One switch turns DLSS on in the selected quality preset (Quality by default).
+	// Preset 0 is the custom mode driven by r_DLSS_ScalePercent; presets 1..5 always ignore the percentage.
+	REGISTER_CVAR3("r_DLSS_Enable", CV_r_DLSS_Enable, 0, VF_NULL,
+	               "DLSS Super Resolution.\n"
+	               "Replaces the temporal AA and the upscaler while active.\n"
+	               "  0: off (default; native AA and r_CustomResWidth/Height scaling)\n"
+	               "  1: on, using r_DLSS_QualityPreset");
+	REGISTER_CVAR3("r_DLSS_QualityPreset", CV_r_DLSS_QualityPreset, 2, VF_NULL,
+	               "DLSS quality preset (input resolution) used while r_DLSS_Enable is 1.\n"
+	               "  0: custom, the input size comes from r_DLSS_ScalePercent\n"
+	               "  1: DLAA (native resolution)\n"
+	               "  2: Quality (default)\n"
+	               "  3: Balanced\n"
+	               "  4: Performance\n"
+	               "  5: Ultra Performance");
+	// End of Code Modification - DLSS Default Mode
+	// Code Modification - DLSS Model Generation: One switch for the model family, so a menu can offer
+	// DLSS 3 / DLSS 4.5 without knowing preset letters. Frame Generation, MFG and Reflex are independent
+	// of this choice. r_DLSS_Preset, when >= 0, overrides it for testing.
+	REGISTER_CVAR3("r_DLSS_Model", CV_r_DLSS_Model, 4, VF_NULL,
+	               "DLSS Super Resolution model family.\n"
+	               "  0: runtime default for each mode\n"
+	               "  3: DLSS 3 (CNN, preset E; deprecated by NVIDIA,\n"
+	               "     newer runtimes may fall back to the default)\n"
+	               "  4: DLSS 4.x (default;\n" // Code Modification - DLSS Performance Preset Cost
+	               "     preset K for DLAA/Quality/Balanced/Performance,\n"
+	               "     L for Ultra Performance;\n"
+	               "     K replaces M on Performance because M cost more than\n"
+	               "     the lower input resolution saves at 4K)\n"
+	               "  Cost of the DLSS evaluate at 4K output (RTX 5070, low clocks):\n"
+	               "  E ~1.0 ms, K ~2.1 ms, L ~3.4 ms, M ~2.8-4.1 ms.\n"
+	               "  In light scenes only model 3 (E) is faster than native rendering.");
+	// End of Code Modification - DLSS Model Generation
+	// Code Modification - DLSS Render Scale
+	REGISTER_CVAR3("r_DLSS_ScalePercent", CV_r_DLSS_ScalePercent, 0, VF_NULL,
+	               "DLSS input resolution as a percentage of the current\n"
+	               "output/window size (e.g. 50 = half of each axis).\n"
+	               "Used only while r_DLSS_QualityPreset is 0 (custom);\n"
+	               "any preset 1..5 ignores it.\n"
+	               "Clamped to the range DLSS accepts, 100 = DLAA.\n"
+	               "0 with the custom preset falls back to Quality.");
+	// End of Code Modification - DLSS Render Scale
+	// Code Modification - DLSS Preset Per Mode: The default -1 picks NVIDIA's recommended preset for each mode (SL 2.14
+	// header: K for DLAA/Quality/Balanced, M for Performance, L for Ultra Performance). Values >= 0 force one preset.
+	REGISTER_CVAR3("r_DLSS_Preset", CV_r_DLSS_Preset, -1, VF_NULL,
+	               "DLSS model preset requested from the runtime\n"
+	               "(the driver may override it).\n"
+	               "Overrides r_DLSS_Model when >= 0.\n"
+	               "  -1: recommended preset per mode for r_DLSS_Model (default;\n"
+	               "      model 4: K for DLAA/Quality/Balanced,\n"
+	               "      K for Performance, L for Ultra Performance; model 3: E)\n"
+	               "  0: runtime default for every mode\n"
+	               "  5: E (CNN, DLSS 3, deprecated)\n"
+	               "  6: F (CNN, DLSS 3, deprecated)\n"
+	               "  10: J (transformer)\n"
+	               "  11: K (transformer, DLSS 4)\n"
+	               "  12: L (2nd generation transformer, DLSS 4.5,\n"
+	               "      Ultra Performance default)\n"
+	               "  13: M (2nd generation transformer, DLSS 4.5, Performance default)");
+	// End of Code Modification - DLSS Preset Per Mode
+	REGISTER_CVAR3("r_DLSS_MipBiasOffset", CV_r_DLSS_MipBiasOffset, -1.0f, VF_NULL,
+	               "Offset added to log2(render width / display width)\n"
+	               "for the texture mip bias while DLSS is active.");
+	// Code Modification - DLSS Detail Recovery: The original bias only reached the anisotropic material samplers. Height maps
+	// (POM), smoothness, detail maps, blend masks and decals use the trilinear samplers or an explicit LOD, so they kept
+	// the render-resolution mip and lost detail under DLSS. 0 restores the anisotropic-only bias.
+	// Code Modification - DLSS Performance: Default 0. The wider coverage sharpens the trilinear samplers too, which raises
+	// texture bandwidth in every DLSS frame; it stays available as 1.
+	REGISTER_CVAR3("r_DLSS_MipBiasCoverage", CV_r_DLSS_MipBiasCoverage, 0, VF_NULL,
+	               "Which material textures get the DLSS mip bias.\n"
+	               "0 = anisotropic samplers only (original, default)\n"
+	               "1 = also trilinear/border material samplers\n"
+	               "    (height, smoothness, detail, decals)\n"
+	               "    and the explicit POM/relief LOD.");
+	// End of Code Modification - DLSS Performance
+	// Bending/wind vegetation was drawn without object velocity, so DLSS reprojected moving leaves and grass with the camera
+	// motion only and smeared them. 1 writes velocity from the previous frame's bending (DLSS frames only).
+	// Code Modification - DLSS Performance: Default 2. Mode 1 skinned all merged grass a second time on the CPU (+2.6 ms in
+	// dense grass); far grass moves by a fraction of a pixel, so only the near range gets velocity by default.
+	REGISTER_CVAR3("r_DLSS_VegetationVelocity", CV_r_DLSS_VegetationVelocity, 2, VF_NULL,
+	               "Writes object motion vectors for bending/wind vegetation\n"
+	               "and merged grass while DLSS is active.\n"
+	               "0 = original (vegetation has camera motion only)\n"
+	               "1 = previous-frame bending is evaluated for velocity\n"
+	               "2 = like 1, but merged grass only within (default)\n"
+	               "    r_DLSS_VegetationVelocityDistance of the camera\n"
+	               "Cost (DLSS only): vegetation joins the velocity pass\n"
+	               "(vertex shader evaluated twice) and merged grass\n"
+	               "skins its spines twice on the CPU.");
+	// End of Code Modification - DLSS Performance
+	REGISTER_CVAR3("r_DLSS_VegetationVelocityActive", CV_r_DLSS_VegetationVelocityActive, 0, VF_READONLY,
+	               "Effective vegetation velocity mode written by the renderer\n"
+	               "(read-only): r_DLSS_VegetationVelocity with DLSS requested\n"
+	               "and r_MotionVectors on.");
+	// Code Modification - DLSS Velocity Distance: The second CPU skinning of merged grass is the expensive part of the
+	// vegetation velocity; far blades move by less than a pixel, so mode 2 limits it to nodes within this distance.
+	REGISTER_CVAR3("r_DLSS_VegetationVelocityDistance", CV_r_DLSS_VegetationVelocityDistance, 20.0f, VF_NULL,
+	               "Distance in meters from the camera to a merged grass node's bounds\n"
+	               "within which r_DLSS_VegetationVelocity 2\n"
+	               "writes grass motion vectors (default 20).");
+	// End of Code Modification - DLSS Velocity Distance
+	// Native TAA sharpens its output (r_AntialiasingTAASharpening) in the final composite; DLSS frames skipped that step.
+	REGISTER_CVAR3("r_DLSS_Sharpness", CV_r_DLSS_Sharpness, 0.0f, VF_NULL,
+	               "Sharpening applied in the final composite after DLSS\n"
+	               "(same filter as the TAA sharpening).\n"
+	               "0 = off (original)\n"
+	               "0.2 matches the TAA default.");
+	// End of Code Modification - DLSS Detail Recovery
+	// Code Modification - DLSS Jitter Sign: The default was 2 (Y flipped). The projection jitter moves the image by the
+	// opposite of the NDC offset on X (clip w is -z), so DLSS receives the real pixel shift only with X flipped and Y kept.
+	// Measured on rt-viewanddebug, Performance, camera stopped: edge temporal std 3.41 (2) -> 1.36 (1).
+	REGISTER_CVAR3("r_DLSS_JitterSign", CV_r_DLSS_JitterSign, 1, VF_DEV_ONLY,
+	               "Sign convention of the jitter passed to DLSS.\n"
+	               "Bit 0 flips X, bit 1 flips Y (default 1).");
+	// End of Code Modification - DLSS Jitter Sign
+	REGISTER_CVAR3("r_DLSS_Reset", CV_r_DLSS_Reset, 0, VF_NULL,
+	               "Resets the DLSS history.\n"
+	               "1 = once (returns to 0)\n"
+	               "2 = every frame (debug)");
+	REGISTER_CVAR3("r_DLSS_ResetDistance", CV_r_DLSS_ResetDistance, 10.0f, VF_NULL,
+	               "Camera movement in meters between two frames that is treated\n"
+	               "as a cut and resets the DLSS history (0 disables).");
+	// Code Modification - DLSS Present Fallback: Level 3 adds the per-evaluate jitter trace.
+	REGISTER_CVAR3("r_DLSS_Log", CV_r_DLSS_Log, 1, VF_NULL,
+	               "DLSS logging.\n"
+	               "0 = errors and init summary\n"
+	               "1 = resets and swap chain events\n"
+	               "2 = verbose Streamline log\n"
+	               "3 = also one line per evaluate (jitter trace)");
+	// Code Modification - DLSS Menu Contract: Written by the renderer only. A future settings menu reads these to hide
+	// DLSS rows that cannot work on this GPU/driver/API (instead of showing dead controls) and to display the real
+	// input resolution of the selected mode.
+	REGISTER_CVAR3("r_DLSS_Status", CV_r_DLSS_Status, 0, VF_READONLY,
+	               "DLSS availability (read-only).\n"
+	               "0 = not requested\n"
+	               "1 = not compiled\n"
+	               "2 = interposer missing\n"
+	               "3 = signature invalid\n"
+	               "4 = slInit failed\n"
+	               "5 = device failed\n"
+	               "6 = unsupported GPU/driver/OS\n"
+	               "7 = ready (r_DLSS selectable)");
+	REGISTER_CVAR3("r_DLSS_RenderWidth", CV_r_DLSS_RenderWidth, 0, VF_READONLY,
+	               "Input width DLSS renders at for the current mode\n"
+	               "(read-only, 0 while DLSS is off).");
+	REGISTER_CVAR3("r_DLSS_RenderHeight", CV_r_DLSS_RenderHeight, 0, VF_READONLY,
+	               "Input height DLSS renders at for the current mode\n"
+	               "(read-only, 0 while DLSS is off).");
+	REGISTER_CVAR3("r_DLSS_FrameGenMax", CV_r_DLSS_FrameGenMax, 0, VF_READONLY,
+	               "Highest Frame Generation multiplier available (read-only).\n"
+	               "0 = no FG (D3D11, unsupported GPU, or sl.dlss_g not loaded\n"
+	               "    because r_DLSS_FG was 0 at boot).");
+	// End of Code Modification - DLSS Menu Contract
+	// Code Modification - DLSS Reflex and Frame Generation: Both default to 0 so the frame loop stays the original one.
+	// Frame Generation needs its Streamline plugin loaded before the swap chain exists, and a loaded plugin makes the
+	// game render off-screen even while FG is off (NVIDIA guide, section 18). So the plugin is only loaded when r_DLSS_FG
+	// is not 0 at boot; after that it can be switched between all values (0 included) at run time.
+	REGISTER_CVAR3("r_DLSS_Reflex", CV_r_DLSS_Reflex, 0, VF_NULL,
+	               "NVIDIA Reflex Low Latency (Streamline).\n"
+	               "Forced to at least 1 while Frame Generation runs.\n"
+	               "  0: off (default, no Reflex markers or sleep)\n"
+	               "  1: on\n"
+	               "  2: on + boost");
+	REGISTER_CVAR3("r_DLSS_ReflexFPSLimit", CV_r_DLSS_ReflexFPSLimit, 0, VF_NULL,
+	               "Frame rate cap applied by the Reflex sleep\n"
+	               "(rendered frames per second).\n"
+	               "0 = no cap\n"
+	               "Recommended pacing for dynamic Frame Generation.\n"
+	               "Active while Reflex markers run\n"
+	               "(r_DLSS_Reflex > 0 or Frame Generation on).");
+	REGISTER_CVAR3("r_DLSS_FG", CV_r_DLSS_FG, 0, VF_NULL,
+	               "DLSS Frame Generation (D3D12 only, needs r_DLSS_Enable 1).\n"
+	               "Set it before launch (command line or cfg) to load the plugin;\n"
+	               "then it can be changed at run time.\n"
+	               "While it runs, Reflex is forced on (DLSS-G requires it)\n"
+	               "and r_DLSS_PresentedFPS reports the presented frame rate.\n"
+	               "  0: off (default)\n"
+	               "  1: 1x, the same as off\n" // Code Modification - DLSS Frame Generation Values
+	               "     (no frame is generated and DLSS-G is not loaded)\n"
+	               "  2: 2x (DLSS 3 Frame Generation)\n"
+	               "  3: 3x (DLSS 4 Multi Frame Generation)\n"
+	               "  4: 4x (DLSS 4 Multi Frame Generation;\n"
+	               "     higher values up to r_DLSS_FrameGenMax)\n"
+	               "  -1: dynamic (DLSS 4.5 Dynamic Multi Frame Generation,\n"
+	               "      targets r_DLSS_FG_TargetFPS)");
+	REGISTER_CVAR3("r_DLSS_FG_TargetFPS", CV_r_DLSS_FG_TargetFPS, 0.0f, VF_NULL,
+	               "Output frame rate targeted by dynamic Frame Generation\n"
+	               "(r_DLSS_FG -1).\n"
+	               "0 = display refresh rate");
+	// End of Code Modification - DLSS Reflex and Frame Generation
+	// Code Modification - DLSS Presented Frame Rate: The engine frame counters only see rendered frames.
+	// Code Modification - DLSS Frame Generation Preload: DLSS-G can only be loaded at boot; with this on, FG can be turned
+	// on later from the console or a menu without a restart.
+	REGISTER_CVAR3("r_DLSS_FG_Preload", CV_r_DLSS_FG_Preload, 0, VF_REQUIRE_APP_RESTART,
+	               "Loads DLSS-G (Frame Generation) whenever Streamline loads\n"
+	               "in the D3D12 game, so r_DLSS_FG can be switched on at run time.\n"
+	               "  0: only when r_DLSS_FG is 2/3/4/-1 at boot (default);\n"
+	               "     r_DLSS_FrameGenMax 0 then means a restart is needed\n"
+	               "  1: always with Streamline;\n"
+	               "     FG stays off until r_DLSS_FG asks for it,\n"
+	               "     but DLSS-G reserves about 440 MiB of VRAM");
+	// End of Code Modification - DLSS Frame Generation Preload
+	REGISTER_CVAR3("r_DLSS_PresentedFPS", CV_r_DLSS_PresentedFPS, 0.0f, VF_READONLY,
+	               "Frames per second actually presented while Frame Generation runs\n"
+	               "(read-only, 1 s average, 0 when FG is off).\n"
+	               "Shown by r_displayInfo next to the rendered FPS.");
+	REGISTER_CVAR3("r_DLSS_RenderedFPS", CV_r_DLSS_RenderedFPS, 0.0f, VF_READONLY,
+	               "Rendered frames per second over the same window\n"
+	               "as r_DLSS_PresentedFPS (read-only, 0 when FG is off).");
+	// End of Code Modification - DLSS Presented Frame Rate
+	// Code Modification - DLSS Editor Viewports: Only read while r_DLSS_Enable is 1; 0 keeps every editor viewport on the
+	// original path (no DLSS state, no depth upscale, native sizing).
+	REGISTER_CVAR3("r_DLSS_Editor", CV_r_DLSS_Editor, 1, VF_NULL,
+	               "DLSS Super Resolution/DLAA in the Sandbox perspective viewports\n"
+	               "(also in game mode, Ctrl+G) while r_DLSS_Enable is 1.\n"
+	               "Each viewport has its own history and render size.\n"
+	               "Previews (material, particle, mannequin) and 2D views stay native.\n"
+	               "Frame Generation is never used in the editor.\n"
+	               "0 = editor viewports use the native path\n"
+	               "1 = DLSS (default)");
+	// End of Code Modification - DLSS Editor Viewports
+	// Code Modification - DLSS HDR Evaluate: Opt-in. 0 keeps DLSS at the end of the pipeline on the tone-mapped image.
+	// With 1 the scene is upscaled in HDR right before tone mapping, which Ray Reconstruction needs (it denoises lighting).
+	REGISTER_CVAR3("r_DLSS_HDR", CV_r_DLSS_HDR, 0, VF_NULL,
+	               "Where DLSS Super Resolution runs in the game pipeline\n"
+	               "(editor viewports always use 0).\n"
+	               "  0: after tone mapping and the LDR post effects,\n"
+	               "     on the display-referred image (default)\n"
+	               "  1: on the HDR scene before tone mapping;\n"
+	               "     tone mapping and color grading then run at the output size.\n"
+	               "     Depth of field, motion blur, bloom and sun shafts still run\n"
+	               "     at the render size before DLSS, and the LDR post effects\n"
+	               "     (film grain, lens flares, 3D HUD) are not applied\n"
+	               "     to the output in this mode.");
+	REGISTER_CVAR3("r_DLSS_RR", CV_r_DLSS_RR, 0, VF_NULL,
+	               "DLSS Ray Reconstruction (sl.dlss_d) replaces Super Resolution\n"
+	               "while r_DLSS_HDR is 1 (game only).\n"
+	               "Uses the ray tracing guides given by SetRayReconstructionGuides,\n"
+	               "or the G-buffer (albedo, specular, normal + roughness,\n"
+	               "no hit distance) when none were set for the frame.\n"
+	               "  0: off (default)\n"
+	               "  1: on");
+	// End of Code Modification - DLSS HDR Evaluate
+	// Code Modification - DLSS Performance: eOnlyValidNow lets Streamline copy every tagged resource into its own storage
+	// (the SL header warns about the unnecessary copies). The engine records the evaluate right after the tags on the same
+	// command list and keeps the textures alive until then, so eValidUntilEvaluate is valid and needs no copy.
+	// Default 1: woodland 4K, DLSS Quality K: evaluate 2.19 -> 2.04 ms, 98.2 -> 103.2 FPS.
+	REGISTER_CVAR3("r_DLSS_TagLifecycle", CV_r_DLSS_TagLifecycle, 1, VF_NULL,
+	               "Lifecycle given to Streamline for the DLSS inputs\n"
+	               "and output (color, depth, motion vectors, output).\n"
+	               "  0: only valid now (original; SL may copy them)\n"
+	               "  1: valid until the evaluate (no copies, default)\n"
+	               "Frame Generation frames always use 0.");
+	// The DLSS output reached the back buffer through a full-screen shader pass (R10G10B10A2 -> back buffer format). With
+	// the output in the back buffer's format a plain resource copy does the same at 4K for less GPU time.
+	REGISTER_CVAR3("r_DLSS_OutputCopy", CV_r_DLSS_OutputCopy, 0, VF_NULL,
+	               "How the DLSS output reaches the back buffer.\n"
+	               "  0: full-screen resolve pass (original)\n"
+	               "  1: resource copy; the output takes the back buffer\n"
+	               "     format (used without stretch or sharpening)");
+	// End of Code Modification - DLSS Performance
+	// End of Code Modification - DLSS Streamline
 
 	DefineConstIntCVar3("r_AntialiasingModeEditor", CV_r_AntialiasingModeEditor, 1, VF_NULL,
 	                    "Sets antialiasing modes to editing mode (disables jitter on modes using camera jitter which can cause flickering of helper objects)\n"

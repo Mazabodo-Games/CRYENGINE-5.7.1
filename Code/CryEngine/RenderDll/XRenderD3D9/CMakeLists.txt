@@ -56,6 +56,40 @@ add_sources("CryRenderer_uber_5_dx12_dx12.cpp"
 		"DeviceManager/D3D12/DeviceRenderPass_D3D12.cpp"
 )
 
+# Code Modification - DLSS Streamline: Shared by every renderer; the SL code inside is compiled for D3D11/D3D12 only.
+add_sources("NoUberFile"
+	PROJECTS CryRenderGNM CryRenderD3D11 CryRenderD3D12 CryRenderVulkan
+	SOURCE_GROUP "GraphicsPipeline\\\\DLSS"
+		"GraphicsPipeline/DLSS/StreamlineDLSS.cpp"
+		"GraphicsPipeline/DLSS/StreamlineDLSS.h"
+)
+# End of Code Modification - DLSS Streamline
+
+# Code Modification - RT Reflections NRD Denoiser: Shared by every renderer; the NRD code inside is compiled for D3D11/D3D12 only.
+add_sources("NoUberFile"
+	PROJECTS CryRenderGNM CryRenderD3D11 CryRenderD3D12 CryRenderVulkan
+	# Code Modification - Ray Tracing File Layout: The NRD wrapper lives with the other reflection denoisers.
+	SOURCE_GROUP "Denoisers"
+		"Denoisers/ReflectionDenoiserNRD.cpp"
+		"Denoisers/ReflectionDenoiserNRD.h"
+	# End of Code Modification - Ray Tracing File Layout
+)
+# End of Code Modification - RT Reflections NRD Denoiser
+
+# Code Modification - Ray Tracing File Layout: The ray tracing, reflection denoiser and water RT member functions of
+# CSvoRenderer, split out of D3D_SVO.cpp. Kept out of the uber files so each one must declare what it uses.
+add_sources("NoUberFile"
+	PROJECTS CryRenderGNM CryRenderD3D11 CryRenderD3D12 CryRenderVulkan
+	SOURCE_GROUP "RayTracing"
+		"RayTracing/RayTracingScene.cpp"
+		"RayTracing/RayTracedReflections.cpp"
+		"RayTracing/RayTracedWater.cpp"
+		"RayTracing/SvoRendererInternal.h"
+	SOURCE_GROUP "Denoisers"
+		"Denoisers/ReflectionDenoiser.cpp"
+)
+# End of Code Modification - Ray Tracing File Layout
+
 add_sources("NoUberFile"
 	PROJECTS CryRenderD3D12
 	# Code Modification - Ray Tracing File Layout: The hardware ray tracing scene lives under RayTracing/DX12.
@@ -971,11 +1005,59 @@ if (NOT EXISTS "${SDK_DIR}/AMD/AGS Lib")
 	list(APPEND extra_defines -DEXCLUDE_AMD_API)
 endif()
 
+# Code Modification - DLSS Streamline: Only the SDK headers are needed at build time. sl.interposer.dll is loaded at
+# runtime (r_DLSS_Streamline 1), so a missing SDK just compiles the integration out and the renderer stays native.
+set(DLSS_STREAMLINE_INCLUDE "${SDK_DIR}/Streamline/include")
+if (EXISTS "${DLSS_STREAMLINE_INCLUDE}/sl.h")
+	message(STATUS "NVIDIA Streamline headers found, DLSS support compiled in.")
+	list(APPEND extra_defines -DCRY_DLSS_STREAMLINE)
+else()
+	message(STATUS "NVIDIA Streamline headers not found in ${DLSS_STREAMLINE_INCLUDE}, DLSS support excluded.")
+endif()
+# End of Code Modification - DLSS Streamline
+
+# Code Modification - RT Reflections NRD Denoiser: Built from Code/SDKs/NRD (NRD SDK with NRI, see its Scripts/Windows/3-PrepareSDK.bat).
+# NRD.dll and NRI.dll are delay-loaded and copied next to the renderer, so a renderer without them still starts and only
+# denoiser mode 3 reports itself as unavailable. A missing SDK compiles the integration out.
+set(NRD_SDK_DIR "${SDK_DIR}/NRD/_NRD_SDK")
+set(NRI_SDK_DIR "${SDK_DIR}/NRD/_NRI_SDK")
+if (WINDOWS AND EXISTS "${NRD_SDK_DIR}/Include/NRD.h" AND EXISTS "${NRI_SDK_DIR}/Include/NRI.h" AND EXISTS "${NRD_SDK_DIR}/Lib/Release/NRD.lib" AND EXISTS "${NRI_SDK_DIR}/Lib/Release/NRI.lib")
+	message(STATUS "NVIDIA NRD SDK found, RT reflection denoiser mode 3 compiled in.")
+	set(REFLECTION_NRD_FOUND TRUE)
+else()
+	message(STATUS "NVIDIA NRD SDK not found in ${NRD_SDK_DIR}, RT reflection denoiser mode 3 excluded.")
+	set(REFLECTION_NRD_FOUND FALSE)
+endif()
+
+function(add_reflection_nrd target)
+	if (NOT REFLECTION_NRD_FOUND)
+		return()
+	endif()
+	target_compile_definitions(${target} PRIVATE -DCRY_NRD)
+	target_include_directories(${target} PRIVATE "${NRD_SDK_DIR}/Include" "${NRD_SDK_DIR}/Integration" "${NRI_SDK_DIR}/Include")
+	target_link_libraries(${target} PRIVATE "${NRD_SDK_DIR}/Lib/Release/NRD.lib" "${NRI_SDK_DIR}/Lib/Release/NRI.lib" delayimp)
+	set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS " /DELAYLOAD:NRD.dll /DELAYLOAD:NRI.dll")
+	add_custom_command(TARGET ${target} POST_BUILD
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${NRD_SDK_DIR}/Lib/Release/NRD.dll" "$<TARGET_FILE_DIR:${target}>"
+		COMMAND ${CMAKE_COMMAND} -E copy_if_different "${NRI_SDK_DIR}/Lib/Release/NRI.dll" "$<TARGET_FILE_DIR:${target}>")
+endfunction()
+# End of Code Modification - RT Reflections NRD Denoiser
+
 if (RENDERER_DX11)
 	CryEngineModule(CryRenderD3D11 FORCE_SHARED_WIN PCH "../StdAfx.cpp" SOLUTION_FOLDER "CryEngine")
 	
 	target_include_directories(${THIS_PROJECT} PRIVATE .. "${SDK_DIR}/squish-ccr")
 	target_link_libraries(${THIS_PROJECT} PRIVATE lzma lzss lz4 zlib)
+	# Code Modification - DLSS Streamline
+	if (EXISTS "${DLSS_STREAMLINE_INCLUDE}/sl.h")
+		target_include_directories(${THIS_PROJECT} PRIVATE "${DLSS_STREAMLINE_INCLUDE}")
+	endif()
+	# End of Code Modification - DLSS Streamline
+	# Code Modification - RT Reflections NRD Denoiser: NRD is not linked into the D3D11 renderer. Its D3D11 output is not
+	# validated yet (mode 3 already falls back to mode 2 there), and a full D3D11 relink with NRD.lib/NRI.lib plus the
+	# delay-load flags left the d3dcompiler_47 imports unresolved (D3DReflect null at startup). Without CRY_NRD the
+	# integration compiles to its stubs, so D3D11 links exactly as before the NRD work.
+	# End of Code Modification - RT Reflections NRD Denoiser
 
 	if (WINDOWS)
 		set_property(TARGET ${THIS_PROJECT} APPEND_STRING PROPERTY LINK_FLAGS " /NODEFAULTLIB:libcmt.lib")
@@ -1013,6 +1095,11 @@ if (RENDERER_DX12)
 
 	target_compile_definitions(${THIS_PROJECT} PRIVATE -DCRY_RENDERER_DIRECT3D=120 -DDO_RENDERSTATS -D_RENDERER -DTEMPORARY_RENDERER_EXPORTS ${extra_defines})
 	target_include_directories(${THIS_PROJECT} PRIVATE .. "${SDK_DIR}" "${SDK_DIR}/squish-ccr" "${CRYENGINE_DIR}/Code/Tools/LibTIFF" "${CRYENGINE_DIR}/Code/CryEngine/RenderDll/XRenderD3D9/DX12/Includes")
+	# Code Modification - DLSS Streamline
+	if (EXISTS "${DLSS_STREAMLINE_INCLUDE}/sl.h")
+		target_include_directories(${THIS_PROJECT} PRIVATE "${DLSS_STREAMLINE_INCLUDE}")
+	endif()
+	# End of Code Modification - DLSS Streamline
 	target_link_libraries(${THIS_PROJECT} PRIVATE lzma lzss lz4 zlib)
 	# Code Modification - RT Reflections NRD Denoiser
 	if (WINDOWS)

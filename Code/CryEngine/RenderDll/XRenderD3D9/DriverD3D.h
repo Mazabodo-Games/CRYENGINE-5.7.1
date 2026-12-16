@@ -699,6 +699,9 @@ private:
 
 	void         ResolveSupersampledRendering(std::shared_ptr<CGraphicsPipeline> pActiveGraphicsPipeline);
 	void         ResolveSubsampledOutput(std::shared_ptr<CGraphicsPipeline> pActiveGraphicsPipeline);
+	// Code Modification - DLSS Streamline: Replaces the subsampled/native resolve while DLSS is active.
+	bool         ResolveDLSS(std::shared_ptr<CGraphicsPipeline> pActiveGraphicsPipeline);
+	// End of Code Modification - DLSS Streamline
 	void         ResolveHighDynamicRangeDisplay(std::shared_ptr<CGraphicsPipeline> pActiveGraphicsPipeline);
 	virtual void EnablePipelineProfiler(bool bEnable) override;
 

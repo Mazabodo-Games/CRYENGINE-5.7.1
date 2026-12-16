@@ -16,6 +16,7 @@
 #include "../Sky.h"
 #include "../VolumetricFog.h"
 #include "../DebugRenderTargets.h"
+#include "GraphicsPipeline/DLSS/StreamlineDLSS.h" // Code Modification - DLSS Detail Recovery: Mip bias for the trilinear material samplers.
 
 void CGraphicsPipelineResources::Init()
 {
@@ -842,8 +843,53 @@ std::array<SamplerStateHandle, EFSS_MAX> CGraphicsPipeline::GetDefaultMaterialSa
 			CDeviceObjectFactory::GetOrCreateSamplerStateHandle(SSamplerState(FILTER_TRILINEAR, eSamplerAddressMode_Border, eSamplerAddressMode_Border, eSamplerAddressMode_Border, 0x0)),   // EFSS_TRILINEAR_BORDER
 		} };
 
+	// Code Modification - DLSS Detail Recovery: The DLSS mip bias only reached the anisotropic samplers, so material
+	// textures bound to the wrapping trilinear sampler (POM height, smoothness, detail maps, blend masks) and to the
+	// border trilinear sampler (decals) stayed at the render-resolution mip and looked blurrier than with native TAA.
+	// The clamp samplers are left alone: environment probes and the terrain base map are low frequency by design.
+	// Outside DLSS (or with r_DLSS_MipBiasCoverage 0) the bias is 0 and the original sampler handles are kept.
+	const float dlssMaterialBias = GetDLSSMaterialMipBias();
+	if (dlssMaterialBias != 0.0f)
+	{
+		SSamplerState trilinearWrap(FILTER_TRILINEAR, eSamplerAddressMode_Wrap, eSamplerAddressMode_Wrap, eSamplerAddressMode_Wrap, 0x0);
+		SSamplerState trilinearBorder(FILTER_TRILINEAR, eSamplerAddressMode_Border, eSamplerAddressMode_Border, eSamplerAddressMode_Border, 0x0);
+		trilinearWrap.SetMipLodBias(dlssMaterialBias);
+		trilinearBorder.SetMipLodBias(dlssMaterialBias);
+		result[EFSS_TRILINEAR] = CDeviceObjectFactory::GetOrCreateSamplerStateHandle(trilinearWrap);
+		result[EFSS_TRILINEAR_BORDER] = CDeviceObjectFactory::GetOrCreateSamplerStateHandle(trilinearBorder);
+	}
+	// End of Code Modification - DLSS Detail Recovery
+
 	return result;
 }
+
+// Code Modification - DLSS Detail Recovery: Bias shared by the trilinear material samplers and the explicit POM/relief LOD.
+float CGraphicsPipeline::GetDLSSMaterialMipBias()
+{
+	if (CRendererCVars::CV_r_DLSS_MipBiasCoverage == 0)
+		return 0.0f;
+	// The aniso samplers get the same value plus the native TAA bias; the trilinear ones had no bias at all before.
+	return CStreamlineDLSS::Get().GetFrameMipBias(0.0f);
+}
+// End of Code Modification - DLSS Detail Recovery
+
+// Code Modification - DLSS Detail Recovery: Animation time of the previous rendered frame. All views of a frame share it,
+// so it is tracked once per render frame id (the first frame uses the current time, giving zero bending velocity).
+float CGraphicsPipeline::GetPreviousAnimationTime(float currentAnimTime)
+{
+	static int s_frameId = -1;
+	static float s_currentTime = 0.0f;
+	static float s_previousTime = 0.0f;
+	const int frameId = gRenDev->GetRenderFrameID();
+	if (frameId != s_frameId)
+	{
+		s_previousTime = (s_frameId < 0 || frameId != s_frameId + 1) ? currentAnimTime : s_currentTime;
+		s_currentTime = currentAnimTime;
+		s_frameId = frameId;
+	}
+	return s_previousTime;
+}
+// End of Code Modification - DLSS Detail Recovery
 
 //////////////////////////////////////////////////////////////////////////
 // Code Modification - Planar Reflection Safe Blur: Share the utility with recursive minimum pipelines.
@@ -1049,6 +1095,16 @@ void CGraphicsPipeline::GeneratePerViewConstantBuffer(const SRenderViewInfo* pVi
 		// End of Code Modification - Planar Reflection Terrain Self Shadows
 
 		cb.CV_AnimGenParams = Vec4(animTime * 2.0f, animTime * 0.25f, animTime * 1.0f, animTime * 0.125f);
+
+		// Code Modification - DLSS Detail Recovery: The velocity pass re-evaluates vegetation bending at the previous
+		// frame's animation time; the explicit POM/relief LOD gets the DLSS mip bias. Without DLSS the values reproduce
+		// the original shader behaviour (no bias, previous time = current time, vegetation velocity off).
+		{
+			const bool bVegetationVelocity = CRendererCVars::CV_r_DLSS_VegetationVelocityActive != 0;
+			cb.CV_DLSSParams = Vec4(GetDLSSMaterialMipBias(), bVegetationVelocity ? GetPreviousAnimationTime(animTime) : animTime,
+			                        bVegetationVelocity ? 1.0f : 0.0f, 0.0f);
+		}
+		// End of Code Modification - DLSS Detail Recovery
 
 		Vec3 pDecalZFightingRemedy;
 		{

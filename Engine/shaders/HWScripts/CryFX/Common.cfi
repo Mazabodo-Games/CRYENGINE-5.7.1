@@ -684,6 +684,15 @@ float ComputeTextureLOD(in float2 uv, in float2 texDim)
 	return lod;
 }
 
+// Code Modification - DLSS Detail Recovery: Material code that picks its LOD explicitly (POM and relief ray marches,
+// height-derived normals) bypasses the sampler mip bias. Adding the per-view bias keeps those lookups at the same
+// sharpness as the other material textures while DLSS reconstructs at display resolution (0 outside DLSS).
+float ComputeMaterialTextureLOD(in float2 uv, in float2 texDim)
+{
+	return ComputeTextureLOD(uv, texDim) + CV_DLSSParams.x;
+}
+// End of Code Modification - DLSS Detail Recovery
+
 float ComputeTextureLOD(in float2 uv, in float2 texDim, out float2 ddx_uv, out float2 ddy_uv)
 {
 	//float2 uvScaled = uv * texDim;

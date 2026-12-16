@@ -2,6 +2,9 @@
 
 #include "StdAfx.h"
 #include "DX12SwapChain.hpp"
+// Code Modification - DLSS Streamline
+#include <GraphicsPipeline/DLSS/StreamlineDLSS.h>
+// End of Code Modification - DLSS Streamline
 //#define I_WONT_USE_THE_FRAME_DEBUGGER // MSVC frame debugger has different internal ref-counts
 
 namespace NCryDX12
@@ -55,12 +58,27 @@ CSwapChain* CSwapChain::Create(CCommandListPool& commandQueue, IDXGIFactory4ToCa
 	}
 #endif
 
-	HRESULT hr = pFactory->CreateSwapChain(pQueue12, pDesc, &pDXGISwapChain);
+	// Code Modification - DLSS Reflex and Frame Generation: With sl.dlss_g loaded (r_DLSS_FG at boot) the swap chain is
+	// created through Streamline's factory proxy so DLSS-G owns the real swap chain; otherwise the native path below.
+	HRESULT hr = E_FAIL;
+	long frameGenResult = 0;
+	const bool bFrameGenSwapChain = CStreamlineDLSS::Get().CreateFrameGenSwapChain(pFactory, pQueue12, pDesc, reinterpret_cast<void**>(&pDXGISwapChain), frameGenResult);
+	if (bFrameGenSwapChain)
+		hr = HRESULT(frameGenResult);
+	else
+		hr = pFactory->CreateSwapChain(pQueue12, pDesc, &pDXGISwapChain);
+	// End of Code Modification - DLSS Reflex and Frame Generation
 
 	if (hr == S_OK && pDXGISwapChain)
 	{
 		hr = pDXGISwapChain->QueryInterface(IID_GFX_ARGS(&pDXGISwapChain3));
 		pDXGISwapChain->Release();
+
+		// Code Modification - DLSS Streamline: With manual hooking, SL runs its per-present bookkeeping only through its
+		// swap chain proxy. This is the native DXGI swap chain under the CryDX12 wrapper; no-op unless SL was loaded.
+		if (hr == S_OK && pDXGISwapChain3 && !bFrameGenSwapChain) // Code Modification - DLSS Reflex and Frame Generation: already SL's proxy
+			CStreamlineDLSS::Get().UpgradeSwapChain(reinterpret_cast<void**>(&pDXGISwapChain3));
+		// End of Code Modification - DLSS Streamline
 
 		if (hr == S_OK && pDXGISwapChain3)
 		{

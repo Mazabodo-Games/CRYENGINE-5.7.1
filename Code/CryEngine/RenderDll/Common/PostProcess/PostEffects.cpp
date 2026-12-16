@@ -877,6 +877,15 @@ void CMotionBlur::SetupObject(CRenderObject* pObj, const SRenderingPassInfo& pas
 
 	pObj->m_ObjFlags &= ~FOB_HAS_PREVMATRIX;
 
+	// Code Modification - DLSS Detail Recovery: Bending vegetation is static, so it never got a previous matrix and was
+	// left out of the velocity pass even though its vertices move every frame. While DLSS needs vegetation motion vectors
+	// it is routed into the velocity pass, where the shader re-evaluates the bending at the previous frame's time (its
+	// previous matrix stays the current one). Statically instanced groups are excluded: their instances carry no previous
+	// matrix. Permanent render objects keep this flag; the renderer recreates them when the state changes.
+	if (CRendererCVars::CV_r_DLSS_VegetationVelocityActive && (pObj->m_ObjFlags & FOB_BENDED) && pObj->m_Instances.empty())
+		pObj->m_ObjFlags |= FOB_HAS_PREVMATRIX;
+	// End of Code Modification - DLSS Detail Recovery
+
 	// don't apply regular object motion blur to skinned objects with bending (foliage)
 	// they get their motion blur in the DrawSkinned Pass
 	if (pOD->m_pSkinningData && pOD->m_pSkinningData->pAsyncJobs == NULL)

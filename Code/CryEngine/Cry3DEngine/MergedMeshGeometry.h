@@ -635,6 +635,10 @@ struct SMMRMUpdateContext
 	Vec3*                       wind;
 	int                         use_spines;
 	int                         frame_count;
+	// Code Modification - DLSS Detail Recovery: Optional per-vertex velocity stream (previous position - current position,
+	// object space). Only set while the renderer asks for vegetation motion vectors; null keeps the original update.
+	Vec3*                       velocity;
+	// End of Code Modification - DLSS Detail Recovery
 #if MMRM_USE_BOUNDS_CHECK
 	SVF_P3S_C4B_T2S*            general_end;
 	SPipTangents*               tangents_end;
@@ -664,6 +668,7 @@ struct SMMRMUpdateContext
 		, wind()
 		, use_spines(1)
 		, frame_count()
+		, velocity() // Code Modification - DLSS Detail Recovery
 #if MMRM_USE_BOUNDS_CHECK
 		, general_end()
 		, tangents_end()
