@@ -580,6 +580,23 @@ public:
 		m_checkVisSectorsCount = 0;
 	}
 
+	// Code Modification - Terrain Surface Precache Batching: CMatInfo::PrecacheTextures only sends a streaming request on the
+	// first report of a round; later reports of the same round only lower the stored minimum mip factor. The first visible
+	// sector of each streaming zone (near/far) therefore still reports at once, and the other sectors of the pass are merged
+	// into one report at their minimum distance, which leaves the same request and the same stored minimum.
+	void    PrecacheSurfaceTypeMaterials(float fDistance, bool bFullUpdate);
+	bool    QueueSurfaceTypePrecache(float fDistance, bool bFullUpdate);
+	void    FlushSurfaceTypePrecache();
+
+	struct SSurfacePrecacheBatch
+	{
+		bool  bFirstReported = false;
+		bool  bHasPending = false;
+		float fMinPendingDistance = 0.f;
+	};
+	SSurfacePrecacheBatch m_surfacePrecacheBatch[2]; // [0] = far zone, [1] = near zone (bFullUpdate)
+	// End of Code Modification - Terrain Surface Precache Batching
+
 #if defined(FEATURE_SVO_GI)
 	const PodArray<ColorB>* GetTerrainRgbLowResSystemCopy(int** ppUserData = nullptr) { if (ppUserData) *ppUserData = &m_terrainRgbLowResSystemCopyUserData; return m_pTerrainRgbLowResSystemCopy; }
 #endif

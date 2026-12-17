@@ -18,6 +18,7 @@
 #include "MergedMeshGeometry.h"
 #include "ShadowCache.h"
 #include <CryThreading/IJobManager_JobDelegator.h>
+#include <atomic> // Code Modification - Cull Mask Direct CVar Read: cached CVar pointers shared by culling jobs.
 
 const float COctreeNode::fMinShadowCasterViewDist = 8.f;
 PodArray<COctreeNode*> COctreeNode::m_arrEmptyNodes;
@@ -356,7 +357,7 @@ void COctreeNode::Render_Object_Nodes(bool bNodeCompletelyInFrustum, int nRender
 	const bool bPushIntoOcclusionCuller = Get3DEngine()->IsStatObjBufferRenderTasksAllowed() && passInfo.IsGeneralPass();
 
 	// check culling of all passes
-	passCullMask = UpdateCullMask(m_onePassTraversalFrameId, ~0, m_renderFlags, passInfo, m_objectsBox, nodeDistance, m_fObjectsMaxViewDist, !bPushIntoOcclusionCuller, bNodeCompletelyInFrustum, &m_occlusionTestClient, passCullMask);
+	passCullMask = UpdateCullMask(m_onePassTraversalFrameId, ~0, m_renderFlags, passInfo, m_objectsBox, nodeDistance, nodeMaxViewDistance, !bPushIntoOcclusionCuller, bNodeCompletelyInFrustum, &m_occlusionTestClient, passCullMask);
 
 	// stop if no any passes see this node
 	if (passCullMask == 0)
@@ -2814,11 +2815,15 @@ void COctreeNode::RenderVegetations(TDoublyLinkedList<IRenderNode>* lstObjects, 
 		else
 			objBox = pObj->GetBBox();
 
-		float fEntDistance = sqrt_tpl(Distance::Point_AABBSq(vCamPos, objBox) * sqr(passInfo.GetZoomFactor()));
+		if (ShouldCullOceanPlanarReflectionObject(passInfo, vCamPos, pObj, objBox))
+			continue;
+
+		float fEntDistance = sqrt_tpl(Distance::Point_AABBSq(vCamPos, objBox) * sqr(vegetationZoomFactor));
+		const float effectiveMaxViewDistance = GetOceanPlanarReflectionEffectiveMaxViewDistance(passInfo, pObj, vegetationZoomFactor, pObj->m_fWSMaxViewDist);
 
 		// check culling of all passes
 		bool bObjectCompletelyInFrustum = bOcNodeCompletelyInFrustum;
-		const auto objCullMask = UpdateCullMask(pObj->m_onePassTraversalFrameId, pObj->m_onePassTraversalShadowCascades, pObj->m_dwRndFlags, passInfo, objBox, fEntDistance, pObj->m_fWSMaxViewDist, bCheckPerObjectOcclusion, bObjectCompletelyInFrustum, nullptr, passCullMask);
+		const auto objCullMask = UpdateCullMask(pObj->m_onePassTraversalFrameId, pObj->m_onePassTraversalShadowCascades, pObj->m_dwRndFlags, passInfo, objBox, fEntDistance, effectiveMaxViewDistance, bCheckPerObjectOcclusion, bObjectCompletelyInFrustum, nullptr, passCullMask);
 
 		if (objCullMask != 0)
 		{
@@ -2867,12 +2872,15 @@ void COctreeNode::RenderBrushes(TDoublyLinkedList<IRenderNode>* lstObjects, cons
 			cryPrefetchT0SSE(pNext);
 
 		const AABB objBox = pObj->GetBBox();
+		if (ShouldCullOceanPlanarReflectionObject(passInfo, vCamPos, pObj, objBox))
+			continue;
 
 		float fEntDistance = sqrt_tpl(Distance::Point_AABBSq(vCamPos, objBox)) * passInfo.GetZoomFactor();
+		const float effectiveMaxViewDistance = GetOceanPlanarReflectionEffectiveMaxViewDistance(passInfo, pObj, passInfo.GetZoomFactor(), pObj->m_fWSMaxViewDist);
 
 		// check culling of all passes
 		bool bObjectCompletelyInFrustum = bOcNodeCompletelyInFrustum;
-		auto objCullMask = UpdateCullMask(pObj->m_onePassTraversalFrameId, pObj->m_onePassTraversalShadowCascades, pObj->m_dwRndFlags, passInfo, objBox, fEntDistance, pObj->m_fWSMaxViewDist, bCheckPerObjectOcclusion, bObjectCompletelyInFrustum, nullptr, passCullMask);
+		auto objCullMask = UpdateCullMask(pObj->m_onePassTraversalFrameId, pObj->m_onePassTraversalShadowCascades, pObj->m_dwRndFlags, passInfo, objBox, fEntDistance, effectiveMaxViewDistance, bCheckPerObjectOcclusion, bObjectCompletelyInFrustum, nullptr, passCullMask);
 
 		if (objCullMask != 0)
 		{
@@ -2972,12 +2980,15 @@ void COctreeNode::RenderDecalsAndRoads(TDoublyLinkedList<IRenderNode>* lstObject
 			cryPrefetchT0SSE(pNext);
 
 		const AABB objBox = pObj->GetBBox();
+		if (ShouldCullOceanPlanarReflectionObject(passInfo, vCamPos, pObj, objBox))
+			continue;
 
 		float fEntDistance = sqrt_tpl(Distance::Point_AABBSq(vCamPos, objBox)) * passInfo.GetZoomFactor();
+		const float effectiveMaxViewDistance = GetOceanPlanarReflectionEffectiveMaxViewDistance(passInfo, pObj, passInfo.GetZoomFactor(), pObj->m_fWSMaxViewDist);
 
 		// check culling of all passes
 		bool bObjectCompletelyInFrustum = bOcNodeCompletelyInFrustum;
-		const auto objCullMask = UpdateCullMask(pObj->m_onePassTraversalFrameId, pObj->m_onePassTraversalShadowCascades, pObj->m_dwRndFlags, passInfo, objBox, fEntDistance, pObj->m_fWSMaxViewDist, true, bObjectCompletelyInFrustum, nullptr, passCullMask & kPassCullMainMask);
+		const auto objCullMask = UpdateCullMask(pObj->m_onePassTraversalFrameId, pObj->m_onePassTraversalShadowCascades, pObj->m_dwRndFlags, passInfo, objBox, fEntDistance, effectiveMaxViewDistance, true, bObjectCompletelyInFrustum, nullptr, passCullMask & kPassCullMainMask);
 
 		if (objCullMask != 0)
 		{
@@ -3018,12 +3029,15 @@ void COctreeNode::RenderLights(TDoublyLinkedList<IRenderNode>* lstObjects, const
 			cryPrefetchT0SSE(pNext);
 
 		const AABB objBox = pObj->GetBBox();
+		if (ShouldCullOceanPlanarReflectionObject(passInfo, vCamPos, pObj, objBox))
+			continue;
 
 		float fEntDistance = sqrt_tpl(Distance::Point_AABBSq(vCamPos, objBox)) * passInfo.GetZoomFactor();
+		const float effectiveMaxViewDistance = GetOceanPlanarReflectionEffectiveMaxViewDistance(passInfo, pObj, passInfo.GetZoomFactor(), pObj->m_fWSMaxViewDist);
 
 		// check culling of all passes
 		bool bObjectCompletelyInFrustum = bOcNodeCompletelyInFrustum;
-		const auto objCullMask = UpdateCullMask(pObj->m_onePassTraversalFrameId, pObj->m_onePassTraversalShadowCascades, pObj->m_dwRndFlags, passInfo, objBox, fEntDistance, pObj->m_fWSMaxViewDist, true, bObjectCompletelyInFrustum, nullptr, passCullMask);
+		const auto objCullMask = UpdateCullMask(pObj->m_onePassTraversalFrameId, pObj->m_onePassTraversalShadowCascades, pObj->m_dwRndFlags, passInfo, objBox, fEntDistance, effectiveMaxViewDistance, true, bObjectCompletelyInFrustum, nullptr, passCullMask);
 
 		if (objCullMask != 0 /*&& pObj->IsVisible(objBox, fEntDistance, passInfo)*/)
 		{

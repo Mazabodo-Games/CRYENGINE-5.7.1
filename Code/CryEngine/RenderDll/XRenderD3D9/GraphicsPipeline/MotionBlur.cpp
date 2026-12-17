@@ -170,11 +170,19 @@ void CMotionBlurStage::Execute()
 			m_passCopy.Execute(m_graphicsPipelineResources.m_pTexHDRTarget, m_graphicsPipelineResources.m_pTexSceneTargetR11G11B10F[0]);
 		}
 
-		if (m_passMotionBlur.IsDirty(CRenderer::CV_r_MotionBlurQuality, bGatherDofEnabled))
+		// Code Modification - Motion Blur Static Tile Skip: The toggle selects a shader permutation, so it must rebuild the pass.
+		const bool bStaticTileSkip = CRendererCVars::CV_r_MotionBlurStaticTileSkip != 0;
+		if (m_passMotionBlur.IsDirty(CRenderer::CV_r_MotionBlurQuality, bGatherDofEnabled, bStaticTileSkip))
+		// End of Code Modification - Motion Blur Static Tile Skip
 		{
 			uint64 rtMask = 0;
 			rtMask |= (CRenderer::CV_r_MotionBlurQuality >= 2) ? g_HWSR_MaskBit[HWSR_SAMPLE2] : 0;
 			rtMask |= (CRenderer::CV_r_MotionBlurQuality == 1) ? g_HWSR_MaskBit[HWSR_SAMPLE1] : 0;
+			// Code Modification - Motion Blur Static Tile Skip: SAMPLE3 adds an early discard for pixels whose blur
+			// accumulates nothing (zero tile velocity and zero own velocity), so the gather and the blend are skipped there.
+			// Off keeps the original permutation.
+			rtMask |= bStaticTileSkip ? g_HWSR_MaskBit[HWSR_SAMPLE3] : 0;
+			// End of Code Modification - Motion Blur Static Tile Skip
 
 			static CCryNameTSCRC techMotionBlur("MotionBlur");
 			m_passMotionBlur.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_PS);

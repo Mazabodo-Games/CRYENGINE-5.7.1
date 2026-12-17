@@ -175,7 +175,47 @@ void CSvoRenderer::UpdateCompute(CRenderView* pRenderView)
 {
 	FUNCTION_PROFILER_RENDERER();
 
-	InitCVarValues();
+	// Code Modification - Render Thread Query Cache: The values are copied every frame either way; only the name lookups
+	// are skipped, so every consumer sees exactly the same settings as with the original path.
+	if (CRendererCVars::CV_r_SvoCachedCVarLookup)
+		InitCVarValuesCachedLookup();
+	else
+		InitCVarValues();
+	// End of Code Modification - Render Thread Query Cache
+
+#if (CRY_RENDERER_DIRECT3D >= 120)
+	// Code Modification - Independent Indirect Lighting: Clean up DXR even when voxel compute stops running.
+	if (m_bvhHardwareScene.HasSceneAllocations() || m_bvhHardwareScene.HasRetiredResources())
+	{
+		// Code Modification - RTAO: The ambient occlusion rays keep the structures while they use the hardware backend.
+		const int rtaoBackend = CRendererCVars::CV_r_RTAO_Backend < 0 ? e_svoTI_BVH_Backend : CRendererCVars::CV_r_RTAO_Backend;
+		const bool bAOKeepsScene = IsRayTracedAORequested() && rtaoBackend == 1 && e_svoEnabled && e_svoRender;
+		// Code Modification - Water Reflections: The water Ray Trace mode keeps the hardware scene too.
+		const bool bWaterKeepsScene = CRenderer::IsWaterReflectionRayTraceRequested() && e_svoTI_BVH_Backend == 1 && e_svoEnabled && e_svoRender;
+		// Code Modification - RT Sun Shadows: The sun shadow rays keep the structures while they use the hardware backend.
+		const bool bShadowKeepsScene = IsRayTracedSunShadowRequested() && rtaoBackend == 1 && e_svoEnabled && e_svoRender;
+		// End of Code Modification - RT Sun Shadows
+		if (!bAOKeepsScene && !bWaterKeepsScene && !bShadowKeepsScene /* Code Modification - RT Sun Shadows */ && (!e_svoEnabled || !e_svoRender || !e_svoTI_Apply || !e_svoTI_Active
+		    || e_svoTI_BVH_Backend != 1 || !IsBvhReflectionRequested()))
+		// End of Code Modification - RTAO
+		{
+			if (m_bvhHardwareScene.HasSceneAllocations())
+			{
+				m_bvhHardwareScene.RetireScene();
+				m_bvhHardwareLayoutGeneration = 0;
+				m_bvhHardwareGeometryGeneration = 0;
+				m_bvhHardwareMeshData.clear();
+				m_pBvhHardwareInstances = nullptr;
+			}
+			const uint64 completedFence = GetDeviceObjectFactory().GetDX12Device()->GetScheduler().GetFenceManager().AdvanceCompletion(CMDQUEUE_GRAPHICS);
+			m_bvhHardwareScene.CollectRetired(completedFence);
+			static const bool logBackend = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Pre, "bvhreflectionbackendlog") != nullptr;
+			if (logBackend && !m_bvhHardwareScene.HasRetiredResources())
+				CryLogAlways("SVO DXR scene released after graphics fence completion");
+		}
+	}
+	// End of Code Modification - Independent Indirect Lighting
+#endif
 
 	if (!e_svoEnabled)
 		return;
@@ -2841,6 +2881,36 @@ void CSvoRenderer::InitCVarValues()
 	#undef INIT_SVO_CVAR
 	#undef INIT_SVO_CVAR_PUBLIC // Code Modification - Ray Tracing CVar Single Name
 }
+
+// Code Modification - Render Thread Query Cache: InitCVarValues looks up ~170 console variables by name on every render
+// frame, even with GI off, and those string lookups are most of UpdateCompute's cost then. The variables are registered
+// once at startup and never unregistered while the renderer runs, so each ICVar pointer is found the first time and kept
+// in a function-local static (thread-safe initialization); the value is still read from it every frame, as before.
+void CSvoRenderer::InitCVarValuesCachedLookup()
+{
+	#define INIT_SVO_CVAR(_type, _var)                                                  \
+	  {                                                                                 \
+	    static ICVar* const s_pCachedCVar = gEnv->pConsole->GetCVar( # _var);           \
+	    if (strstr( # _type, "float"))                                                  \
+	      _var = (_type)s_pCachedCVar->GetFVal();                                       \
+	    else                                                                            \
+	      _var = (_type)s_pCachedCVar->GetIVal();                                       \
+	  }
+
+	#define INIT_SVO_CVAR_PUBLIC(_type, _var, _public)                                  \
+	  {                                                                                 \
+	    static ICVar* const s_pCachedCVar = gEnv->pConsole->GetCVar( # _public);        \
+	    if (strstr( # _type, "float"))                                                  \
+	      _var = (_type)s_pCachedCVar->GetFVal();                                       \
+	    else                                                                            \
+	      _var = (_type)s_pCachedCVar->GetIVal();                                       \
+	  }
+
+	INIT_ALL_SVO_CVARS;
+	#undef INIT_SVO_CVAR
+	#undef INIT_SVO_CVAR_PUBLIC
+}
+// End of Code Modification - Render Thread Query Cache
 
 CTexture* CSvoRenderer::GetTroposphereMinRT()
 {

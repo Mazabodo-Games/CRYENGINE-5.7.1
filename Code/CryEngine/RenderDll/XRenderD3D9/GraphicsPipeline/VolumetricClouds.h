@@ -123,6 +123,9 @@ private:
 	CComputeRenderPass   m_passRenderClouds[MaxEyeNum];
 	CFullscreenPass      m_passTemporalReprojectionDepthMax[MaxEyeNum][2];
 	CFullscreenPass      m_passTemporalReprojectionDepthMin[MaxEyeNum][2];
+	// Code Modification - Volumetric Clouds Merged Reprojection: One draw writes both histories (r_VolumetricCloudsMergeReprojection).
+	CFullscreenPass      m_passTemporalReprojectionMerged[MaxEyeNum][2];
+	// End of Code Modification - Volumetric Clouds Merged Reprojection
 	CFullscreenPass      m_passUpscale[MaxEyeNum][2];
 
 	CConstantBufferPtr   m_pCloudShadowConstantBuffer;
@@ -134,6 +137,13 @@ private:
 	int64                m_nUpdateFrameID[MaxEyeNum];
 	int32                m_cleared;
 	int32                m_tick;
+	// Code Modification - Volumetric Clouds Interleaved Trace: The pixel of each 2x2 quad traced this frame (x + 2 * y), or -1
+	// for a full trace; the frame and camera of the last cloud frame decide whether the history can fill the other pixels.
+	int32                m_interleavedTraceCode = -1;
+	int                  m_interleavedTraceLastFrame = -1;
+	Vec3                 m_interleavedTraceCameraPos = Vec3(0.0f);
+	Vec3                 m_interleavedTraceCameraDir = Vec3(0.0f);
+	// End of Code Modification - Volumetric Clouds Interleaved Trace
 
 	TArray<Vec4>         m_blockerPosArray;
 	TArray<Vec4>         m_blockerParamArray;

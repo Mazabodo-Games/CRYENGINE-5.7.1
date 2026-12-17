@@ -330,6 +330,9 @@ public:
 	static bool          IsActive();
 	static bool          ReplacesScreenSpaceReflections(); // Code Modification - RT Reflections Replace SSR
 	void                 UpdateCompute(CRenderView* pRenderView);
+	// Code Modification - Render Thread Query Cache: Same copy as InitCVarValues, with the console lookups done once.
+	void                 InitCVarValuesCachedLookup();
+	// End of Code Modification - Render Thread Query Cache
 	void                 UpdateRender(CRenderView* pRenderView);
 	// Code Modification - Water Volume Planar SVOGI: Expose only the current reflected view's completed GI.
 	void                 UpdateWaterVolumePlanar(CRenderView* pRenderView);

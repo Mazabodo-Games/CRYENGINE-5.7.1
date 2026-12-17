@@ -119,6 +119,26 @@ public:
 	static int   CV_r_DeferredShadingTiledHairQuality;
 	static int   CV_r_DeferredShadingSSS;
 	static int   CV_r_DeferredShadingFilterGBuffer;
+	// Code Modification - Frame Cost Reduction: On/off switches for identical-image GPU savings; 0 keeps the original path.
+	static int   CV_r_HDRHistoryFromToneMap;
+	static int   CV_r_D3D12SmallCopiesOnGraphicsQueue;
+	static int   CV_r_ProfilerShowCopyPasses;
+	static int   CV_r_HeightMapAOSkipWithoutSSDO;
+	static int   CV_r_GIGatherSkipCoveredField;
+	static int   CV_r_GIGatherProfileBound;
+	static int   CV_r_GIScreenProbeTileScale;
+	static int   CV_r_RTReflectionsGlossySkipRoughBlur;
+	static int   CV_r_GISunVisibilityFromShadowMap;
+	static int   CV_r_GIGatherSkipFullResCopy;
+	static int   CV_r_GIGatherHalfOutput; // Code Modification - Probe GI Half Gather Output: RGBA16F gather target
+	static int   CV_r_GIProbeWideBvh; // Code Modification - Probe GI Wide BVH: four-wide node walk for every Probe GI ray
+	static int   CV_r_GIFieldTraceRayGroups; // Code Modification - Field Trace Ray Groups: one field ray per thread
+	static int   CV_r_GIComposeInTemporal; // Code Modification - Probe GI Compose In Temporal: one host pass instead of two
+	static int   CV_r_ssdoGTHalfRes;
+	static int   CV_r_MotionBlurStaticTileSkip;
+	static int   CV_r_DofCompositeBlend;
+	static int   CV_r_WaterReflectionSkipSceneCopy;
+	// End of Code Modification - Frame Cost Reduction
 
 	static int CV_r_MotionVectors;
 	static int   CV_r_MotionBlur;
@@ -344,6 +364,10 @@ public:
 	DeclareStaticConstIntCVar(CV_r_PostProcessHUD3DDebugView, 0);
 	DeclareStaticConstIntCVar(CV_r_PostProcessHUD3DStencilClear, 1);
 	static int CV_r_PostProcessHUD3DCache;
+	// Code Modification - Render Thread Query Cache: Optional removal of per-frame queries whose answers do not change.
+	static int CV_r_DisplayChangeCachedBufferCount;
+	static int CV_r_SvoCachedCVarLookup;
+	// End of Code Modification - Render Thread Query Cache
 	DeclareStaticConstIntCVar(CV_r_PostProcessNanoGlassDebugView, 0);
 	static int CV_r_colorgrading;
 	DeclareStaticConstIntCVar(CV_r_colorgrading_levels, 1);
@@ -1041,6 +1065,9 @@ public:
 
 	static int    CV_r_VolumetricFogTexScale;
 	static int    CV_r_VolumetricFogTexDepth;
+	// Code Modification - Volumetric Fog Grid Pixel Cap: Keep the froxel XY grid at the 1080p size on larger render resolutions.
+	static int    CV_r_VolumetricFogGridPixelCap;
+	// End of Code Modification - Volumetric Fog Grid Pixel Cap
 	static float  CV_r_VolumetricFogReprojectionBlendFactor;
 	static int    CV_r_VolumetricFogSample;
 	static int    CV_r_VolumetricFogShadow;
@@ -1071,6 +1098,11 @@ public:
 	static int CV_r_VolumetricCloudsStereoReprojection;
 	static int CV_r_VolumetricCloudsTemporalReprojection;
 	static int CV_r_VolumetricCloudsShadowResolution;
+	// Code Modification - Volumetric Clouds Performance CVars: Optional cheaper cloud trace and reprojection paths; 0 keeps the original.
+	static int CV_r_VolumetricCloudsSkipEmptyErode;
+	static int CV_r_VolumetricCloudsMergeReprojection;
+	static int CV_r_VolumetricCloudsInterleavedTrace;
+	// End of Code Modification - Volumetric Clouds Performance CVars
 	static int CV_r_GpuParticles;
 	static int CV_r_GpuParticlesGpuBoundingBox;
 	static int CV_r_GpuPhysicsFluidDynamicsDebug;

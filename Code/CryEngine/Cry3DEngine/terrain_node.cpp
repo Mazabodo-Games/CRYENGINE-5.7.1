@@ -683,6 +683,10 @@ void CTerrainNode::RenderNodeHeightmap(const SRenderingPassInfo& passInfo, Frust
 	// pre-cache surface types
 	if ((passCullMask & kPassCullMainMask) != 0)
 	{
+		// Code Modification - Terrain Surface Precache Batching: Sectors after the first one of the pass only keep their distance; the
+		// terrain sends one merged report when the pass ends. Returns false (loop below runs as before) when the CVar is off.
+		if (!Cry3DEngineBase::GetTerrain()->QueueSurfaceTypePrecache(GetDistance(passInfo), GetDistance(passInfo) < 32.f))
+		// End of Code Modification - Terrain Surface Precache Batching
 		for (int s = 0; s < Cry3DEngineBase::GetTerrain()->m_SSurfaceType.Count(); s++)
 		{
 			SSurfaceType* pSurf = &Cry3DEngineBase::GetTerrain()->m_SSurfaceType[s];
@@ -707,6 +711,71 @@ void CTerrainNode::RenderNodeHeightmap(const SRenderingPassInfo& passInfo, Frust
 		}
 	}
 }
+
+// Code Modification - Terrain Surface Precache Batching: Same loop and arguments as the per-sector report in RenderNodeHeightmap.
+void CTerrain::PrecacheSurfaceTypeMaterials(float fDistance, bool bFullUpdate)
+{
+	for (int s = 0; s < m_SSurfaceType.Count(); s++)
+	{
+		SSurfaceType* pSurf = &m_SSurfaceType[s];
+
+		if (pSurf->HasMaterial())
+		{
+			uint8 szProj[] = "XYZ";
+
+			for (int p = 0; p < 3; p++)
+			{
+				if (CMatInfo* pMatInfo = (CMatInfo*)(IMaterial*)pSurf->GetMaterialOfProjection(szProj[p]))
+				{
+					pMatInfo->PrecacheMaterial(fDistance, NULL, bFullUpdate);
+				}
+			}
+		}
+	}
+}
+
+// Returns true when the report was merged and the caller must skip its own loop.
+// Exactness: within one round PrecacheTextures sends the request on the first call only, and every later call
+// does fMinMipFactor = min(fMinMipFactor, max(MinReportDistance, d)^2), which is monotone in d. Keeping the first
+// call unchanged and replacing the others with one call at their minimum d gives the same request and the same
+// stored minimum. The streaming round ids only change outside RenderScene, after FlushSurfaceTypePrecache.
+// Thread safety: the sectors are drawn on the main thread; any other thread keeps the original path.
+bool CTerrain::QueueSurfaceTypePrecache(float fDistance, bool bFullUpdate)
+{
+	if (!GetCVars()->e_TerrainSurfacePrecacheBatching || gEnv->mMainThreadId != CryGetCurrentThreadId())
+		return false;
+
+	SSurfacePrecacheBatch& rBatch = m_surfacePrecacheBatch[bFullUpdate ? 1 : 0];
+
+	if (!rBatch.bFirstReported)
+	{
+		rBatch.bFirstReported = true;
+		return false; // first sector of this zone in the pass reports immediately, exactly as before
+	}
+
+	rBatch.fMinPendingDistance = rBatch.bHasPending ? min(rBatch.fMinPendingDistance, fDistance) : fDistance;
+	rBatch.bHasPending = true;
+	return true;
+}
+
+void CTerrain::FlushSurfaceTypePrecache()
+{
+	// Runs whatever the CVar value is, so a value changed in the middle of a pass never drops a merged report.
+	// Only the main thread queues, so only the main thread may read or reset the batch.
+	if (gEnv->mMainThreadId != CryGetCurrentThreadId())
+		return;
+
+	for (int zone = 0; zone < 2; zone++)
+	{
+		SSurfacePrecacheBatch& rBatch = m_surfacePrecacheBatch[zone];
+
+		if (rBatch.bHasPending)
+			PrecacheSurfaceTypeMaterials(rBatch.fMinPendingDistance, zone != 0);
+
+		rBatch = SSurfacePrecacheBatch();
+	}
+}
+// End of Code Modification - Terrain Surface Precache Batching
 
 float CTerrainNode::GetSurfaceTypeAmount(Vec3 vPos, int nSurfType)
 {

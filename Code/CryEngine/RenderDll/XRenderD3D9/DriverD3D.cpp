@@ -688,7 +688,15 @@ void CD3D9Renderer::HandleDisplayPropertyChanges(std::shared_ptr<CGraphicsPipeli
 		const int displayWidthBefore  = pDC->GetDisplayResolution()[0];
 		const int displayHeightBefore = pDC->GetDisplayResolution()[1];
 #if (CRY_RENDERER_DIRECT3D >= 110) || (CRY_RENDERER_VULKAN >= 10)
-		const int bufferCountBefore = pDC->IsSwapChainBacked() ? static_cast<const CSwapChainBackedRenderDisplayContext*>(pDC)->GetSwapChain().GetDesc                   ().BufferCount : CRendererCVars::CV_r_MaxFrameLatency + 1;
+		// Code Modification - Render Thread Query Cache: The buffer count only changes at swap chain creation or ResizeBuffers,
+		// where CSwapChain stores it, so the cached copy equals what GetDesc returns. GetDesc is a DXGI call that on DX12 can
+		// block on the swap chain lock while the submission thread is inside Present.
+		const int bufferCountBefore = pDC->IsSwapChainBacked()
+			? (CRendererCVars::CV_r_DisplayChangeCachedBufferCount
+				? int(static_cast<const CSwapChainBackedRenderDisplayContext*>(pDC)->GetSwapChain().GetCachedBufferCount())
+				: static_cast<const CSwapChainBackedRenderDisplayContext*>(pDC)->GetSwapChain().GetDesc                   ().BufferCount)
+			: CRendererCVars::CV_r_MaxFrameLatency + 1;
+		// End of Code Modification - Render Thread Query Cache
 #else
 		const int bufferCountBefore = pDC->IsSwapChainBacked() ? static_cast<const CSwapChainBackedRenderDisplayContext*>(pDC)->GetSwapChain().GetSwapChain()->GnmGetDesc().numBuffers  : CRendererCVars::CV_r_MaxFrameLatency + 1;
 #endif

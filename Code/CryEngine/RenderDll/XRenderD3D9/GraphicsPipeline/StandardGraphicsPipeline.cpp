@@ -192,6 +192,26 @@ void CStandardGraphicsPipeline::ExecuteHDRPostProcessing()
 	if (GetStage<CRainStage>()->IsStageActive(m_renderingFlags))
 		GetStage<CRainStage>()->Execute();
 
+	// Code Modification - HDR History From Tone Map: Without depth of field, motion blur and snow nothing writes the HDR
+	// target between here and tone mapping, and nothing reads the history in between (motion blur does), so tone mapping
+	// can write the history as a second target instead of the full screen copy below. Not with the DLSS HDR path or the
+	// tone mapping debug view, which skip that tone mapping pass.
+	CTexture* pToneMapHistory = nullptr;
+	if (CRendererCVars::CV_r_HDRHistoryFromToneMap
+	    && !GetStage<CDepthOfFieldStage>()->IsStageActive(m_renderingFlags)
+	    && !GetStage<CMotionBlurStage>()->IsStageActive(m_renderingFlags)
+	    && !GetStage<CSnowStage>()->WillDrawSnow()
+	    && !CStreamlineDLSS::Get().IsHDREvaluateRequested()
+	    && !GetStage<CToneMappingStage>()->IsDebugDrawEnabled())
+	{
+		CTexture* pHistory = m_pipelineResources.m_pTexHDRTargetPrev[GetCurrentRenderView()->GetCurrentEye()];
+		CTexture* pCurrent = m_pipelineResources.m_pTexHDRTarget;
+		if (CTexture::IsTextureExist(pCurrent) && CTexture::IsTextureExist(pHistory)
+		    && pCurrent->GetWidth() == pHistory->GetWidth() && pCurrent->GetHeight() == pHistory->GetHeight())
+			pToneMapHistory = pHistory;
+	}
+	// End of Code Modification - HDR History From Tone Map
+
 	// Note: MB uses m_pTexHDRTargetPrev to avoid doing another copy, so this should be right before the MB pass
 	{
 		// Code Modification - SVOGI Screen Depth Trace History: Track the view whose HDR was copied.
@@ -271,6 +291,8 @@ void CStandardGraphicsPipeline::ExecuteHDRPostProcessing()
 	// 0 is used for disable debugging and 1 is used to just show the average and estimated luminance, and exposure values.
 	if (GetStage<CToneMappingStage>()->IsDebugDrawEnabled())
 		GetStage<CToneMappingStage>()->ExecuteDebug();
+	else if (pToneMapHistory) // Code Modification - HDR History From Tone Map
+		GetStage<CToneMappingStage>()->ExecuteWithHistory(pToneMapHistory);
 	else
 		GetStage<CToneMappingStage>()->Execute();
 }

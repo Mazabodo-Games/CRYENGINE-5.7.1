@@ -80,6 +80,17 @@ float4 MotionBlurPS(vtxOut IN) : SV_Target0
 	const float2 blurStep = maxVel.xy * weightStep;
  
  	const float2 centerLenDepth = UnpackLengthAndDepth(GetTexture2DLod(MoBlur_Vel, MoBlur_VelSampler, float4(screenTC.xy, 0, 0)).zw);
+
+#if %_RT_SAMPLE3
+	// Code Modification - Motion Blur Static Tile Skip: With an exactly zero neighbourhood velocity every tap lands on this
+	// pixel and, with a zero own velocity, every weight is saturate(NaN) = 0, so the pass outputs (0,0,0,0) and the
+	// ONE/INVSRCALPHA blend leaves the target unchanged. Discarding there gives the same image without the gather and
+	// the blend read-modify-write. A non-zero own velocity still blends the history in the original, so it is kept.
+	[branch] if (all(maxVel.xy == 0) && centerLenDepth.x == 0)
+		discard;
+	// End of Code Modification - Motion Blur Static Tile Skip
+#endif
+
 	const float4 sampleCenter = GetTexture2DLod(MoBlur_Targ, MoBlur_TargSampler, float4(screenTC.xy, 0, 0));
 	
 	// Early out when no motion (disabled to have more predictable costs)

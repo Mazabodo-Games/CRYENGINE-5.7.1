@@ -886,8 +886,11 @@ void CVolumetricFogStage::Rescale(int resolutionScale, int depthScale)
 	const int32 renderHeight = pRenderView->GetRenderResolution()[1];
 
 	// size for view frustum aligned volume texture.
-	const int32 volumeWidth  = CVolumetricFogStage::GetVolumeTextureSize(renderWidth , resolutionScale);
-	const int32 volumeHeight = CVolumetricFogStage::GetVolumeTextureSize(renderHeight, resolutionScale);
+	// Code Modification - Volumetric Fog Grid Pixel Cap: Width and height go through the shared helper; with the CVar off it yields the original sizes.
+	int32 volumeWidth  = 0;
+	int32 volumeHeight = 0;
+	m_gridPixelCapApplied = CVolumetricFogStage::GetVolumeTextureSizeXY(renderWidth, renderHeight, resolutionScale, CRendererCVars::CV_r_VolumetricFogGridPixelCap, volumeWidth, volumeHeight);
+	// End of Code Modification - Volumetric Fog Grid Pixel Cap
 	const int32 volumeDepth  = CVolumetricFogStage::GetVolumeTextureDepthSize(depthScale);
 
 	ResizeResource(volumeWidth, volumeHeight, volumeDepth);
@@ -900,8 +903,11 @@ void CVolumetricFogStage::Resize(int renderWidth, int renderHeight)
 	const int32 depthScale      = CRendererCVars::CV_r_VolumetricFogTexDepth;
 
 	// size for view frustum aligned volume texture.
-	const int32 volumeWidth  = CVolumetricFogStage::GetVolumeTextureSize(renderWidth , resolutionScale);
-	const int32 volumeHeight = CVolumetricFogStage::GetVolumeTextureSize(renderHeight, resolutionScale);
+	// Code Modification - Volumetric Fog Grid Pixel Cap: Width and height go through the shared helper; with the CVar off it yields the original sizes.
+	int32 volumeWidth  = 0;
+	int32 volumeHeight = 0;
+	m_gridPixelCapApplied = CVolumetricFogStage::GetVolumeTextureSizeXY(renderWidth, renderHeight, resolutionScale, CRendererCVars::CV_r_VolumetricFogGridPixelCap, volumeWidth, volumeHeight);
+	// End of Code Modification - Volumetric Fog Grid Pixel Cap
 	const int32 volumeDepth  = CVolumetricFogStage::GetVolumeTextureDepthSize(depthScale);
 
 	ResizeResource(volumeWidth, volumeHeight, volumeDepth);
@@ -933,6 +939,13 @@ void CVolumetricFogStage::OnCVarsChanged(const CCVarUpdateRecorder& cvarUpdater)
 	{
 		hasChanged = true;
 	}
+
+	// Code Modification - Volumetric Fog Grid Pixel Cap: Toggling the cap changes the grid size, so the volumes must be recreated.
+	if (cvarUpdater.GetCVar("r_VolumetricFogGridPixelCap"))
+	{
+		hasChanged = true;
+	}
+	// End of Code Modification - Volumetric Fog Grid Pixel Cap
 
 	// Recreate render targets if quality was changed
 	if (hasChanged)
@@ -1285,7 +1298,9 @@ void CVolumetricFogStage::ExecuteDownscaleShadowmap()
 		return;
 	}
 
-	//PROFILE_LABEL_SCOPE("DOWNSCALE_SHADOWMAP");
+	// Code Modification - Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
+	PROFILE_LABEL_SCOPE("DOWNSCALE_SHADOWMAP");
+	// End of Code Modification - Volumetric Fog Profile Labels
 
 	CShader* pShader = CShaderMan::s_shDeferredShading;
 
@@ -1849,7 +1864,9 @@ void CVolumetricFogStage::GenerateLightList()
 
 void CVolumetricFogStage::ExecuteBuildLightListGrid(const SScopedComputeCommandList& commandList)
 {
-	//PROFILE_LABEL_SCOPE("BUILD_CLUSTERED_LIGHT_GRID");
+	// Code Modification - Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
+	PROFILE_LABEL_SCOPE("BUILD_CLUSTERED_LIGHT_GRID");
+	// End of Code Modification - Volumetric Fog Profile Labels
 
 	const float ndist = GetCurrentViewInfo().nearClipPlane;
 	const float fdist = GetCurrentViewInfo().farClipPlane;
@@ -1919,7 +1936,9 @@ void CVolumetricFogStage::ExecuteBuildLightListGrid(const SScopedComputeCommandL
 
 void CVolumetricFogStage::ExecuteDownscaledDepth(const SScopedComputeCommandList& commandList)
 {
-	//PROFILE_LABEL_SCOPE("DOWNSCALE_DEPTH");
+	// Code Modification - Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
+	PROFILE_LABEL_SCOPE("DOWNSCALE_DEPTH");
+	// End of Code Modification - Volumetric Fog Profile Labels
 
 	CShader* pShader = CShaderMan::s_shDeferredShading;
 	// Code Modification - Ocean Planar Reflection Depth Bridge: Mode 2 must build max-depth from the unclipped reflected projection so fog media remains continuous around clipped terrain and objects.
@@ -2000,7 +2019,17 @@ void CVolumetricFogStage::ExecuteDownscaledDepth(const SScopedComputeCommandList
 		const float destW = static_cast<float>(nScreenWidth);
 		const float srcW = static_cast<float>(nSrcTexWidth);
 		static CCryNameR paramDispatchParams("maxDepthDispatchParams");
-		const Vec4 vParamDispatchParams((srcW / destW), (destW / srcW), 0.0f, 0.0f);
+		// Code Modification - Volumetric Fog Grid Pixel Cap: This pass reduces along Y, and the original width ratio only equals the height ratio while the grid follows the screen.
+		// The parameter is no longer const so the capped grid can override it below.
+		Vec4 vParamDispatchParams((srcW / destW), (destW / srcW), 0.0f, 0.0f);
+		// With the capped grid the temp-to-grid height ratio is larger (e.g. 540 -> 108 at 4K), so use it to keep every source row in the conservative max-depth.
+		if (m_gridPixelCapApplied)
+		{
+			const float destH = static_cast<float>(nScreenHeight);
+			const float srcH = static_cast<float>(m_pMaxDepthTemp->GetHeight());
+			vParamDispatchParams = Vec4((srcH / destH), (destH / srcH), 0.0f, 0.0f);
+		}
+		// End of Code Modification - Volumetric Fog Grid Pixel Cap
 		pass.SetConstant(paramDispatchParams, vParamDispatchParams);
 
 		const float fScreenWidth = static_cast<float>(nScreenWidth);
@@ -2671,7 +2700,9 @@ void CVolumetricFogStage::ExecuteInjectInscatteringLight(const SScopedComputeCom
 	CRY_ASSERT(pRenderView);
 
 	// calculate fog density and accumulate in-scattering lighting along view ray.
-	//PROFILE_LABEL_SCOPE("INJECT_VOLUMETRIC_FOG_INSCATTERING");
+	// Code Modification - Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
+	PROFILE_LABEL_SCOPE("INJECT_VOLUMETRIC_FOG_INSCATTERING");
+	// End of Code Modification - Volumetric Fog Profile Labels
 
 	auto* tiledLights = m_graphicsPipeline.GetStage<CTiledLightVolumesStage>();
 	auto* clipVolumes = m_graphicsPipeline.GetStage<CClipVolumesStage>();
@@ -2913,7 +2944,9 @@ void CVolumetricFogStage::ExecuteInjectInscatteringLight(const SScopedComputeCom
 void CVolumetricFogStage::ExecuteBlurDensityVolume(const SScopedComputeCommandList& commandList)
 {
 	// blur density volume texture for removing jitter noise.
-	//PROFILE_LABEL_SCOPE("BLUR_DENSITY");
+	// Code Modification - Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
+	PROFILE_LABEL_SCOPE("BLUR_DENSITY");
+	// End of Code Modification - Volumetric Fog Profile Labels
 
 	const float ndist = GetCurrentViewInfo().nearClipPlane;
 	const float fdist = GetCurrentViewInfo().farClipPlane;
@@ -3007,7 +3040,9 @@ void CVolumetricFogStage::ExecuteBlurDensityVolume(const SScopedComputeCommandLi
 void CVolumetricFogStage::ExecuteBlurInscatterVolume(const SScopedComputeCommandList& commandList)
 {
 	// blur inscattering volume texture for removing jittering noise.
-	//PROFILE_LABEL_SCOPE("BLUR_INSCATTERING");
+	// Code Modification - Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
+	PROFILE_LABEL_SCOPE("BLUR_INSCATTERING");
+	// End of Code Modification - Volumetric Fog Profile Labels
 
 	const float ndist = GetCurrentViewInfo().nearClipPlane;
 	const float fdist = GetCurrentViewInfo().farClipPlane;
@@ -3133,7 +3168,9 @@ void CVolumetricFogStage::ExecuteBlurInscatterVolume(const SScopedComputeCommand
 
 void CVolumetricFogStage::ExecuteTemporalReprojection(const SScopedComputeCommandList& commandList)
 {
-	//PROFILE_LABEL_SCOPE("TEMPORAL_REPROJECTION");
+	// Code Modification - Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
+	PROFILE_LABEL_SCOPE("TEMPORAL_REPROJECTION");
+	// End of Code Modification - Volumetric Fog Profile Labels
 
 	const float ndist = GetCurrentViewInfo().nearClipPlane;
 	const float fdist = GetCurrentViewInfo().farClipPlane;
@@ -3243,7 +3280,9 @@ void CVolumetricFogStage::ExecuteTemporalReprojection(const SScopedComputeComman
 void CVolumetricFogStage::ExecuteRaymarchVolumetricFog(const SScopedComputeCommandList& commandList)
 {
 	// accumulate in-scattering lighting and transmittance along view ray.
-	//PROFILE_LABEL_SCOPE( "RAYMARCH_VOLUMETRIC_FOG" );
+	// Code Modification - Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
+	PROFILE_LABEL_SCOPE("RAYMARCH_VOLUMETRIC_FOG");
+	// End of Code Modification - Volumetric Fog Profile Labels
 
 	const float ndist = GetCurrentViewInfo().nearClipPlane;
 	const float fdist = GetCurrentViewInfo().farClipPlane;

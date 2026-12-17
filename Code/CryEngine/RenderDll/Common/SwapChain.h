@@ -14,6 +14,12 @@ private:
 	uint32                    m_refreshRateNumerator = 0;
 	uint32                    m_refreshRateDenominator = 0;
 
+	// Code Modification - Render Thread Query Cache: Buffer count read together with the surface description, after
+	// creation and after every ResizeBuffers (the only calls that change it), so the per-frame display check can skip
+	// the DXGI GetDesc call, which on DX12 shares the swap chain lock with the Present running on the submission thread.
+	uint32                    m_bufferCount = 0;
+	// End of Code Modification - Render Thread Query Cache
+
 	CSwapChain(_smart_ptr<DXGISwapChain>&& pSwapChain, DXGIOutput* pOutput) : m_pSwapChain(std::move(pSwapChain)), m_pOutput(pOutput) { ReadSwapChainSurfaceDesc(); }
 
 	void ReadSwapChainSurfaceDesc();
@@ -27,6 +33,7 @@ public:
 		, m_surfaceDesc(o.m_surfaceDesc)
 		, m_refreshRateNumerator(o.m_refreshRateNumerator)
 		, m_refreshRateDenominator(o.m_refreshRateDenominator)
+		, m_bufferCount(o.m_bufferCount) // Code Modification - Render Thread Query Cache: Moves with the chain it describes.
 	{}
 	CSwapChain &operator=(CSwapChain &&o) noexcept
 	{
@@ -35,6 +42,7 @@ public:
 		m_surfaceDesc = o.m_surfaceDesc;
 		m_refreshRateNumerator = o.m_refreshRateNumerator;
 		m_refreshRateDenominator = o.m_refreshRateDenominator;
+		m_bufferCount = o.m_bufferCount; // Code Modification - Render Thread Query Cache: Moves with the chain it describes.
 
 		return *this;
 	}
@@ -57,6 +65,9 @@ public:
 
 	uint32                    GetRefreshRateNumerator() const { return m_refreshRateNumerator; }
 	uint32                    GetRefreshRateDenominator() const { return m_refreshRateDenominator; }
+	// Code Modification - Render Thread Query Cache: Buffer count as of the last creation/resize, without a DXGI call.
+	uint32                    GetCachedBufferCount() const { return m_bufferCount; }
+	// End of Code Modification - Render Thread Query Cache
 
 public:
 #if CRY_PLATFORM_DURANGO

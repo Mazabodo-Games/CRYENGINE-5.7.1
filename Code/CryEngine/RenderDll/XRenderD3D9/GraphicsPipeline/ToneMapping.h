@@ -18,6 +18,12 @@ public:
 		, m_passToneMappingWithHistory(&graphicsPipeline) {} // Code Modification - HDR History From Tone Map
 
 	void Execute();
+	// Code Modification - HDR History From Tone Map: Execute() that also writes pHistory (the HDR copy for next frame).
+	void ExecuteWithHistory(CTexture* pHistory);
+	// End of Code Modification - HDR History From Tone Map
+	// Code Modification - DLSS HDR Evaluate: Tone maps the display-size DLSS HDR output (r_DLSS_HDR 1) into pOutput.
+	void ExecuteOutputResolution(CTexture* pHDRInput, CTexture* pOutput);
+	// End of Code Modification - DLSS HDR Evaluate
 	void ExecuteDebug();
 	void ExecuteFixedExposure(CTexture* pColorTex, CTexture* pDepthTex);
 
@@ -33,4 +39,5 @@ private:
 	CFullscreenPass      m_passToneMapping;
 	CFullscreenPass      m_passToneMappingOutput; // Code Modification - DLSS HDR Evaluate: output-size pass of the DLSS HDR path
 	CFullscreenPass      m_passFixedExposureToneMapping;
+	CFullscreenPass      m_passToneMappingWithHistory; // Code Modification - HDR History From Tone Map
 };

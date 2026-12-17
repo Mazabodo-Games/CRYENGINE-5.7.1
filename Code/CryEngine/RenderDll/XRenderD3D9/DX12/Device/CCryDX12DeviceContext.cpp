@@ -2543,7 +2543,24 @@ void STDMETHODCALLTYPE CCryDX12DeviceContext::CopySubresourcesRegion1(
 		prevDstState = CP_STATE;
 
 	// TODO: copy command on the swap chain are special (can't execute on any other queue), make an API for that
-	const bool bGfx = !(srcResource.IsOffCard() || dstResource.IsOffCard()); // TODO: (srcResource.IsBackBuffer() || dstResource.IsBackBuffer()); is underperforming
+	// Code Modification - DX12 Small Staging Copies: A small upload or readback (the 64x64 water simulation, the depth
+	// readback) handed to the copy queue splits the graphics list and makes the next reader wait for that queue, which is
+	// shared with texture streaming. Up to 256 KB the copy is recorded on the graphics list instead, as with
+	// r_D3D12HardwareCopyQueue 0. Same bytes; with the switch at 0 the queue choice is the original one.
+	bool bSmallStagingCopy = false;
+	if (CRenderer::CV_r_D3D12SmallCopiesOnGraphicsQueue && (srcResource.IsOffCard() != dstResource.IsOffCard()))
+	{
+		const NCryDX12::CResource& onCard = srcResource.IsOffCard() ? dstResource : srcResource;
+		const UINT firstSubresource = srcResource.IsOffCard() ? DstSubresource : SrcSubresource;
+		UINT64 copyBytes = ~UINT64(0);
+		if (onCard.GetDesc().Dimension == D3D12_RESOURCE_DIMENSION_BUFFER)
+			copyBytes = onCard.GetDesc().Width;
+		else
+			GetD3D12Device()->GetCopyableFootprints(&onCard.GetDesc(), firstSubresource, std::max(NumSubresources, 1u), 0, nullptr, nullptr, nullptr, &copyBytes);
+		bSmallStagingCopy = copyBytes <= 256u * 1024u;
+	}
+	const bool bGfx = bSmallStagingCopy || !(srcResource.IsOffCard() || dstResource.IsOffCard()); // TODO: (srcResource.IsBackBuffer() || dstResource.IsBackBuffer()); is underperforming
+	// End of Code Modification - DX12 Small Staging Copies
 	const bool bCpy = (srcResource.IsOffCard() || dstResource.IsOffCard());
 	const int copyQueue = bCpy ? CMDQUEUE_COPY : CMDQUEUE_COMPUTE;
 	int activeQueue = CMDQUEUE_GRAPHICS;

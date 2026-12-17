@@ -27,6 +27,9 @@ void CSwapChain::ReadSwapChainSurfaceDesc()
 
 	m_surfaceDesc.Width = (UINT)backBufferSurfaceDesc.BufferDesc.Width;
 	m_surfaceDesc.Height = (UINT)backBufferSurfaceDesc.BufferDesc.Height;
+	// Code Modification - Render Thread Query Cache: Keep the buffer count of this description for the per-frame check.
+	m_bufferCount = backBufferSurfaceDesc.BufferCount;
+	// End of Code Modification - Render Thread Query Cache
 #if defined(SUPPORT_DEVICE_INFO) || CRY_RENDERER_VULKAN
 	m_surfaceDesc.Format = backBufferSurfaceDesc.BufferDesc.Format;
 	m_surfaceDesc.SampleDesc = backBufferSurfaceDesc.SampleDesc;

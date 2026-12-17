@@ -4305,10 +4305,92 @@ void SMMRMGroupHeader::CullInstances(CCamera* cam, Vec3* origin, Vec3* rotationO
 	header->numSamplesVisible = numSamplesVisible;
 	memcpy(header->visibleChunks, visChunks, vsb);
 
+	// Code Modification - Merged Mesh Rebuild Skip: Decide here, on the worker, whether the merge that follows this cull
+	// would bake exactly the mesh baked last time. The merge output only depends on the per-instance LOD/visibility, the
+	// spine state and the instance transforms. The spine state only changes when a spine reaches a fixed simulation step
+	// (MergeInstanceList: while (dtcur > fixedStep)); wind, colliders and projectiles are only read inside that step.
+	// mergedLod always takes the LOD of this cull, which is either baked now or equal to the baked one when skipped.
+	if (header->rebuildCheckEnabled)
+	{
+		bool unchanged = true;
+		for (size_t k = 0; k < nsamples; ++k)
+		{
+			SMMRMInstance& sample = samples[k];
+			unchanged &= (sample.mergedLod == sample.lastLod);
+			sample.mergedLod = sample.lastLod;
+		}
+		// Deformable groups integrate every instance in each merge (MergeInstanceListDeform), so they never repeat.
+		if (header->deform_vertices && numSamplesVisible)
+			unchanged = false;
+	#if MMRM_SIMULATION_USES_FP32
+		const SMMRMGeometry* geom = header->procGeom;
+		if (unchanged && header->rebuildCheckSpines && header->spines && geom && geom->numSpines)
+		{
+			// Same expression and clamp as the merge (ctx.dt and dtcur in MergeInstanceList). The 0.9999 factor only
+			// turns borderline cases into a normal rebuild.
+			const float dttot = min(max(header->rebuildCheckDt, 0.f), 0.080f);
+			const float stepThreshold = CMergedMeshesManager::GetFixedSimulationStep() * 0.9999f;
+			for (size_t k = 0, base = 0; unchanged && k < nsamples; ++k, base += geom->numSpineVtx)
+			{
+				if (samples[k].lastLod < 0)
+					continue;
+				for (size_t s = 0, off = 0; s < geom->numSpines; off += geom->pSpineInfo[s].nSpineVtx, ++s)
+				{
+					const float dtcur = dttot + static_cast<float>(header->spines[base + off].vel.y) * (1.f / 1000.f);
+					if (dtcur > stepThreshold)
+					{
+						unchanged = false;
+						break;
+					}
+				}
+			}
+		}
+	#else
+		// The fp16 state is not tracked; always rebuild.
+		if (header->rebuildCheckSpines && header->spines)
+			unchanged = false;
+	#endif
+		header->unchangedSinceMerge = unchanged;
+		header->rebuildCheckEnabled = false;
+		header->rebuildCheckDone = true;
+	}
+	// End of Code Modification - Merged Mesh Rebuild Skip
+
 #if MMRM_USE_BOUNDS_CHECK
 	mmrm_assert(CryInterlockedDecrement(const_cast<volatile int*>(&header->debugLock)) == 0);
 #endif
 }
+
+// Code Modification - Merged Mesh Rebuild Skip: When a dynamic merge is skipped because no spine steps, the only state the
+// skipped MergeInstanceList would still have written is the time remainder (vel.y, in ms) and the plasticity timer
+// (vel.x) of each spine root of every visible instance; positions and velocities would be rewritten with the values just
+// loaded. This repeats exactly those statements so the following frames simulate as if the merge had run.
+static_assert(sizeof(SMMRMInstance) == 16, "mergedLod must stay in the padding of SMMRMInstance");
+void SMMRMGroupHeader::AdvanceSkippedSpineTime(float dt)
+{
+	MEMORY_SCOPE_CHECK_HEAP();
+#if MMRM_SIMULATION_USES_FP32
+	const SMMRMGeometry* geom = procGeom;
+	if (!spines || !instances || !geom || !geom->numSpines)
+		return;
+	const float fixedStep = CMergedMeshesManager::GetFixedSimulationStep();
+	const float dttot = min(max(dt, 0.f), 0.080f);
+	for (size_t k = 0, base = 0; k < numSamples; ++k, base += geom->numSpineVtx)
+	{
+		if (instances[k].lastLod < 0)
+			continue;
+		for (size_t s = 0, off = 0; s < geom->numSpines; off += geom->pSpineInfo[s].nSpineVtx, ++s)
+		{
+			SMMRMSpineVtxBase& root = spines[base + off];
+			const float dtcur = dttot + static_cast<float>(root.vel.y) * (1.f / 1000.f);
+			root.vel.y = 0;
+			root.vel.y += clamp_tpl(dtcur, 0.0f, fixedStep + (1.f / 1000.f)) * 1000.f;
+			root.vel.x = max(root.vel.x - root.vel.y, 0.f);
+		}
+	}
+#endif
+}
+// End of Code Modification - Merged Mesh Rebuild Skip
 
 ////////////////////////////////////////////////////////////////////////////////
 void SMMRMUpdateContext::MergeInstanceMeshesSpines(

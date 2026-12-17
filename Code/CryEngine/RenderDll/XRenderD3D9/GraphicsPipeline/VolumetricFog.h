@@ -6,6 +6,7 @@
 #include "Common/ComputeRenderPass.h"
 #include "Common/FullscreenPass.h"
 #include "Common/SceneRenderPass.h"
+#include "Common/UtilityPasses.h"
 
 class CVolumetricFogStage : public CGraphicsPipelineStage
 {
@@ -47,6 +48,35 @@ public:
 		scale = max(scale, 2);
 		return (size / scale) + ((size % scale) > 0 ? 1 : 0);
 	}
+
+	// Code Modification - Volumetric Fog Grid Pixel Cap: Shared by the fog and clip volume stages so the clip volume stencil volume always matches the fog grid.
+	// With the cap off this returns exactly the original per-axis sizes. With it on, the render size is
+	// scaled uniformly (aspect kept) to fit 1920x1080 before the froxel size division, so the grid above 1080p
+	// stays the 1080p grid and each froxel covers more screen pixels. Returns true when the cap reduced the grid.
+	static inline bool GetVolumeTextureSizeXY(int32 renderWidth, int32 renderHeight, int32 scale, int32 gridPixelCap, int32& outWidth, int32& outHeight)
+	{
+		static const int32 CapWidth  = 1920;
+		static const int32 CapHeight = 1080;
+
+		int32 width  = renderWidth;
+		int32 height = renderHeight;
+		bool  bCapped = false;
+
+		if (gridPixelCap > 0 && (renderWidth > CapWidth || renderHeight > CapHeight) && renderWidth > 0 && renderHeight > 0)
+		{
+			const float factor = min(static_cast<float>(CapWidth) / static_cast<float>(renderWidth), static_cast<float>(CapHeight) / static_cast<float>(renderHeight));
+			width   = max(1, static_cast<int32>(static_cast<float>(renderWidth) * factor + 0.5f));
+			height  = max(1, static_cast<int32>(static_cast<float>(renderHeight) * factor + 0.5f));
+			bCapped = true;
+		}
+
+		outWidth  = GetVolumeTextureSize(width, scale);
+		outHeight = GetVolumeTextureSize(height, scale);
+
+		// Only report a cap when the grid really became smaller, so callers keep the original path otherwise.
+		return bCapped && (outWidth != GetVolumeTextureSize(renderWidth, scale) || outHeight != GetVolumeTextureSize(renderHeight, scale));
+	}
+	// End of Code Modification - Volumetric Fog Grid Pixel Cap
 
 	static inline float GetDepthTexcoordFromLinearDepthScaled(float linearDepthScaled, float raymarchStart, float invRaymarchDistance, float depthSlicesNum)
 	{

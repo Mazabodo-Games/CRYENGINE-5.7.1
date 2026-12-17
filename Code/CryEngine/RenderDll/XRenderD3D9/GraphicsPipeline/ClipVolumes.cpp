@@ -184,8 +184,11 @@ void CClipVolumesStage::Rescale(int resolutionScale, int depthScale)
 		const int32 renderHeight = pRenderView->GetRenderResolution()[1];
 
 		// size for view frustum aligned volume texture.
-		const int32 volumeWidth = CVolumetricFogStage::GetVolumeTextureSize(renderWidth, resolutionScale);
-		const int32 volumeHeight = CVolumetricFogStage::GetVolumeTextureSize(renderHeight, resolutionScale);
+		// Code Modification - Volumetric Fog Grid Pixel Cap: The stencil volume is loaded per froxel by the fog shaders, so it must use the same capped grid size as the fog stage.
+		int32 volumeWidth = 0;
+		int32 volumeHeight = 0;
+		CVolumetricFogStage::GetVolumeTextureSizeXY(renderWidth, renderHeight, resolutionScale, CRendererCVars::CV_r_VolumetricFogGridPixelCap, volumeWidth, volumeHeight);
+		// End of Code Modification - Volumetric Fog Grid Pixel Cap
 		const int32 volumeDepth = CVolumetricFogStage::GetVolumeTextureDepthSize(depthScale);
 
 		ResizeResource(volumeWidth, volumeHeight, volumeDepth);
@@ -201,8 +204,11 @@ void CClipVolumesStage::Resize(int renderWidth, int renderHeight)
 		const int32 depthScale = CRendererCVars::CV_r_VolumetricFogTexDepth;
 
 		// size for view frustum aligned volume texture.
-		const int32 volumeWidth = CVolumetricFogStage::GetVolumeTextureSize(renderWidth, resolutionScale);
-		const int32 volumeHeight = CVolumetricFogStage::GetVolumeTextureSize(renderHeight, resolutionScale);
+		// Code Modification - Volumetric Fog Grid Pixel Cap: The stencil volume is loaded per froxel by the fog shaders, so it must use the same capped grid size as the fog stage.
+		int32 volumeWidth = 0;
+		int32 volumeHeight = 0;
+		CVolumetricFogStage::GetVolumeTextureSizeXY(renderWidth, renderHeight, resolutionScale, CRendererCVars::CV_r_VolumetricFogGridPixelCap, volumeWidth, volumeHeight);
+		// End of Code Modification - Volumetric Fog Grid Pixel Cap
 		const int32 volumeDepth = CVolumetricFogStage::GetVolumeTextureDepthSize(depthScale);
 
 		ResizeResource(volumeWidth, volumeHeight, volumeDepth);
@@ -226,6 +232,13 @@ void CClipVolumesStage::OnCVarsChanged(const CCVarUpdateRecorder& cvarUpdater)
 		depthScale = pVar->intValue;
 		hasChanged = true;
 	}
+
+	// Code Modification - Volumetric Fog Grid Pixel Cap: Recreate the stencil volume together with the fog volumes when the cap is toggled.
+	if (cvarUpdater.GetCVar("r_VolumetricFogGridPixelCap"))
+	{
+		hasChanged = true;
+	}
+	// End of Code Modification - Volumetric Fog Grid Pixel Cap
 
 	// Recreate render targets if quality was changed
 	if (hasChanged)

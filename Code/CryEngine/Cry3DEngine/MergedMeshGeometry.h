@@ -441,6 +441,11 @@ struct CRY_ALIGN(16) SMMRMInstance
 	int32 qw : 8;
 	uint8 scale;
 	int8 lastLod;
+	// Code Modification - Merged Mesh Rebuild Skip: LOD this instance had at the previous tracked cull, i.e. the LOD baked
+	// into the current dynamic mesh. Lives in the existing struct padding (size stays 16 bytes); instances are filled field
+	// by field, so it is only trusted after a tracked cull wrote it (see CMergedMeshRenderNode::m_DynamicMeshReusable).
+	int8 mergedLod;
+	// End of Code Modification - Merged Mesh Rebuild Skip
 };
 
 struct SMMRMVisibleChunk
@@ -559,6 +564,14 @@ struct CRY_ALIGN(128) SMMRMGroupHeader
 	bool specMismatch : 1;
 	bool splitGroup : 1;
 	bool is_dynamic : 1;
+	// Code Modification - Merged Mesh Rebuild Skip: Inputs written by the main thread before the cull job is started and the
+	// verdict the cull job writes back; read again on the main thread only after the cull job state finished.
+	float rebuildCheckDt;           // Frame time the following dynamic merge would simulate with.
+	bool rebuildCheckEnabled;       // Armed by the main thread for the next cull job, cleared by that job.
+	bool rebuildCheckDone;          // The last cull job computed unchangedSinceMerge (cleared when arming).
+	bool rebuildCheckSpines;        // The following merge would run the spine simulation.
+	bool unchangedSinceMerge;       // Same LOD for every instance and no spine reaches a fixed step.
+	// End of Code Modification - Merged Mesh Rebuild Skip
 #if MMRM_USE_BOUNDS_CHECK
 	volatile int debugLock;
 #endif
@@ -581,6 +594,13 @@ struct CRY_ALIGN(128) SMMRMGroupHeader
 		  , specMismatch()
 		  , splitGroup()
 		  , is_dynamic(false)
+		  // Code Modification - Merged Mesh Rebuild Skip
+		  , rebuildCheckDt(0.f)
+		  , rebuildCheckEnabled(false)
+		  , rebuildCheckDone(false)
+		  , rebuildCheckSpines(false)
+		  , unchangedSinceMerge(false)
+		  // End of Code Modification - Merged Mesh Rebuild Skip
 #if MMRM_USE_BOUNDS_CHECK
 		  , debugLock()
 #endif
@@ -589,6 +609,9 @@ struct CRY_ALIGN(128) SMMRMGroupHeader
 	~SMMRMGroupHeader();
 
 	void CullInstances(CCamera * cam, Vec3 * origin, Vec3 * rotationOrigin, float zRotation, int flags);
+	// Code Modification - Merged Mesh Rebuild Skip: Spine time bookkeeping of a merge that was skipped (see .cpp).
+	void AdvanceSkippedSpineTime(float dt);
+	// End of Code Modification - Merged Mesh Rebuild Skip
 
 };
 

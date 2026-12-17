@@ -173,6 +173,26 @@ int CRendererCVars::CV_r_DeferredShadingTiled;
 int CRendererCVars::CV_r_DeferredShadingTiledDebug;
 int CRendererCVars::CV_r_DeferredShadingTiledHairQuality;
 int CRendererCVars::CV_r_DeferredShadingSSS;
+// Code Modification - Frame Cost Reduction: On/off switches for identical-image GPU savings; 0 keeps the original path.
+int CRendererCVars::CV_r_HDRHistoryFromToneMap = 0;
+int CRendererCVars::CV_r_D3D12SmallCopiesOnGraphicsQueue = 0;
+int CRendererCVars::CV_r_ProfilerShowCopyPasses = 0;
+int CRendererCVars::CV_r_HeightMapAOSkipWithoutSSDO = 0;
+int CRendererCVars::CV_r_GIGatherSkipCoveredField = 0;
+int CRendererCVars::CV_r_GIGatherProfileBound = 0;
+int CRendererCVars::CV_r_GIScreenProbeTileScale = 0;
+int CRendererCVars::CV_r_RTReflectionsGlossySkipRoughBlur = 0;
+int CRendererCVars::CV_r_GISunVisibilityFromShadowMap = 0;
+int CRendererCVars::CV_r_GIGatherSkipFullResCopy = 0;
+int CRendererCVars::CV_r_GIGatherHalfOutput = 0; // Code Modification - Probe GI Half Gather Output
+int CRendererCVars::CV_r_GIProbeWideBvh = 0; // Code Modification - Probe GI Wide BVH
+int CRendererCVars::CV_r_GIFieldTraceRayGroups = 0; // Code Modification - Field Trace Ray Groups
+int CRendererCVars::CV_r_GIComposeInTemporal = 0; // Code Modification - Probe GI Compose In Temporal
+int CRendererCVars::CV_r_ssdoGTHalfRes = 0;
+int CRendererCVars::CV_r_MotionBlurStaticTileSkip = 0;
+int CRendererCVars::CV_r_DofCompositeBlend = 0;
+int CRendererCVars::CV_r_WaterReflectionSkipSceneCopy = 0;
+// End of Code Modification - Frame Cost Reduction
 int CRendererCVars::CV_r_DeferredShadingFilterGBuffer;
 
 AllocateConstIntCVar(CRendererCVars, CV_r_deferredshadingLightVolumes);
@@ -596,6 +616,10 @@ float CRendererCVars::CV_r_PostprocessParamsBlendingTimeScale;
 AllocateConstIntCVar(CRendererCVars, CV_r_PostProcessHUD3D);
 AllocateConstIntCVar(CRendererCVars, CV_r_PostProcessHUD3DDebugView);
 int CRendererCVars::CV_r_PostProcessHUD3DCache;
+// Code Modification - Render Thread Query Cache: Default 0 keeps the original per-frame queries.
+int CRendererCVars::CV_r_DisplayChangeCachedBufferCount = 0;
+int CRendererCVars::CV_r_SvoCachedCVarLookup = 0;
+// End of Code Modification - Render Thread Query Cache
 float CRendererCVars::CV_r_PostProcessHUD3DShadowAmount;
 float CRendererCVars::CV_r_PostProcessHUD3DGlowAmount;
 AllocateConstIntCVar(CRendererCVars, CV_r_PostProcessHUD3DStencilClear);
@@ -916,6 +940,9 @@ int CRendererCVars::CV_r_VisAreaClipLightsPerPixel;
 
 int CRendererCVars::CV_r_VolumetricFogTexScale;
 int CRendererCVars::CV_r_VolumetricFogTexDepth;
+// Code Modification - Volumetric Fog Grid Pixel Cap: Off by default so the original screen-proportional grid is kept.
+int CRendererCVars::CV_r_VolumetricFogGridPixelCap = 0;
+// End of Code Modification - Volumetric Fog Grid Pixel Cap
 float CRendererCVars::CV_r_VolumetricFogReprojectionBlendFactor;
 int CRendererCVars::CV_r_VolumetricFogSample;
 int CRendererCVars::CV_r_VolumetricFogShadow;
@@ -935,6 +962,11 @@ int CRendererCVars::CV_r_VolumetricCloudsPipeline;
 int CRendererCVars::CV_r_VolumetricCloudsStereoReprojection;
 int CRendererCVars::CV_r_VolumetricCloudsTemporalReprojection;
 int CRendererCVars::CV_r_VolumetricCloudsShadowResolution;
+// Code Modification - Volumetric Clouds Performance CVars: Off by default so the original cloud path runs.
+int CRendererCVars::CV_r_VolumetricCloudsSkipEmptyErode = 0;
+int CRendererCVars::CV_r_VolumetricCloudsMergeReprojection = 0;
+int CRendererCVars::CV_r_VolumetricCloudsInterleavedTrace = 0;
+// End of Code Modification - Volumetric Clouds Performance CVars
 
 Vec2 CRendererCVars::s_overscanBorders(0, 0);
 
@@ -1486,6 +1518,107 @@ void CRendererCVars::InitCVars()
 
 	REGISTER_CVAR3("r_DeferredShadingSSS", CV_r_DeferredShadingSSS, DEF_SHAD_SSS_DEFAULT_VAL, VF_DUMPTODISK,
 	               "Toggles deferred subsurface scattering (requires full deferred shading)");
+
+	// Code Modification - Frame Cost Reduction: Each switch removes GPU work whose result is never visible; the image is the
+	// same with 0 and 1. 0 keeps the original path and runs none of the new code.
+	REGISTER_CVAR3("r_HDRHistoryFromToneMap", CV_r_HDRHistoryFromToneMap, 0, VF_NULL,
+	               "The tone map pass also writes last frame's HDR copy,\n"
+	               "removing a separate full screen copy pass.\n"
+	               "Same image. Only frames without falling snow,\n"
+	               "DOF or motion blur.\n"
+	               "0 = off (original), 1 = on");
+	REGISTER_CVAR3("r_D3D12SmallCopiesOnGraphicsQueue", CV_r_D3D12SmallCopiesOnGraphicsQueue, 0, VF_NULL,
+	               "DX12: copies to or from the CPU of 256 KB or less\n"
+	               "(water sim, depth readback) stay on the graphics queue\n"
+	               "instead of waiting behind streaming on the copy queue.\n"
+	               "Same image. 0 = off (original), 1 = on");
+	REGISTER_CVAR3("r_HeightMapAOSkipWithoutSSDO", CV_r_HeightMapAOSkipWithoutSSDO, 0, VF_NULL,
+	               "Height map AO skips its screen mask and blur while\n"
+	               "r_ssdo is 0; only SSDO reads them.\n"
+	               "Same image. 0 = off (original), 1 = on");
+	REGISTER_CVAR3("r_ProfilerShowCopyPasses", CV_r_ProfilerShowCopyPasses, 0, VF_NULL,
+	               "Pass timing log and profiler also list copy, depth\n"
+	               "linearize/downsample and blur passes, hidden by default.\n"
+	               "Measurement only. 0 = off (original), 1 = on");
+	REGISTER_CVAR3("r_GIGatherSkipCoveredField", CV_r_GIGatherSkipCoveredField, 0, VF_NULL,
+	               "Screen Probe Gather: pixels fully lit by the screen\n"
+	               "probes skip the world probe field lookup, which has\n"
+	               "zero weight there. Same image.\n"
+	               "0 = off (original), 1 = on");
+	REGISTER_CVAR3("r_GIGatherProfileBound", CV_r_GIGatherProfileBound, 0, VF_NULL,
+	               "Probe GI gather: a small tile pass stores the\n"
+	               "brightest nearby probe, so pixels that cannot be\n"
+	               "thin profile outliers skip the 16 tile search.\n"
+	               "Same image. 0 = off (original), 1 = on");
+	REGISTER_CVAR3("r_RTReflectionsGlossySkipRoughBlur", CV_r_RTReflectionsGlossySkipRoughBlur, 0, VF_NULL,
+	               "RT reflections with glossy blur skip the two rough\n"
+	               "blur passes, which only copy every pixel there.\n"
+	               "Same image. 0 = off (original), 1 = on");
+	REGISTER_CVAR3("r_GIScreenProbeTileScale", CV_r_GIScreenProbeTileScale, 0, VF_NULL,
+	               "Screen Probe Gather at full resolution above 1440p\n"
+	               "uses 24 pixel probe tiles, so 4K traces as many\n"
+	               "probes as 1080p. Similar look, thin detail softer.\n"
+	               "0 = off (original), 1 = on");
+	REGISTER_CVAR3("r_GISunVisibilityFromShadowMap", CV_r_GISunVisibilityFromShadowMap, 0, VF_NULL,
+	               "Screen Probe Gather ray hits read sun\n"
+	               "visibility from the sun shadow maps instead\n"
+	               "of tracing a BVH shadow ray. Similar look.\n"
+	               "0 = off (original), 1 = on");
+	REGISTER_CVAR3("r_GIGatherSkipFullResCopy", CV_r_GIGatherSkipFullResCopy, 0, VF_NULL,
+	               "Screen Probe Gather at full resolution skips\n"
+	               "the RGBA32F copy of the gather result.\n"
+	               "Same image.\n"
+	               "0 = off (original), 1 = on");
+	// Code Modification - Probe GI Half Gather Output: The gather result is requantized to RGBA16F by the temporal history and
+	// the GI output, so storing it in RGBA16F halves its full-resolution write and read without reaching the image.
+	REGISTER_CVAR3("r_GIGatherHalfOutput", CV_r_GIGatherHalfOutput, 0, VF_NULL,
+	               "With r_GIGatherSkipFullResCopy 1 the probe\n"
+	               "gather writes RGBA16F instead of RGBA32F.\n"
+	               "Same image.\n"
+	               "0 = off (original), 1 = on");
+	// End of Code Modification - Probe GI Half Gather Output
+	// Code Modification - Probe GI Wide BVH: Probe GI rays walk the four-wide node copy, about half the dependent node reads.
+	REGISTER_CVAR3("r_GIProbeWideBvh", CV_r_GIProbeWideBvh, 0, VF_NULL,
+	               "Probe GI rays, shadow rays included, walk the\n"
+	               "four-wide BVH copy, uploaded also without\n"
+	               "RT reflections. Same image, more BVH memory.\n"
+	               "0 = off (original), 1 = on");
+	// End of Code Modification - Probe GI Wide BVH
+	// Code Modification - Probe GI Compose In Temporal: With a full-resolution gather the compose pass only re-reads what the
+	// temporal pass already holds, so the temporal pass also writes the GI output and the compose pass is skipped.
+	REGISTER_CVAR3("r_GIComposeInTemporal", CV_r_GIComposeInTemporal, 0, VF_NULL,
+	               "Probe GI with a full-resolution gather writes\n"
+	               "the GI output in the temporal pass and skips\n"
+	               "the separate compose pass. Same image.\n"
+	               "0 = off (original), 1 = on");
+	// End of Code Modification - Probe GI Compose In Temporal
+	// Code Modification - Field Trace Ray Groups: The field trace runs each probe ray in its own thread so no thread
+	// traces three rays in a row with the last pass a quarter occupied.
+	REGISTER_CVAR3("r_GIFieldTraceRayGroups", CV_r_GIFieldTraceRayGroups, 0, VF_NULL,
+	               "Probe GI field trace runs one ray per thread\n"
+	               "in several groups per probe, instead of a\n"
+	               "few rays in a row per thread. Same image.\n"
+	               "0 = off (original), 1 = on");
+	// End of Code Modification - Field Trace Ray Groups
+	REGISTER_CVAR3("r_ssdoGTHalfRes", CV_r_ssdoGTHalfRes, 0, VF_NULL,
+	               "GT-SSDO samples at half resolution and\n"
+	               "upsamples by depth in the temporal pass.\n"
+	               "Similar look.\n"
+	               "0 = off (original), 1 = on");
+	REGISTER_CVAR3("r_MotionBlurStaticTileSkip", CV_r_MotionBlurStaticTileSkip, 0, VF_NULL,
+	               "Motion blur skips tiles without motion.\n"
+	               "Same image.\n"
+	               "0 = off (original), 1 = on");
+	REGISTER_CVAR3("r_DofCompositeBlend", CV_r_DofCompositeBlend, 0, VF_NULL,
+	               "Depth of field composites with blending\n"
+	               "instead of copying the full scene first.\n"
+	               "Same image.\n"
+	               "0 = off (original), 1 = on");
+	REGISTER_CVAR3("r_WaterReflectionSkipSceneCopy", CV_r_WaterReflectionSkipSceneCopy, 0, VF_NULL,
+	               "Water reflection skips an unread copy of\n"
+	               "the scene to half resolution. Same image.\n"
+	               "0 = off (original), 1 = on");
+	// End of Code Modification - Frame Cost Reduction
 
 	REGISTER_CVAR3("r_DeferredShadingFilterGBuffer", CV_r_DeferredShadingFilterGBuffer, 0, VF_DUMPTODISK,
 	               "Enables filtering of GBuffer to reduce specular aliasing.\n");
@@ -3216,6 +3349,25 @@ void CRendererCVars::InitCVars()
 	               "Usage: r_PostProcessHUD3DCache [0/1/2/3]\n"
 	               "Default is 0 (disabled). 1 Cache every 1 frame. 2 Every 2 frames. Etc");
 
+	// Code Modification - Render Thread Query Cache: Both switches return the same values as the original queries, only cheaper.
+	REGISTER_CVAR3("r_DisplayChangeCachedBufferCount", CV_r_DisplayChangeCachedBufferCount, 0, VF_NULL,
+	               "Per-frame display check reads the swap chain\n"
+	               "buffer count stored at its last creation or\n"
+	               "resize instead of asking DXGI every frame.\n"
+	               "On DX12 that call can wait for the Present\n"
+	               "of the submission thread. Same values.\n"
+	               "0 = off (original), 1 = on"
+	               );
+	REGISTER_CVAR3("r_SvoCachedCVarLookup", CV_r_SvoCachedCVarLookup, 0, VF_NULL,
+	               "The per-frame GI/ray tracing settings copy\n"
+	               "on the render thread keeps the console\n"
+	               "variable pointers found the first time\n"
+	               "instead of ~170 lookups by name per frame.\n"
+	               "Values are still read every frame.\n"
+	               "0 = off (original), 1 = on"
+	               );
+	// End of Code Modification - Render Thread Query Cache
+
 	REGISTER_CVAR3("r_PostProcessHUD3DShadowAmount", CV_r_PostProcessHUD3DShadowAmount, 1.7f, VF_NULL,
 	               "Controls 3D HUD 'Shadow' Amount.\n"
 	               "Usage: r_PostProcessHUD3DShadowAmount [> 0.0]\n"
@@ -4877,6 +5029,14 @@ void CRendererCVars::InitCVars()
 	               "Depth resolution of volume texture.\n"
 	               "Huge value runs out of performance and video memory.\n"
 	               );
+	// Code Modification - Volumetric Fog Grid Pixel Cap: Fog is low frequency, so above 1080p a screen-proportional grid mostly adds cost.
+	REGISTER_CVAR3("r_VolumetricFogGridPixelCap", CV_r_VolumetricFogGridPixelCap, 0, VF_NULL,
+	               "Sizes the volumetric fog grid as if the render\n"
+	               "resolution were at most 1920x1080 (aspect kept).\n"
+	               "Froxels get larger above 1080p; depth slices unchanged.\n"
+	               "No change at 1080p or below.\n"
+	               "0 = off (original), 1 = on");
+	// End of Code Modification - Volumetric Fog Grid Pixel Cap
 	REGISTER_CVAR3("r_VolumetricFogReprojectionBlendFactor", CV_r_VolumetricFogReprojectionBlendFactor, 0.9f, VF_NULL,
 	               "Adjust the blend factor of temporal reprojection.\n"
 	               "Acceptable value is between 0 and 1.\n"
@@ -4949,6 +5109,29 @@ void CRendererCVars::InitCVars()
 	REGISTER_CVAR3("r_VolumetricCloudsShadowResolution", CV_r_VolumetricCloudsShadowResolution, 64, VF_NULL,
 	               "Set the resolution of volumetric clouds shadow map for casting shadow on the terrain and low shading-LOD clouds."
 	               );
+	// Code Modification - Volumetric Clouds Performance CVars: Each switch selects its own shader flag or pass, so 0 runs the original work.
+	REGISTER_CVAR3("r_VolumetricCloudsSkipEmptyErode", CV_r_VolumetricCloudsSkipEmptyErode, 0, VF_NULL,
+	               "Skips the cloud edge noise fetch where the base\n"
+	               "density is already zero and the edge noise\n"
+	               "cannot add any. Same image.\n"
+	               "0 = off (original), 1 = on"
+	               );
+	REGISTER_CVAR3("r_VolumetricCloudsMergeReprojection", CV_r_VolumetricCloudsMergeReprojection, 0, VF_NULL,
+	               "Reprojects the max-depth and min-depth cloud\n"
+	               "histories in one pass with two targets instead\n"
+	               "of two passes. Same arithmetic per target.\n"
+	               "0 = off (original), 1 = on"
+	               );
+	REGISTER_CVAR3("r_VolumetricCloudsInterleavedTrace", CV_r_VolumetricCloudsInterleavedTrace, 0, VF_NULL,
+	               "Ray-marches one pixel of every 2x2 block per\n"
+	               "frame, rotating each frame, and fills the other\n"
+	               "three from the reprojected history. Converges\n"
+	               "over 4 frames; fast motion can look softer.\n"
+	               "Full trace on the first frame, camera cuts and\n"
+	               "resets. Mono, single GPU, r_VolumetricCloudsPipeline 0.\n"
+	               "0 = off (original), 1 = on"
+	               );
+	// End of Code Modification - Volumetric Clouds Performance CVars
 
 	REGISTER_CVAR3("r_GpuParticles", CV_r_GpuParticles, 1, VF_NULL,
 	               "Enables processing of GPU particles (Default: 1).\n"

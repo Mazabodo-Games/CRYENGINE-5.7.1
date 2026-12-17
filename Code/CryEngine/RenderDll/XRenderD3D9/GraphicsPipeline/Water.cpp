@@ -2057,8 +2057,23 @@ void CWaterStage::ExecuteReflection()
 	const int32 currWaterVolID = GetCurrentFrameID(frameID);
 	CTexture* pCurrWaterVolRefl = m_graphicsPipelineResources.m_pTexWaterVolumeRefl[currWaterVolID];
 
-	m_passCopySceneTargetReflection.Execute(m_graphicsPipelineResources.m_pTexSceneTarget, m_graphicsPipelineResources.m_pTexHDRTargetScaled[0][0]);
-	m_passCopySSReflection.Execute(m_graphicsPipelineResources.m_pTexHDRTargetMaskedScaled[0][1], pCurrWaterVolRefl);
+	// Code Modification - Water Reflection Skip Scene Copy: The half-res scene copy is bound to the reflection pass only as
+	// refractionHalfResTex, which the SSR ray march reads only under BACKFACE_HIT_DETECTION (disabled in Reflection.cfi),
+	// and its only other reader (sun shafts) runs after the HDR post half-res downsample rewrites it. Skipping the 4K
+	// read and half-res write keeps the image identical; 0 keeps the original copy.
+	if (CRendererCVars::CV_r_WaterReflectionSkipSceneCopy == 0)
+		m_passCopySceneTargetReflection.Execute(m_graphicsPipelineResources.m_pTexSceneTarget, m_graphicsPipelineResources.m_pTexHDRTargetScaled[0][0]);
+	// End of Code Modification - Water Reflection Skip Scene Copy
+	// Code Modification - Water Reflections: As a layer the texture must hold only the water SSR and its coverage; the copied
+	// opaque-scene SSR would read as full coverage wherever the rippled lookup leaves the volume.
+	// Code Modification - RT Reflections Replace SSR: Without the scene SSR this frame (off, or replaced by ray traced
+	// reflections) its target holds an old frame; start from transparent so misses fall back to the cubemap.
+	if (IsWaterVolumeSSRLayer() || !CScreenSpaceReflectionsStage::IsRequested())
+	// End of Code Modification - RT Reflections Replace SSR
+		CClearSurfacePass::Execute(pCurrWaterVolRefl, Clr_Transparent);
+	else
+		m_passCopySSReflection.Execute(m_graphicsPipelineResources.m_pTexHDRTargetMaskedScaled[0][1], pCurrWaterVolRefl);
+	// End of Code Modification - Water Reflections
 
 	// draw render items to generate water reflection texture.
 	{

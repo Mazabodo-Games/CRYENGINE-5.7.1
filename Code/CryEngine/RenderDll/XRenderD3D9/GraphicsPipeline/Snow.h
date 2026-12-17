@@ -34,6 +34,11 @@ public:
 		return CRendererCVars::IsSnowEnabled() && CRenderer::CV_r_PostProcess;
 	}
 
+	// Code Modification - HDR History From Tone Map: False when Execute() would return before drawing, so callers can rely
+	// on the HDR target staying untouched by this stage.
+	bool WillDrawSnow() const;
+	// End of Code Modification - HDR History From Tone Map
+
 	void Init() final;
 	void Destroy();
 	void Update() final;

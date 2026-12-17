@@ -384,6 +384,54 @@ pixout HDRFinalScenePS(vert2frag IN)
 	return (pixout)half4(oSample, 1.0f);
 }
 
+// Code Modification - HDR History From Tone Map: Same output as HDRFinalScenePS, plus the unmodified HDR sample in
+// target 1 (last frame's HDR copy). Target 1 has the history format, so the hardware conversion on write is the one the
+// separate copy pass did, and the separate full screen copy can be skipped.
+struct ToneMapHistoryOut
+{
+	half4  Color   : SV_Target0;
+	float4 History : SV_Target1;
+};
+
+ToneMapHistoryOut HDRFinalSceneWithHistoryPS(vert2frag IN)
+{
+	ToneMapHistoryOut OUT;
+	float3 vHistory = hdrTex.Load(int3(IN.WPos.xy, 0));
+	OUT.History = float4(vHistory, 1.0f);
+
+	float2 ScreenTC = MapViewportToRaster(IN.baseTCScaled.xy);
+
+	half  fVignetting = 1;
+	half3 cBloom = 0;
+
+#if !%_RT_SAMPLE2 // Vignetting enabled/disabled
+	fVignetting = vignettingTex.Sample(linearClampSS, ScreenTC.xy); 
+#endif
+#if %_RT_SAMPLE3
+	cBloom = bloomTex.Sample(linearClampSS, ScreenTC.xy);
+#endif
+
+	half3 vAdaptedLum = luminanceTex.Load(int3(0, 0, 0));
+	half3 vSample = vHistory;
+	half3 oSample = HDRToneMapSample( IN, vSample, cBloom, vAdaptedLum, fVignetting);
+
+#if %_RT_SAMPLE5
+	oSample += sunShaftsTex.Sample(linearClampSS, ScreenTC.xy) * SunShafts_SunCol * (1 - oSample); // Blend in ldr sunshafts	
+#endif
+
+#if %_RT_SAMPLE1
+	TexColorChart2D(colorChartTex, linearClampSS, oSample);
+#endif
+	
+#if %_RT_SAMPLE6
+	ApplyRandomDithering(oSample, IN.WPos.xy);
+#endif
+
+	OUT.Color = half4(oSample, 1.0f);
+	return OUT;
+}
+// End of Code Modification - HDR History From Tone Map
+
 pixout HDRFinalSceneDebugPS(vert2frag IN)
 {
     half3 oSample;
@@ -1097,6 +1145,17 @@ technique HDRFinalPass
     PixelShader = HDRFinalScenePS() HDRPostProcessPS;
   }
 }
+
+// Code Modification - HDR History From Tone Map: Tone mapping that also writes the HDR history (see the pixel shader).
+technique HDRFinalPassWithHistory
+{
+  pass p0
+  {
+    VertexShader = TransformedVS() HDRPostProcessVS;
+    PixelShader = HDRFinalSceneWithHistoryPS() HDRPostProcessPS;
+  }
+}
+// End of Code Modification - HDR History From Tone Map
 
 technique HDRFinalDebugPass
 {

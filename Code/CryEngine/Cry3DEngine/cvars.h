@@ -338,6 +338,9 @@ struct CVars : public Cry3DEngineBase
 	int   e_WaterTessellationAmount;
 	int   e_Entities;
 	int   e_CoverageBuffer;
+	// Code Modification - Cull Mask Direct CVar Read: Selects the cached CVar reads in the octree culling hot path.
+	int   e_CullMaskDirectCVarRead;
+	// End of Code Modification - Cull Mask Direct CVar Read
 	int   e_ScreenShotQuality;
 	DeclareConstFloatCVar(e_FoliageBranchesDamping);
 	int   e_levelStartupFrameNum;
@@ -506,6 +509,9 @@ struct CVars : public Cry3DEngineBase
 	DeclareConstFloatCVar(e_LodCompMaxSize);
 	float e_ViewDistRatioDetail;
 	DeclareConstIntCVar(e_TerrainDetailMaterialsDebug, 0);
+	// Code Modification - Terrain Surface Precache Batching: Selects one streaming report per frame instead of one per visible sector.
+	int   e_TerrainSurfacePrecacheBatching;
+	// End of Code Modification - Terrain Surface Precache Batching
 	DeclareConstIntCVar(e_Sleep, 0);
 	DeclareConstIntCVar(e_TerrainOcclusionCullingStepSize, 4);
 	int   e_Wind;
@@ -570,6 +576,9 @@ struct CVars : public Cry3DEngineBase
 	float  e_MergedMeshesActiveDist;
 	float  e_MergedMeshesDeformViewDistMod;
 	int    e_MergedMeshesUseSpines;
+	// Code Modification - Merged Mesh Rebuild Skip: Reuse unchanged simulated merged meshes.
+	int    e_MergedMeshesReuseUnchanged;
+	// End of Code Modification - Merged Mesh Rebuild Skip
 	float  e_MergedMeshesBulletSpeedFactor;
 	float  e_MergedMeshesBulletScale;
 	float  e_MergedMeshesBulletLifetime;

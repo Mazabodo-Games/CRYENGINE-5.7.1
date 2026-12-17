@@ -287,6 +287,10 @@ uint64 GetRTMask(const VCCloudRenderContext& context)
 	rtMask |= context.bCloudVolTex ? g_HWSR_MaskBit[HWSR_SAMPLE3] : 0;
 	rtMask |= context.bCloudBlocker ? g_HWSR_MaskBit[HWSR_SAMPLE4] : 0;
 	rtMask |= context.bFastPath ? g_HWSR_MaskBit[HWSR_SAMPLE5] : 0;
+	// Code Modification - Volumetric Clouds Skip Empty Erode: SAMPLE6 is referenced nowhere else in Clouds.cfx and no
+	// Clouds pass sets it, so without the CVar every cloud permutation is the original one.
+	rtMask |= (CRenderer::CV_r_VolumetricCloudsSkipEmptyErode != 0) ? g_HWSR_MaskBit[HWSR_SAMPLE6] : 0;
+	// End of Code Modification - Volumetric Clouds Skip Empty Erode
 
 	// TODO: remove after old graphics pipeline is removed.
 	rtMask |= g_HWSR_MaskBit[HWSR_SAMPLE2]; // enables explicit constant buffer.
@@ -415,6 +419,15 @@ CVolumetricCloudsStage::CVolumetricCloudsStage(CGraphicsPipeline& graphicsPipeli
 			pass1.SetGraphicsPipeline(&graphicsPipeline);
 		}
 	}
+	// Code Modification - Volumetric Clouds Merged Reprojection: Same pipeline binding as the two passes it replaces.
+	for (auto& pass0 : m_passTemporalReprojectionMerged)
+	{
+		for (auto& pass1 : pass0)
+		{
+			pass1.SetGraphicsPipeline(&graphicsPipeline);
+		}
+	}
+	// End of Code Modification - Volumetric Clouds Merged Reprojection
 	for (auto& pass0 : m_passUpscale)
 	{
 		for (auto& pass1 : pass0)
@@ -1192,6 +1205,38 @@ void CVolumetricCloudsStage::Execute(CTexture* pColorTargetOverride)
 
 	PROFILE_LABEL_SCOPE("VOLUMETRIC_CLOUDS");
 
+	// Code Modification - Volumetric Clouds Interleaved Trace: Trace one pixel of each 2x2 quad only when last frame's
+	// history matches this view. The first frame after enabling, a skipped frame, a texture reset (resolution change, which
+	// also copies the trace into the history), a camera cut and the modes the shader does not cover trace every pixel.
+	m_interleavedTraceCode = -1;
+	if (CRenderer::CV_r_VolumetricCloudsInterleavedTrace != 0)
+	{
+		const int frameId = RenderView()->GetFrameId();
+		const CCamera& camera = RenderView()->GetCamera(CCamera::eEye_Left);
+		const Vec3 cameraPos = camera.GetPosition();
+		const Vec3 cameraDir = camera.GetViewdir();
+		const bool bHistoryContinues = m_interleavedTraceLastFrame >= 0 && m_interleavedTraceLastFrame + 1 == frameId
+		                               && (cameraPos - m_interleavedTraceCameraPos).GetLengthSquared() < sqr(10.0f)
+		                               && cameraDir.Dot(m_interleavedTraceCameraDir) > 0.7f;
+		const bool bSupported = !rd->IsStereoEnabled() && rd->GetActiveGPUCount() == 1
+		                        && CRenderer::CV_r_VolumetricCloudsPipeline == 0
+		                        && !m_graphicsPipeline.GetVrProjectionManager()->IsMultiResEnabledStatic();
+		if (bHistoryContinues && bSupported && m_cleared <= 0)
+		{
+			// Diagonal pairs first, so any two consecutive frames cover the quad evenly.
+			static const int32 traceOrder[4] = { 0, 3, 1, 2 };
+			m_interleavedTraceCode = traceOrder[m_tick & 3];
+		}
+		m_interleavedTraceLastFrame = frameId;
+		m_interleavedTraceCameraPos = cameraPos;
+		m_interleavedTraceCameraDir = cameraDir;
+	}
+	else
+	{
+		m_interleavedTraceLastFrame = -1;
+	}
+	// End of Code Modification - Volumetric Clouds Interleaved Trace
+
 	VCCloudRenderContext context;
 	GenerateCloudShaderParam(context);
 
@@ -1237,6 +1282,61 @@ void CVolumetricCloudsStage::Execute(CTexture* pColorTargetOverride)
 			m_cleared -= 1;
 		}
 
+		// Code Modification - Volumetric Clouds Interleaved Trace: The reprojection reads only this frame's traced pixels.
+		const uint64 interleavedReprojectionMask = (m_interleavedTraceCode >= 0) ? g_HWSR_MaskBit[HWSR_DEBUG0] : 0;
+		// End of Code Modification - Volumetric Clouds Interleaved Trace
+
+		// Code Modification - Volumetric Clouds Merged Reprojection: Both histories read the same depths, cloud depth and
+		// reprojected position, so one draw with two targets replaces the two full-screen passes. Same inputs per target.
+		if (CRenderer::CV_r_VolumetricCloudsMergeReprojection != 0)
+		{
+#ifdef ENABLE_DETAILED_PROFILING
+			PROFILE_LABEL_SCOPE("REPROJECTION_CLOUDS_MERGED");
+#endif
+
+			auto& pass = m_passTemporalReprojectionMerged[curEye][bufferIndex];
+
+			const bool bNewTemporalFilter = (CRenderer::CV_r_VolumetricCloudsTemporalReprojection != 0);
+
+			uint64 rtMask = bNewTemporalFilter ? g_HWSR_MaskBit[HWSR_SAMPLE1] : 0;
+			rtMask |= g_HWSR_MaskBit[HWSR_SAMPLE2]; // enables explicit constant buffer.
+			rtMask |= interleavedReprojectionMask;
+
+			if (pass.IsDirty(rtMask, bNewTemporalFilter, currMaxTex->GetID(), prevMaxTex->GetID(), currMinTex->GetID(), prevMinTex->GetID(), context.scaledTarget->GetID()))
+			{
+				static CCryNameTSCRC shaderName = "ReprojectCloudsMerged";
+				pass.SetPrimitiveFlags(CRenderPrimitive::eFlags_None);
+				pass.SetTechnique(pShader, shaderName, rtMask);
+
+				pass.SetRenderTarget(0, currMaxTex);
+				pass.SetRenderTarget(1, currMinTex);
+
+				pass.SetState(GS_NODEPTHTEST);
+
+				pass.SetFlags(CPrimitiveRenderPass::ePassFlags_VrProjectionPass);
+
+				// Slots 0-4 are the max-depth pass bindings; 5 and 6 are the min-depth pass's own color inputs.
+				pass.SetTexture(0, context.scaledZTarget);
+				pass.SetTexture(1, context.scaledTarget);
+				pass.SetTexture(2, prevMaxTex);
+				pass.SetTexture(3, m_pCloudDepthTex);
+				pass.SetTexture(4, bNewTemporalFilter ? CRendererResources::s_ptexBlack : prevScaledDepth);
+				pass.SetTexture(5, m_pDownscaledMinTempTex);
+				pass.SetTexture(6, prevMinTex);
+
+				pass.SetSampler(0, EDefaultSamplerStates::TrilinearClamp);
+
+				pass.SetRequireWorldPos(true);
+			}
+
+			pass.SetInlineConstantBuffer(EConstantBufferShaderSlot(3), m_pReprojectionConstantBuffer.get());
+
+			pass.Execute();
+		}
+		else
+		{
+		// End of Code Modification - Volumetric Clouds Merged Reprojection
+
 		// apply temporal re-projection to clouds texture for max-depth.
 		{
 #ifdef ENABLE_DETAILED_PROFILING
@@ -1253,6 +1353,7 @@ void CVolumetricCloudsStage::Execute(CTexture* pColorTargetOverride)
 			rtMask |= bNewTemporalFilter ? g_HWSR_MaskBit[HWSR_SAMPLE1] : 0;
 			// TODO: remove after old graphics pipeline is removed.
 			rtMask |= g_HWSR_MaskBit[HWSR_SAMPLE2]; // enables explicit constant buffer.
+			rtMask |= interleavedReprojectionMask; // Code Modification - Volumetric Clouds Interleaved Trace
 
 			if (pass.IsDirty(rtMask, bNewTemporalFilter, currMaxTex->GetID(), prevMaxTex->GetID()))
 			{
@@ -1297,6 +1398,7 @@ void CVolumetricCloudsStage::Execute(CTexture* pColorTargetOverride)
 			uint64 rtMask = bNewTemporalFilter ? g_HWSR_MaskBit[HWSR_SAMPLE1] : 0;
 			// TODO: remove after old graphics pipeline is removed.
 			rtMask |= g_HWSR_MaskBit[HWSR_SAMPLE2]; // enables explicit constant buffer.
+			rtMask |= interleavedReprojectionMask; // Code Modification - Volumetric Clouds Interleaved Trace
 
 			if (pass.IsDirty(rtMask, bNewTemporalFilter, currMinTex->GetID(), prevMinTex->GetID()))
 			{
@@ -1327,6 +1429,10 @@ void CVolumetricCloudsStage::Execute(CTexture* pColorTargetOverride)
 			pass.Execute();
 		}
 
+		// Code Modification - Volumetric Clouds Merged Reprojection: Closes the original two-pass path.
+		}
+		// End of Code Modification - Volumetric Clouds Merged Reprojection
+
 		// copy current downscaled depth for next frame's temporal re-projection
 		GetDeviceObjectFactory().GetCoreCommandList().GetCopyInterface()->Copy(context.scaledZTarget->GetDevTexture(), prevScaledDepth->GetDevTexture(), mapping);
 
@@ -1349,7 +1455,7 @@ void CVolumetricCloudsStage::Execute(CTexture* pColorTargetOverride)
 
 			CTexture* zTarget = RenderView()->GetDepthTarget();
 
-			if (pass.IsDirty(inputFlag, CRenderer::CV_r_VolumetricClouds, currMinTex->GetID(), currMaxTex->GetID(), zTarget->GetID(), context.scaledZTarget->GetID()))
+			if (pass.IsDirty(inputFlag, CRenderer::CV_r_VolumetricClouds, currMinTex->GetID(), currMaxTex->GetID(), zTarget->GetID(), context.scaledZTarget->GetID(), pCompositeTarget->GetID()))
 			{
 				uint64 rtMask = 0;
 				rtMask |= context.bScreenSpaceCloudBlocker ? g_HWSR_MaskBit[HWSR_SAMPLE4] : 0;
@@ -1366,7 +1472,7 @@ void CVolumetricCloudsStage::Execute(CTexture* pColorTargetOverride)
 				pass.SetPrimitiveFlags(CRenderPrimitive::eFlags_None);
 				pass.SetTechnique(pShader, shaderName, rtMask);
 
-				pass.SetRenderTarget(0, m_graphicsPipelineResources.m_pTexHDRTarget);
+				pass.SetRenderTarget(0, pCompositeTarget);
 				pass.SetDepthTarget(zTarget);
 
 				// using GS_BLDST_SRCALPHA because GS_BLDST_ONEMINUSSRCALPHA causes banding artifact when alpha value is very low.
@@ -1722,7 +1828,10 @@ void CVolumetricCloudsStage::ExecuteRenderClouds(const VCCloudRenderContext& con
 	// each eyes are rendered with specific shader and shader resources.
 	auto& pass = m_passRenderClouds[currentRenderEye];
 
-	const uint64 rtMask = GetRTMask(context);
+	// Code Modification - Volumetric Clouds Interleaved Trace: DEBUG0 is referenced nowhere else in Clouds.cfx and no Clouds
+	// pass sets it; it is only set on frames Execute chose to interleave (monolithic pipeline only).
+	const uint64 rtMask = GetRTMask(context) | ((m_interleavedTraceCode >= 0) ? g_HWSR_MaskBit[HWSR_DEBUG0] : 0);
+	// End of Code Modification - Volumetric Clouds Interleaved Trace
 
 	int32 inputFlag = 0;
 	inputFlag |= CRenderer::CV_r_VolumetricClouds & 0xF;
@@ -1827,6 +1936,15 @@ void CVolumetricCloudsStage::ExecuteRenderClouds(const VCCloudRenderContext& con
 	const uint32 dispatchSizeY = gridHeight / nTileSizeY + (gridHeight % nTileSizeY > 0 ? 1 : 0);
 	const uint32 dispatchSizeZ = 1;
 
+	// Code Modification - Volumetric Clouds Interleaved Trace: Each 2x2 block of 8x8 groups covers 16x16 pixels (one group
+	// per pixel of the 2x2 quads), so the grid is rounded up to 16 and doubled; pixels past the edge write nowhere.
+	if (m_interleavedTraceCode >= 0)
+	{
+		const uint32 blockSize = 2 * nTileSizeX;
+		pass.SetDispatchSize(2 * ((gridWidth + blockSize - 1) / blockSize), 2 * ((gridHeight + blockSize - 1) / blockSize), dispatchSizeZ);
+	}
+	else
+	// End of Code Modification - Volumetric Clouds Interleaved Trace
 	pass.SetDispatchSize(dispatchSizeX, dispatchSizeY, dispatchSizeZ);
 
 	{
@@ -2039,6 +2157,11 @@ void CVolumetricCloudsStage::GenerateCloudShaderParam(::VCCloudRenderContext& co
 
 			cb.cloudOffset = Vec3(PF.pVolCloudTilingOffset.x, PF.pVolCloudTilingOffset.y, PF.pVolCloudTilingOffset.z - altitude);
 			cb.padding1 = 0.0f;
+			// Code Modification - Volumetric Clouds Interleaved Trace: cloudBaseOffsetParams.w carries the traced pixel of each
+			// 2x2 quad; only the interleaved permutation reads it, and it stays 0 while the CVar is off.
+			if (m_interleavedTraceCode >= 0)
+				cb.padding1 = static_cast<f32>(m_interleavedTraceCode);
+			// End of Code Modification - Volumetric Clouds Interleaved Trace
 
 			cb.maxGlobalCloudDensity = cloudDensityParams.x;
 			cb.minRescaleCloudTexDensity = cloudDensityParams.y;
@@ -2163,6 +2286,10 @@ void CVolumetricCloudsStage::GenerateCloudShaderParam(::VCCloudRenderContext& co
 
 			cb.screenSize = Vec4(fScreenWidth, fScreenHeight, 1.0f / fScreenWidth, 1.0f / fScreenHeight);
 			cb.reprojectionParams = Vec4(projRatio0, projRatio1, 0.0f, 0.0f);
+			// Code Modification - Volumetric Clouds Interleaved Trace: z tells the reprojection which pixel of each quad is fresh.
+			if (m_interleavedTraceCode >= 0)
+				cb.reprojectionParams.z = static_cast<f32>(m_interleavedTraceCode);
+			// End of Code Modification - Volumetric Clouds Interleaved Trace
 			cb.reprojectionMatrix = matReproj;
 		}
 

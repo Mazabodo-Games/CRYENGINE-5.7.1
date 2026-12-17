@@ -374,6 +374,9 @@ Property
   Precache = ParticleDS
   Precache = PostAA_PS
   Precache = HDRPostProcessPS
+  // Code Modification - Motion Blur Static Tile Skip: MotionBlurPS uses SAMPLE3 for its static tile discard; without this entry the bit is masked out.
+  Precache = PostMotionBlurPS
+  // End of Code Modification - Motion Blur Static Tile Skip
   Precache = BeamPS
   Precache = DeferredLightPassPS
   Precache = DeferredPassPS
@@ -1115,6 +1118,7 @@ Property
 
 	Precache = SkyPassPS
 	Precache = LightingMobilePS
+
 }
 
 // Reserved for post processes/deferred - do not use for light/common shaders

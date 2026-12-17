@@ -15,6 +15,30 @@ void CToneMappingStage::Execute()
 {
 	FUNCTION_PROFILER_RENDERER();
 	PROFILE_LABEL_SCOPE("TONEMAPPING");
+	ExecutePass(m_passToneMapping, m_graphicsPipelineResources.m_pTexHDRTarget, m_graphicsPipelineResources.m_pTexDisplayTargetDst);
+}
+
+// Code Modification - HDR History From Tone Map: Same pass, with the HDR history as a second render target.
+void CToneMappingStage::ExecuteWithHistory(CTexture* pHistory)
+{
+	FUNCTION_PROFILER_RENDERER();
+	PROFILE_LABEL_SCOPE("TONEMAPPING");
+	ExecutePass(m_passToneMappingWithHistory, m_graphicsPipelineResources.m_pTexHDRTarget, m_graphicsPipelineResources.m_pTexDisplayTargetDst, pHistory);
+}
+// End of Code Modification - HDR History From Tone Map
+
+void CToneMappingStage::ExecuteOutputResolution(CTexture* pHDRInput, CTexture* pOutput)
+{
+	FUNCTION_PROFILER_RENDERER();
+	PROFILE_LABEL_SCOPE("TONEMAPPING_DLSS_OUTPUT");
+	// Bloom, sun shafts, vignetting and the luminance are sampled by UV/at texel 0, so the render-size textures of the
+	// frame are valid inputs for an output-size pass; the scene itself is loaded per pixel from pHDRInput.
+	ExecutePass(m_passToneMappingOutput, pHDRInput, pOutput);
+}
+
+void CToneMappingStage::ExecutePass(CFullscreenPass& passToneMapping, CTexture* pHDRInput, CTexture* pOutput, CTexture* pHistory)
+{
+// End of Code Modification - DLSS HDR Evaluate
 
 	CSunShaftsStage* pSunShaftsStage = m_graphicsPipeline.GetStage<CSunShaftsStage>();
 	CBloomStage* pBloomStage = m_graphicsPipeline.GetStage<CBloomStage>();
@@ -67,11 +91,16 @@ void CToneMappingStage::Execute()
 		// Code Modification - DLSS HDR Evaluate: passToneMapping/pHDRInput/pOutput are m_passToneMapping, the HDR target and
 		// the display target on the native path.
 		static CCryNameTSCRC techToneMapping("HDRFinalPass");
-		m_passToneMapping.SetTechnique(pShader, techToneMapping, rtMask);
-		m_passToneMapping.SetRenderTarget(0, m_graphicsPipelineResources.m_pTexDisplayTargetDst);
-		m_passToneMapping.SetState(GS_NODEPTHTEST);
-		m_passToneMapping.SetFlags(CPrimitiveRenderPass::ePassFlags_RequireVrProjectionConstants);
-		m_passToneMapping.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants);	// Enables reflection constants addition in the shader
+		// Code Modification - HDR History From Tone Map: The history variant writes the unmodified HDR to target 1.
+		static CCryNameTSCRC techToneMappingWithHistory("HDRFinalPassWithHistory");
+		passToneMapping.SetTechnique(pShader, pHistory ? techToneMappingWithHistory : techToneMapping, rtMask);
+		passToneMapping.SetRenderTarget(0, pOutput);
+		if (pHistory)
+			passToneMapping.SetRenderTarget(1, pHistory);
+		// End of Code Modification - HDR History From Tone Map
+		passToneMapping.SetState(GS_NODEPTHTEST);
+		passToneMapping.SetFlags(CPrimitiveRenderPass::ePassFlags_RequireVrProjectionConstants);
+		passToneMapping.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants);	// Enables reflection constants addition in the shader
 
 		CTexture* pBloomTex = bBloomEnabled ? m_graphicsPipelineResources.m_pTexHDRFinalBloom : CRendererResources::s_ptexBlack;
 

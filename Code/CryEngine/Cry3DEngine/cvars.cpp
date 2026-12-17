@@ -369,6 +369,16 @@ void CVars::Init()
 	              "Enable advanced weighted blending between terrain detail materials");
 	DefineConstIntCVar(e_TerrainDetailMaterialsDebug, 0, VF_CHEAT,
 	                   "Shows number of materials in use per terrain sector");
+	// Code Modification - Terrain Surface Precache Batching: Every visible terrain sector reported every terrain
+	// detail material (all surface types x 3 projections) to texture streaming each frame. Only the first report
+	// of a round is sent to the streamer; the rest only keep the minimum distance, which one report can carry.
+	REGISTER_CVAR(e_TerrainSurfacePrecacheBatching, 0, VF_NULL,
+	              "Terrain detail material streaming report:\n"
+	              "first visible sector as before, the other sectors\n"
+	              "merged into one report at their minimum distance.\n"
+	              "Same streaming requests, same image.\n"
+	              "0 = off (original), 1 = on");
+	// End of Code Modification - Terrain Surface Precache Batching
 	REGISTER_CVAR(e_TerrainDetailMaterialsViewDistZ, e_TerrainDetailMaterialsViewDistZDefault, VF_NULL,
 	              "Max view distance of terrain Z materials");
 	REGISTER_CVAR(e_TerrainDetailMaterialsViewDistXY, e_TerrainDetailMaterialsViewDistXYDefault, VF_NULL,
@@ -749,6 +759,15 @@ void CVars::Init()
 	              "Activates usage of software coverage buffer.\n"
 	              "1 - camera culling only\n"
 	              "2 - camera culling and light-to-object check");
+	// Code Modification - Cull Mask Direct CVar Read: The octree culling ran a console name lookup
+	// (temporary string allocation, hash and compare) for every node and object of every pass.
+	REGISTER_CVAR(e_CullMaskDirectCVarRead, 0, VF_NULL,
+	              "Octree culling reads e_CoverageBuffer and the planar\n"
+	              "reflection distance CVars through cached pointers\n"
+	              "instead of a console name lookup per node and object.\n"
+	              "Same values, same image.\n"
+	              "0 = off (original), 1 = on");
+	// End of Code Modification - Cull Mask Direct CVar Read
 	REGISTER_CVAR(e_CoverageBufferCullIndividualBrushesMaxNodeSize, 16, VF_CHEAT,
 	              "128 - cull only nodes of scene tree and very big brushes\n"
 	              "0 - cull all brushes individually");
@@ -1367,6 +1386,14 @@ void CVars::Init()
 	REGISTER_CVAR(e_MergedMeshesInstanceDist, 4.5f, VF_NULL, "Distance fudge factor at which merged meshes turn off animation");
 	REGISTER_CVAR(e_MergedMeshesActiveDist, 250.f, VF_NULL, "Active distance up until merged mesh patches will be streamed in");
 	REGISTER_CVAR(e_MergedMeshesUseSpines, 1, VF_NULL, "MergedMeshes use touchbending");
+	// Code Modification - Merged Mesh Rebuild Skip: Reuse the simulated grass mesh when the rebuild would be identical.
+	REGISTER_CVAR(e_MergedMeshesReuseUnchanged, 0, VF_NULL,
+	              "Keeps the last simulated merged mesh of a patch when no\n"
+	              "visible instance changed LOD or visibility and no spine\n"
+	              "reaches its next fixed simulation step this frame.\n"
+	              "The rebuilt mesh would be byte-identical in that case.\n"
+	              "0 = off (original), 1 = on");
+	// End of Code Modification - Merged Mesh Rebuild Skip
 	REGISTER_CVAR(e_MergedMeshesBulletSpeedFactor, 0.05f, VF_NULL, "MergedMesh Bullet approximations speed factor");
 	REGISTER_CVAR(e_MergedMeshesBulletScale, 35.f, VF_NULL, "MergedMesh Bullet approximations size scale");
 	REGISTER_CVAR(e_MergedMeshesBulletLifetime, 0.15f, VF_NULL, "MergedMesh Bullet approximations lifetime");

@@ -495,6 +495,22 @@ void CSnowStage::ExecuteDeferredSnowDisplacement()
 	}
 }
 
+// Code Modification - HDR History From Tone Map: The same early-outs as the start of Execute(), without side effects.
+bool CSnowStage::WillDrawSnow() const
+{
+	if (!IsStageActive(EShaderRenderingFlags(m_graphicsPipeline.GetRenderFlags())))
+		return false;
+
+	const CD3D9Renderer* const rd = gcpRendD3D;
+	if (rd->m_bDeferredRainOcclusionEnabled
+	    && (m_RainVolParams.areaAABB.IsReset() || !CTexture::IsTextureExist(m_graphicsPipelineResources.m_pTexRainOcclusion)))
+		return false;
+
+	return (rd->m_bDeferredSnowEnabled && m_SnowVolParams.m_fSnowFallBrightness > 0.005f && m_SnowVolParams.m_nSnowFlakeCount > 0)
+	       || m_nAliveClusters;
+}
+// End of Code Modification - HDR History From Tone Map
+
 void CSnowStage::Execute()
 {
 	FUNCTION_PROFILER_RENDERER();

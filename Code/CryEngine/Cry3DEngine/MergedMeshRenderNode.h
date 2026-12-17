@@ -393,6 +393,15 @@ class CMergedMeshRenderNode final
 	// The zap parameter actually frees the memory of the std vectors in flight
 	bool DeleteRenderMesh(RENDERMESH_UPDATE_TYPE, bool block = true, bool zap = false);
 
+	// Code Modification - Merged Mesh Rebuild Skip: Marks the dynamic groups for the unchanged-rebuild check before their
+	// cull jobs start; returns true when the current dynamic meshes may be kept until PostRender decides.
+	bool PrepareDynamicRebuildCheck();
+	// True when the dynamic merge prepared this frame would bake exactly the current dynamic meshes.
+	bool CanReuseDynamicMesh(const SRenderingPassInfo& passInfo);
+	// Runs the spine time bookkeeping of the skipped dynamic merge.
+	void AdvanceSkippedDynamicMerge();
+	// End of Code Modification - Merged Mesh Rebuild Skip
+
 	// Print the state to the screen
 	void PrintState(float&);
 

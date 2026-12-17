@@ -213,6 +213,11 @@ void CRenderPipelineProfiler::Display()
 
 bool CRenderPipelineProfiler::FilterLabel(const char* name)
 {
+	// Code Modification - Frame Cost Reduction: Measurement switch; these passes cost GPU time that otherwise shows only as
+	// unlabeled time inside their parent. Text drawing stays hidden.
+	if (CRenderer::CV_r_ProfilerShowCopyPasses)
+		return (strcmp(name, "DRAWSTRINGW") == 0) || (strcmp(name, "DRAWSTRINGU") == 0);
+	// End of Code Modification - Frame Cost Reduction
 	return
 		(strcmp(name, "UpdateTextureRegion") == 0) ||
 		(strcmp(name, "LINEARIZE_DEPTH") == 0) ||

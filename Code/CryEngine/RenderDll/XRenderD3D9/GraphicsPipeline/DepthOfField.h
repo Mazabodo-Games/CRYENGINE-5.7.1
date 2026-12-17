@@ -18,6 +18,9 @@ public:
 		, m_passGather0(&graphicsPipeline)
 		, m_passGather1(&graphicsPipeline)
 		, m_passComposition(&graphicsPipeline)
+		// Code Modification - DOF Composite Blend: Pass for the blended composite (r_DofCompositeBlend).
+		, m_passCompositionBlend(&graphicsPipeline)
+		// End of Code Modification - DOF Composite Blend
 	{
 		for (auto& pass : m_passTileMinCoC)
 			pass.SetGraphicsPipeline(&graphicsPipeline);
@@ -40,4 +43,8 @@ private:
 	CFullscreenPass  m_passGather0;
 	CFullscreenPass  m_passGather1;
 	CFullscreenPass  m_passComposition;
+	// Code Modification - DOF Composite Blend: Composites onto the HDR target with dual-source blending, so the full
+	// resolution scene copy that feeds the original composite can be skipped.
+	CFullscreenPass  m_passCompositionBlend;
+	// End of Code Modification - DOF Composite Blend
 };

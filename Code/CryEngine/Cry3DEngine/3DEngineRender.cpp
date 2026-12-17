@@ -1830,6 +1830,19 @@ void C3DEngine::RenderScene(const int nRenderFlags, const SRenderingPassInfo& pa
 	if (m_pTerrain)
 		m_pTerrain->DrawVisibleSectors(passInfo);
 
+	// Code Modification - Terrain Surface Precache Batching: Every terrain sector of this pass has been drawn (job and non-job
+	// paths), and the streaming round ids only advance after RenderScene, so the merged report lands in the same round.
+	if (m_pTerrain)
+		m_pTerrain->FlushSurfaceTypePrecache();
+	// End of Code Modification - Terrain Surface Precache Batching
+
+#if defined(FEATURE_SVO_GI)
+	// Code Modification - BVH Deferred Finish: The reflection scene's skinning jobs ran while the render jobs were waited for.
+	if (passInfo.IsGeneralPass())
+		CSvoManager::FinishBvhUpdate();
+	// End of Code Modification - BVH Deferred Finish
+#endif
+
 	// Call postrender on the meshes that require it.
 	if (passInfo.IsGeneralPass())
 	{

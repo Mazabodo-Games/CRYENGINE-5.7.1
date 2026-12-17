@@ -708,3 +708,58 @@ technique CompositeDof
     CullMode = None;        
   }
 }
+
+// Code Modification - DOF Composite Blend: Variant of CompositeDof for r_DofCompositeBlend. The original lerp chain
+//   lerp(lerp(scene, far, aFar), near, aNear)
+// expands to scene * (1 - aFar) * (1 - aNear) + far * aFar * (1 - aNear) + near * aNear, so the layers are output
+// premultiplied and the hardware blend (ONE, INV_SRC1_ALPHA) supplies the scene term from the HDR target itself.
+// This removes the full resolution scene copy the original composite reads. The scene weight goes out on the second
+// (dual-source) output so that the alpha channel, which carries the layer alphas, gets the same expansion.
+struct CompositeDofBlendOut
+{
+	half4  Color       : SV_Target0;
+	float4 BlendFactor : SV_Target1;
+};
+
+CompositeDofBlendOut CompositeDofBlendPS(vtxOut IN)
+{
+	CompositeDofBlendOut OUT = (CompositeDofBlendOut) 0;
+
+	half4 cLayerNear = tex2D_bicubic(CDOF_HDRDoF0, CDOF_LCSamp, IN.baseTC.xy, PS_ScreenSize.xy *0.5);
+	half4 cLayerFar = tex2D_bicubic(CDOF_HDRDoF1, CDOF_LCSamp, IN.baseTC.xy, PS_ScreenSize.xy *0.5);
+	
+	float depth = GetTexture2D(CDOF_Depth, CDOF_PCSamp, IN.baseTC.xy).x * PS_NearFarClipDist.y; 
+	
+	float4 nearCoC, farCoC;
+	ComputeCircleOfConfusion(depth.xxxx, nearCoC, farCoC);
+
+	cLayerFar.rgb /= cLayerFar.a > 0 ? cLayerFar.a : 1.0f;
+	cLayerFar.a = saturate( farCoC.x );
+
+	cLayerNear.rgb = cLayerNear.rgb / (cLayerNear.a > 0 ? cLayerNear.a : 1.0f);
+	cLayerNear.a = saturate(cLayerNear.a);
+
+	// Both weights zero: the original lerp returns the scene unchanged, so leave the target untouched
+	[branch] if (cLayerFar.a == 0 && cLayerNear.a == 0)
+		discard;
+
+	const float farWeight = cLayerFar.a * (1.0f - cLayerNear.a);
+	const float sceneWeight = (1.0f - cLayerFar.a) * (1.0f - cLayerNear.a);
+
+	// Alpha of each layer is its own weight, as in the original (far alpha = aFar, near alpha = aNear)
+	OUT.Color = cLayerFar * farWeight + cLayerNear * cLayerNear.a;
+	OUT.BlendFactor = float4(0, 0, 0, 1.0f - sceneWeight);
+	
+	return OUT;
+}
+
+technique CompositeDofBlend
+{
+  pass p0
+  {
+    VertexShader = FullscreenTriVS() PostMotionBlurVS;
+    PixelShader = CompositeDofBlendPS() HDRPostProcessPS;
+    CullMode = None;        
+  }
+}
+// End of Code Modification - DOF Composite Blend
