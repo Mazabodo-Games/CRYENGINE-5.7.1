@@ -293,6 +293,16 @@ bool CTexture::RT_CreateDeviceTexture(const SSubresourceData& pData)
 
 	// The payload can only be passed untiled currently
 	STextureLayout TL = GetLayout();
+	// Code Modification - Texture Creation Failure: A queued creation can arrive without a supported pixel format.
+	if (!TL.m_pPixelFormat)
+	{
+		if (!(m_eFlags & FT_FAILED))
+			CryWarning(VALIDATOR_MODULE_RENDERER, VALIDATOR_WARNING,
+				"Cannot create texture '%s' (%ux%u, source format %d, device format %d): no supported pixel format",
+				GetSourceName(), unsigned(TL.m_nWidth), unsigned(TL.m_nHeight), int(TL.m_eSrcFormat), int(TL.m_eDstFormat));
+		return false;
+	}
+	// End of Code Modification - Texture Creation Failure
 	STexturePayload TI;
 
 	CRY_ASSERT(!pData.m_subresourcePointers || m_eSrcTileMode != eTM_Unspecified);

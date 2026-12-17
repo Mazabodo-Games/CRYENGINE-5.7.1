@@ -43,6 +43,7 @@ float CRendererCVars::CV_r_dofMinZScale;
 float CRendererCVars::CV_r_dofMinZBlendMult;
 float CRendererCVars::CV_r_dofDilation;
 int CRendererCVars::CV_r_vsync;
+int CRendererCVars::CV_r_SkipPresent; // Code Modification - Unpresented Frames
 #if defined(SUPPORT_DEVICE_INFO_USER_DISPLAY_OVERRIDES)
 float CRendererCVars::CV_r_overrideRefreshRate = 0;
 int CRendererCVars::CV_r_overrideScanlineOrder = 0;
@@ -74,6 +75,10 @@ int CRendererCVars::CV_r_BreakOnError;
 int CRendererCVars::CV_r_durango_async_dips;
 int CRendererCVars::CV_r_durango_async_dips_sync;
 int CRendererCVars::CV_r_D3D12SubmissionThread;
+#if (CRY_RENDERER_DIRECT3D >= 120)
+	// Code Modification - DX12 Shadow Draw Recording: This control only applies to the DX12 renderer.
+int CRendererCVars::CV_r_D3D12ShadowDrawJobs;
+#endif
 int CRendererCVars::CV_r_D3D12WaitableSwapChain;
 int CRendererCVars::CV_r_D3D12BatchResourceBarriers;
 int CRendererCVars::CV_r_D3D12EarlyResourceBarriers;
@@ -3571,13 +3576,32 @@ void CRendererCVars::InitCVars()
 	REGISTER_CVAR3_CB("r_ShadersAllowCompilation", CV_r_shadersAllowCompilation, SHADERS_ALLOW_COMPILATION_DEFAULT_VAL, VF_NULL, "", OnChange_CV_r_ShadersAllowCompiliation);
 
 	REGISTER_CVAR3("r_ShadersRemoteCompiler", CV_r_shadersremotecompiler, 0, VF_DUMPTODISK, "Enables remote shader compilation on dedicated machine");
-	REGISTER_CVAR3("r_ShadersAsyncCompiling", CV_r_shadersasynccompiling, 3, VF_NULL,
+	// Code Modification - Shader Async Compile Guard: Register with a change callback so the guard knows the requested value.
+	REGISTER_CVAR3_CB("r_ShadersAsyncCompiling", CV_r_shadersasynccompiling, 3, VF_NULL,
 	               "Enable asynchronous shader compiling\n"
 	               "Usage: r_ShadersAsyncCompiling [0/1/2/3]\n"
 	               " 0 = off, (stalling) shaders compiling\n"
 	               " 1 = on, shaders are compiled in parallel, missing shaders are rendered in yellow\n"
 	               " 2 = on, shaders are compiled in parallel, missing shaders are not rendered\n"
-	               " 3 = on, shaders are compiled in parallel in precache mode");
+	               " 3 = on, shaders are compiled in parallel in precache mode",
+	               OnChange_CV_r_ShadersAsyncCompiling);
+	s_nShadersAsyncCompilingRequested = CV_r_shadersasynccompiling;
+	REGISTER_CVAR3("r_ShadersAsyncCompilingGuard", CV_r_ShadersAsyncCompilingGuard, 1, VF_NULL,
+	               "Keep r_ShadersAsyncCompiling at the value set by the console\n"
+	               "or a config file\n"
+	               "0: Original behavior; the main thread saves and restores it\n"
+	               "   around every scene, which can leave it at 0\n"
+	               "1: The main thread only touches it for views that request\n"
+	               "   synchronous shaders, and each render frame starts with\n"
+	               "   the requested value again\n"
+	               "   (character/material shaders keep compiling in the background)");
+	REGISTER_CVAR3("r_SandboxKeepShaderAsyncCompiling", CV_r_SandboxKeepShaderAsyncCompiling, 1, VF_NULL,
+	               "Keep asynchronous shader compiling in Sandbox passes\n"
+	               "that normally force synchronous compiles\n"
+	               "0: Respect the original synchronous request\n"
+	               "1: Vegetation sprite generation keeps compiling in the background\n"
+	               "   in Sandbox (cubemap generation stays synchronous)");
+	// End of Code Modification - Shader Async Compile Guard
 	REGISTER_CVAR3("r_ShadersAsyncActivation", CV_r_shadersasyncactivation, 0, VF_NULL,
 	               "Enable asynchronous shader activation\n"
 	               "Usage: r_ShadersAsyncActivation [0/1]\n"
@@ -4504,6 +4528,14 @@ void CRendererCVars::InitCVars()
 	               "  Single Exponential Smoothing -> (1-a)*oldVal + a*newVal\n"
 	               "  Range: [0.0, 1.0]");
 
+	// Code Modification - Unpresented Frames: the graphics driver holds windows that are not in the foreground at a fixed
+	// frame rate when they present, which makes unattended measurements meaningless.
+	REGISTER_CVAR3("r_SkipPresent", CV_r_SkipPresent, 0, VF_NULL,
+	               "Render frames without presenting them to the window,\n"
+	               "for measurements on a hidden desktop.\n"
+	               "The window shows nothing while it is 1.\n"
+	               "Usage: r_SkipPresent [0/1]");
+	// End of Code Modification - Unpresented Frames
 	REGISTER_CVAR3("r_VSync", CV_r_vsync, 1, VF_RESTRICTEDMODE | VF_DUMPTODISK,
 	               "Toggles vertical sync.\n"
 	               "0: Disabled\n"
@@ -4561,6 +4593,13 @@ void CRendererCVars::InitCVars()
 	               "+4=Compute (default off),\n"
 	               "+8=Copy (default on)\n"
 	               "Usage: r_D3D12SubmissionThread [0-15]");
+#if (CRY_RENDERER_DIRECT3D >= 120)
+	// Code Modification - DX12 Shadow Draw Recording: Preserve parallel recording by default.
+	REGISTER_CVAR3("r_D3D12ShadowDrawJobs", CV_r_D3D12ShadowDrawJobs, 1, VF_NULL,
+	               "Control DX12 shadow draw recording.\n"
+	               "1 = use the global draw job settings.\n"
+	               "0 = record shadow draws on the core list.");
+#endif
 	REGISTER_CVAR3("r_D3D12WaitableSwapChain", CV_r_D3D12WaitableSwapChain, 0, VF_REQUIRE_APP_RESTART | VF_CHEAT,
 	               "Enables highest performance in windowed mode (does not allow switching to fullscreen).");
 	REGISTER_CVAR3("r_D3D12BatchResourceBarriers", CV_r_D3D12BatchResourceBarriers, 2, VF_NULL,

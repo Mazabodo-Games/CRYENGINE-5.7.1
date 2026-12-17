@@ -29,7 +29,8 @@ s_TexSlotSemantics[] =
 	{ EFTT_DIFFUSE,          4, &CRendererResources::s_ptexNoTexture, &CRendererResources::s_ptexWhite,    "_diff",   "TM_Diffuse",         "$TEX_Diffuse"         },
 	{ EFTT_NORMALS,          2, &CRendererResources::s_ptexFlatBump,  &CRendererResources::s_ptexFlatBump, "_ddn",    "TM_Normals",         "$TEX_Normals"         },
 	{ EFTT_SPECULAR,         1, &CRendererResources::s_ptexWhite,     &CRendererResources::s_ptexWhite,    "_spec",   "TM_Specular",        "$TEX_Specular"        },
-	{ EFTT_ENV,              0, &CRendererResources::s_ptexWhite,     &CRendererResources::s_ptexWhite,    "_cm",     "TM_Env",             "$TEX_EnvCM"           },
+	// Code Modification - Environment Texture Fallback: TM_Env is a cube SRV, including when a material omits the map.
+	{ EFTT_ENV,              0, &CRendererResources::s_ptexBlackCM,   &CRendererResources::s_ptexBlackCM,  "_cm",     "TM_Env",             "$TEX_EnvCM"           },
 	{ EFTT_DETAIL_OVERLAY,   3, &CRendererResources::s_ptexGray,      &CRendererResources::s_ptexWhite,    "_detail", "TM_Detail",          "$TEX_Detail"          },
 	{ EFTT_SMOOTHNESS,       2, &CRendererResources::s_ptexWhite,     &CRendererResources::s_ptexWhite,    "_ddna",   "TM_Smoothness",      "$TEX_Smoothness"      },
 	{ EFTT_HEIGHT,           2, &CRendererResources::s_ptexWhite,     &CRendererResources::s_ptexWhite,    "_displ",  "TM_Height",          "$TEX_Height"          },

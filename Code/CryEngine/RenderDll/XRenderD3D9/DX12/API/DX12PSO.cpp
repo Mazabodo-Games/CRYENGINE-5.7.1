@@ -7,6 +7,33 @@
 namespace NCryDX12
 {
 
+// Code Modification - DX12 PSO Diagnostics: Include the validation reason when the debug layer is enabled.
+static void LogPipelineCreationFailure(ID3D12Device* pDevice, const char* pipelineType, HRESULT result)
+{
+	DX12_ERROR("Could not create %s pipeline state (HRESULT 0x%08X)", pipelineType, static_cast<unsigned int>(result));
+#ifndef CRY_PLATFORM_CONSOLE
+	ID3D12InfoQueue* pQueue = nullptr;
+	if (FAILED(pDevice->QueryInterface(IID_PPV_ARGS(&pQueue))))
+		return;
+	DX12_PTR(ID3D12InfoQueue) queue(pQueue);
+	pQueue->Release();
+
+	const UINT64 count = queue->GetNumStoredMessagesAllowedByRetrievalFilter();
+	for (UINT64 i = count > 4 ? count - 4 : 0; i < count; ++i)
+	{
+		SIZE_T size = 0;
+		if (FAILED(queue->GetMessage(i, nullptr, &size)) || size < sizeof(D3D12_MESSAGE))
+			continue;
+
+		std::vector<uint8> storage(size);
+		auto* message = reinterpret_cast<D3D12_MESSAGE*>(storage.data());
+		if (SUCCEEDED(queue->GetMessage(i, message, &size)) && message->Severity <= D3D12_MESSAGE_SEVERITY_WARNING)
+			DX12_ERROR("D3D12 validation [%u]: %s", static_cast<unsigned int>(message->ID), message->pDescription);
+	}
+#endif
+}
+// End of Code Modification - DX12 PSO Diagnostics
+
 bool CPSO::Init(ID3D12PipelineState* pD3D12PipelineState)
 {
 	m_pD3D12PipelineState = pD3D12PipelineState;
@@ -37,7 +64,7 @@ bool CGraphicsPSO::Init(const SInitParams& params)
 
 	if (result != S_OK)
 	{
-		DX12_ERROR("Could not create graphics pipeline state!");
+		LogPipelineCreationFailure(GetDevice()->GetD3D12Device(), "graphics", result);
 		return false;
 	}
 
@@ -68,7 +95,7 @@ bool CComputePSO::Init(const SInitParams& params)
 
 	if (result != S_OK)
 	{
-		DX12_ERROR("Could not create graphics pipeline state!");
+		LogPipelineCreationFailure(GetDevice()->GetD3D12Device(), "compute", result);
 		return false;
 	}
 

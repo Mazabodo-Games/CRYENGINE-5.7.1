@@ -63,7 +63,11 @@ void CDeviceTimestampGroup::EndMeasurement()
 	auto* pDX12Scheduler = GetDeviceObjectFactory().GetDX12Scheduler();
 	auto* pDX12CmdList = GetDeviceObjectFactory().GetCoreCommandList().GetDX12CommandList();
 
-	pDX12Device->IssueTimestampResolve(pDX12CmdList, m_groupIndex * kMaxTimestamps, m_numTimestamps);
+	// Code Modification - DX12 Timestamp Allocation: Resolve only issued indices within this group's heap range.
+	const uint32 count = std::min<uint32>(m_numTimestamps.load(std::memory_order_relaxed), kMaxTimestamps);
+	if (count)
+		pDX12Device->IssueTimestampResolve(pDX12CmdList, m_groupIndex * kMaxTimestamps, count);
+	// End of Code Modification - DX12 Timestamp Allocation
 	m_fence = (DeviceFenceHandle)pDX12Scheduler->InsertFence();
 
 	m_measurable = true;
@@ -75,15 +79,13 @@ uint32 CDeviceTimestampGroup::IssueTimestamp(CDeviceCommandList* pCommandList)
 	auto* pDX12Device = GetDeviceObjectFactory().GetDX12Device();
 	auto* pDX12CmdList = (pCommandList ? *pCommandList : GetDeviceObjectFactory().GetCoreCommandList()).GetDX12CommandList();
 
-	DX12_ASSERT(m_numTimestamps < kMaxTimestamps);
-
-	const uint32 timestampIndex = m_groupIndex * kMaxTimestamps + m_numTimestamps;
+	// Code Modification - DX12 Timestamp Allocation: Concurrent command lists must never reserve the same index or leave an unissued gap.
+	const uint32 offset = m_numTimestamps.fetch_add(1, std::memory_order_relaxed);
+	if (offset >= kMaxTimestamps)
+		return ~0u;
+	const uint32 timestampIndex = m_groupIndex * kMaxTimestamps + offset;
+	// End of Code Modification - DX12 Timestamp Allocation
 	pDX12Device->InsertTimestamp(pDX12CmdList, timestampIndex);
-
-	if((m_numTimestamps + 1) < kMaxTimestamps)
-	{
-		++m_numTimestamps;
-	}
 
 	return timestampIndex;
 }
@@ -102,10 +104,16 @@ bool CDeviceTimestampGroup::ResolveTimestamps()
 		return false;
 
 	m_frequency = pDX12Device->GetTimestampFrequency();
-	pDX12Device->QueryTimestamps(m_groupIndex * kMaxTimestamps, m_numTimestamps, &m_timeValues[0]);
-
-	return m_measured = true;
+	// Code Modification - DX12 Timestamp Readback: Retry the completed group if its readback could not be mapped.
+	// Code Modification - DX12 Timestamp Allocation: The readback must match the bounded range resolved above.
+	const uint32 count = std::min<uint32>(m_numTimestamps.load(std::memory_order_relaxed), kMaxTimestamps);
+	return m_measured = pDX12Device->QueryTimestamps(m_groupIndex * kMaxTimestamps, count, &m_timeValues[0]);
+	// End of Code Modification - DX12 Timestamp Allocation
 }
+
+// Code Modification - DX12 Device Removal Diagnostics: Set when the session runs with -dx12dred (DX12Device.cpp).
+extern bool g_bDX12BreadcrumbLabels;
+// End of Code Modification - DX12 Device Removal Diagnostics
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 void CDeviceCommandListImpl::SetProfilerMarker(const char* label)
@@ -113,6 +121,21 @@ void CDeviceCommandListImpl::SetProfilerMarker(const char* label)
 #if defined(ENABLE_FRAME_PROFILER_LABELS) && WIN_PIX_AVAILABLE
 	PIXSetMarker(GetDX12CommandList()->GetD3D12CommandList(), 0, label);
 #endif
+	// Code Modification - DX12 Device Removal Diagnostics: Each label gets a number, recorded as that many empty markers,
+	// so the op history of a hang report shows which labelled work came last (the log lists the numbers).
+	if (g_bDX12BreadcrumbLabels && label && GetDX12CommandList())
+	{
+		static std::map<string, UINT> s_labelIds;
+		auto it = s_labelIds.find(label);
+		if (it == s_labelIds.end())
+		{
+			it = s_labelIds.emplace(label, UINT(s_labelIds.size() + 1)).first;
+			CryLogAlways("DX12 DRED marker %u = %s", it->second, label);
+		}
+		for (UINT i = 0; i < it->second; ++i)
+			GetDX12CommandList()->GetD3D12CommandList()->SetMarker(0, L"", sizeof(wchar_t));
+	}
+	// End of Code Modification - DX12 Device Removal Diagnostics
 }
 
 void CDeviceCommandListImpl::BeginProfilerEvent(const char* label)
@@ -121,6 +144,17 @@ void CDeviceCommandListImpl::BeginProfilerEvent(const char* label)
 	m_profilerEventStack.push_back(label);
 	PIXBeginEvent(GetDX12CommandList()->GetD3D12CommandList(), 0, label);
 #endif
+	// Code Modification - DX12 Device Removal Diagnostics: Wide-string events (metadata 0) become breadcrumb context strings.
+	if (g_bDX12BreadcrumbLabels && label && GetDX12CommandList())
+	{
+		wchar_t wideLabel[128];
+		UINT length = 0;
+		for (; label[length] && length + 1 < 128; ++length)
+			wideLabel[length] = wchar_t(static_cast<unsigned char>(label[length]));
+		wideLabel[length] = 0;
+		GetDX12CommandList()->GetD3D12CommandList()->BeginEvent(0, wideLabel, UINT((length + 1) * sizeof(wchar_t)));
+	}
+	// End of Code Modification - DX12 Device Removal Diagnostics
 }
 
 void CDeviceCommandListImpl::EndProfilerEvent(const char* label)
@@ -129,6 +163,10 @@ void CDeviceCommandListImpl::EndProfilerEvent(const char* label)
 	PIXEndEvent(GetDX12CommandList()->GetD3D12CommandList());
 	m_profilerEventStack.pop_back();
 #endif
+	// Code Modification - DX12 Device Removal Diagnostics: Close the plain event opened in BeginProfilerEvent.
+	if (g_bDX12BreadcrumbLabels && label && GetDX12CommandList())
+		GetDX12CommandList()->GetD3D12CommandList()->EndEvent();
+	// End of Code Modification - DX12 Device Removal Diagnostics
 }
 
 void CDeviceCommandListImpl::ClearStateImpl(bool bOutputMergerOnly) const

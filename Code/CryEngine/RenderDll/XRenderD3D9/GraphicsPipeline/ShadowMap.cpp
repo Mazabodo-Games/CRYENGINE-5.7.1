@@ -1401,6 +1401,13 @@ void CShadowMapStage::Execute()
 	PROFILE_LABEL_SCOPE("SHADOWMAPS");
 
 	CRenderItemDrawer& rendItemDrawer = RenderView()->GetDrawer();
+	// Code Modification - DX12 Shadow Draw Recording: Small shadow batches can avoid the worker command list handoff.
+#if (CRY_RENDERER_DIRECT3D >= 120)
+	const bool recordShadowsOnCoreList = CRenderer::CV_r_D3D12ShadowDrawJobs == 0;
+#else
+	const bool recordShadowsOnCoreList = false;
+#endif
+	// End of Code Modification - DX12 Shadow Draw Recording
 
 	// Cached shadow maps cannot run concurrent due to CopyShadowMap pass
 	for (auto& curPass : m_ShadowMapPasses[ePass_DirectionalLightCached])
@@ -1417,7 +1424,8 @@ void CShadowMapStage::Execute()
 			curPass.DrawRenderItems(pShadowsView, (ERenderListID)curPass.m_nShadowFrustumSide);
 			curPass.EndExecution();
 
-			rendItemDrawer.JobifyDrawSubmission();
+			// Code Modification - DX12 Shadow Draw Recording: Use the same recording policy for cached cascades.
+			rendItemDrawer.JobifyDrawSubmission(recordShadowsOnCoreList);
 			rendItemDrawer.WaitForDrawSubmission();
 		}
 	}
@@ -1444,5 +1452,6 @@ void CShadowMapStage::Execute()
 		}
 	}
 
-	rendItemDrawer.JobifyDrawSubmission();
+	// Code Modification - DX12 Shadow Draw Recording: Scope immediate recording to shadow draws.
+	rendItemDrawer.JobifyDrawSubmission(recordShadowsOnCoreList);
 }

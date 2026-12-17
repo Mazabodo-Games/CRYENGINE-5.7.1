@@ -4366,7 +4366,8 @@ CDeviceBuffer* CGpuBuffer::AllocateDeviceBuffer(const void* pInitialData) const
 
 	// persistent map on dx12
 #if (CRY_RENDERER_DIRECT3D >= 120)
-	if (m_eFlags & CDeviceObjectFactory::USAGE_CPU_WRITE)
+	// Code Modification - DX12 Buffer Allocation Failure: An unsuccessful allocation has no buffer to map.
+	if (pResult && (m_eFlags & CDeviceObjectFactory::USAGE_CPU_WRITE))
 	{
 		uint8* base_ptr;
 		CDeviceObjectFactory::ExtractBasePointer(pResult->GetBuffer(), m_eMapMode, base_ptr);

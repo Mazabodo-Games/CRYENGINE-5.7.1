@@ -35,7 +35,9 @@
 // state the resource is going to be used when the resource is entering the regular
 // graphics pipeline. So we just add more state-flags to be conservative (flags are inclusive).
 // NOTE: This makes the emulator less correct, revert it if you want to use it in the future.
-#define CS_STATE	D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
+// Code Modification - DX12 Compute Resource State: A compute queue cannot transition to a pixel-shader state.
+#define CS_STATE ((CMDLIST_COMPUTE == CMDLIST_TYPE_DIRECT) ? (D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE) : D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE)
+// End of Code Modification - DX12 Compute Resource State
 #define PS_STATE	D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
 #define CP_STATE	D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE
 
@@ -82,6 +84,10 @@ CCryDX12DeviceContext::CCryDX12DeviceContext(CCryDX12Device* pDevice, UINT nodeM
 CCryDX12DeviceContext::~CCryDX12DeviceContext()
 {
 	DX12_FUNC_LOG
+	// Code Modification - DX12 Timestamp Queries: release the lazily created timestamp heap and readback buffer.
+	SAFE_RELEASE(m_pTimestampReadback);
+	SAFE_RELEASE(m_pTimestampQueryHeap);
+	// End of Code Modification - DX12 Timestamp Queries
 }
 
 bool CCryDX12DeviceContext::PrepareGraphicsPSO()
@@ -923,6 +929,17 @@ HRESULT STDMETHODCALLTYPE CCryDX12DeviceContext::Map(
 	if (S_OK != hr)
 	{
 		DX12_ERROR("Could not map resource!");
+		// Code Modification - DX12 Device Removal Diagnostics: A failed map is usually the first sign of a removed device;
+		// the device reports the reason (and the breadcrumbs with -dx12dred) once.
+		static bool s_bReported = false;
+		if (!s_bReported)
+		{
+			s_bReported = true;
+			CryLogAlways("DX12 map failed: HRESULT 0x%08x", unsigned(hr));
+		}
+		if (hr == DXGI_ERROR_DEVICE_REMOVED && m_pDevice)
+			m_pDevice->GetDeviceRemovedReason();
+		// End of Code Modification - DX12 Device Removal Diagnostics
 		return hr;
 	}
 
@@ -1117,6 +1134,13 @@ void STDMETHODCALLTYPE CCryDX12DeviceContext::Begin(
 	{
 		return;
 	}
+	// Code Modification - DX12 Timestamp Queries: a disjoint query only brackets the timestamps; the queue clock is
+	// constant, so nothing is recorded at its start.
+	else if (desc.Query == D3D11_QUERY_TIMESTAMP_DISJOINT)
+	{
+		return;
+	}
+	// End of Code Modification - DX12 Timestamp Queries
 	else if (desc.Query == D3D11_QUERY_OCCLUSION || desc.Query == D3D11_QUERY_OCCLUSION_PREDICATE)
 	{
 #ifdef DX12_SUBMISSION_LOWLATENCY
@@ -1168,6 +1192,31 @@ void STDMETHODCALLTYPE CCryDX12DeviceContext::End(
 		m_Scheduler.SubmitCommands(CMDQUEUE_GRAPHICS, DX12_SUBMISSION_MODE == DX12_SUBMISSION_SYNC);
 #endif
 	}
+	// Code Modification - DX12 Timestamp Queries: the timestamp goes on the graphics list, where emulated draws and
+	// batched dispatches (BeginComputeBatch) are recorded, and is resolved right away into its readback slot. The fence
+	// tells GetData when the value can be read. Dispatches outside a batch run on the compute queue, so a timestamp only
+	// brackets them inside a batch.
+	else if (desc.Query == D3D11_QUERY_TIMESTAMP)
+	{
+		auto pTimestampQuery = reinterpret_cast<CCryDX12ResourceQuery*>(pAsync);
+		if (EnsureTimestampQueries())
+		{
+			const UINT index = m_TimestampQueryIndex++ % kTimestampQueryCount;
+			NCryDX12::CCommandList* pCmdList = m_Scheduler.GetCommandList(CMDQUEUE_GRAPHICS);
+			pCmdList->EndQuery(*m_pTimestampQueryHeap, D3D12_QUERY_TYPE_TIMESTAMP, index);
+			pCmdList->ResolveQueryData(*m_pTimestampQueryHeap, D3D12_QUERY_TYPE_TIMESTAMP, index, 1, m_pTimestampReadback, UINT64(index) * sizeof(UINT64));
+			pTimestampQuery->SetQueryIndex(index);
+			pTimestampQuery->SetQueryResource(m_pTimestampReadback);
+		}
+		else
+			pTimestampQuery->SetQueryResource(nullptr);
+		pTimestampQuery->SetFenceValue(InsertFence());
+	}
+	else if (desc.Query == D3D11_QUERY_TIMESTAMP_DISJOINT)
+	{
+		reinterpret_cast<CCryDX12EventQuery*>(pAsync)->SetFenceValue(InsertFence());
+	}
+	// End of Code Modification - DX12 Timestamp Queries
 	else // || desc.Query == D3D11_QUERY_OCCLUSION_PREDICATE)
 	{
 		CRY_ASSERT_MESSAGE(false, "Unhandled query type %d", int(desc.Query));
@@ -1223,6 +1272,46 @@ HRESULT STDMETHODCALLTYPE CCryDX12DeviceContext::GetData(
 
 		return (bComplete) ? S_OK : S_FALSE;
 	}
+	// Code Modification - DX12 Timestamp Queries: same completion rule as the event and occlusion queries above.
+	else if (desc.Query == D3D11_QUERY_TIMESTAMP || desc.Query == D3D11_QUERY_TIMESTAMP_DISJOINT)
+	{
+		auto pFenceQuery = reinterpret_cast<CCryDX12EventQuery*>(pAsync);
+		const bool bComplete = TestForFence(pFenceQuery->GetFenceValue()) == S_OK;
+		if (!bComplete && !(GetDataFlags & D3D11_ASYNC_GETDATA_DONOTFLUSH))
+		{
+			m_Scheduler.SubmitCommands(CMDQUEUE_GRAPHICS, DX12_SUBMISSION_MODE == DX12_SUBMISSION_SYNC, pFenceQuery->GetFenceValue());
+			FlushToFence(pFenceQuery->GetFenceValue());
+		}
+		if (!bComplete)
+			return S_FALSE;
+		if (desc.Query == D3D11_QUERY_TIMESTAMP_DISJOINT)
+		{
+			DX12_ASSERT(DataSize >= sizeof(D3D11_QUERY_DATA_TIMESTAMP_DISJOINT));
+			if (pData)
+			{
+				auto* pDisjoint = reinterpret_cast<D3D11_QUERY_DATA_TIMESTAMP_DISJOINT*>(pData);
+				pDisjoint->Frequency = m_pDX12Device->GetTimestampFrequency();
+				pDisjoint->Disjoint = FALSE;
+			}
+			return S_OK;
+		}
+		DX12_ASSERT(DataSize >= sizeof(UINT64));
+		auto pTimestampQuery = reinterpret_cast<CCryDX12ResourceQuery*>(pAsync);
+		ID3D12Resource* pReadback = pTimestampQuery->GetQueryResource();
+		if (!pReadback)
+			return E_FAIL; // The heap could not be created; there is no value to return.
+		const SIZE_T offset = SIZE_T(pTimestampQuery->GetQueryIndex()) * sizeof(UINT64);
+		const D3D12_RANGE readRange = { offset, offset + sizeof(UINT64) };
+		void* pMapped = nullptr;
+		if (FAILED(pReadback->Map(0, &readRange, &pMapped)) || !pMapped)
+			return S_FALSE;
+		if (pData)
+			memcpy(pData, static_cast<const uint8*>(pMapped) + offset, sizeof(UINT64));
+		const D3D12_RANGE noWrite = { 0, 0 };
+		pReadback->Unmap(0, &noWrite);
+		return S_OK;
+	}
+	// End of Code Modification - DX12 Timestamp Queries
 	else // || desc.Query == D3D11_QUERY_OCCLUSION_PREDICATE
 	{
 		CRY_ASSERT_MESSAGE(false, "Unhandled query type %d", int(desc.Query));
@@ -1230,6 +1319,34 @@ HRESULT STDMETHODCALLTYPE CCryDX12DeviceContext::GetData(
 
 	return S_OK;
 }
+
+// Code Modification - DX12 Timestamp Queries: created on the first timestamp query only.
+bool CCryDX12DeviceContext::EnsureTimestampQueries()
+{
+	if (m_pTimestampQueryHeap && m_pTimestampReadback)
+		return true;
+	if (!m_pTimestampQueryHeap)
+	{
+		auto* pHeap = DX12_NEW_RAW(NCryDX12::CQueryHeap(m_pDX12Device));
+		const D3D12_QUERY_HEAP_DESC desc = { D3D12_QUERY_HEAP_TYPE_TIMESTAMP, kTimestampQueryCount, m_pDX12Device->GetNodeMask() };
+		if (!pHeap->Init(m_pDX12Device, desc))
+		{
+			SAFE_RELEASE(pHeap);
+			return false;
+		}
+		m_pTimestampQueryHeap = pHeap;
+	}
+	const CD3DX12_HEAP_PROPERTIES heapProps(D3D12_HEAP_TYPE_READBACK, blsi(m_pDX12Device->GetNodeMask()), m_pDX12Device->GetNodeMask());
+	const CD3DX12_RESOURCE_DESC resDesc = CD3DX12_RESOURCE_DESC::Buffer(sizeof(UINT64) * kTimestampQueryCount);
+	if (S_OK != m_pDX12Device->CreateOrReuseCommittedResource(&heapProps, D3D12_HEAP_FLAG_NONE, &resDesc, D3D12_RESOURCE_STATE_COPY_DEST,
+		nullptr, IID_GFX_ARGS(&m_pTimestampReadback)))
+	{
+		m_pTimestampReadback = nullptr;
+		return false;
+	}
+	return true;
+}
+// End of Code Modification - DX12 Timestamp Queries
 
 void STDMETHODCALLTYPE CCryDX12DeviceContext::SetPredication(
   _In_opt_ ID3D11Predicate* pPredicate,
@@ -1896,7 +2013,11 @@ void STDMETHODCALLTYPE CCryDX12DeviceContext::CSSetShaderResources(
 			}
 			else
 			{
-				resource.BeginTransitionBarrier(m_Scheduler.GetCommandList(CMDQUEUE_COMPUTE), srv->GetDX12View(), CS_STATE);
+				// Code Modification - DX12 Compute Submission: Dispatch may submit before this optional binding is ever read.
+				// Code Modification - Surfel GI DX12 Compute Batch: transition on the list that records the dispatch.
+				m_Scheduler.GetCommandList(ComputeQueue())->SetResourceState(resource, srv->GetDX12View(), CS_STATE);
+				// End of Code Modification - Surfel GI DX12 Compute Batch
+				// End of Code Modification - DX12 Compute Submission
 			}
 		}
 	}
@@ -1930,7 +2051,11 @@ void STDMETHODCALLTYPE CCryDX12DeviceContext::CSSetUnorderedAccessViews(
 			}
 			else
 			{
-				resource.BeginTransitionBarrier(m_Scheduler.GetCommandList(CMDQUEUE_COMPUTE), uav->GetDX12View(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+				// Code Modification - DX12 Compute Submission: Keep the full write transition in the recording that owns it.
+				// Code Modification - Surfel GI DX12 Compute Batch: transition on the list that records the dispatch.
+				m_Scheduler.GetCommandList(ComputeQueue())->SetResourceState(resource, uav->GetDX12View(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+				// End of Code Modification - Surfel GI DX12 Compute Batch
+				// End of Code Modification - DX12 Compute Submission
 			}
 		}
 	}
@@ -2425,8 +2550,14 @@ void STDMETHODCALLTYPE CCryDX12DeviceContext::CopySubresourcesRegion1(
 
 	if (!bGfx && ((bCpy && (CMDLIST_COPY != CMDLIST_TYPE_DIRECT)) || (!bCpy && (CMDLIST_COMPUTE != CMDLIST_TYPE_DIRECT))))
 	{
-		activeQueue = srcResource.SelectQueueForTransitionBarrier(CMDQUEUE_GRAPHICS,   copyQueue, D3D12_RESOURCE_STATE_COPY_SOURCE);
-		activeQueue = dstResource.SelectQueueForTransitionBarrier(CMDQUEUE_GRAPHICS, activeQueue, D3D12_RESOURCE_STATE_COPY_DEST);
+		// Code Modification - DX12 Copy Queue Layout: Hand off from graphics in COMMON and let the copy queue promote and decay.
+		const bool useCommonCopyState = bCpy && (CMDLIST_COPY == CMDLIST_TYPE_COPY);
+		if (!useCommonCopyState)
+		{
+			activeQueue = srcResource.SelectQueueForTransitionBarrier(CMDQUEUE_GRAPHICS,   copyQueue, D3D12_RESOURCE_STATE_COPY_SOURCE);
+			activeQueue = dstResource.SelectQueueForTransitionBarrier(CMDQUEUE_GRAPHICS, activeQueue, D3D12_RESOURCE_STATE_COPY_DEST);
+		}
+		// End of Code Modification - DX12 Copy Queue Layout
 
 		if (srcResource.NeedsTransitionBarrier(m_Scheduler.GetCommandList(activeQueue), D3D12_RESOURCE_STATE_COMMON))
 		{
@@ -2450,19 +2581,21 @@ void STDMETHODCALLTYPE CCryDX12DeviceContext::CopySubresourcesRegion1(
 		                        srcResource.GetFenceValue(CMDQUEUE_COMPUTE, CMDTYPE_WRITE),
 		                        dstResource.GetFenceValue(CMDQUEUE_COMPUTE, CMDTYPE_ANY)));
 
-		if (srcResource.NeedsTransitionBarrier(m_Scheduler.GetCommandList(copyQueue), D3D12_RESOURCE_STATE_COPY_SOURCE))
+		// Code Modification - DX12 Copy Queue Layout: Native copy lists use implicit states from COMMON.
+		if (!useCommonCopyState && srcResource.NeedsTransitionBarrier(m_Scheduler.GetCommandList(copyQueue), D3D12_RESOURCE_STATE_COPY_SOURCE))
 		{
 			m_Scheduler.GetCommandList(copyQueue)->MaxResourceFenceValue(srcResource, CMDTYPE_ANY);
 			m_Scheduler.GetCommandList(copyQueue)->SetResourceState(srcResource, D3D12_RESOURCE_STATE_COPY_SOURCE);
 			m_Scheduler.GetCommandList(copyQueue)->SetResourceFenceValue(srcResource, CMDTYPE_WRITE);
 		}
 
-		if (dstResource.NeedsTransitionBarrier(m_Scheduler.GetCommandList(copyQueue), D3D12_RESOURCE_STATE_COPY_DEST))
+		if (!useCommonCopyState && dstResource.NeedsTransitionBarrier(m_Scheduler.GetCommandList(copyQueue), D3D12_RESOURCE_STATE_COPY_DEST))
 		{
 			m_Scheduler.GetCommandList(copyQueue)->MaxResourceFenceValue(dstResource, CMDTYPE_ANY);
 			m_Scheduler.GetCommandList(copyQueue)->SetResourceState(dstResource, D3D12_RESOURCE_STATE_COPY_DEST);
 			m_Scheduler.GetCommandList(copyQueue)->SetResourceFenceValue(dstResource, CMDTYPE_WRITE);
 		}
+		// End of Code Modification - DX12 Copy Queue Layout
 
 		m_Scheduler.GetCommandList(copyQueue)->PendingResourceBarriers();
 
@@ -2781,7 +2914,11 @@ void STDMETHODCALLTYPE CCryDX12DeviceContext::UpdateSubresource1(
 
 	if (!bGfx && (CMDLIST_COPY != CMDLIST_TYPE_DIRECT))
 	{
-		activeQueue = resource.SelectQueueForTransitionBarrier(CMDQUEUE_GRAPHICS, copyQueue, D3D12_RESOURCE_STATE_COPY_DEST);
+		// Code Modification - DX12 Copy Queue Layout: An upload on a native copy queue begins in COMMON.
+		const bool useCommonCopyState = (copyQueue == CMDQUEUE_COPY) && (CMDLIST_COPY == CMDLIST_TYPE_COPY);
+		if (!useCommonCopyState)
+			activeQueue = resource.SelectQueueForTransitionBarrier(CMDQUEUE_GRAPHICS, copyQueue, D3D12_RESOURCE_STATE_COPY_DEST);
+		// End of Code Modification - DX12 Copy Queue Layout
 
 		if (resource.NeedsTransitionBarrier(m_Scheduler.GetCommandList(activeQueue), D3D12_RESOURCE_STATE_COMMON))
 		{
@@ -2798,32 +2935,30 @@ void STDMETHODCALLTYPE CCryDX12DeviceContext::UpdateSubresource1(
 		                      resource.GetFenceValue(CMDQUEUE_COMPUTE, CMDTYPE_ANY)
 		                      );
 
-		if (resource.NeedsTransitionBarrier(m_Scheduler.GetCommandList(copyQueue), D3D12_RESOURCE_STATE_COPY_DEST))
+		// Code Modification - DX12 Copy Queue Layout: Only the compute fallback needs an explicit copy state.
+		if (!useCommonCopyState && resource.NeedsTransitionBarrier(m_Scheduler.GetCommandList(copyQueue), D3D12_RESOURCE_STATE_COPY_DEST))
 		{
 			m_Scheduler.GetCommandList(copyQueue)->MaxResourceFenceValue(resource, CMDTYPE_ANY);
 			m_Scheduler.GetCommandList(copyQueue)->SetResourceState(resource, D3D12_RESOURCE_STATE_COPY_DEST);
 			m_Scheduler.GetCommandList(copyQueue)->SetResourceFenceValue(resource, CMDTYPE_WRITE);
 		}
+		// End of Code Modification - DX12 Copy Queue Layout
 
 		ID3D12Resource* res12 = resource.GetD3D12Resource();
 		const D3D12_RESOURCE_DESC& desc = resource.GetDesc();
 
 		// Determine temporary upload buffer size (mostly only pow2-alignment of textures)
 		UINT64 uploadBufferSize;
-		D3D12_RESOURCE_DESC uploadDesc = desc;
-		UINT DstSubresourceBox = DstSubresource;
+		// Code Modification - DX12 Partial Texture Upload: Match the footprint used to fill the buffer.
+		D3D12_RESOURCE_DESC uploadDesc = pDstBox ? res12->GetDesc() : desc;
+		const UINT footprintSubresource = D3D12DescribeUploadRegion(uploadDesc, DstSubresource, reinterpret_cast<const D3D12_BOX*>(pDstBox));
+		GetD3D12Device()->GetCopyableFootprints(&uploadDesc, footprintSubresource, 1, 0, nullptr, nullptr, nullptr, &uploadBufferSize);
+		// End of Code Modification - DX12 Partial Texture Upload
 
-		if (pDstBox)
-		{
-			// If the size is specified manually we can't specify the sub-resource to calculate footprint
-			uploadDesc.Width  = pDstBox->right - pDstBox->left;
-			uploadDesc.Height = pDstBox->bottom - pDstBox->top;
-			DstSubresourceBox = 0;
-		}
-
-		GetD3D12Device()->GetCopyableFootprints(&uploadDesc, DstSubresourceBox, 1, 0, nullptr, nullptr, nullptr, &uploadBufferSize);
-
-		DX12_ASSERT((desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER) || (!pDstBox), "Box used for buffer update, that's not supported!");
+		// Code Modification - DX12 Buffer Upload: A byte range addresses one row of the destination buffer.
+		DX12_ASSERT(desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER || !pDstBox ||
+		            (pDstBox->left < pDstBox->right && pDstBox->right <= desc.Width && !pDstBox->top && pDstBox->bottom == 1 && !pDstBox->front && pDstBox->back == 1), "Invalid buffer upload range");
+		// End of Code Modification - DX12 Buffer Upload
 		DX12_ASSERT((desc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER) || (SrcDepthPitch != 0), "Slice-pitch is missing for UpdateSubresourceRegion(), this is a required parameter!");
 		ID3D12Resource* uploadBuffer;
 

@@ -778,6 +778,32 @@ void CPrimitiveRenderPass::Execute()
 		CRY_ASSERT(pPrimitive->m_drawInfo.instanceCount > 0);
 		if (pPrimitive->m_drawInfo.instanceCount > 0)
 		{
+#if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D >= 120)
+			// Code Modification - DX12 Draw Diagnostics: Mark the draw itself rather than the preceding compute pass.
+			using SetPixMarker = void(WINAPI*)(ID3D12GraphicsCommandList*, UINT64, PCSTR);
+			static const SetPixMarker setPixMarker = []() -> SetPixMarker
+			{
+				wchar_t dllPath[4096];
+				const DWORD length = GetEnvironmentVariableW(L"CRY_DRED_PIX_DLL", dllPath, CRY_ARRAY_COUNT(dllPath));
+				if (!length || length >= CRY_ARRAY_COUNT(dllPath))
+					return nullptr;
+				const HMODULE module = LoadLibraryExW(dllPath, nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+				return module ? reinterpret_cast<SetPixMarker>(GetProcAddress(module, "PIXSetMarkerOnCommandList")) : nullptr;
+			}();
+			if (setPixMarker)
+			{
+				char label[256];
+				const auto* primitive = pPrimitive->m_type == SCompiledRenderPrimitive::eType_RenderPrimitive
+					? static_cast<const CRenderPrimitive*>(pPrimitive) : nullptr;
+				auto* shader = primitive ? primitive->GetShader() : nullptr;
+				const auto* technique = shader ? shader->mfFindTechnique(primitive->GetShaderTechnique()) : nullptr;
+				cry_sprintf(label, "Draw %s/%s [%u,%u]", shader ? shader->GetName() : GetLabel(),
+					technique ? technique->m_NameStr.c_str() : GetLabel(),
+					pPrimitive->m_drawInfo.vertexOrIndexCount, pPrimitive->m_drawInfo.instanceCount);
+				setPixMarker(commandList.GetDX12CommandList()->GetD3D12CommandList(), 0xff77aa55, label);
+			}
+			// End of Code Modification - DX12 Draw Diagnostics
+#endif
 			if (pPrimitive->m_pIndexInputSet)
 			{
 				pCommandInterface->DrawIndexed(pPrimitive->m_drawInfo.vertexOrIndexCount, pPrimitive->m_drawInfo.instanceCount, pPrimitive->m_drawInfo.vertexOrIndexOffset, pPrimitive->m_drawInfo.vertexBaseOffset, 0);

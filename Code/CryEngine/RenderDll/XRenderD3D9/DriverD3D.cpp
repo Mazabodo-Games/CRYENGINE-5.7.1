@@ -517,13 +517,29 @@ void CD3D9Renderer::CalculateResolutions(int displayWidthRequested, int displayH
 		{
 			if (m_currWindowState == EWindowState::BorderlessFullscreen)
 			{
-				MONITORINFO monitorInfo;
+				// Code Modification - DX12 Swap Chain Resize: m_activeMonitor is never assigned (always null), so GetMonitorInfo
+				// failed and the uninitialized MONITORINFO became the swap chain size (e.g. 4294935061x2910592), which ended in a
+				// fatal ResizeBuffers error. Use the window's monitor (for a minimized window Windows reports the monitor of its
+				// restored position) and keep the previous or requested size when no valid monitor rectangle is returned.
+				MONITORINFO monitorInfo = {};
 				monitorInfo.cbSize = sizeof(monitorInfo);
-				GetMonitorInfo(m_activeMonitor, &monitorInfo);
+				const HMONITOR hMonitor = m_activeMonitor ? m_activeMonitor : ::MonitorFromWindow(static_cast<HWND>(m_hWnd), MONITOR_DEFAULTTOPRIMARY);
+				const bool bMonitorValid = hMonitor && ::GetMonitorInfo(hMonitor, &monitorInfo) &&
+				                           (monitorInfo.rcMonitor.right - monitorInfo.rcMonitor.left) > 0 && (monitorInfo.rcMonitor.right - monitorInfo.rcMonitor.left) <= 16384 &&
+				                           (monitorInfo.rcMonitor.bottom - monitorInfo.rcMonitor.top) > 0 && (monitorInfo.rcMonitor.bottom - monitorInfo.rcMonitor.top) <= 16384;
 
-				// Match monitor resolution in borderless full screen mode
-				*pDisplayWidth  = monitorInfo.rcMonitor.right - monitorInfo.rcMonitor.left;
-				*pDisplayHeight = monitorInfo.rcMonitor.bottom - monitorInfo.rcMonitor.top;
+				if (bMonitorValid)
+				{
+					// Match monitor resolution in borderless full screen mode
+					*pDisplayWidth  = monitorInfo.rcMonitor.right - monitorInfo.rcMonitor.left;
+					*pDisplayHeight = monitorInfo.rcMonitor.bottom - monitorInfo.rcMonitor.top;
+				}
+				else
+				{
+					*pDisplayWidth  = m_lastDisplayWidth > 0 ? m_lastDisplayWidth : displayWidthRequested;
+					*pDisplayHeight = m_lastDisplayHeight > 0 ? m_lastDisplayHeight : displayHeightRequested;
+				}
+				// End of Code Modification - DX12 Swap Chain Resize
 			}
 			else if (m_currWindowState == EWindowState::Fullscreen)
 			{
@@ -854,15 +870,21 @@ void CD3D9Renderer::BeginFrame(const SDisplayContextKey& displayContextKey, cons
 
 	CaptureFrameBufferPrepare();
 
-	CGraphicsPipeline* pGraphicsPipeline = FindGraphicsPipeline(graphicsPipelineKey).get();
-	if (pGraphicsPipeline)
+	// Code Modification - Render Target Debug: Apply requests on the thread that consumes the stage state.
+	if (m_debugRenderTargetInfo.wasTriggered)
 	{
-		if (m_debugRenderTargetInfo.wasTriggered && (pGraphicsPipeline->GetPipelineDescription().shaderFlags & SHDF_ALLOW_RENDER_DEBUG) != 0)
+		auto pGraphicsPipeline = FindGraphicsPipeline(graphicsPipelineKey);
+		if (pGraphicsPipeline && (pGraphicsPipeline->GetPipelineDescription().shaderFlags & SHDF_ALLOW_RENDER_DEBUG) != 0)
 		{
-			auto* pStage = pGraphicsPipeline->GetStage<CDebugRenderTargetsStage>();
-			pStage->OnShowRenderTargetsCmd(m_debugRenderTargetInfo);
+			auto debugInfo = std::move(m_debugRenderTargetInfo);
+			m_debugRenderTargetInfo.wasTriggered = false;
+			m_pRT->ExecuteRenderThreadCommand([pGraphicsPipeline, debugInfo = std::move(debugInfo)]() mutable
+			{
+				pGraphicsPipeline->GetStage<CDebugRenderTargetsStage>()->OnShowRenderTargetsCmd(debugInfo);
+			}, ERenderCommandFlags::None);
 		}
 	}
+	// End of Code Modification - Render Target Debug
 
 	// Switching of MT mode in run-time
 	//CV_r_multithreaded = 0;
@@ -1014,6 +1036,24 @@ void CD3D9Renderer::SplashFrame(ColorF clearColor, ITexture* splashTexture)
 void CD3D9Renderer::RT_BeginFrame(const SDisplayContextKey& displayContextKey, const SGraphicsPipelineKey& graphicsPipelineKey)
 {
 	PROFILE_FRAME(RT_BeginFrame);
+
+	// Code Modification - Shader Async Compile Guard: No pass has lowered the compile mode yet at the start of a render frame, so
+	// a value different from the requested one is a leftover of an unsynchronized save/restore. Shader cache generation and
+	// shader list precaching lower it on purpose and are left alone.
+	if (CV_r_ShadersAsyncCompilingGuard && CV_r_shadersasynccompiling != s_nShadersAsyncCompilingRequested
+	    && !IsShaderCacheGenMode() && m_cEF.m_eCacheMode != eSC_BuildGlobalList)
+	{
+		static int s_nRestoreLogs = 0;
+		if (s_nRestoreLogs < 8)
+		{
+			++s_nRestoreLogs;
+			CryLogAlways("Shader Async Compile Guard: r_ShadersAsyncCompiling was %d at frame start, restored to %d", CV_r_shadersasynccompiling, s_nShadersAsyncCompilingRequested);
+		}
+		CV_r_shadersasynccompiling = s_nShadersAsyncCompilingRequested;
+	}
+	// End of Code Modification - Shader Async Compile Guard
+
+	CStreamlineDLSS::Get().OnRenderSubmitStart(uint32(gRenDev->GetRenderFrameID())); // Code Modification - DLSS Reflex and Frame Generation
 
 #if defined(ENABLE_SIMPLE_GPU_TIMERS)
 	m_pPipelineProfiler->BeginFrame(gRenDev->GetRenderFrameID());
@@ -3671,7 +3711,14 @@ void CD3D9Renderer::RT_EndFrame()
 				}
 				else if (DXGI_ERROR_DEVICE_REMOVED == hReturn)
 				{
+					// Code Modification - DX12 Device Removal Diagnostics: The editor has a separate Present path.
+#if (CRY_RENDERER_DIRECT3D >= 120)
+					const HRESULT reason = m_pDevice->GetDeviceRemovedReason();
+					CryFatalError("DXGI_ERROR_DEVICE_REMOVED (reason 0x%08x)", unsigned(reason));
+#else
 					CryFatalError("DXGI_ERROR_DEVICE_REMOVED");
+#endif
+					// End of Code Modification - DX12 Device Removal Diagnostics
 				}
 				else if (SUCCEEDED(hReturn))
 				{
@@ -4097,10 +4144,20 @@ bool CD3D9Renderer::RT_ReadTexture(void* pDst, int destinationWidth, int destina
 	if (destinationWidth != pSrc->GetWidth() || destinationHeight != pSrc->GetHeight() || pSrc->GetDstFormat() != dstTexFormat)
 	{
 		pTmpCopyTex = CTexture::GetOrCreate2DTexture("$TempCopyTex", destinationWidth, destinationHeight, 1, FT_USAGE_RENDERTARGET, nullptr, dstTexFormat);
+		// Code Modification - Capture Readback: The conversion target must exist before submitting the copy.
+		if (!CTexture::IsTextureExist(pTmpCopyTex))
+		{
+			SAFE_RELEASE(pTmpCopyTex);
+			return false;
+		}
+		// End of Code Modification - Capture Readback
 		CStretchRectPass(m_pActiveGraphicsPipeline.get()).Execute(pSrc, pTmpCopyTex);
 		pSrc = pTmpCopyTex;
 	}
 
+	// Code Modification - Capture Readback: The staging callback may be skipped after a failed allocation or map.
+	bool bRead = false;
+	// End of Code Modification - Capture Readback
 	// Copy the frame from our local surface to the requested buffer location
 	pSrc->GetDevTexture()->DownloadToStagingResource(0, [&](void* pData, uint32 rowPitch, uint32 slicePitch)
 	{
@@ -4125,6 +4182,9 @@ bool CD3D9Renderer::RT_ReadTexture(void* pDst, int destinationWidth, int destina
 			}
 		}
 
+		// Code Modification - Capture Readback: The caller may write the image once the destination has been filled.
+		bRead = true;
+		// End of Code Modification - Capture Readback
 		return true;
 	});
 

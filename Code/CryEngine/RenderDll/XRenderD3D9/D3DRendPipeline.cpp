@@ -799,6 +799,11 @@ void CD3D9Renderer::EF_EndEf3D(const int nPrecacheUpdateIdSlow, const int nPreca
 	}
 
 	int nAsyncShaders = CV_r_shadersasynccompiling;
+	// Code Modification - Shader Async Compile Guard: This runs on the main thread while the render thread may have lowered the
+	// value for one of its passes; saving and restoring it unconditionally could write that 0 back for good. With the guard only
+	// views that really request synchronous shaders touch it.
+	const bool bTouchAsyncShaders = !CV_r_ShadersAsyncCompilingGuard || (nRenderFlags & SHDF_NOASYNC) != 0;
+	// End of Code Modification - Shader Async Compile Guard
 	if (nRenderFlags & SHDF_NOASYNC)
 		CV_r_shadersasynccompiling = 0;
 
@@ -811,7 +816,10 @@ void CD3D9Renderer::EF_EndEf3D(const int nPrecacheUpdateIdSlow, const int nPreca
 		RenderFrame(nRenderFlags, passInfo);
 	}
 
-	CV_r_shadersasynccompiling = nAsyncShaders;
+	// Code Modification - Shader Async Compile Guard: Restore only what this function changed.
+	if (bTouchAsyncShaders)
+		CV_r_shadersasynccompiling = nAsyncShaders;
+	// End of Code Modification - Shader Async Compile Guard
 }
 
 //////////////////////////////////////////////////////////////////////////

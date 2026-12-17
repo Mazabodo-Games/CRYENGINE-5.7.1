@@ -89,11 +89,20 @@ void CClipVolumesStage::Init()
 	const uint32 flags = FT_NOMIPS | FT_DONT_STREAM | FT_USAGE_DEPTHSTENCIL;
 	CRY_ASSERT(m_pClipVolumeStencilVolumeTex == nullptr);
 	std::string texName = "$VolFogClipVolumeStencil" + m_graphicsPipeline.GetUniqueIdentifierName();
-	m_pClipVolumeStencilVolumeTex = CTexture::GetOrCreateTextureObject(texName.c_str(), 0, 0, 0, eTT_2D, flags, eTF_Unknown);
+	// Code Modification - Clip Volume Resize: Register the depth array with the layout its slice views require.
+	m_pClipVolumeStencilVolumeTex = CTexture::GetOrCreateTextureObject(texName.c_str(), 0, 0, 0, eTT_2DArray, flags, eTF_Unknown);
 }
 
 void CClipVolumesStage::ResizeResource(int volumeWidth, int volumeHeight, int volumeDepth)
 {
+	// Code Modification - Clip Volume Resize: Several viewport sizes can map to the same fog grid.
+	const CTexture* pCurrentDepth = m_pClipVolumeStencilVolumeTex;
+	if (CTexture::IsTextureExist(pCurrentDepth) && !(pCurrentDepth->GetFlags() & FT_FAILED) &&
+	    pCurrentDepth->GetWidth() == volumeWidth && pCurrentDepth->GetHeight() == volumeHeight &&
+	    pCurrentDepth->GetLayout().m_nArraySize == volumeDepth)
+		return;
+	// End of Code Modification - Clip Volume Resize
+
 	D3DViewPort viewport;
 	viewport.TopLeftX = viewport.TopLeftY = 0.0f;
 	viewport.Width = static_cast<float>(volumeWidth);
@@ -126,15 +135,18 @@ void CClipVolumesStage::ResizeResource(int volumeWidth, int volumeHeight, int vo
 	m_depthTargetArrayVolFog.clear();
 	m_depthTargetArrayVolFog.resize(volumeDepth);
 
-	const uint32 commonFlags = FT_NOMIPS | FT_DONT_STREAM | FT_DONT_RELEASE;
-	const uint32 dsFlags = commonFlags | FT_USAGE_DEPTHSTENCIL;
+	// Code Modification - Clip Volume Resize: Allow the old GPU texture to retire when the stage replaces it.
+	const uint32 dsFlags = FT_NOMIPS | FT_DONT_STREAM | FT_USAGE_DEPTHSTENCIL;
 	const int32 w = volumeWidth;
 	const int32 h = volumeHeight;
 	const int32 d = volumeDepth;
 	const ETEX_Format format = CRendererResources::s_hwTexFormatSupport.GetClosestFormatSupported(eTF_D24S8);
 
 	std::string texName = "$VolFogClipVolumeStencil" + m_graphicsPipeline.GetUniqueIdentifierName();
-	CTexture* pTex = CTexture::GetOrCreateTextureArray(texName.c_str(), w, h, d, 1, eTT_2DArray, dsFlags, format);
+	// The stage owns the initial reference. The array lookup takes another reference for this call.
+	_smart_ptr<CTexture> pTex;
+	pTex.Assign_NoAddRef(CTexture::GetOrCreateTextureArray(texName.c_str(), w, h, d, 1, eTT_2DArray, dsFlags, format));
+	// End of Code Modification - Clip Volume Resize
 
 	if (pTex == nullptr
 		|| m_pClipVolumeStencilVolumeTex != pTex // texture name must exactly match the name when creating texture object.

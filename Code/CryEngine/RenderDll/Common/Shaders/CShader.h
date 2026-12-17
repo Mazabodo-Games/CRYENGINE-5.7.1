@@ -438,6 +438,9 @@ public:
 	void              mfInitCommonGlobalFlagsLegacyFix(void);
 	bool              mfRemapCommonGlobalFlagsWithLegacy(void);
 	void              mfCreateCommonGlobalFlags(const char* szName);
+	// Code Modification - Shader Common Global Flags: Flags added to .ext files after globals.txt was written.
+	bool              mfAddMissingCommonGlobalFlags(void);
+	// End of Code Modification - Shader Common Global Flags
 	void              mfSaveCommonGlobalFlagsToDisk(const char* szName, uint32 nMaskCount);
 
 	void              mfInit(void);

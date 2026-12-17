@@ -346,7 +346,12 @@ void CD3D9Renderer::MakeSprites(TArray<SSpriteGenInfo>& SGI, const SRenderingPas
 	//int nPrevStr = CV_r_texturesstreamingsync;
 	int nPrevAsync = CV_r_shadersasynccompiling;
 	//CV_r_texturesstreamingsync = 1;
-	CV_r_shadersasynccompiling = 0;
+	// Code Modification - Shader Async Compile Guard: Sprite generation can run on the first camera turns after Ctrl+G; in
+	// Sandbox it keeps compiling in the background (as in the 5.5.2 fix) unless r_SandboxKeepShaderAsyncCompiling is 0.
+	const bool bKeepSandboxAsyncShaders = gEnv && gEnv->IsEditor() && CV_r_SandboxKeepShaderAsyncCompiling;
+	if (!bKeepSandboxAsyncShaders)
+		CV_r_shadersasynccompiling = 0;
+	// End of Code Modification - Shader Async Compile Guard
 	int nPrevZpass = CV_r_usezpass;
 	CV_r_usezpass = 0;
 

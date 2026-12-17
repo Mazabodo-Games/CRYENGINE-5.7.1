@@ -109,19 +109,28 @@ void CDebugRenderTargetsStage::OnShowRenderTargetsCmd(SDebugRenderTargetInfo& de
 		}
 	}
 
-	// Now gather all render targets.
-	std::vector<CTexture*> allRTs;
-	SResourceContainer* pRL = CBaseResource::GetResourcesForClass(CTexture::mfGetClassName());
-	ResourcesMapItor it;
-	for (it = pRL->m_RMap.begin(); it != pRL->m_RMap.end(); ++it)
+	// Code Modification - Render Target Debug: Copy names while the registry pins its entries.
+	struct SRenderTargetName
 	{
-		CTexture* tp = (CTexture*)it->second;
-		if (tp && !tp->IsNoTexture())
+		string name;
+		CCryNameTSCRC crc;
+	};
+	std::vector<SRenderTargetName> allRTs;
+	{
+		CryAutoReadLock<CryRWLock> lock(CBaseResource::s_cResLock);
+		const SResourceContainer* pTextures = CBaseResource::GetResourcesForClass(CTexture::mfGetClassName());
+		if (pTextures)
 		{
-			if ((tp->GetFlags() & (FT_USAGE_RENDERTARGET | FT_USAGE_DEPTHSTENCIL | FT_USAGE_UNORDERED_ACCESS)) && tp->GetDevTexture())
-				allRTs.push_back(tp);
+			for (const auto& entry : pTextures->m_RMap)
+			{
+				const auto* pTexture = static_cast<const CTexture*>(entry.second);
+				if (pTexture && !pTexture->IsNoTexture() && pTexture->GetDevTexture() &&
+				    (pTexture->GetFlags() & (FT_USAGE_RENDERTARGET | FT_USAGE_DEPTHSTENCIL | FT_USAGE_UNORDERED_ACCESS)))
+					allRTs.push_back({ pTexture->GetName(), entry.first });
+			}
 		}
 	}
+	// End of Code Modification - Render Target Debug
 
 	// Process actual arguments with possible '-nf', '-f', '-e' options.
 	bool bNoRegularArgs = true;

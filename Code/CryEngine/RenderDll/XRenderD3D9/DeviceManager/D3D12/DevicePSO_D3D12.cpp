@@ -3,6 +3,8 @@
 #include <StdAfx.h>
 #include "DeviceResourceSet_D3D12.h"	
 #include "DevicePSO_D3D12.h"
+// Code Modification - DX12 GPU Validation: Read the startup flag before naming native pipeline objects.
+#include <CrySystem/ICmdLine.h>
 
 static struct
 {
@@ -169,6 +171,34 @@ CDeviceGraphicsPSO::EInitResult CDeviceGraphicsPSO_DX12::Init(const CDeviceGraph
 #endif
 
 	m_pDevice->GetPSOCache().GetOrCreatePSO(psoInitParams, m_pGraphicsPSO);
+	// Code Modification - DX12 PSO Diagnostics: Identify the shader behind a rejected graphics pipeline.
+	if (!m_pGraphicsPSO && hwShaders[eHWSC_Pixel].pHwShader)
+	{
+		DX12_ERROR("Graphics PSO shader: %s", hwShaders[eHWSC_Pixel].pHwShader->m_Name.c_str());
+		// Code Modification - DX12 PSO Diagnostics: Name the targets too, so a rejected utility pass (one shader used by many
+		// callers) can be traced to the caller whose target format or sample count does not fit.
+		const auto& renderTargets = pRenderPassDesc->GetRenderTargets();
+		const ITexture* pFirstTarget = renderTargets.size() > 0 ? renderTargets[0].pTexture : nullptr;
+		const ITexture* pDepthTarget = pRenderPassDesc->GetDepthTarget().pTexture;
+		DX12_ERROR("Graphics PSO targets: count %u, rtv0 %d (%s), dsv %d (%s), blend0 %d",
+			psoInitParams.m_Desc.NumRenderTargets, (int)psoInitParams.m_Desc.RTVFormats[0], pFirstTarget ? pFirstTarget->GetName() : "none",
+			(int)psoInitParams.m_Desc.DSVFormat, pDepthTarget ? pDepthTarget->GetName() : "none",
+			(int)psoInitParams.m_Desc.BlendState.RenderTarget[0].BlendEnable);
+		// End of Code Modification - DX12 PSO Diagnostics
+	}
+
+	// Code Modification - DX12 GPU Validation: Identify the shader in asynchronous descriptor validation messages.
+#if CRY_PLATFORM_WINDOWS
+	static const bool nameValidationPipelines = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Pre, "dx12gbv") != nullptr;
+	if (nameValidationPipelines && m_pGraphicsPSO && hwShaders[eHWSC_Pixel].pHwShader)
+	{
+		wchar_t shaderName[256];
+		const char* name = hwShaders[eHWSC_Pixel].pHwShader->m_Name.c_str();
+		if (MultiByteToWideChar(CP_UTF8, 0, name, -1, shaderName, CRY_ARRAY_COUNT(shaderName)) > 0)
+			m_pGraphicsPSO->GetD3D12PipelineState()->SetName(shaderName);
+	}
+#endif
+	// End of Code Modification - DX12 GPU Validation
 
 	m_isValid = (m_pGraphicsPSO != nullptr);
 	return (m_isValid ? EInitResult::Success : EInitResult::Failure);
@@ -204,6 +234,9 @@ bool CDeviceComputePSO_DX12::Init(const CDeviceComputePSODesc& psoDesc)
 	}
 
 	m_pDevice->GetPSOCache().GetOrCreatePSO(psoInitParams, m_pComputePSO);
+	// Code Modification - DX12 PSO Diagnostics: Identify the shader behind a rejected compute pipeline.
+	if (!m_pComputePSO && hwShaders[eHWSC_Compute].pHwShader)
+		DX12_ERROR("Compute PSO shader: %s", hwShaders[eHWSC_Compute].pHwShader->m_Name.c_str());
 
 	return (m_isValid = (m_pComputePSO != nullptr));
 }

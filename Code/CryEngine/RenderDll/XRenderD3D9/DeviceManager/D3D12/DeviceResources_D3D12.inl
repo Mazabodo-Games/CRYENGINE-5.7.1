@@ -737,17 +737,20 @@ SResourceDimension CDeviceTexture::GetDimension(uint8 mip /*= 0*/, uint8 slices 
 
 void CDeviceTexture::DownloadToStagingResource(uint32 nSubRes, StagingHook cbTransfer)
 {
-	D3D11_RESOURCE_DIMENSION eResourceDimension;
-	m_pNativeResource->GetType(&eResourceDimension);
+	// Code Modification - DX12 Capture Readback: Resource allocation can fail after device removal.
+	if (!m_pNativeResource)
+		return;
 
 	D3DResource* pStagingResource;
-	void* pStagingMemory = m_pStagingMemory[0];
+	void* pStagingMemory = nullptr;
 	if (!(pStagingResource = m_pStagingResource[0]))
 	{
 		pStagingResource = GetDeviceObjectFactory().AllocateStagingResource(m_pNativeResource, FALSE, pStagingMemory);
 	}
 
-	assert(pStagingResource);
+	if (!pStagingResource)
+		return;
+	// End of Code Modification - DX12 Capture Readback
 
 	if (gcpRendD3D->GetDeviceContext()->CopyStagingResource(pStagingResource, m_pNativeResource, nSubRes, FALSE) == S_OK)
 	{
@@ -757,14 +760,19 @@ void CDeviceTexture::DownloadToStagingResource(uint32 nSubRes, StagingHook cbTra
 		// Map and Unmap invalidate and flush the last level CPU cache on some ARM systems,
 		// to marshal data between the CPU and GPU through memory addresses with write-back behavior.
 		gcpRendD3D->GetDeviceContext()->WaitStagingResource(pStagingResource);
-		gcpRendD3D->GetDeviceContext()->MapStagingResource(pStagingResource, FALSE, &pStagingMemory);
-
-		D3D12_RESOURCE_DESC resourceDesc = m_pNativeResource->GetD3D12Resource()->GetDesc();
-		D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout;
-		gcpRendD3D->GetDeviceContext()->GetD3D12Device()->GetCopyableFootprints(&resourceDesc, nSubRes, 1, 0, &layout, nullptr, nullptr, nullptr);
-		cbTransfer(pStagingMemory, layout.Footprint.RowPitch, layout.Footprint.RowPitch * layout.Footprint.Width);
-
-		gcpRendD3D->GetDeviceContext()->UnmapStagingResource(pStagingResource, FALSE);
+		// Code Modification - DX12 Capture Readback: Report pixels only from a successful map.
+		if (SUCCEEDED(gcpRendD3D->GetDeviceContext()->MapStagingResource(pStagingResource, FALSE, &pStagingMemory)))
+		{
+			if (pStagingMemory)
+			{
+				const D3D12_RESOURCE_DESC resourceDesc = m_pNativeResource->GetD3D12Resource()->GetDesc();
+				D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout;
+				gcpRendD3D->GetDeviceContext()->GetD3D12Device()->GetCopyableFootprints(&resourceDesc, nSubRes, 1, 0, &layout, nullptr, nullptr, nullptr);
+				cbTransfer(pStagingMemory, layout.Footprint.RowPitch, layout.Footprint.RowPitch * layout.Footprint.Width);
+			}
+			gcpRendD3D->GetDeviceContext()->UnmapStagingResource(pStagingResource, FALSE);
+		}
+		// End of Code Modification - DX12 Capture Readback
 	}
 
 	if (!(m_pStagingResource[0]))
@@ -830,12 +838,18 @@ void CDeviceTexture::AccessCurrStagingResource(uint32 nSubRes, bool forUpload, S
 	// Resources on D3D12_HEAP_TYPE_READBACK heaps do not support persistent map.
 	// Applications cannot rely on the address being consistent, unless Map is persistently nested.
 	gcpRendD3D->GetDeviceContext()->WaitStagingResource(m_pStagingResource[forUpload]);
-	gcpRendD3D->GetDeviceContext()->MapStagingResource(m_pStagingResource[forUpload], forUpload, &m_pStagingMemory[forUpload]);
+	// Code Modification - DX12 Staging Readback: A failed map leaves no memory for the transfer callback.
+	void* pMappedMemory = nullptr;
+	if (FAILED(gcpRendD3D->GetDeviceContext()->MapStagingResource(m_pStagingResource[forUpload], forUpload, &pMappedMemory)))
+		return;
 
-	SResourceMemoryAlignment memoryAlignment = GetAlignment();
-	cbTransfer(m_pStagingMemory[forUpload], memoryAlignment.rowStride, memoryAlignment.planeStride);
-
+	if (pMappedMemory)
+	{
+		const SResourceMemoryAlignment memoryAlignment = GetAlignment();
+		cbTransfer(pMappedMemory, memoryAlignment.rowStride, memoryAlignment.planeStride);
+	}
 	gcpRendD3D->GetDeviceContext()->UnmapStagingResource(m_pStagingResource[forUpload], forUpload);
+	// End of Code Modification - DX12 Staging Readback
 }
 
 bool CDeviceTexture::AccessCurrStagingResource(uint32 nSubRes, bool forUpload)

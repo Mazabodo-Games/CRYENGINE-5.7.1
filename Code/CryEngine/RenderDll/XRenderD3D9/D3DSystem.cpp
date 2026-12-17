@@ -676,6 +676,13 @@ void CD3D9Renderer::ShutDown(bool bReInit)
 	if (!m_DevBufMan.Shutdown())
 		CryWarning(VALIDATOR_MODULE_RENDERER, VALIDATOR_ERROR_DBGBRK, "could not free all buffers from CDevBufferMan!");
 
+#if (CRY_RENDERER_DIRECT3D >= 120)
+	// Code Modification - Shutdown Order: Nothing records commands after this point. The static factory's core command
+	// list must not outlive the device below: its descriptor blocks reference the device's global descriptor heaps.
+	GetDeviceObjectFactory().DetachCommandLists();
+	// End of Code Modification - Shutdown Order
+#endif
+
 #if CRY_PLATFORM_IOS || CRY_PLATFORM_ANDROID || CRY_PLATFORM_WINDOWS || CRY_PLATFORM_APPLE || CRY_PLATFORM_LINUX
 #if defined(SUPPORT_DEVICE_INFO)
 	// Code Modification - DLSS Streamline: The guide requires slShutdown after the swap chains are gone (display

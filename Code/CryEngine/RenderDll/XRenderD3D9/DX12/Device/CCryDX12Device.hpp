@@ -4,6 +4,7 @@
 
 #include "DX12/CCryDX12Object.hpp"
 #include "DX12/API/DX12Device.hpp"
+#include <atomic>
 
 class CCryDX12DeviceContext;
 
@@ -331,6 +332,8 @@ public:
 
 private:
 	DX12_PTR(NCryDX12::CDevice) m_pDevice;
+	// Code Modification - DX12 Device Removal Diagnostics: Report once even if several queues observe removal.
+	std::atomic<bool> m_reportedDeviceRemoval { false };
 
 	UINT m_numNodes;
 	UINT m_crtMask;

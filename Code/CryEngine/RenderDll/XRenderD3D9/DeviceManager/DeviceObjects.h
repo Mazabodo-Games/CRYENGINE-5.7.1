@@ -326,6 +326,11 @@ public:
 #if (CRY_RENDERER_DIRECT3D >= 120)
 	// Helper functions for DX12 MultiGPU
 	ID3D12CommandQueue* GetNativeCoreCommandQueue() const;
+
+	// Code Modification - Shutdown Order: Drops the factory's reference to the core command list while the device is
+	// still alive. Called right before the device is released; AssignDevice() attaches the new one on re-init.
+	void DetachCommandLists();
+	// End of Code Modification - Shutdown Order
 #endif
 
 	// Acquire one or more command-lists which are independent of the core command-list

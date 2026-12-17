@@ -84,6 +84,17 @@ void CDeviceObjectFactory::AssignDevice(D3DDevice* pDevice)
 	m_pCoreCommandList->m_sharedState.pCommandList = m_pDX12Scheduler->GetCommandList(CMDQUEUE_GRAPHICS);
 }
 
+// Code Modification - Shutdown Order: The static factory outlives the device. If the core command list keeps its
+// reference until the render DLL is unloaded, ~CDeviceObjectFactory destroys that NCryDX12::CCommandList there, and its
+// CDescriptorBlocks release global descriptor heaps that were destroyed with the device (use after free at exit).
+// Drop the reference while the device still exists.
+void CDeviceObjectFactory::DetachCommandLists()
+{
+	if (m_pCoreCommandList)
+		m_pCoreCommandList->m_sharedState.pCommandList = nullptr;
+}
+// End of Code Modification - Shutdown Order
+
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 CDeviceGraphicsPSOPtr CDeviceObjectFactory::CreateGraphicsPSOImpl(const CDeviceGraphicsPSODesc& psoDesc) const
 {

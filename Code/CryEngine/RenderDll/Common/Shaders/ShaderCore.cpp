@@ -717,6 +717,86 @@ void CShaderMan::mfCreateCommonGlobalFlags(const char* szName)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+// Code Modification - Shader Common Global Flags: Gives flags that are in the .ext files but not in the loaded
+// globals.txt the lowest unused bits. Existing bits never move, so shaders already in the user cache stay valid.
+bool CShaderMan::mfAddMissingCommonGlobalFlags(void)
+{
+	uint64 nUsedMask = 0;
+	for (const auto& flag : m_pShaderCommonGlobalFlag)
+		nUsedMask |= flag.second;
+
+	bool bAdded = false;
+	const char* pszShaderExtPath = "Shaders/";
+	char dirn[256];
+	cry_strcpy(dirn, pszShaderExtPath);
+	cry_strcat(dirn, "*.ext");
+
+	struct _finddata_t fileinfo;
+	intptr_t handle = gEnv->pCryPak->FindFirst(dirn, &fileinfo);
+	if (handle == -1)
+		return false;
+
+	do
+	{
+		if (fileinfo.name[0] == '.' || fileinfo.attrib & _A_SUBDIR)
+			continue;
+
+		char pszFileName[256];
+		cry_sprintf(pszFileName, "%s%s", pszShaderExtPath, fileinfo.name);
+		FILE* fp = gEnv->pCryPak->FOpen(pszFileName, "r");
+		if (!fp)
+			continue;
+
+		gEnv->pCryPak->FSeek(fp, 0, SEEK_END);
+		int len = gEnv->pCryPak->FTell(fp);
+		std::vector<char> buf(len + 1);
+		gEnv->pCryPak->FSeek(fp, 0, SEEK_SET);
+		len = gEnv->pCryPak->FRead(buf.data(), len, fp);
+		gEnv->pCryPak->FClose(fp);
+		buf[len] = 0;
+
+		// Same scan as mfCreateCommonGlobalFlags: only shaders that share the common flags.
+		char* pCurrOffset = strstr(buf.data(), "UsesCommonGlobalFlags");
+		if (!pCurrOffset)
+			continue;
+
+		while ((pCurrOffset = strstr(pCurrOffset, "Name")))
+		{
+			pCurrOffset += 4;
+			char dummy[256] = "";
+			char name[256] = "";
+			if (sscanf(pCurrOffset, "%255s %255s", dummy, name) != 2)
+				continue;
+
+			string pszNameFlag = name;
+			pszNameFlag.MakeUpper();
+			if (m_pShaderCommonGlobalFlag.find(pszNameFlag) != m_pShaderCommonGlobalFlag.end())
+				continue;
+
+			uint32 nBit = 0;
+			while (nBit < 64 && (nUsedMask & (((uint64)1) << nBit)))
+				++nBit;
+			if (nBit >= 64)
+			{
+				iLog->Log("ERROR: CShaderMan::mfAddMissingCommonGlobalFlags: no free bit for %s", pszNameFlag.c_str());
+				break;
+			}
+
+			const uint64 nMask = ((uint64)1) << nBit;
+			nUsedMask |= nMask;
+			m_pShaderCommonGlobalFlag.insert(MapNameFlagsItor::value_type(pszNameFlag, nMask));
+			bAdded = true;
+		}
+	}
+	while (gEnv->pCryPak->FindNext(handle, &fileinfo) != -1);
+
+	gEnv->pCryPak->FindClose(handle);
+	return bAdded;
+}
+// End of Code Modification - Shader Common Global Flags
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void CShaderMan::mfSaveCommonGlobalFlagsToDisk(const char* szName, uint32 nMaskCount)
 {
 	// Write all flags
@@ -896,8 +976,12 @@ void CShaderMan::mfInitCommonGlobalFlags(void)
 
 		gEnv->pCryPak->FClose(fp);
 
-		if (mfRemapCommonGlobalFlagsWithLegacy())
-			mfSaveCommonGlobalFlagsToDisk(pszGlobalsPath.c_str(), nCurrMaskCount);
+		// Code Modification - Shader Common Global Flags: A cached globals.txt predates any flag added to an .ext
+		// file later; without a bit of its own the material's flag is dropped and the shader is built without it.
+		const bool bAddedFlags = mfAddMissingCommonGlobalFlags();
+		if (mfRemapCommonGlobalFlagsWithLegacy() || bAddedFlags)
+			mfSaveCommonGlobalFlagsToDisk(pszGlobalsPath.c_str(), m_pShaderCommonGlobalFlag.size());
+		// End of Code Modification - Shader Common Global Flags
 
 		return;
 	}

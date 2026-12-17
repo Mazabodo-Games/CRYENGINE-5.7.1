@@ -836,6 +836,16 @@ private:
 
 	UINT                       m_OcclusionIndex;
 
+	// Code Modification - DX12 Timestamp Queries: D3D11 timestamp queries recorded by emulated D3D11 code (the Probe GI
+	// and Split Radiance Cascades pass timers). They use their own small heap and readback buffer, created on first use,
+	// so the engine profiler's timestamp groups are untouched and nothing is allocated unless a timestamp query is issued.
+	enum { kTimestampQueryCount = 256 };
+	bool                       EnsureTimestampQueries();
+	NCryDX12::CQueryHeap*      m_pTimestampQueryHeap = nullptr;
+	ID3D12Resource*            m_pTimestampReadback = nullptr;
+	UINT                       m_TimestampQueryIndex = 0;
+	// End of Code Modification - DX12 Timestamp Queries
+
 #ifdef DX12_STATS
 	size_t m_NumMapDiscardSkips;
 	size_t m_NumMapDiscards;

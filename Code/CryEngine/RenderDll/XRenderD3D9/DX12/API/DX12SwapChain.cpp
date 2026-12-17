@@ -83,6 +83,13 @@ CSwapChain* CSwapChain::Create(CCommandListPool& commandQueue, IDXGIFactory4ToCa
 		if (hr == S_OK && pDXGISwapChain3)
 		{
 			auto result = new CSwapChain(commandQueue, pDXGISwapChain3, pDesc);
+			// Code Modification - DX12 Backbuffer Lifetime: Publish a swap chain only after acquiring every buffer.
+			if (FAILED(result->AcquireBuffers()))
+			{
+				delete result;
+				return nullptr;
+			}
+			// End of Code Modification - DX12 Backbuffer Lifetime
 			return result;
 		}
 	}
@@ -104,6 +111,13 @@ CSwapChain* CSwapChain::Create(CCommandListPool& commandQueue, IDXGISwapChain1To
 		if (hr == S_OK && pDXGISwapChain3)
 		{
 			auto result = new CSwapChain(commandQueue, pDXGISwapChain3, nullptr);
+			// Code Modification - DX12 Backbuffer Lifetime: Publish a swap chain only after acquiring every buffer.
+			if (FAILED(result->AcquireBuffers()))
+			{
+				delete result;
+				return nullptr;
+			}
+			// End of Code Modification - DX12 Backbuffer Lifetime
 			return result;
 		}
 	}
@@ -131,22 +145,23 @@ CSwapChain::CSwapChain(CCommandListPool& commandQueue, IDXGISwapChain3ToCall* dx
 	}
 
 	m_PresentResult = S_OK;
-	m_pDXGISwapChain = dxgiSwapChain;
-	dxgiSwapChain->Release();
-
-	AcquireBuffers();
+	// Code Modification - DX12 Backbuffer Lifetime: Adopt the reference returned by QueryInterface.
+	m_pDXGISwapChain.Assign_NoAddRef(dxgiSwapChain);
+	// End of Code Modification - DX12 Backbuffer Lifetime
 }
 
 //---------------------------------------------------------------------------------------------------------------------
 CSwapChain::~CSwapChain()
 {
+	// Code Modification - DX12 Swap Chain Resize: Queued presents still reference this chain's state.
+	WaitForPendingPresents();
 	ForfeitBuffers();
-
-	m_pDXGISwapChain->Release();
 }
 
 HRESULT CSwapChain::ResizeTarget(const DXGI_MODE_DESC* pNewTargetParameters)
 {
+	// Code Modification - DX12 Swap Chain Resize: Serialize native mode changes with queued presents.
+	WaitForPendingPresents();
 	m_bChangedBackBufferIndex = true;
 
 	return m_pDXGISwapChain->ResizeTarget(
@@ -176,7 +191,7 @@ HRESULT CSwapChain::ResizeBuffers(UINT BufferCount, UINT Width, UINT Height, DXG
 	  m_Desc.Flags);
 }
 
-void CSwapChain::AcquireBuffers()
+HRESULT CSwapChain::AcquireBuffers()
 {
 	CDevice* pDevice = m_pCommandQueue.GetDevice();
 
@@ -204,7 +219,15 @@ void CSwapChain::AcquireBuffers()
 	for (int i = 0; i < m_Desc.BufferCount; ++i)
 	{
 		ID3D12Resource* pResource12 = nullptr;
-		if (S_OK == m_pDXGISwapChain->GetBuffer(i, IID_GFX_ARGS(&pResource12)))
+		// Code Modification - DX12 Backbuffer Lifetime: Keep DXGI indices contiguous and discard an incomplete acquisition.
+		const HRESULT result = m_pDXGISwapChain->GetBuffer(i, IID_GFX_ARGS(&pResource12));
+		if (FAILED(result) || !pResource12)
+		{
+			DX12_ERROR("Could not acquire DX12 swap chain buffer %d: HRESULT 0x%08x", i, unsigned(result));
+			m_BackBuffers.clear();
+			return FAILED(result) ? result : E_FAIL;
+		}
+		// End of Code Modification - DX12 Backbuffer Lifetime
 		{
 #ifdef DX12_LINKEDADAPTER
 			if (pDevice->IsMultiAdapter())
@@ -259,6 +282,7 @@ void CSwapChain::AcquireBuffers()
 #endif  // !RELEASE
 		}
 	}
+	return S_OK;
 }
 
 void CSwapChain::UnblockBuffers(CCommandList* pCommandList)
@@ -278,9 +302,9 @@ void CSwapChain::VerifyBufferCounters()
 #if !defined(RELEASE) && defined(I_WONT_USE_THE_FRAME_DEBUGGER)
 	CDevice* pDevice = m_pCommandQueue.GetDevice();
 
-	for (int i = 0; i < m_Desc.BufferCount; ++i)
+	for (auto& buffer : m_BackBuffers)
 	{
-		ID3D12Resource* pResource12 = m_BackBuffers[i].GetD3D12Resource();
+		ID3D12Resource* pResource12 = buffer.GetD3D12Resource();
 
 		ULONG refCount = pResource12->AddRef() - 1;
 		pResource12->Release();
@@ -307,22 +331,35 @@ void CSwapChain::ForfeitBuffers()
 
 void CSwapChain::FlushAndWaitForBuffers()
 {
+	// Code Modification - DX12 Swap Chain Resize: The last back-buffer fence can signal before Present executes.
+	WaitForPendingPresents();
 	UINT64 fenceValues[CMDQUEUE_NUM] = { 0ULL, 0ULL, 0ULL };
 
-	// Get the fence-front for any of the back-buffer resources
-	for (int i = 0; i < m_Desc.BufferCount; ++i)
+	// Code Modification - DX12 Swap Chain Resize: The description can outlive the allocated back buffers.
+	for (auto& buffer : m_BackBuffers)
 	{
-		std::upr(fenceValues[CMDQUEUE_GRAPHICS], m_BackBuffers[i].GetFenceValue(CMDQUEUE_GRAPHICS, CMDTYPE_ANY));
-		std::upr(fenceValues[CMDQUEUE_COMPUTE ], m_BackBuffers[i].GetFenceValue(CMDQUEUE_COMPUTE , CMDTYPE_ANY));
-		std::upr(fenceValues[CMDQUEUE_COPY    ], m_BackBuffers[i].GetFenceValue(CMDQUEUE_COPY    , CMDTYPE_ANY));
+		std::upr(fenceValues[CMDQUEUE_GRAPHICS], buffer.GetFenceValue(CMDQUEUE_GRAPHICS, CMDTYPE_ANY));
+		std::upr(fenceValues[CMDQUEUE_COMPUTE ], buffer.GetFenceValue(CMDQUEUE_COMPUTE , CMDTYPE_ANY));
+		std::upr(fenceValues[CMDQUEUE_COPY    ], buffer.GetFenceValue(CMDQUEUE_COPY    , CMDTYPE_ANY));
 	}
 
 	// Wait that that front has passed before continuing
-	if (m_Desc.BufferCount)
+	if (!m_BackBuffers.empty())
 	{
-		auto* pDevice = m_BackBuffers[0].GetDevice();
+		auto* pDevice = m_BackBuffers.front().GetDevice();
 		pDevice->FlushAndWaitForGPU(fenceValues);
 	}
+	// End of Code Modification - DX12 Swap Chain Resize
 }
+
+// Code Modification - DX12 Swap Chain Resize: Present tasks borrow the chain descriptor until they return.
+void CSwapChain::WaitForPendingPresents() const
+{
+	while (IsPresentScheduled())
+	{
+		CryMT::CryYieldThread();
+	}
+}
+// End of Code Modification - DX12 Swap Chain Resize
 
 }
