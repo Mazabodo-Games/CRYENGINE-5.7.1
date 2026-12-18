@@ -897,7 +897,29 @@ IPane* CTabPaneManager::CreatePaneContents(QTabPane* pTool)
 		{
 			CRY_PROFILE_SECTION(PROFILE_LOADING_ONLY, "Loading MFC Tool");
 			assert(pRuntimeClass->IsDerivedFrom(RUNTIME_CLASS(CWnd)) || pRuntimeClass == RUNTIME_CLASS(CWnd));
+			// Code Modification - Legacy Tool Parent Window: Legacy MFC tools create themselves as WS_CHILD of
+			// AfxGetMainWnd(), but the Qt editor has no MFC main window, so that is null at least while the saved
+			// layout is restored. Windows refuses a child window without a parent, the tool deletes itself and the
+			// pane stays black. A hidden window lends itself as the parent only during the creation; the host
+			// widget re-parents the tool right afterwards, so nothing else sees the temporary main window.
+			CWinThread* const pThread = AfxGetThread();
+			const bool bLendParent = pThread && !AfxGetMainWnd();
+			if (bLendParent)
+			{
+				static CWnd* s_pLegacyToolParent = nullptr; // Never freed: it must outlive every legacy tool.
+				if (!s_pLegacyToolParent)
+				{
+					s_pLegacyToolParent = new CWnd();
+					s_pLegacyToolParent->CreateEx(0, AfxRegisterWndClass(0), "LegacyToolParent", WS_POPUP, CRect(0, 0, 0, 0), nullptr, 0);
+				}
+				pThread->m_pMainWnd = s_pLegacyToolParent->GetSafeHwnd() ? s_pLegacyToolParent : nullptr;
+			}
 			pTool->m_MfcWnd = (CWnd*)pRuntimeClass->CreateObject();
+			if (bLendParent)
+			{
+				pThread->m_pMainWnd = nullptr;
+			}
+			// End of Code Modification - Legacy Tool Parent Window
 			assert(pTool->m_MfcWnd);
 			mfcHostWidget->setWindow(pTool->m_MfcWnd->GetSafeHwnd());
 		}
@@ -1077,8 +1099,22 @@ void QTabPane::closeEvent(QCloseEvent* event)
 	}
 	else if (m_MfcWnd)
 	{
+		// Code Modification - Legacy Tool Close Crash: A legacy MFC tool whose window failed to create, or was
+		// destroyed already, deletes its own CWnd in PostNcDestroy, so m_MfcWnd can point at freed memory. The host
+		// keeps the native handle (and clears it when the window is gone), which is safe to check without touching it.
+		const QWinHost* const pHost = findChild<QWinHost*>();
+		const HWND hMfcWnd = pHost ? pHost->window() : nullptr;
+		if (!hMfcWnd || !::IsWindow(hMfcWnd))
+		{
+			m_MfcWnd = nullptr;
+			event->setAccepted(true);
+			CTabPaneManager::GetInstance()->CloseTabPane(this);
+			return;
+		}
+
 		BOOL bCanClose = TRUE;
-		::SendMessage(m_MfcWnd->GetSafeHwnd(), WM_FRAME_CAN_CLOSE, (WPARAM)&bCanClose, 0);
+		::SendMessage(hMfcWnd, WM_FRAME_CAN_CLOSE, (WPARAM)&bCanClose, 0);
+		// End of Code Modification - Legacy Tool Close Crash
 		event->setAccepted(bCanClose);
 		if (bCanClose)
 		{

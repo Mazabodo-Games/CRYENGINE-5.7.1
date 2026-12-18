@@ -39,9 +39,13 @@
                                 "type": "area"
                             },
                             {
-                                "currentIndex": 0,
+                                "currentIndex": 1,
                                 "objectNames": [
-                                    "Asset Browser"
+                                    "Asset Browser",
+                                    "Environment Editor",
+                                    "Track View",
+                                    "Flow Graph",
+                                    "Console"
                                 ],
                                 "type": "area"
                             }
@@ -64,6 +68,18 @@
         "toolWindowManagerStateFormat": 2
     },
     "Windows": {
+        "Console": {
+            "class": "Console"
+        },
+        "Environment Editor": {
+            "class": "Environment Editor"
+        },
+        "Flow Graph": {
+            "class": "Flow Graph"
+        },
+        "Track View": {
+            "class": "Track View"
+        },
         "Asset Browser": {
             "class": "Asset Browser",
             "state": {

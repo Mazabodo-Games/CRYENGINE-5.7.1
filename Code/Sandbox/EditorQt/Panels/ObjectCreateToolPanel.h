@@ -36,6 +36,10 @@ public:
 
 	virtual const char* GetEditorName() const { return "Create Object"; }
 
+	// Code Modification - UI Menu Bar: Override to enable classic QMenuBar.
+	virtual void        Initialize() override;
+	// End of Code Modification - UI Menu Bar
+
 protected:
 	void OnBackButtonPressed();
 	virtual void mousePressEvent(QMouseEvent* pMouseEvent) override;

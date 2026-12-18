@@ -69,6 +69,9 @@ public:
 	// CDockableWindow
 	virtual const char*                       GetPaneTitle() const override;
 	virtual IViewPaneClass::EDockingDirection GetDockingDirection() const override { return IViewPaneClass::DOCK_FLOAT; }
+	// Code Modification - UI Menu Bar: Suppress hamburger menu; classic QMenuBar is used instead.
+	virtual QMenu*                            GetPaneMenu() const override         { return IsSandboxClassicUiEnabled() ? nullptr : IPane::GetPaneMenu(); }
+	// End of Code Modification - UI Menu Bar
 	// ~CDockableWindow
 
 protected:

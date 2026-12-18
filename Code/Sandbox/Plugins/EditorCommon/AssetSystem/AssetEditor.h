@@ -133,6 +133,10 @@ protected:
 	//! \return True, if the editor closes; or false, otherwise.
 	bool TryCloseAsset();
 
+	// Code Modification - UI Menu Bar: Some editors use a stable pane title while switching the current asset.
+	void UsePaneTitleForAssets();
+	// End of Code Modification - UI Menu Bar
+
 private:
 	void RegisterActions();
 	void InitGenericMenu();

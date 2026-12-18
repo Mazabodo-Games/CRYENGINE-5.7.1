@@ -21,6 +21,9 @@ namespace EditorSubstance
 	protected:
 		void RegisterActions();
 		virtual const char* GetEditorName() const override { return "Substance Graph Default Mapping Editor"; }
+		// Code Modification - UI Menu Bar: Override to enable classic QMenuBar.
+		virtual void        Initialize() override;
+		// End of Code Modification - UI Menu Bar
 		bool TryClose();
 
 		bool OnClose();

@@ -85,6 +85,9 @@ public:
 	// CDockableWidget implementation
 	virtual const char* GetPaneTitle() const override { return "Properties"; }
 	virtual QRect       GetPaneRect() override        { return QRect(0, 0, 200, 200); }
+	// Code Modification - UI Menu Bar: Suppress hamburger menu.
+	virtual QMenu*      GetPaneMenu() const override  { return IsSandboxClassicUiEnabled() ? nullptr : IPane::GetPaneMenu(); }
+	// End of Code Modification - UI Menu Bar
 	//////////////////////////////////////////////////////////
 
 	virtual QSize sizeHint() const override { return QSize(240, 600); }

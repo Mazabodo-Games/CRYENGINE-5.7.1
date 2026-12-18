@@ -23,6 +23,9 @@ public:
 	virtual const char* GetEditorName() const override final { return "C# Output"; }
 	virtual void        SetLayout(const QVariantMap& state) override final;
 	virtual QVariantMap GetLayout() const override final;
+	// Code Modification - UI Menu Bar: Override to enable classic QMenuBar.
+	virtual void        Initialize() override;
+	// End of Code Modification - UI Menu Bar
 	// ~CDockableEditor
 
 	// ICSharpMessageListener

@@ -565,6 +565,14 @@ CAssetBrowser::CAssetBrowser(const std::vector<CAssetType*>& assetTypes, bool bH
 	WaitUntilAssetsAreReady();
 }
 
+// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic visible QMenuBar at the top of the Asset Browser, matching 5.5.2 style.
+void CAssetBrowser::Initialize()
+{
+	CDockableEditor::Initialize();
+	EnableMenuBar();
+}
+// End of Code Modification - UI Menu Bar
+
 void CAssetBrowser::SetModel(CAssetFolderFilterModel* pModel)
 {
 	m_pFolderFilterModel.reset(pModel);

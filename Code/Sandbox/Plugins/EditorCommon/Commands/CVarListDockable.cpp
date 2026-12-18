@@ -646,6 +646,10 @@ void CCVarListDockable::Initialize()
 	CDockableEditor::Initialize();
 
 	CreateMenu();
+
+	// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar.
+	EnableMenuBar();
+	// End of Code Modification - UI Menu Bar
 }
 
 void CCVarListDockable::RegisterActions()

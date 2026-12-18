@@ -252,6 +252,14 @@ CLevelExplorer::CLevelExplorer(QWidget* pParent)
 	CLevelModelsManager::GetInstance().signalLayerModelResetEnd.Connect(this, &CLevelExplorer::OnLayerModelResetEnd);
 }
 
+// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar; exclude Toolbars and Help menus.
+void CLevelExplorer::Initialize()
+{
+	CDockableEditor::Initialize();
+	EnableMenuBar({ "Toolbars", "Help" });
+}
+// End of Code Modification - UI Menu Bar
+
 CLevelExplorer::~CLevelExplorer()
 {
 	CObjectManager* pObjManager = static_cast<CObjectManager*>(GetIEditorImpl()->GetObjectManager());
@@ -319,32 +327,37 @@ void CLevelExplorer::InitMenuBar()
 	pEditMenu->AddCommandAction(GetAction("path_utils.copy_name"), section);
 	pEditMenu->AddCommandAction(GetAction("path_utils.copy_path"), section);
 
-	// Layer
-	CAbstractMenu* pLayerMenu = GetRootMenu()->CreateMenu("Layer");
-	pLayerMenu->AddCommandAction(GetAction("layer.make_active"));
-	pLayerMenu->AddCommandAction(GetAction("layer.lock_read_only_layers"));
+	// Code Modification - UI Menu Bar: Classic mode exposes the layer actions through their context menus.
+	if (!IsSandboxClassicUiEnabled())
+	{
+		// Layer
+		CAbstractMenu* pLayerMenu = GetRootMenu()->CreateMenu("Layer");
+		pLayerMenu->AddCommandAction(GetAction("layer.make_active"));
+		pLayerMenu->AddCommandAction(GetAction("layer.lock_read_only_layers"));
 
-	CAbstractMenu* pMoreMenu = pLayerMenu->CreateMenu("More");
-	pMoreMenu->AddCommandAction(GetAction("general.reload"));
+		CAbstractMenu* pMoreMenu = pLayerMenu->CreateMenu("More");
+		pMoreMenu->AddCommandAction(GetAction("general.reload"));
 
-	section = pMoreMenu->GetNextEmptySection();
-	pMoreMenu->SetSectionName(section, "Exportable");
-	pMoreMenu->AddCommandAction(GetAction("layer.toggle_exportable"), section);
-	pMoreMenu->AddCommandAction(GetAction("layer.toggle_exportable_to_pak"), section);
+		section = pMoreMenu->GetNextEmptySection();
+		pMoreMenu->SetSectionName(section, "Exportable");
+		pMoreMenu->AddCommandAction(GetAction("layer.toggle_exportable"), section);
+		pMoreMenu->AddCommandAction(GetAction("layer.toggle_exportable_to_pak"), section);
 
-	section = pMoreMenu->GetNextEmptySection();
-	pMoreMenu->SetSectionName(section, "Auto-Load");
-	pMoreMenu->AddCommandAction(GetAction("layer.toggle_auto_load"), section);
+		section = pMoreMenu->GetNextEmptySection();
+		pMoreMenu->SetSectionName(section, "Auto-Load");
+		pMoreMenu->AddCommandAction(GetAction("layer.toggle_auto_load"), section);
 
-	section = pMoreMenu->GetNextEmptySection();
-	pMoreMenu->SetSectionName(section, "Physics");
-	pMoreMenu->AddCommandAction(GetAction("layer.toggle_physics"), section);
+		section = pMoreMenu->GetNextEmptySection();
+		pMoreMenu->SetSectionName(section, "Physics");
+		pMoreMenu->AddCommandAction(GetAction("layer.toggle_physics"), section);
 
-	section = pMoreMenu->GetNextEmptySection();
-	pMoreMenu->SetSectionName(section, "Platforms");
-	pMoreMenu->AddCommandAction(GetAction("layer.toggle_pc"), section);
-	pMoreMenu->AddCommandAction(GetAction("layer.toggle_xbox_one"), section);
-	pMoreMenu->AddCommandAction(GetAction("layer.toggle_ps4"), section);
+		section = pMoreMenu->GetNextEmptySection();
+		pMoreMenu->SetSectionName(section, "Platforms");
+		pMoreMenu->AddCommandAction(GetAction("layer.toggle_pc"), section);
+		pMoreMenu->AddCommandAction(GetAction("layer.toggle_xbox_one"), section);
+		pMoreMenu->AddCommandAction(GetAction("layer.toggle_ps4"), section);
+	}
+	// End of Code Modification - UI Menu Bar
 
 	//View
 	AddToMenu(CEditor::MenuItems::ViewMenu);
@@ -371,7 +384,16 @@ void CLevelExplorer::InitMenuBar()
 		m_filterPanel->CreateMenu(menuView);
 	}
 
-	GetRootMenu()->AddCommandAction(GetAction("level_explorer.focus_on_active_layer"), 0);
+	// Code Modification - UI Menu Bar: The classic bar uses a text action instead of the hamburger's icon.
+	QCommandAction* pFocusAction = GetAction("level_explorer.focus_on_active_layer");
+	if (IsSandboxClassicUiEnabled())
+	{
+		pFocusAction->setIcon(QIcon());
+		pFocusAction->setText("Find Active Layer");
+		pFocusAction->setToolTip("Focus on Active Layer");
+	}
+	GetRootMenu()->AddCommandAction(pFocusAction, 0);
+	// End of Code Modification - UI Menu Bar
 
 	SetActionsEnabled(false);
 }

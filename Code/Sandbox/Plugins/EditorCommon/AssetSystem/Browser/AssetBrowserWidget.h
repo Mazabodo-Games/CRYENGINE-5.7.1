@@ -3,12 +3,15 @@
 #pragma once
 
 #include "AssetBrowser.h"
+#include "EditorCommonAPI.h"
 
 class CAssetEditor;
 class QCommandAction;
 class QTimer;
 
-class CAssetBrowserWidget : public CAssetBrowser
+// Code Modification - UI Menu Bar: Added EDITOR_COMMON_API so EditorEnvironment can subclass this.
+class EDITOR_COMMON_API CAssetBrowserWidget : public CAssetBrowser
+// End of Code Modification - UI Menu Bar
 {
 	Q_OBJECT
 	Q_INTERFACES(IStateSerializable)

@@ -51,6 +51,14 @@ CMainWindow::CMainWindow(QWidget* pParent)
 	RegisterDockingWidgets();
 }
 
+// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar.
+void CMainWindow::Initialize()
+{
+	CDockableEditor::Initialize();
+	EnableMenuBar();
+}
+// End of Code Modification - UI Menu Bar
+
 void CMainWindow::RegisterActions()
 {
 	RegisterAction("general.open", &CMainWindow::OnOpen);

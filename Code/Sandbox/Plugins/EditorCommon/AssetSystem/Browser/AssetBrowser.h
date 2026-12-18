@@ -101,6 +101,10 @@ public:
 	int     GetButtonGroupsSpacing() const  { return m_buttonGroupsSpacing; }
 	void    SetButtonGroupsSpacing(int val) { m_buttonGroupsSpacing = val; }
 
+	// Code Modification - UI Menu Bar: Replace hamburger pane menu with a classic visible QMenuBar, matching 5.5.2 style.
+	virtual void                Initialize() override;
+	// End of Code Modification - UI Menu Bar
+
 signals:
 	//! This signal is emitted whenever the selection of folders or assets changes.
 	void SelectionChanged();
