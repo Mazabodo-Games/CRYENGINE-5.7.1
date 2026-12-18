@@ -64,6 +64,10 @@ SCryEngineVersion GetCurrentCryEngineVersion();
 // User-independent storage folder for settings
 string GetCryEngineProgramDataFolder();
 
+// Code Modification - Engine Project List: Folder of the project list owned by this engine copy only.
+string GetEngineProjectListFolder();
+// End of Code Modification - Engine Project List
+
 // Default root folder for new project
 QString GetDefaultProjectsRootFolder();
 

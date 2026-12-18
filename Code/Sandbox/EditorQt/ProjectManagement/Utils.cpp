@@ -2,6 +2,11 @@
 
 #include "StdAfx.h"
 #include "Utils.h"
+// Code Modification - Engine Project List: Identity shared with the GameLauncher.
+#include <CrySystem/EngineProjectListId.h>
+// End of Code Modification - Engine Project List
+#include "SplashScreen.h"
+#include "ProjectManagement/Data/ProjectManager.h"
 
 #include <CryIcon.h>
 #include <FileUtils.h>
@@ -13,10 +18,14 @@
 #include <CryString/CryStringUtils.h>
 
 #include <QApplication>
+#include <QCryptographicHash>
 #include <QDirIterator>
+#include <QEventLoop>
 #include <QFileInfo>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QTextStream>
+#include <QTimer>
 
 string FindCryEngineRootFolder()
 {
@@ -187,6 +196,15 @@ string GetCryEngineProgramDataFolder()
 	CoTaskMemFree(programData);
 	return cryEngineProgramDataFolder;
 }
+
+// Code Modification - Engine Project List: The list folder is named after this engine copy's root folder, the same
+// identity the GameLauncher uses for its registry key (see EngineProjectListId.h).
+string GetEngineProjectListFolder()
+{
+	const string engineRoot = FindCryEngineRootFolder();
+	return PathUtil::Make(GetCryEngineProgramDataFolder(), ("Engine_" + GetEngineProjectListId(engineRoot.c_str())).c_str()) + "/";
+}
+// End of Code Modification - Engine Project List
 
 SCryEngineVersion::SCryEngineVersion()
 	: versionMajor(-1)
