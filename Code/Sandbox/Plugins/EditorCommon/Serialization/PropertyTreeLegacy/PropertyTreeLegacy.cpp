@@ -36,6 +36,10 @@
 #include "MathUtils.h"
 
 #include "PropertyRowObject.h"
+// Code Modification - Property Reset
+#include <algorithm>
+#include <map>
+// End of Code Modification - Property Reset
 
 using yasli::Serializers;
 using std::vector;
@@ -134,8 +138,154 @@ PropertyTreeLegacy::PropertyTreeLegacy(IUIFacade* uiFacade)
 	model_->setFullUndo(config_.fullUndo);
 }
 
+// Code Modification - Property Reset: Reference states registered by editors, restored per row from the context menu.
+namespace Private_PropertyReset
+{
+struct SSource
+{
+	yasli::string                  label;
+	PropertyTreeLegacy::ResetSource serialize;
+};
+
+// Kept outside PropertyTreeLegacy so the class layout seen by modules built against the previous header is unchanged.
+std::map<const PropertyTreeLegacy*, std::vector<SSource>>& GetSources()
+{
+	static std::map<const PropertyTreeLegacy*, std::vector<SSource>> sources;
+	return sources;
+}
+
+// Rows are matched by their names rather than their indices: the reference can show a different set of rows, for example when
+// a mode selection hides or adds controls.
+const PropertyRow* FindByNamePath(const PropertyRow* pRoot, const std::vector<const char*>& path)
+{
+	const PropertyRow* pRow = pRoot;
+	for (const char* szName : path)
+	{
+		const PropertyRow* pFound = nullptr;
+		for (int i = 0; pRow && i < static_cast<int>(pRow->count()); ++i)
+		{
+			const PropertyRow* pChild = pRow->childByIndex(i);
+			if (pChild && pChild->name() && szName && strcmp(pChild->name(), szName) == 0)
+			{
+				pFound = pChild;
+				break;
+			}
+		}
+		if (!pFound)
+			return nullptr;
+		pRow = pFound;
+	}
+	return pRow;
+}
+
+bool RowsDiffer(const PropertyRow* pA, const PropertyRow* pB)
+{
+	if (pA->count() != pB->count() || pA->valueAsString() != pB->valueAsString())
+		return true;
+	for (int i = 0; i < static_cast<int>(pA->count()); ++i)
+	{
+		const PropertyRow* pChildA = pA->childByIndex(i);
+		const PropertyRow* pChildB = pB->childByIndex(i);
+		const char* szNameA = pChildA->name() ? pChildA->name() : "";
+		const char* szNameB = pChildB->name() ? pChildB->name() : "";
+		if (strcmp(szNameA, szNameB) != 0 || RowsDiffer(pChildA, pChildB))
+			return true;
+	}
+	return false;
+}
+}
+
+struct PropertyResetMenuHandler : PropertyRowMenuHandler
+{
+	PropertyTreeLegacy*    tree = nullptr;
+	SharedPtr<PropertyRow> row;
+	SharedPtr<PropertyRow> reference;
+
+	// Same row replacement as a paste from the clipboard, so the change goes through the tree's normal apply and undo signals.
+	void onMenuReset()
+	{
+		PropertyTreeModel* const pModel = tree->model();
+		PropertyRow* const pParent = row->parent();
+		pModel->rowAboutToBeChanged(row);
+
+		SharedPtr<PropertyRow> source = reference->clone(pModel->constStrings());
+		if (!source)
+			return;
+		source->setName(row->name());
+		source->setLabel(row->label());
+		if (pParent)
+			pParent->replaceAndPreserveState(row, source, pModel);
+		else if (row.get() != source.get())
+		{
+			row->clear();
+			row->swapChildren(source, pModel);
+		}
+		source->setLabelChanged();
+		pModel->rowChanged(pParent ? pParent : pModel->root());
+	}
+};
+
+void PropertyTreeLegacy::addResetSource(const char* actionLabel, const ResetSource& source)
+{
+	Private_PropertyReset::GetSources()[this].push_back({ actionLabel ? actionLabel : "", source });
+}
+
+void PropertyTreeLegacy::clearResetSources()
+{
+	Private_PropertyReset::GetSources().erase(this);
+}
+
+void PropertyTreeLegacy::appendResetActions(PropertyRow* row, property_tree::IMenu& menu)
+{
+	using namespace Private_PropertyReset;
+	const auto itSources = GetSources().find(this);
+	if (itSources == GetSources().end() || itSources->second.empty() || attached_.empty() || !row || !row->parent())
+		return;
+
+	std::vector<const char*> path;
+	for (PropertyRow* pRow = row; pRow && pRow->parent(); pRow = pRow->parent())
+		path.push_back(pRow->name());
+	std::reverse(path.begin(), path.end());
+
+	if (!menu.isEmpty())
+		menu.addSeparator();
+	for (const SSource& source : itSources->second)
+	{
+		// The reference is serialized on demand, so it follows the controls currently visible for the row.
+		PropertyTreeModel referenceModel(this);
+		{
+			ValidatorBlock validator;
+			PropertyOArchive oa(&referenceModel, referenceModel.root(), &validator);
+			oa.setOutlineMode(outlineMode_);
+			if (archiveContext_)
+				oa.setLastContext(archiveContext_);
+			oa.setFilter(config_.filter);
+			source.serialize(oa);
+		}
+
+		const PropertyRow* pReference = FindByNamePath(referenceModel.root(), path);
+		const bool sameType = pReference && pReference->typeName() && row->typeName() && strcmp(pReference->typeName(), row->typeName()) == 0;
+		if (sameType && !row->userReadOnly() && RowsDiffer(row, pReference))
+		{
+			PropertyResetMenuHandler* pHandler = new PropertyResetMenuHandler();
+			pHandler->tree = this;
+			pHandler->row = row;
+			pHandler->reference = pReference->clone(model()->constStrings());
+			addMenuHandler(pHandler);
+			menu.addAction(source.label.c_str(), "", 0, pHandler, &PropertyResetMenuHandler::onMenuReset);
+		}
+		else
+		{
+			// Shown disabled so the user can see the value already matches the reference (or has no reference).
+			menu.addAction(source.label.c_str(), property_tree::MENU_DISABLED);
+		}
+	}
+}
+// End of Code Modification - Property Reset
+
 PropertyTreeLegacy::~PropertyTreeLegacy()
 {
+	clearResetSources(); // Code Modification - Property Reset
 	clearMenuHandlers();
 	delete ui_;
 }
@@ -1047,6 +1197,7 @@ bool PropertyTreeLegacy::onContextMenu(PropertyRow* r, IMenu& menu)
 			child->onContextMenu(menu, this);
 	}
 	row->onContextMenu(menu, this);
+	appendResetActions(row, menu); // Code Modification - Property Reset
 	if (config_.undoEnabled)
 	{
 		if (!menu.isEmpty())

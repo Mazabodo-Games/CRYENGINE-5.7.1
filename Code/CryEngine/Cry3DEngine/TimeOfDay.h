@@ -109,6 +109,12 @@ private:
 	TPresetsSet         m_presets;
 	TPresetsSet         m_previewPresets;
 	CEnvironmentPreset* m_pCurrentPreset;
+	// Code Modification - Preset Ray Tracing Quality: Apply on preset switches and real changes, preserving later console edits.
+	void ApplyPresetReflectionQuality();
+	const CEnvironmentPreset* m_reflectionQualityPreset = nullptr;
+	SReflectionQualityPreset m_appliedReflectionQuality;
+	SReflectionQualityPreset m_inheritedReflectionQuality;
+	// End of Code Modification - Preset Ray Tracing Quality
 	string              m_currentPresetName;
 	string              m_defaultPresetName;
 

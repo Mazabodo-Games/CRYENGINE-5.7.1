@@ -219,6 +219,48 @@ void CEnvironmentEditor::OnInitialize()
 	RegisterDockableWidget("Constants", [=]() { return new CConstantsWidget(m_controller); }, true, false);
 	RegisterDockableWidget("Variables", [=]() { return new CVariablesWidget(m_controller); }, true, false);
 	RegisterDockableWidget("Curve Editor", [=]() { return new CCurveEditorWidget(m_controller); }, true, false);
+
+	// Code Modification - Level Environment Preset: Load the assigned preset regardless of the pane menu style.
+	GetIEditor()->RegisterNotifyListener(this);
+	CAssetManager::GetInstance()->signalScanningCompleted.Connect(this, &CEnvironmentEditor::QueueCurrentLevelPreset);
+	QueueCurrentLevelPreset();
+	// End of Code Modification - Level Environment Preset
+
+	// Code Modification - UI Menu Bar: Restore the Presets panel in classic mode.
+	if (IsSandboxClassicUiEnabled())
+	{
+		// Code Modification - Environment Presets Menu: Keep the editor and its embedded browser on one menu row.
+		auto* pPresetsMenu = new QMenu(tr("Presets"), this);
+		pPresetsMenu->menuAction()->setEnabled(false);
+		GetRootMenu()->AddAction(pPresetsMenu->menuAction());
+		// End of Code Modification - Environment Presets Menu
+
+		// Keep the layout key stable for existing dock layouts.
+		RegisterDockableWidget("Asset Browser", [this, pPresetsMenu]()
+		{
+			auto* pWidget = new Private_EnvironmentEditor::CEnvironmentPresetsWidget(this);
+			// Code Modification - Level Environment Preset: Guard the docked browser lifetime when following an opened asset.
+			m_pPresetsBrowser = pWidget;
+			pWidget->Initialize();
+			// Code Modification - Environment Presets Menu: Reuse the browser's dynamic menus and selection-dependent commands.
+			pPresetsMenu->menuAction()->setEnabled(true);
+			connect(pPresetsMenu, &QMenu::aboutToShow, pWidget, [pPresetsMenu, pWidget]()
+			{
+				pPresetsMenu->clear();
+				pPresetsMenu->addActions(pWidget->GetPresetsMenu()->actions());
+			});
+			connect(pWidget, &QObject::destroyed, pPresetsMenu, [pPresetsMenu]()
+			{
+				pPresetsMenu->clear();
+				pPresetsMenu->menuAction()->setEnabled(false);
+			});
+			// End of Code Modification - Environment Presets Menu
+			return pWidget;
+		}, true, false);
+
+		UsePaneTitleForAssets();
+	}
+	// End of Code Modification - UI Menu Bar
 }
 
 void CEnvironmentEditor::OnCreateDefaultLayout(CDockableContainer* pSender, QWidget* pAssetBrowser)
@@ -248,6 +290,9 @@ bool CEnvironmentEditor::OnOpenAsset(CAsset* pAsset)
 	m_pPreset = &GetTimeOfDay()->GetCurrentPreset();
 	m_presetFileName = filename;
 	m_controller.OnOpenAsset();
+	// Code Modification - Level Environment Preset: Keep the visible thumbnail in sync when opening a map or a preset.
+	if (m_pPresetsBrowser)
+		m_pPresetsBrowser->QueuePresetSelection();
 
 	return true;
 }
@@ -276,6 +321,10 @@ void CEnvironmentEditor::OnDiscardAssetChanges(CEditableAsset& editAsset)
 	CRY_ASSERT(GetAssetBeingEdited());
 	CRY_ASSERT(GetAssetBeingEdited()->GetEditingSession());
 
+	// Code Modification - Property Reset: Several panel values live in the level and in console variables rather than in the preset
+	// file, so reloading the file alone left them changed. Revert them before the preset is reloaded and the panels rebuilt.
+	m_controller.signalChangesDiscarded();
+	// End of Code Modification - Property Reset
 	GetAssetBeingEdited()->GetEditingSession()->DiscardChanges(editAsset);
 
 	CAsset* const pAsset = GetAssetBeingEdited();

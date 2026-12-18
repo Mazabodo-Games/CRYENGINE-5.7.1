@@ -3,16 +3,25 @@
 #pragma once
 
 #include <QWidget>
+#include <Cry3DEngine/ITimeOfDay.h>
+#include <CrySerialization/IArchive.h>
+// Code Modification - Property Reset
+#include <map>
+#include <vector>
+// End of Code Modification - Property Reset
 
 enum class PlaybackMode;
 
+class CAsset; // Code Modification - Property Reset
 class CController;
+struct ICVar; // Code Modification - Property Reset
 class QPropertyTreeLegacy;
 
 class CConstantsWidget : public QWidget
 {
 public:
 	CConstantsWidget(CController& controller);
+	~CConstantsWidget() override;
 	void OnChanged();
 
 private:

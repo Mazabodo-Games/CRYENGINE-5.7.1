@@ -9,6 +9,7 @@
 #include <CryNetwork/SerializeFwd.h>
 #include <CrySerialization/Forward.h>
 #include <CryString/CryString.h>
+#include <functional> // Code Modification - Property Reset
 
 struct SBezierKey;
 class XmlNodeRef;

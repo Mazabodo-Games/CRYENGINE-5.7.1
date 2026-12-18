@@ -676,6 +676,13 @@ protected:
 	friend class CXConsole;
 	// <interfuscator:shuffle>
 	virtual ~ICVar() {}
+
+public:
+	// Code Modification - Engine Default Values: Editor panels reset a value to what the engine registered it with, never to a value
+	// a configuration file, a level or the console set later. Kept after the destructor so modules built against the previous
+	// interface still find every other function at the same place. Null when the default is not known.
+	virtual const char* GetDefaultValue() const { return nullptr; }
+	// End of Code Modification - Engine Default Values
 };
 
 struct ScopedConsoleLoadConfigType

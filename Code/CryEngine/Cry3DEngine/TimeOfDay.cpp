@@ -919,6 +919,8 @@ void CTimeOfDay::LoadInternalState(struct IDataReadStream& reader)
 void CTimeOfDay::Reset()
 {
 	m_pCurrentPreset = nullptr;
+	// Code Modification - Preset Ray Tracing Quality: Reapply the chosen preset on every level load.
+	m_reflectionQualityPreset = nullptr;
 	m_currentPresetName.clear();
 	m_defaultPresetName.clear();
 	// Code Modification - Independent Indirect Lighting: Mission changes must not inherit the preceding level's settings.
@@ -1005,6 +1007,32 @@ void CTimeOfDay::Update(bool bInterpolate, bool bForceUpdate)
 	UpdateEnvLighting(bForceUpdate);
 }
 
+// Code Modification - Preset Ray Tracing Quality: Reapply saved values only when the preset or its tuning changes.
+void CTimeOfDay::ApplyPresetReflectionQuality()
+{
+	if (!gEnv->pConsole)
+		return;
+	const auto& constants = static_cast<STimeOfDayConstants&>(GetConstants());
+	const auto& quality = constants.totalIlluminationAdvanced.reflectionQuality;
+	if (m_reflectionQualityPreset != &GetPreset() || !(m_appliedReflectionQuality == quality))
+	{
+		// Preserve console/profile tuning when previewing an older preset without authored reflection quality.
+		if (quality.authored)
+		{
+			if (!m_appliedReflectionQuality.authored)
+				m_inheritedReflectionQuality = SReflectionQualityPreset::FromConsole();
+			quality.Apply();
+		}
+		else if (m_appliedReflectionQuality.authored)
+		{
+			m_inheritedReflectionQuality.Apply();
+		}
+		m_appliedReflectionQuality = quality;
+		m_reflectionQualityPreset = &GetPreset();
+	}
+}
+// End of Code Modification - Preset Ray Tracing Quality
+
 void CTimeOfDay::ConstantsChanged()
 {
 	C3DEngine* p3DEngine((C3DEngine*)gEnv->p3DEngine);
@@ -1018,6 +1046,8 @@ void CTimeOfDay::ConstantsChanged()
 	p3DEngine->GetColorGradingCtrl()->SetColorGradingLut(cgp.useTexture ? cgp.texture.c_str() : "", 0.f);
 
 #if defined(FEATURE_SVO_GI)
+	// Code Modification - Preset Ray Tracing Quality: Apply the renderer settings together with the preset constants.
+	ApplyPresetReflectionQuality();
 	p3DEngine->UpdateTISettings();
 #endif
 
@@ -1951,6 +1981,8 @@ void CTimeOfDay::Serialize(XmlNodeRef& node, bool bLoading)
 			m_pCurrentPreset = it->second.get();
 			m_currentPresetName = it->first;
 			m_defaultPresetName = it->first;
+			// Code Modification - Preset Ray Tracing Quality: Levels without an explicit default still apply their selected preset.
+			ApplyPresetReflectionQuality();
 		}
 
 		SetTime(m_fTime, false);
