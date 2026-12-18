@@ -15,8 +15,11 @@
 #include <QLabel>
 #include <QSettings>
 #include <QFileSystemWatcher>
+#include <QEvent>
 #include <QMenuBar>
 #include <QProxyStyle>
+#include <QPropertyAnimation>
+#include <QTimer>
 //////////////////////////////////////////////////////////////////////////
 
 #include "Util/BoostPythonHelpers.h"
@@ -33,6 +36,8 @@
 #include "Controls/QuestionTimeoutDialog.h"
 #include "SessionData.h"
 #include "IEditorImpl.h"
+#include "ProjectManagement/Utils.h"
+#include <AssetSystem/AssetManager.h>
 
 #include <CryCore/Platform/CryLibrary.h>
 #include <CryString/CryPath.h>
@@ -177,6 +182,205 @@ public:
 	}
 };
 
+// Code Modification - Sandbox Background Launch: Keep non-modal tool windows behind the user's active application.
+class CBackgroundStartupActivation
+{
+public:
+	explicit CBackgroundStartupActivation(bool bEnabled)
+	{
+		if (bEnabled)
+		{
+			m_startupHook = SetWindowsHookExW(WH_CBT, FilterStartupActivation, nullptr, GetCurrentThreadId());
+			// Code Modification - Sandbox Startup User Activation: A click on an editor window while it loads is the user asking for it.
+			m_mouseHook = SetWindowsHookExW(WH_MOUSE, WatchStartupClicks, nullptr, GetCurrentThreadId());
+			s_pInstance = this;
+			// End of Code Modification - Sandbox Startup User Activation
+		}
+	}
+
+	~CBackgroundStartupActivation()
+	{
+		FinishStartup();
+	}
+
+	void FinishStartup()
+	{
+		if (m_startupHook)
+		{
+			UnhookWindowsHookEx(m_startupHook);
+			m_startupHook = nullptr;
+		}
+		// Code Modification - Sandbox Startup User Activation
+		if (m_mouseHook)
+		{
+			UnhookWindowsHookEx(m_mouseHook);
+			m_mouseHook = nullptr;
+		}
+		if (s_pInstance == this)
+			s_pInstance = nullptr;
+		// End of Code Modification - Sandbox Startup User Activation
+	}
+
+	// Code Modification - Sandbox Startup User Activation: Called once, on the GUI thread, when the user brings the editor forward
+	// while it is still loading; main() ends the startup protection there and activates the main window. Returns false when there is
+	// no main window yet, so a later click can try again.
+	std::function<bool()> onUserActivation;
+	// End of Code Modification - Sandbox Startup User Activation
+
+private:
+	// Code Modification - Sandbox Startup User Activation: The protection rejected every activation that was not a click inside the
+	// window, and the main window refused clicks as well (WS_EX_NOACTIVATE), so the taskbar button, its thumbnail and Alt+Tab could
+	// not bring the loading editor forward. A request is the user's when the user has just given input to the shell's switcher
+	// (taskbar, thumbnail, Alt+Tab) or to the editor itself; activation the editor requests by itself still never steals the focus.
+	static bool IsShellSwitcherWindow(HWND hwnd)
+	{
+		wchar_t className[64] = {};
+		if (!hwnd || !::GetClassNameW(::GetAncestor(hwnd, GA_ROOT), className, CRY_ARRAY_COUNT(className)))
+			return false;
+		static const wchar_t* const shellSwitchers[] = { L"Shell_TrayWnd", L"Shell_SecondaryTrayWnd", L"TaskListThumbnailWnd",
+			L"XamlExplorerHostIslandWindow", L"MultitaskingViewFrame", L"ForegroundStaging", L"TaskSwitcherWnd",
+			L"Windows.UI.Core.CoreWindow", L"Windows.UI.Input.InputSite.WindowClass" };
+		for (const wchar_t* pSwitcher : shellSwitchers)
+		{
+			if (wcscmp(className, pSwitcher) == 0)
+				return true;
+		}
+		return false;
+	}
+
+	static bool IsShellSwitchInProgress()
+	{
+		// Only after the user's own input: activation the editor asks for by itself while the user works elsewhere is refused.
+		// Generous, because level loading can keep the editor away from its message loop for many seconds after the click; the
+		// checks below still require the switcher, the editor or the switching keys to be where the user is.
+		LASTINPUTINFO input = { sizeof(LASTINPUTINFO) };
+		if (!::GetLastInputInfo(&input) || ::GetTickCount() - input.dwTime > 20000)
+			return false;
+		// Alt+Tab and Win+number switch with the keyboard.
+		if ((::GetAsyncKeyState(VK_MENU) & 0x8000) || (::GetAsyncKeyState(VK_LWIN) & 0x8000) || (::GetAsyncKeyState(VK_RWIN) & 0x8000))
+			return true;
+		// By the time the editor's thread hears of the switch, the shell may already have handed the foreground over, so the
+		// window under the cursor (the taskbar button, its thumbnail, or the editor itself) is checked as well as the foreground.
+		if (IsShellSwitcherWindow(::GetForegroundWindow()))
+			return true;
+		POINT cursor;
+		if (!::GetCursorPos(&cursor))
+			return false;
+		const HWND underCursor = ::WindowFromPoint(cursor);
+		if (IsShellSwitcherWindow(underCursor))
+			return true;
+		DWORD processId = 0;
+		::GetWindowThreadProcessId(::GetAncestor(underCursor, GA_ROOT), &processId);
+		return underCursor && processId == ::GetCurrentProcessId();
+	}
+
+	// One line per activation request during startup, so a switch the editor refused can be traced in Editor.log.
+	static void LogStartupActivation(HWND target, bool bAllowed)
+	{
+		if (!gEnv || !gEnv->pLog)
+			return;
+		LASTINPUTINFO input = { sizeof(LASTINPUTINFO) };
+		::GetLastInputInfo(&input);
+		POINT cursor = {};
+		::GetCursorPos(&cursor);
+		const HWND foreground = ::GetForegroundWindow();
+		const HWND underCursor = ::WindowFromPoint(cursor);
+		char foregroundClass[64] = {}, cursorClass[64] = {};
+		::GetClassNameA(::GetAncestor(foreground, GA_ROOT), foregroundClass, CRY_ARRAY_COUNT(foregroundClass));
+		::GetClassNameA(::GetAncestor(underCursor, GA_ROOT), cursorClass, CRY_ARRAY_COUNT(cursorClass));
+		DWORD foregroundProcess = 0;
+		::GetWindowThreadProcessId(foreground, &foregroundProcess);
+		CryLogAlways("Sandbox startup activation %s: target=%p input age=%u ms foreground=%s%s cursor=%s alt=%d",
+			bAllowed ? "allowed" : "refused", target, ::GetTickCount() - input.dwTime, foregroundClass,
+			foregroundProcess == ::GetCurrentProcessId() ? " (editor)" : "", cursorClass, (::GetAsyncKeyState(VK_MENU) & 0x8000) ? 1 : 0);
+	}
+
+	static void RequestUserActivation()
+	{
+		if (!s_pInstance || !s_pInstance->onUserActivation || s_pInstance->m_userActivationQueued)
+			return;
+		s_pInstance->m_userActivationQueued = true;
+		// Queued: the hooks run inside Windows' activation and input processing, where changing styles and hooks is unsafe.
+		QTimer::singleShot(0, qApp, []()
+		{
+			if (s_pInstance && s_pInstance->onUserActivation && !s_pInstance->onUserActivation())
+				s_pInstance->m_userActivationQueued = false;
+		});
+	}
+
+	static LRESULT CALLBACK WatchStartupClicks(int code, WPARAM wParam, LPARAM lParam)
+	{
+		if (code == HC_ACTION)
+		{
+			switch (wParam)
+			{
+			case WM_LBUTTONDOWN: case WM_RBUTTONDOWN: case WM_MBUTTONDOWN:
+			case WM_NCLBUTTONDOWN: case WM_NCRBUTTONDOWN: case WM_NCMBUTTONDOWN:
+				RequestUserActivation();
+				break;
+			}
+		}
+		return CallNextHookEx(nullptr, code, wParam, lParam);
+	}
+	// End of Code Modification - Sandbox Startup User Activation
+
+	static LRESULT CALLBACK FilterStartupActivation(int code, WPARAM wParam, LPARAM lParam)
+	{
+		// MFC and native renderer windows can activate without emitting a QWidget show event.
+		// Code Modification - Sandbox Startup Focus: Reject programmatic activation while the startup hook is installed.
+		if (code == HCBT_ACTIVATE && lParam && !reinterpret_cast<const CBTACTIVATESTRUCT*>(lParam)->fMouse)
+		{
+			// Code Modification - Sandbox Startup User Activation: Let the taskbar, its thumbnails and Alt+Tab through.
+			const bool bUserSwitch = IsShellSwitchInProgress();
+			LogStartupActivation(reinterpret_cast<HWND>(wParam), bUserSwitch);
+			if (bUserSwitch)
+			{
+				RequestUserActivation();
+				return CallNextHookEx(nullptr, code, wParam, lParam);
+			}
+			// End of Code Modification - Sandbox Startup User Activation
+			return 1;
+		}
+		// End of Code Modification - Sandbox Startup Focus
+		return CallNextHookEx(nullptr, code, wParam, lParam);
+	}
+
+	HHOOK m_startupHook = nullptr;
+	// Code Modification - Sandbox Startup User Activation
+	HHOOK m_mouseHook = nullptr;
+	bool  m_userActivationQueued = false;
+	static CBackgroundStartupActivation* s_pInstance;
+	// End of Code Modification - Sandbox Startup User Activation
+};
+// Code Modification - Sandbox Startup User Activation
+CBackgroundStartupActivation* CBackgroundStartupActivation::s_pInstance = nullptr;
+// End of Code Modification - Sandbox Startup User Activation
+
+class CBackgroundWindowFilter final : public QObject
+{
+	bool eventFilter(QObject* pObject, QEvent* pEvent) override
+	{
+		if (pEvent->type() == QEvent::Show && QApplication::applicationState() != Qt::ApplicationActive)
+		{
+			QWidget* const pWindow = qobject_cast<QWidget*>(pObject);
+			// Code Modification - Sandbox Startup Focus: Level-loading progress dialogs also stay behind the foreground app.
+			if (pWindow && pWindow->isWindow() && (!pWindow->isModal() || qApp->property("crySandboxStartupPending").toBool()))
+			{
+				pWindow->setAttribute(Qt::WA_ShowWithoutActivating);
+				// Code Modification - Sandbox Startup Focus: Lower the window after its native show completes.
+				QTimer::singleShot(0, pWindow, [pWindow]()
+				{
+					if (pWindow->isVisible() && QApplication::applicationState() != Qt::ApplicationActive)
+						pWindow->lower();
+				});
+			}
+		}
+		return false;
+	}
+
+};
+// End of Code Modification - Sandbox Background Launch
+
 int main(int argc, char* argv[])
 {
 #ifdef _DEBUG
@@ -203,6 +407,9 @@ int main(int argc, char* argv[])
 		arglist.reserve(argc);
 		for (int i = 0; i < argc; i++)
 			arglist.append(QString::fromLocal8Bit(argv[i]));
+
+		// Code Modification - Sandbox Background Launch: Opt in so interactive launches retain their normal focus behavior.
+		bBackgroundLaunch = arglist.contains("-background", Qt::CaseInsensitive);
 
 		//Handles sleeping at the beginning of execution to wait for debugger, parameter is integer in seconds
 		int waitIndex = arglist.indexOf("-waitfordebugger");

@@ -28,6 +28,7 @@
 #include "ObjectCloneTool.h"
 #include "PluginManager.h"
 #include "ProcessInfo.h"
+#include "ProjectManagement/Utils.h"
 #include "ResourceCompilerHelpers.h"
 #include "SplashScreen.h"
 #include "ViewManager.h"
@@ -46,10 +47,14 @@
 #include <CrySandbox/IEditorGame.h>
 #include <CrySystem/Testing/CryTest.h>
 #include <CrySystem/Testing/CryTestCommands.h>
+#include <CrySystem/IProjectManager.h>
 #include <CryString/CryWinStringUtils.h>
 #include <IGameRulesSystem.h>
 
 #include <QDir>
+#include <QFileInfo>
+#include <QScopeGuard>
+#include <QTimer>
 
 namespace
 {
@@ -406,6 +411,10 @@ BOOL CCryEditApp::FirstInstance(bool bForceNewInstance)
 	CWnd* pwndFirst = CWnd::FindWindow(_T("CryEditorClass"), NULL);
 	if (pwndFirst && !bForceNewInstance)
 	{
+		// Code Modification - Sandbox Background Launch: A second background launch must not activate the existing editor.
+		if (qApp && qApp->property("crySandboxBackgroundLaunch").toBool())
+			return FALSE;
+
 		// another instance is already running - activate it
 		CWnd* pwndPopup = pwndFirst->GetLastActivePopup();
 		pwndFirst->SetForegroundWindow();

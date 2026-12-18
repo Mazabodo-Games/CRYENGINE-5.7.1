@@ -193,11 +193,23 @@ static void GameSystemAuthCheckFunction(void* data)
 	TEA_ENCODE((unsigned int*)data, (unsigned int*)data, 32, (unsigned int*)key2);
 }
 
+// Code Modification - Editor Startup: Guard the keep-editor-active callback so it is safe before the editor application exists.
+static void ApplyKeepEditorActiveCVar(ICVar* pKeepEditorActive)
+{
+	CCryEditApp* const pEditorApp = CCryEditApp::GetInstance();
+	if (pKeepEditorActive == nullptr || pEditorApp == nullptr)
+	{
+		return;
+	}
+
+	pEditorApp->KeepEditorActive(pKeepEditorActive->GetIVal() != 0);
+}
+
 static void KeepEditorActiveChanged(ICVar* pKeepEditorActive)
 {
-	const int cvarKeepEditorActive = pKeepEditorActive->GetIVal();
-	CCryEditApp::GetInstance()->KeepEditorActive(cvarKeepEditorActive);
+	ApplyKeepEditorActiveCVar(pKeepEditorActive);
 }
+// End of Code Modification - Editor Startup
 
 // This class implements calls from the game to the editor
 class CGameToEditorInterface : public IGameToEditorInterface
@@ -1619,6 +1631,13 @@ void CGameEngine::OnEditorNotifyEvent(EEditorNotifyEvent event)
 {
 	switch (event)
 	{
+	// Code Modification - Editor Startup: The value loaded from the cfg file is set before the editor application exists, so the change callback never reached it. Re-apply the current value once Sandbox has finished initializing, so no manual console toggle is needed.
+	case eNotify_OnInit:
+		{
+			ApplyKeepEditorActiveCVar(gEnv->pConsole ? gEnv->pConsole->GetCVar("ed_keepEditorActive") : nullptr);
+		}
+		break;
+	// End of Code Modification - Editor Startup
 	case eNotify_OnBeginNewScene:
 	case eNotify_OnBeginSceneOpen:
 		{
