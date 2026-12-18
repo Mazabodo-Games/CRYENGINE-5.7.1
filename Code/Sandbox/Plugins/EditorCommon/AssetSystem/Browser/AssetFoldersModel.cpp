@@ -15,8 +15,11 @@
 #include "QtUtil.h"
 
 #include <CryString/CryPath.h>
+#include <CrySystem/File/ICryPak.h>
 
 #include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
 #include <QUrl>
 
 namespace Private_AssetFoldersModel
@@ -152,7 +155,17 @@ QVariant CAssetFoldersModel::data(const QModelIndex& index, int role) const
 			else
 				return folder->m_name;
 		case Qt::DecorationRole:
-			// falls through
+		{
+			// Code Modification - Asset Browser Tree: Use the Sandbox folder icons for closed and open branches.
+			static const QIcon treeIcon = []()
+			{
+				QIcon icon;
+				icon.addFile("icons:General/Folder_Tree.ico", QSize(), QIcon::Normal, QIcon::Off);
+				icon.addFile("icons:General/Folder_Tree_Active.ico", QSize(), QIcon::Normal, QIcon::On);
+				return icon;
+			}();
+			return treeIcon;
+		}
 		case QThumbnailsView::s_ThumbnailRole:
 			return CryIcon("icons:General/Folder.ico");
 		case (int)CAssetModel::Roles::TypeCheckRole:
@@ -623,7 +636,7 @@ QModelIndex CAssetFoldersModel::FindIndexForFolder(const QString& folder, Roles 
 
 	QModelIndexList matches;
 
-	QString adjustedFolder = folder; // Without leading and trailing slashes.
+	QString adjustedFolder = QDir::fromNativeSeparators(folder); // Without leading and trailing slashes.
 	if (adjustedFolder.endsWith('/'))
 	{
 		adjustedFolder = adjustedFolder.left(adjustedFolder.length() - 1);
@@ -633,6 +646,13 @@ QModelIndex CAssetFoldersModel::FindIndexForFolder(const QString& folder, Roles 
 		adjustedFolder = adjustedFolder.right(adjustedFolder.length() - 1);
 	}
 
+	// Code Modification - Asset Browser Navigation: Use the same case-insensitive folder lookup as the asset tree.
+	if (role == Roles::FolderPathRole)
+	{
+		const auto* resolved = GetFolder(adjustedFolder.toUtf8().constData());
+		return resolved ? ToIndex(resolved) : QModelIndex();
+	}
+	// End of Code Modification - Asset Browser Navigation
 	matches = match(index(0, 0, QModelIndex()), (int)role, adjustedFolder, 1, Qt::MatchExactly | Qt::MatchRecursive);
 
 	if (matches.size() == 1)
@@ -718,10 +738,30 @@ void CAssetFoldersModel::DeleteFolder(const QString& folderPath)
 	}
 }
 
+// Code Modification - Asset Browser Navigation: The display path is a breadcrumb, so resolve a physical directory for the shell.
 void CAssetFoldersModel::OpenFolderWithShell(const QString& folderPath)
 {
-	QDesktopServices::openUrl(QUrl::fromLocalFile(GetPrettyPath(folderPath)));
+	QString root = QtUtil::ToQString(PathUtil::GetGameProjectAssetsPath());
+	QString relative = folderPath;
+	if (relative.startsWith('%'))
+	{
+		const int aliasEnd = relative.indexOf('%', 1);
+		if (aliasEnd < 0)
+			return;
+		const QByteArray alias = relative.left(aliasEnd + 1).toUtf8();
+		const char* aliasPath = gEnv->pCryPak->GetAlias(alias.constData(), false);
+		if (!aliasPath)
+			return;
+		root = QString::fromUtf8(aliasPath);
+		relative = relative.mid(aliasEnd + 1);
+		while (relative.startsWith('/'))
+			relative.remove(0, 1);
+	}
+	const QString absolutePath = QDir(root).absoluteFilePath(relative);
+	if (QFileInfo(absolutePath).isDir())
+		QDesktopServices::openUrl(QUrl::fromLocalFile(absolutePath));
 }
+// End of Code Modification - Asset Browser Navigation
 
 bool CAssetFoldersModel::IsEmptyFolder(const QString& folderPath) const
 {

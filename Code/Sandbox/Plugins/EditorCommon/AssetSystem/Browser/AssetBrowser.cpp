@@ -606,7 +606,9 @@ void CAssetBrowser::WaitUntilAssetsAreReady()
 
 	//swap layout for a loading layout
 	//swapping layout using the temporary widget trick
-	auto tempWidget = new QWidget();
+	// Code Modification - Asset Scan Layout: Tie the parked layout to the browser if the pane closes during scanning.
+	auto tempWidget = new QWidget(this);
+	tempWidget->hide();
 	tempWidget->setLayout(layout());
 
 	QGridLayout* loadingLayout = new QGridLayout();
@@ -623,13 +625,26 @@ void CAssetBrowser::WaitUntilAssetsAreReady()
 
 	CAssetManager::GetInstance()->signalScanningCompleted.Connect([loadingLayout, tempWidget, this]()
 	{
-		auto tempWidget2 = new QWidget();
-		tempWidget2->setLayout(layout());
-		setLayout(tempWidget->layout());
-		tempWidget->deleteLater();
-		tempWidget2->deleteLater();
-		CAssetManager::GetInstance()->signalScanningCompleted.DisconnectById((uintptr_t)this);
-		UpdateNonEmptyFolderList();
+		// Code Modification - Asset Scan Layout: Do not erase the active callback while it is still using its captures.
+		QTimer::singleShot(0, this, [loadingLayout, tempWidget, this]()
+		{
+			CAssetManager::GetInstance()->signalScanningCompleted.DisconnectById(reinterpret_cast<uintptr_t>(this));
+			auto* parkedLoading = new QWidget(this);
+			parkedLoading->hide();
+			parkedLoading->setLayout(layout());
+			setLayout(tempWidget->layout());
+			// Code Modification - UI Menu Bar: Keep the classic menu from the temporary loading layout.
+			if (QWidget* const pMenuBar = loadingLayout->menuBar())
+			{
+				loadingLayout->setMenuBar(nullptr);
+				layout()->setMenuBar(pMenuBar);
+			}
+			// End of Code Modification - UI Menu Bar
+			tempWidget->deleteLater();
+			parkedLoading->deleteLater();
+			UpdateNonEmptyFolderList();
+		});
+		// End of Code Modification - Asset Scan Layout
 	}, (uintptr_t)this);
 }
 
@@ -698,6 +713,8 @@ void CAssetBrowser::InitViews(bool bHideEngineFolder)
 
 	//folders view
 	m_pFoldersView = new CAssetFoldersView(bHideEngineFolder);
+	// Code Modification - Asset Browser Search: One field searches asset and folder results.
+	m_pFoldersView->m_pSearchBoxContainer->hide();
 	m_pFoldersView->SetFilteredFolders(m_pFilteredFolders.get());
 	m_pFoldersView->signalSelectionChanged.Connect(this, &CAssetBrowser::OnFolderSelectionChanged);
 	connect(m_pFoldersView->m_treeView, &QTreeView::customContextMenuRequested, this, &CAssetBrowser::OnFolderViewContextMenu);
@@ -713,12 +730,14 @@ void CAssetBrowser::InitViews(bool bHideEngineFolder)
 	//TODO : This should be an adaptive threshold depending on assets count!
 	m_pFilterPanel->EnableDelayedSearch(true, 500.f);
 	m_pFilterPanel->SetContent(pAssetsView);
-	m_pFilterPanel->GetSearchBox()->setPlaceholderText(tr("Search Assets"));
+	m_pFilterPanel->GetSearchBox()->setPlaceholderText(tr("Search Assets and Folders"));
 	m_pFilterPanel->GetSearchBox()->signalOnSearch.Connect(this, &CAssetBrowser::OnSearch);
 	m_pFilterPanel->signalOnFiltered.Connect(this, &CAssetBrowser::UpdateNonEmptyFolderList);
 
 	m_pFoldersSplitter = new QSplitter();
 	m_pFoldersSplitter->setOrientation(Qt::Horizontal);
+	// Code Modification - Asset Browser Layout: Preserve a usable tree width when a saved splitter is narrow.
+	m_pFoldersView->setMinimumWidth(170);
 	m_pFoldersSplitter->addWidget(m_pFoldersView);
 	m_pFoldersSplitter->addWidget(m_pFilterPanel);
 	m_pFoldersSplitter->setStretchFactor(0, 1);
@@ -1526,6 +1545,8 @@ void CAssetBrowser::OnSearch(bool isNewSearch)
 		SetRecursiveView(false);
 	}
 
+	// Code Modification - Asset Browser Search: Include matching folder rows while searching and restore the normal view when cleared.
+	m_pFolderFilterModel->SetShowFolders(searching || !IsRecursiveView());
 	UpdateNonEmptyFolderList();
 }
 
@@ -1692,7 +1713,12 @@ void CAssetBrowser::CreateContextMenu(bool isFolderView /*= false*/)
 
 	std::vector<CAsset*> assets;
 	std::vector<string> folders;
-	GetSelection(assets, folders);
+	// Code Modification - Asset Browser Folder Actions: The tree menu uses its own selection even when asset tiles are still selected.
+	if (isFolderView)
+		folders = GetSelectedFolders();
+	else
+		GetSelection(assets, folders);
+	// End of Code Modification - Asset Browser Folder Actions
 
 	if (!assets.empty())
 	{
@@ -1700,10 +1726,6 @@ void CAssetBrowser::CreateContextMenu(bool isFolderView /*= false*/)
 	}
 	else if (!folders.empty() || isFolderView)
 	{
-		if (isFolderView)
-		{
-			folders = GetSelectedFolders();
-		}
 		BuildContextMenuForFolders(folders, abstractMenu);
 	}
 	else if (assets.empty() && folders.empty())
@@ -1958,6 +1980,23 @@ void CAssetBrowser::OnCurrentChanged(const QModelIndex& current, const QModelInd
 		m_pThumbnailView->ScrollToRow(current);
 		m_pDetailsView->scrollTo(current);
 		UpdatePreview(current);
+
+		// Code Modification - Asset Browser Navigation: Reveal the result's folder without changing the selected search roots.
+		if (m_pFilterPanel && !m_pFilterPanel->GetSearchBox()->IsEmpty())
+		{
+			if (const auto* asset = CAssetModel::ToAsset(current))
+			{
+				const auto source = CAssetFoldersModel::GetInstance()->FindIndexForFolder(QtUtil::ToQString(asset->GetFolder()));
+				const auto folder = m_pFoldersView->m_pProxyModel->mapFromSource(source);
+				if (folder.isValid())
+				{
+					auto* tree = m_pFoldersView->m_treeView;
+					tree->selectionModel()->setCurrentIndex(folder, QItemSelectionModel::NoUpdate);
+					tree->scrollTo(folder);
+				}
+			}
+		}
+		// End of Code Modification - Asset Browser Navigation
 	}
 }
 

@@ -195,6 +195,7 @@ int main(int argc, char* argv[])
 	}
 
 	bool bDevMode = false;
+	bool bBackgroundLaunch = false;
 	int waitForSeconds = 0; // Time in seconds that editor waits on startup.
 	// Qt initialization
 	{
@@ -227,6 +228,61 @@ int main(int argc, char* argv[])
 	QMfcApp::mfc_argc = argc;
 	QMfcApp::mfc_argv = argv;
 	QMfcApp qMfcApp(&mfcApp, QMfcApp::mfc_argc, QMfcApp::mfc_argv);
+	// Code Modification - Sandbox Startup Options: Read the persisted policies before creating any editor windows.
+	const bool fadeOnStartup = !bBackgroundLaunch && GetSandboxStartupCVar("ed_startupFade") != 0;
+	const bool protectStartupFocus = bBackgroundLaunch || GetSandboxStartupCVar("ed_startupPreventFocusSteal") != 0;
+	CBackgroundStartupActivation backgroundStartupActivation(protectStartupFocus);
+	CBackgroundWindowFilter backgroundWindowFilter;
+	qMfcApp.setProperty("crySandboxBackgroundLaunch", bBackgroundLaunch);
+	qMfcApp.setProperty("crySandboxFadeOnStartup", fadeOnStartup);
+	qMfcApp.setProperty("crySandboxProtectStartupFocus", protectStartupFocus);
+	qMfcApp.setProperty("crySandboxStartupPending", true);
+	if (protectStartupFocus)
+		qMfcApp.installEventFilter(&backgroundWindowFilter);
+	// End of Code Modification - Sandbox Startup Options
+	// Code Modification - Sandbox Startup User Activation: When the user clicks the loading editor, its taskbar button, its thumbnail
+	// or picks it with Alt+Tab, drop the startup protection at once and bring the editor forward: the main window, or the splash
+	// while the main window does not exist yet. Clearing the property lets the main window, created later, open activatable.
+	backgroundStartupActivation.onUserActivation = [&]() -> bool
+	{
+		QWidget* pMainWindow = nullptr;
+		QWidget* pSplash = nullptr;
+		for (QWidget* pWidget : QApplication::topLevelWidgets())
+		{
+			if (pWidget->objectName() == "mainWindow")
+				pMainWindow = pWidget;
+			else if (pWidget->isVisible() && pWidget->inherits("QSplashScreen"))
+				pSplash = pWidget;
+		}
+		if (bBackgroundLaunch)
+			return false;
+		if (!pMainWindow)
+		{
+			if (!pSplash)
+				return false;
+			qMfcApp.setProperty("crySandboxProtectStartupFocus", false);
+			backgroundStartupActivation.FinishStartup();
+			qMfcApp.removeEventFilter(&backgroundWindowFilter);
+			const HWND splashHwnd = reinterpret_cast<HWND>(pSplash->winId());
+			::SetWindowLongPtrW(splashHwnd, GWL_EXSTYLE, ::GetWindowLongPtrW(splashHwnd, GWL_EXSTYLE) & ~WS_EX_NOACTIVATE);
+			::SetWindowPos(splashHwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+			::SetForegroundWindow(splashHwnd);
+			CryLogAlways("Sandbox startup activation: splash brought forward");
+			return true;
+		}
+		qMfcApp.setProperty("crySandboxProtectStartupFocus", false);
+		backgroundStartupActivation.FinishStartup();
+		qMfcApp.removeEventFilter(&backgroundWindowFilter);
+		const HWND hwnd = reinterpret_cast<HWND>(pMainWindow->winId());
+		::SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ::GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & ~WS_EX_NOACTIVATE);
+		pMainWindow->setAttribute(Qt::WA_ShowWithoutActivating, false);
+		pMainWindow->raise();
+		pMainWindow->activateWindow();
+		const BOOL bForeground = ::SetForegroundWindow(hwnd);
+		CryLogAlways("Sandbox startup activation: main window brought forward (foreground %s)", bForeground ? "granted" : "refused");
+		return true;
+	};
+	// End of Code Modification - Sandbox Startup User Activation
 
 	// Make sure to load stylesheets before creating the mainframe. If not, any Qt widgets created before the mainframe
 	// might be created with erroneous style
@@ -240,7 +296,15 @@ int main(int argc, char* argv[])
 
 	QPixmap pixmap(":/splash.png");
 	SplashScreen splash(pixmap);
-	splash.show();
+	// Code Modification - Sandbox Startup Focus: The progress splash is informational and never accepts focus.
+	if (protectStartupFocus)
+	{
+		splash.setWindowFlag(Qt::WindowDoesNotAcceptFocus);
+		splash.setAttribute(Qt::WA_ShowWithoutActivating);
+	}
+	// Code Modification - Sandbox Background Launch: The loading splash is unnecessary for scripted sessions.
+	if (!bBackgroundLaunch)
+		splash.show();
 	qApp->processEvents();
 
 	qInstallMessageHandler(QtLogToDebug);
@@ -285,9 +349,58 @@ int main(int argc, char* argv[])
 
 	mainFrame->PostLoad();
 
-	splash.close();
-
 	theApp.PostInit();
+	// Code Modification - Sandbox Startup Transition: Reveal the main window after the asset scan and restored level are ready.
+	QTimer startupReady;
+	QObject::connect(&startupReady, &QTimer::timeout, mainFrame, [&]()
+	{
+		const auto* assets = CAssetManager::GetInstance();
+		if (assets && assets->IsScanning())
+		{
+			// Finalize background tasks even when the editor did not take focus.
+			theApp.ForceNextIdleProcessing();
+			return;
+		}
+		if (qMfcApp.property("crySandboxRestoringLevel").toBool())
+			return;
+
+		startupReady.stop();
+		splash.close();
+
+		// Code Modification - Sandbox Startup Options: Let native activation messages settle through the window transition.
+		auto* window = mainFrame->window();
+		const auto finishStartup = [&, window]()
+		{
+			qMfcApp.setProperty("crySandboxStartupPending", false);
+			if (protectStartupFocus && !bBackgroundLaunch)
+			{
+				const HWND hwnd = reinterpret_cast<HWND>(window->winId());
+				const LONG_PTR style = ::GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+				::SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style & ~WS_EX_NOACTIVATE);
+				qMfcApp.removeEventFilter(&backgroundWindowFilter);
+			}
+			backgroundStartupActivation.FinishStartup();
+		};
+
+		if (fadeOnStartup)
+		{
+			auto* fade = new QPropertyAnimation(window, "windowOpacity", window);
+			// Code Modification - Sandbox Startup Transition: Give the main window a gradual reveal after loading.
+			fade->setDuration(2500);
+			fade->setStartValue(0.0);
+			fade->setEndValue(1.0);
+			fade->setEasingCurve(QEasingCurve::OutCubic);
+			QObject::connect(fade, &QPropertyAnimation::finished, window, finishStartup);
+			fade->start(QAbstractAnimation::DeleteWhenStopped);
+		}
+		else
+		{
+			QTimer::singleShot(0, window, finishStartup);
+		}
+		// End of Code Modification - Sandbox Startup Options
+	});
+	startupReady.start(40);
+	// End of Code Modification - Sandbox Startup Transition
 
 	QMfcApp::run(&mfcApp);
 

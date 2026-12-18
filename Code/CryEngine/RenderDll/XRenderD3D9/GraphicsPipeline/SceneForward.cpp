@@ -1029,7 +1029,25 @@ bool CSceneForwardStage::UpdatePerPassResources(bool bOnInit, bool bShadowMask, 
 			resources.SetTexture(38, pShadowMask, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
 			resources.SetTexture(39, CRendererResources::s_ptexNoise3D, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
 			resources.SetTexture(40, CRendererResources::s_ptexEnvironmentBRDF, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
-			resources.SetTexture(45, (pRenderView && pRenderView->IsRecursive()) ? CRendererResources::s_ptexBlackCM : CRendererResources::s_ptexDefaultProbeCM, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
+			// Code Modification - Preview Environment Probe: A secondary viewport that submits its own environment probe
+			// (DLF_DEFERRED_CUBEMAPS with a loaded specular cubemap) is lit by that cubemap instead of the engine default.
+			// Asset previews use this to get studio lighting that does not depend on the open level or its environment
+			// preset. Views that submit no probe, which is every existing caller, keep binding the default probe unchanged.
+			CTexture* pGlobalProbe = (pRenderView && pRenderView->IsRecursive()) ? CRendererResources::s_ptexBlackCM : CRendererResources::s_ptexDefaultProbeCM;
+			if (!bOnInit && pRenderView && !pRenderView->IsRecursive() && (pRenderView->GetShaderRenderingFlags() & SHDF_SECONDARY_VIEWPORT))
+			{
+				for (const SRenderLight& probe : pRenderView->GetLightsArray(eDLT_DeferredCubemap))
+				{
+					CTexture* pProbeTexture = static_cast<CTexture*>(probe.GetSpecularCubemap());
+					if (!(probe.m_Flags & DLF_DISABLED) && CTexture::IsTextureExist(pProbeTexture))
+					{
+						pGlobalProbe = pProbeTexture;
+						break;
+					}
+				}
+			}
+			resources.SetTexture(45, pGlobalProbe, EDefaultResourceViews::Default, EShaderStage_AllWithoutCompute);
+			// End of Code Modification - Preview Environment Probe
 
 			if (includeTransparentPassResources) // Transparent pass only: allow writing motion vectors
 			{

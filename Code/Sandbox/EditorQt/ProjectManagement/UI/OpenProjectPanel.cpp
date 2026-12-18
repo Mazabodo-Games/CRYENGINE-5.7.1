@@ -39,7 +39,8 @@ COpenProjectPanel::COpenProjectPanel(CSelectProjectDialog* pParent, bool runOnSa
 	CreateViews();
 	CreateDialogButtons(runOnSandboxInit);
 
-	SetViewMode(false);
+	// Code Modification - Project Browser View: Start in the same thumbnail mode as the checked view button.
+	SetViewMode(true);
 	SelectProject(m_pParent->GetProjectManager().GetLastUsedProject());
 }
 
@@ -134,7 +135,8 @@ void COpenProjectPanel::CreateListViewButton(QButtonGroup* pGroup)
 	pButton->setCheckable(true);
 	pButton->setAutoRaise(true);
 	pButton->setToolTip("Shows Details");
-	pButton->setChecked(true);
+	// Code Modification - Project Browser View: Details remains available from the view switcher.
+	pButton->setChecked(false);
 	pGroup->addButton(pButton);
 }
 
@@ -146,7 +148,8 @@ void COpenProjectPanel::CreateThumbnailButton(QButtonGroup* pGroup)
 	pButton->setCheckable(true);
 	pButton->setAutoRaise(true);
 	pButton->setToolTip("Shows Thumbnails");
-	pButton->setChecked(false);
+	// Code Modification - Project Browser View: The default is the thumbnail grid.
+	pButton->setChecked(true);
 	pGroup->addButton(pButton);
 }
 

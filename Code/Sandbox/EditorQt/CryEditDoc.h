@@ -135,7 +135,8 @@ protected:
 	string                 m_strMasterCDFolder;
 	string                 m_pathName;
 	bool                   m_bLoadFailed;
-	bool                   m_bModified;
+	// Code Modification - Sandbox Session Restore: A new document starts clean before the automatic load reads this flag.
+	bool                   m_bModified = false;
 	bool                   m_bIsClosing;
 	COLORREF               m_waterColor;
 	XmlNodeRef             m_fogTemplate;

@@ -77,18 +77,85 @@ string FindProjectInFolder(const string& folder)
 	return QtUtil::ToString(iterator.fileInfo().absoluteFilePath());
 }
 
+// Code Modification - Sandbox Session Restore: Keep startup state isolated by engine installation and project path.
+QString GetSandboxProjectSettingsKey(const char* projectFile)
+{
+	const QFileInfo info(QString::fromUtf8(projectFile));
+	const QString canonical = info.canonicalFilePath();
+	const auto path = QDir::cleanPath(canonical.isEmpty() ? info.absoluteFilePath() : canonical).toCaseFolded();
+	return QString::fromLatin1(QCryptographicHash::hash(path.toUtf8(), QCryptographicHash::Sha256).toHex());
+}
+
+static QString SandboxStartupSettingsKey(const QString& key)
+{
+	static const auto engineKey = GetSandboxProjectSettingsKey(FindCryEngineRootFolder().c_str());
+	return QStringLiteral("SandboxStartup/%1/%2").arg(engineKey, key);
+}
+
+QVariant GetSandboxStartupSetting(const QString& key, const QVariant& defaultValue)
+{
+	return QSettings().value(SandboxStartupSettingsKey(key), defaultValue);
+}
+
+void SetSandboxStartupSetting(const QString& key, const QVariant& value)
+{
+	QSettings settings;
+	settings.setValue(SandboxStartupSettingsKey(key), value);
+	settings.sync();
+}
+
+int GetSandboxStartupCVar(const char* name)
+{
+	const auto arguments = QCoreApplication::arguments();
+	const int index = arguments.lastIndexOf(QStringLiteral("+") + QString::fromLatin1(name));
+	if (index >= 0 && index + 1 < arguments.size())
+	{
+		bool valid = false;
+		const int value = arguments[index + 1].toInt(&valid);
+		if (valid)
+			return value != 0;
+	}
+	return GetSandboxStartupSetting(QString::fromLatin1(name), 1).toInt() != 0;
+}
+
+static bool WaitForStartupProjectCancel()
+{
+	SplashScreen::SetText("Opening saved project. Press Esc for Project Browser.");
+	QEventLoop loop;
+	QTimer polling;
+	bool cancelled = false;
+	QObject::connect(&polling, &QTimer::timeout, &loop, [&loop, &cancelled]()
+	{
+		if (GetAsyncKeyState(VK_ESCAPE) & 0x8000)
+		{
+			cancelled = true;
+			loop.quit();
+		}
+	});
+	polling.start(15);
+	QTimer::singleShot(2000, &loop, &QEventLoop::quit);
+	loop.exec();
+	if (cancelled)
+		SplashScreen::SetText("Opening Project Browser...");
+	return cancelled;
+}
+// End of Code Modification - Sandbox Session Restore
+
 string AskUserToSpecifyProject(QWidget* pParent, bool runOnSandboxInit, CSelectProjectDialog::Tab tabToShow)
 {
-	CSelectProjectDialog dlg(pParent, runOnSandboxInit, tabToShow);
-	if (runOnSandboxInit)
+	// Code Modification - Sandbox Session Restore: Resolve the saved project without building the browser views on every startup.
+	if (runOnSandboxInit && tabToShow == CSelectProjectDialog::Tab::Open && GetSandboxStartupCVar("ed_autoLoadProject"))
 	{
-		const string startupProject = dlg.GetProjectManager().GetStartupProject();
-		if (!startupProject.empty())
-		{
-			return startupProject;
-		}
+		const CProjectManager projects;
+		const QFileInfo pinned(QString::fromUtf8(projects.GetStartupProject().c_str()));
+		const QFileInfo recent(GetSandboxStartupSetting("LastProject").toString());
+		const auto project = pinned.isFile() ? pinned : recent;
+		if (project.isFile() && project.suffix().compare("cryproject", Qt::CaseInsensitive) == 0 && !WaitForStartupProjectCancel())
+			return QtUtil::ToString(project.absoluteFilePath());
 	}
+	// End of Code Modification - Sandbox Session Restore
 
+	CSelectProjectDialog dlg(pParent, runOnSandboxInit, tabToShow);
 	if (dlg.exec() != QDialog::Accepted)
 	{
 		return "";
@@ -99,8 +166,15 @@ string AskUserToSpecifyProject(QWidget* pParent, bool runOnSandboxInit, CSelectP
 
 void AppendProjectPathToCommandLine(const string& projectPath, SSystemInitParams& systemParams)
 {
+	// Code Modification - Sandbox Session Restore: Saved project paths are stored without command-line quoting.
+	const bool quoted = projectPath.length() >= 2 && projectPath.front() == '"' && projectPath.back() == '"';
 	cry_strcat(systemParams.szSystemCmdLine, " -project ");
+	if (!quoted)
+		cry_strcat(systemParams.szSystemCmdLine, "\"");
 	cry_strcat(systemParams.szSystemCmdLine, projectPath);
+	if (!quoted)
+		cry_strcat(systemParams.szSystemCmdLine, "\"");
+	// End of Code Modification - Sandbox Session Restore
 }
 
 string GetCryEngineProgramDataFolder()
