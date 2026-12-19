@@ -7,6 +7,7 @@
 #include <Cry3DEngine/I3DEngine.h>
 #include <Cry3DEngine/ITimeOfDay.h>
 #include "GraphicsPipeline/DebugRenderTargets.h"
+#include "GraphicsPipeline/HairStrandsScene.h" // Code Modification - Strand Hair CVars: Spawn/clear console commands.
 #include <cctype>
 
 #if CRY_PLATFORM_CONSOLE
@@ -42,6 +43,7 @@ float CRendererCVars::CV_r_dofMinZScale;
 float CRendererCVars::CV_r_dofMinZBlendMult;
 float CRendererCVars::CV_r_dofDilation;
 int CRendererCVars::CV_r_vsync;
+int CRendererCVars::CV_r_SkipPresent; // Code Modification - Unpresented Frames
 #if defined(SUPPORT_DEVICE_INFO_USER_DISPLAY_OVERRIDES)
 float CRendererCVars::CV_r_overrideRefreshRate = 0;
 int CRendererCVars::CV_r_overrideScanlineOrder = 0;
@@ -253,6 +255,15 @@ int CRendererCVars::CV_r_ShadowsCache;
 int CRendererCVars::CV_r_ShadowsCacheFormat;
 int CRendererCVars::CV_r_ShadowsScreenSpace;
 float CRendererCVars::CV_r_ShadowsScreenSpaceLength;
+// Code Modification - Sun Shadow Mode: Storage of the sun shadow mode CVars.
+int CRendererCVars::CV_r_ShadowsSunMode;
+int CRendererCVars::CV_r_ShadowsSunModeActiveState;
+// End of Code Modification - Sun Shadow Mode
+// Code Modification - RT Sun Shadows: Storage of the r_ShadowsSunMode 2 settings.
+int CRendererCVars::CV_r_RTShadows_Quality;
+int CRendererCVars::CV_r_RTShadows_FarFilter;
+float CRendererCVars::CV_r_RTShadows_MaxDistance;
+// End of Code Modification - RT Sun Shadows
 int CRendererCVars::CV_r_ShadowsNearestMapResolution;
 int CRendererCVars::CV_r_HeightMapAO;
 float CRendererCVars::CV_r_HeightMapAOAmount;
@@ -279,6 +290,18 @@ int CRendererCVars::CV_r_ShaderCacheBuilderRenderPass;
 int CRendererCVars::CV_r_ShadersUseEngineCacheWhenEditing;
 int CRendererCVars::CV_r_ShaderCacheGenUseReadOnly;
 // End of Code Modification - Global Shader Cache Builder
+// Code Modification - Shader Async Compile Guard: Storage for the guard CVars and the requested compile mode.
+int CRendererCVars::CV_r_ShadersAsyncCompilingGuard;
+int CRendererCVars::CV_r_SandboxKeepShaderAsyncCompiling;
+int CRendererCVars::s_nShadersAsyncCompilingRequested = 3;
+
+// Only console and config writes reach this callback; the temporary writes of the renderer passes go straight to the int.
+static void OnChange_CV_r_ShadersAsyncCompiling(ICVar* pCVar)
+{
+	if (pCVar)
+		CRendererCVars::s_nShadersAsyncCompilingRequested = pCVar->GetIVal();
+}
+// End of Code Modification - Shader Async Compile Guard
 AllocateConstIntCVar(CRendererCVars, CV_r_shaderscompileautoactivate);
 int CRendererCVars::CV_r_shadersremotecompiler;
 int CRendererCVars::CV_r_shadersasynccompiling;
@@ -327,6 +350,59 @@ float CRendererCVars::CV_r_AntialiasingTAAFalloffLowFreq;
 float CRendererCVars::CV_r_AntialiasingTSAAMipBias;
 float CRendererCVars::CV_r_AntialiasingTSAASubpixelDetection;
 float CRendererCVars::CV_r_AntialiasingTSAASmoothness;
+// Code Modification - DLSS Streamline: Storage for the DLSS controls declared in RendererCVars.h.
+int CRendererCVars::CV_r_DLSS_Streamline;
+int CRendererCVars::CV_r_DLSS_AllowOTA;
+// Code Modification - DLSS Default Mode
+int CRendererCVars::CV_r_DLSS_Enable;
+int CRendererCVars::CV_r_DLSS_QualityPreset;
+// End of Code Modification - DLSS Default Mode
+int CRendererCVars::CV_r_DLSS_Preset;
+// Code Modification - DLSS Model Generation
+int CRendererCVars::CV_r_DLSS_Model;
+int CRendererCVars::CV_r_DLSS_ScalePercent; // Code Modification - DLSS Render Scale
+// End of Code Modification - DLSS Model Generation
+float CRendererCVars::CV_r_DLSS_MipBiasOffset;
+// Code Modification - DLSS Detail Recovery: Storage for the DLSS texture detail, vegetation velocity and sharpening controls.
+int CRendererCVars::CV_r_DLSS_MipBiasCoverage;
+int CRendererCVars::CV_r_DLSS_VegetationVelocity;
+int CRendererCVars::CV_r_DLSS_VegetationVelocityActive = 0;
+float CRendererCVars::CV_r_DLSS_VegetationVelocityDistance; // Code Modification - DLSS Velocity Distance
+float CRendererCVars::CV_r_DLSS_Sharpness;
+// End of Code Modification - DLSS Detail Recovery
+int CRendererCVars::CV_r_DLSS_JitterSign;
+int CRendererCVars::CV_r_DLSS_Reset;
+float CRendererCVars::CV_r_DLSS_ResetDistance;
+int CRendererCVars::CV_r_DLSS_Log;
+// Code Modification - DLSS Menu Contract
+int CRendererCVars::CV_r_DLSS_Status = 0;
+int CRendererCVars::CV_r_DLSS_RenderWidth = 0;
+int CRendererCVars::CV_r_DLSS_RenderHeight = 0;
+int CRendererCVars::CV_r_DLSS_FrameGenMax = 0;
+// End of Code Modification - DLSS Menu Contract
+// Code Modification - DLSS Reflex and Frame Generation
+int CRendererCVars::CV_r_DLSS_Reflex;
+int CRendererCVars::CV_r_DLSS_ReflexFPSLimit;
+int CRendererCVars::CV_r_DLSS_FG;
+float CRendererCVars::CV_r_DLSS_FG_TargetFPS;
+// End of Code Modification - DLSS Reflex and Frame Generation
+// Code Modification - DLSS Presented Frame Rate
+float CRendererCVars::CV_r_DLSS_PresentedFPS = 0.0f;
+int CRendererCVars::CV_r_DLSS_FG_Preload = 0; // Code Modification - DLSS Frame Generation Preload
+float CRendererCVars::CV_r_DLSS_RenderedFPS = 0.0f;
+// End of Code Modification - DLSS Presented Frame Rate
+int CRendererCVars::CV_r_DLSS_Editor; // Code Modification - DLSS Editor Viewports
+// Code Modification - DLSS HDR Evaluate
+int CRendererCVars::CV_r_DLSS_HDR;
+int CRendererCVars::CV_r_DLSS_RR;
+int CRendererCVars::CV_r_DLSS_TagLifecycle; // Code Modification - DLSS Performance
+int CRendererCVars::CV_r_DLSS_OutputCopy;   // Code Modification - DLSS Performance
+// End of Code Modification - DLSS HDR Evaluate
+int CRendererCVars::s_DLSSDisplayWidth = 0;
+int CRendererCVars::s_DLSSDisplayHeight = 0;
+int CRendererCVars::s_DLSSRenderWidth = 0;
+int CRendererCVars::s_DLSSRenderHeight = 0;
+// End of Code Modification - DLSS Streamline
 AllocateConstIntCVar(CRendererCVars, CV_r_AntialiasingModeDebug);
 AllocateConstIntCVar(CRendererCVars, CV_r_AntialiasingModeEditor);
 
@@ -363,12 +439,80 @@ float CRendererCVars::CV_r_armourPulseSpeedMultiplier;
 float CRendererCVars::CV_r_maxSuitPulseSpeedMultiplier;
 
 AllocateConstIntCVar(CRendererCVars, CV_r_customvisions);
+// Code Modification - Anime Outline Controls
+AllocateConstIntCVar(CRendererCVars, CV_r_AnimeOutline);
+float CRendererCVars::CV_r_AnimeOutlineThickness;
+float CRendererCVars::CV_r_AnimeOutlineOpacity;
+float CRendererCVars::CV_r_AnimeOutlineModelColor;
+float CRendererCVars::CV_r_AnimeOutlineModelColorBrightness;
+float CRendererCVars::CV_r_AnimeOutlineModelColorSaturation;
+AllocateConstIntCVar(CRendererCVars, CV_r_AnimeOutlineInternalOcclusion);
+float CRendererCVars::CV_r_AnimeOutlineOcclusionThreshold;
+// Code Modification - Anime Outline Edge Controls
+float CRendererCVars::CV_r_AnimeOutlineInternalThickness;
+float CRendererCVars::CV_r_AnimeOutlineNormalEdgeThreshold;
+float CRendererCVars::CV_r_AnimeOutlineViewAngleCompensation;
+// Code Modification - Anime Internal Outline Distance Fade
+float CRendererCVars::CV_r_AnimeOutlineInternalFadeStart;
+float CRendererCVars::CV_r_AnimeOutlineInternalFadeEnd;
+float CRendererCVars::CV_r_AnimeOutlineInternalMinOpacity;
+// End of Code Modification - Anime Internal Outline Distance Fade
+// End of Code Modification - Anime Outline Edge Controls
+// Code Modification - Anime Edge Highlight
+AllocateConstIntCVar(CRendererCVars, CV_r_AnimeEdgeHighlight);
+float CRendererCVars::CV_r_AnimeEdgeHighlightWidth;
+float CRendererCVars::CV_r_AnimeEdgeHighlightOpacity;
+float CRendererCVars::CV_r_AnimeEdgeHighlightSoftness;
+float CRendererCVars::CV_r_AnimeEdgeHighlightColorR;
+float CRendererCVars::CV_r_AnimeEdgeHighlightColorG;
+float CRendererCVars::CV_r_AnimeEdgeHighlightColorB;
+// End of Code Modification - Anime Edge Highlight
+// Code Modification - Anime Sharp Received Shadows: Keep this switch separate from the
+// outline controls because it changes only how Anime receives geometric Sun and
+// Light Entity shadows; registering the storage here does not enable an extra render pass.
+AllocateConstIntCVar(CRendererCVars, CV_r_AnimeSharpReceivedShadows);
+// Code Modification - Anime Shadow Stability
+float CRendererCVars::CV_r_AnimeShadowStability;
+// End of Code Modification - Anime Shadow Stability
+// End of Code Modification - Anime Sharp Received Shadows
+// Code Modification - Anime Smooth Seams
+float CRendererCVars::CV_r_AnimeOutlineSmoothSeams;
+// End of Code Modification - Anime Smooth Seams
+// End of Code Modification - Anime Outline Controls
 AllocateConstIntCVar(CRendererCVars, CV_r_DebugLayerEffect);
 AllocateConstIntCVar(CRendererCVars, CV_r_VrProjectionType);
 AllocateConstIntCVar(CRendererCVars, CV_r_VrProjectionPreset);
 AllocateConstIntCVar(CRendererCVars, CV_r_stereoMirrorProjection);
 
 int CRendererCVars::CV_r_snow;
+// Code Modification - Ocean Wetness
+int CRendererCVars::CV_r_OceanWetness;
+// End of Code Modification - Ocean Wetness
+// Code Modification - Strand Hair CVars
+int   CRendererCVars::CV_r_HairStrands;
+int   CRendererCVars::CV_r_HairStrands_KBuffer;
+int   CRendererCVars::CV_r_HairStrands_PPLLBudget;
+float CRendererCVars::CV_r_HairStrands_MinPixelWidth;
+int   CRendererCVars::CV_r_HairStrands_CoverageCurve;
+int   CRendererCVars::CV_r_HairStrands_TipFade;
+int   CRendererCVars::CV_r_HairStrands_Debug;
+int   CRendererCVars::CV_r_HairStrands_TestMotion;
+int   CRendererCVars::CV_r_HairStrands_Shadows;
+int   CRendererCVars::CV_r_HairStrands_AO;
+int   CRendererCVars::CV_r_HairStrands_Shading;
+int   CRendererCVars::CV_r_HairStrands_Simulation;
+int   CRendererCVars::CV_r_HairStrands_Tier;
+int   CRendererCVars::CV_r_HairStrands_LOD;
+int   CRendererCVars::CV_r_HairStrands_TiledRaster; // Code Modification - Strand Hair Tiled Raster
+int   CRendererCVars::CV_r_HairStrands_OpaqueCull; // Code Modification - Strand Hair Opaque Cull
+int   CRendererCVars::CV_r_HairStrands_Raster; // Code Modification - Strand Hair Hardware Raster
+int   CRendererCVars::CV_r_HairStrands_SimulationBatch; // Code Modification - Strand Hair Simulation Single Dispatch
+// Code Modification - Strand Hair Scene Lighting
+int   CRendererCVars::CV_r_HairStrands_Probes;
+int   CRendererCVars::CV_r_HairStrands_LocalLights;
+int   CRendererCVars::CV_r_HairStrands_Fog;
+// End of Code Modification - Strand Hair Scene Lighting
+// End of Code Modification - Strand Hair CVars
 AllocateConstIntCVar(CRendererCVars, CV_r_snow_halfres);
 AllocateConstIntCVar(CRendererCVars, CV_r_snow_displacement);
 AllocateConstIntCVar(CRendererCVars, CV_r_snowFlakeClusters);
@@ -401,13 +545,43 @@ int CRendererCVars::CV_r_ssdoGTPattern;
 int CRendererCVars::CV_r_ssdoGTOverlap;
 int CRendererCVars::CV_r_ssdoGTTemporal;
 int CRendererCVars::CV_r_ssdoGTTemporalFrames;
+int CRendererCVars::CV_r_ssdoCTAOStableHistory; // Code Modification - CTAO Stable History
+int CRendererCVars::CV_r_ssdoGTMotionHistory; // Code Modification - Screen AO Motion History
+float CRendererCVars::CV_r_ssdoDirectLightAO; // Code Modification - Screen AO Direct Light
 float CRendererCVars::CV_r_ssdoGTDetail;
 float CRendererCVars::CV_r_ssdoGTRadius;
 float CRendererCVars::CV_r_ssdoGTMaxScreenRadius;
+float CRendererCVars::CV_r_ssdoGTMinScreenRadius; // Code Modification - Screen AO Min Screen Radius
 float CRendererCVars::CV_r_ssdoGTBackfaceBoost;
 float CRendererCVars::CV_r_ssdoRefThickness;
 int CRendererCVars::CV_r_ssdoRefFrames;
 // End of Code Modification - GTDO
+// Code Modification - RTAO: Controls of the ray traced ambient occlusion (r_ssdoMethod 4).
+int CRendererCVars::CV_r_RTAO_Quality;
+float CRendererCVars::CV_r_RTAO_Radius;
+float CRendererCVars::CV_r_RTAO_FarRadius; // Code Modification - RTAO Far Field
+int CRendererCVars::CV_r_RTAO_ScreenTraces;
+int CRendererCVars::CV_r_RTAO_Denoiser;
+int CRendererCVars::CV_r_RTAO_AdaptiveRays; // Code Modification - RTAO Adaptive Rays
+int CRendererCVars::CV_r_RTAO_ScreenDetail; // Code Modification - RTAO Screen Detail
+int CRendererCVars::CV_r_RTAO_NormalDetail; // Code Modification - RTAO Normal Detail
+int CRendererCVars::CV_r_RTAO_FarFallback; // Code Modification - RTAO Far Fallback
+float CRendererCVars::CV_r_RTAO_MaxDistance; // Code Modification - RTAO Max Distance
+float CRendererCVars::CV_r_RTAO_MaxDistanceFade; // Code Modification - RTAO Max Distance
+// Code Modification - RTAO Panel Controls
+float CRendererCVars::CV_r_RTAO_Power;
+float CRendererCVars::CV_r_RTAO_Bias;
+int CRendererCVars::CV_r_RTAO_RaysPerPixel;
+int CRendererCVars::CV_r_RTAO_TemporalFrames;
+int CRendererCVars::CV_r_RTAO_MotionResponse; // Code Modification - RTAO Motion Response
+float CRendererCVars::CV_r_RTAO_NormalDetailStrength;
+float CRendererCVars::CV_r_RTAO_CombinedStrength;
+// End of Code Modification - RTAO Panel Controls
+int CRendererCVars::CV_r_RTAO_Backend;
+int CRendererCVars::CV_r_RTAO_ReleaseOnDisable;
+int CRendererCVars::CV_r_RTAO_ActiveState = -1; // Code Modification - Display Info Lighting Status
+int CRendererCVars::CV_r_RTAO_Debug;
+// End of Code Modification - RTAO
 
 int CRendererCVars::CV_r_dof;
 int CRendererCVars::CV_r_DofMode;
@@ -490,7 +664,43 @@ AllocateConstIntCVar(CRendererCVars, CV_r_waterreflections_mgpu);
 AllocateConstIntCVar(CRendererCVars, CV_r_waterreflections_quality);
 AllocateConstIntCVar(CRendererCVars, CV_r_waterreflections_use_min_offset);
 // Code Modification - Complete Planar Reflection CVars: Storage for the dedicated reflection controls registered below.
-int CRendererCVars::CV_r_watervolumeplanarreflection;
+// Code Modification - Water Reflections: Storage for the mode, SSR overlay and ray trace controls.
+int CRendererCVars::CV_r_oceanreflections;
+int CRendererCVars::CV_r_watervolumereflections;
+int CRendererCVars::CV_r_watervolumereflections_planar_extended;
+int CRendererCVars::CV_r_oceanreflections_ssr;
+int CRendererCVars::CV_r_watervolumereflections_ssr;
+float CRendererCVars::CV_r_oceanreflections_ssr_distance;
+int CRendererCVars::CV_r_oceanreflections_ssr_samples;
+int CRendererCVars::CV_r_oceanreflections_ssr_depthtrace_steps;
+int CRendererCVars::CV_r_oceanreflections_ssr_depthtrace_resolution;
+float CRendererCVars::CV_r_oceanreflections_ssr_depthtrace_thickness;
+float CRendererCVars::CV_r_oceanreflections_ssr_depthtrace_max_distance;
+float CRendererCVars::CV_r_oceanreflections_rt_resolution_scale;
+int CRendererCVars::CV_r_oceanreflections_rt_geometry;
+int CRendererCVars::CV_r_oceanreflections_rt_shadows;
+int CRendererCVars::CV_r_oceanreflections_rt_gi;
+int CRendererCVars::CV_r_oceanreflections_rt_denoiser;
+float CRendererCVars::CV_r_watervolumereflections_ssr_distance;
+int CRendererCVars::CV_r_watervolumereflections_ssr_samples;
+int CRendererCVars::CV_r_watervolumereflections_ssr_depthtrace_steps;
+int CRendererCVars::CV_r_watervolumereflections_ssr_depthtrace_resolution;
+float CRendererCVars::CV_r_watervolumereflections_ssr_depthtrace_thickness;
+float CRendererCVars::CV_r_watervolumereflections_ssr_depthtrace_max_distance;
+float CRendererCVars::CV_r_watervolumereflections_rt_resolution_scale;
+int CRendererCVars::CV_r_watervolumereflections_rt_geometry;
+int CRendererCVars::CV_r_watervolumereflections_rt_shadows;
+int CRendererCVars::CV_r_watervolumereflections_rt_gi;
+int CRendererCVars::CV_r_watervolumereflections_rt_denoiser;
+// Code Modification - Water Reflections RT Shared
+int CRendererCVars::CV_r_oceanreflections_rt_shared;
+int CRendererCVars::CV_r_watervolumereflections_rt_shared;
+// Code Modification - Water Reflections RT Hit Material
+int CRendererCVars::CV_r_oceanreflections_rt_hit_material;
+int CRendererCVars::CV_r_watervolumereflections_rt_hit_material;
+// End of Code Modification - Water Reflections RT Hit Material
+// End of Code Modification - Water Reflections RT Shared
+// End of Code Modification - Water Reflections
 float CRendererCVars::CV_r_watervolumeplanarreflection_resolution_scale;
 int CRendererCVars::CV_r_watervolumeplanarreflection_quality;
 int CRendererCVars::CV_r_watervolumeplanarreflection_update_rate;
@@ -519,7 +729,6 @@ float CRendererCVars::CV_r_watervolumeplanarreflection_fade_in_time;
 float CRendererCVars::CV_r_watervolumeplanarreflection_pending_confirm_time;
 float CRendererCVars::CV_r_watervolumeplanarreflection_minimum_hold_time;
 float CRendererCVars::CV_r_watervolumeplanarreflection_winner_margin;
-int CRendererCVars::CV_r_oceanplanarreflection;
 float CRendererCVars::CV_r_oceanplanarreflection_resolution_scale;
 float CRendererCVars::CV_r_oceanplanarreflection_camera_offset;
 int CRendererCVars::CV_r_oceanplanarreflection_quality;
@@ -544,12 +753,23 @@ int CRendererCVars::CV_r_oceanplanarreflection_shadows;
 int CRendererCVars::CV_r_oceanplanarreflection_clip_plane;
 float CRendererCVars::CV_r_oceanplanarreflection_clip_plane_depth;
 float CRendererCVars::CV_r_oceanplanarreflection_vegetation_view_dist_ratio;
-float CRendererCVars::CV_r_planarreflection_vegetation_view_dist_ratio;
 int CRendererCVars::CV_r_planarreflection_svogi_temporal_filtering;
 int CRendererCVars::CV_r_planarreflection_terrain_soft_depth;
 int CRendererCVars::CV_r_planarreflection_shadows;
 int CRendererCVars::CV_r_planarreflection_terrain_self_shadows;
 int CRendererCVars::CV_r_planarreflection_particles_multiview;
+// Code Modification - Water Reflections: The water-volume shadow switch is now bound to the console directly.
+int CRendererCVars::CV_r_watervolumeplanarreflection_shadows;
+// End of Code Modification - Water Reflections
+// Code Modification - Planar Reflection Independent Distance: Storage for the per-family distance controls.
+float CRendererCVars::CV_r_oceanplanarreflection_view_dist_ratio;
+float CRendererCVars::CV_r_oceanplanarreflection_max_view_distance;
+int CRendererCVars::CV_r_oceanplanarreflection_objects_respect_view_dist;
+float CRendererCVars::CV_r_watervolumeplanarreflection_view_dist_ratio;
+float CRendererCVars::CV_r_watervolumeplanarreflection_max_view_distance;
+int CRendererCVars::CV_r_watervolumeplanarreflection_objects_respect_view_dist;
+float CRendererCVars::CV_r_watervolumeplanarreflection_vegetation_view_dist_ratio;
+// End of Code Modification - Planar Reflection Independent Distance
 // End of Code Modification - Complete Planar Reflection CVars
 float CRendererCVars::CV_r_waterreflections_min_visible_pixels_update;
 float CRendererCVars::CV_r_waterreflections_minvis_updatefactormul;
@@ -558,6 +778,10 @@ int CRendererCVars::CV_r_watercaustics;
 float CRendererCVars::CV_r_watercausticsdistance;
 int CRendererCVars::CV_r_watercausticsdeferred;
 int CRendererCVars::CV_r_watervolumecaustics;
+// Code Modification - Water Wireframe Debug: Per-type toggles for the water wireframe overlay.
+int CRendererCVars::CV_r_OceanWireframe;
+int CRendererCVars::CV_r_WaterVolumeWireframe;
+// End of Code Modification - Water Wireframe Debug
 int CRendererCVars::CV_r_watervolumecausticsdensity;
 float CRendererCVars::CV_r_watervolumecausticssnapfactor;
 float CRendererCVars::CV_r_watervolumecausticsmaxdistance;
@@ -584,6 +808,11 @@ float CRendererCVars::CV_r_drawnearfov;
 int CRendererCVars::CV_r_SelfShadowsLocalLights;
 // End of Code Modification - Local Light Material Self Shadows
 int CRendererCVars::CV_r_DrawNearShadows;
+// Code Modification - DrawNear Local Light Shadows: Static storage for the opt-in local-light nearest shadow path and its bounded map count.
+int CRendererCVars::CV_r_DrawNearShadowsLocalLights;
+int CRendererCVars::CV_r_DrawNearShadowsLocalLightsMax;
+float CRendererCVars::CV_r_DrawNearShadowsLocalLightsResolutionScale;
+// End of Code Modification - DrawNear Local Light Shadows
 // Code Modification - DrawNear Shadow Bias: Storage for nearest-shadow bias and filtering CVars.
 float CRendererCVars::CV_r_DrawNearShadowsConstBias;
 float CRendererCVars::CV_r_DrawNearShadowsDepthTestBiasScale;
@@ -740,6 +969,99 @@ const char* resourceName[] = {
 	"Vertex Buffers",
 	"Index Buffers"
 };
+
+// Code Modification - Water Reflections: Console report of the mode, the resolved SSR overlay and the
+// quality values written by sys_spec_Water, so a menu or a tester can verify what the renderer uses.
+static const char* GetWaterReflectionModeName(const int mode)
+{
+	switch (mode)
+	{
+	case CRendererCVars::eWaterReflectionMode_Planar:   return "Planar";
+	case CRendererCVars::eWaterReflectionMode_RayTrace: return "Ray Trace";
+	default:                                            return "Cubemap + SSR";
+	}
+}
+
+static const char* GetWaterReflectionSSRName(const int ssr)
+{
+	switch (ssr)
+	{
+	case 1:  return "Simple SSR";
+	case 2:  return "Depth Trace SSR";
+	default: return "Off";
+	}
+}
+
+bool CRendererCVars::IsOceanPlanarSkyOnly()       { return clamp_tpl(CV_r_oceanplanarreflection_quality, 0, 2) == 0; }
+bool CRendererCVars::IsWaterVolumePlanarSkyOnly() { return clamp_tpl(CV_r_watervolumeplanarreflection_quality, 0, 2) == 0; }
+
+static void PrintOceanReflectionsInfo(IConsoleCmdArgs* /*pArgs*/)
+{
+	const int mode = CRendererCVars::GetOceanReflectionMode();
+	const int ssr = CRendererCVars::GetOceanReflectionSSR();
+	CryLogAlways("Ocean reflections: mode %d (%s), SSR %d -> %d (%s)", mode, GetWaterReflectionModeName(mode),
+	             CRendererCVars::CV_r_oceanreflections_ssr, ssr, GetWaterReflectionSSRName(ssr));
+	CryLogAlways("  SSR: Distance=%.3f Samples=%d DepthTrace Steps=%d Resolution=%d Thickness=%.3f MaxDistance=%.1f",
+	             CRendererCVars::CV_r_oceanreflections_ssr_distance, CRendererCVars::CV_r_oceanreflections_ssr_samples,
+	             CRendererCVars::CV_r_oceanreflections_ssr_depthtrace_steps, CRendererCVars::CV_r_oceanreflections_ssr_depthtrace_resolution,
+	             CRendererCVars::CV_r_oceanreflections_ssr_depthtrace_thickness, CRendererCVars::CV_r_oceanreflections_ssr_depthtrace_max_distance);
+	CryLogAlways("  Planar: ResolutionScale=%.3f UpdateRate=%d Geometry=%d Shadows=%d GI=%d GIUpdateRate=%d",
+	             CRendererCVars::CV_r_oceanplanarreflection_resolution_scale, CRendererCVars::CV_r_oceanplanarreflection_update_rate,
+	             CRendererCVars::CV_r_oceanplanarreflection_quality, CRendererCVars::CV_r_oceanplanarreflection_shadows,
+	             CRendererCVars::CV_r_oceanplanarreflection_svogi, CRendererCVars::CV_r_oceanplanarreflection_svogi_update_rate);
+	CryLogAlways("  Planar: SSDO=%d HeightMapAO=%d Caustics=%d Particles=%d VolumetricFog=%d VolumetricClouds=%d",
+	             CRendererCVars::CV_r_oceanplanarreflection_ssdo, CRendererCVars::CV_r_oceanplanarreflection_heightmapao,
+	             CRendererCVars::CV_r_oceanplanarreflection_caustics, CRendererCVars::CV_r_oceanplanarreflection_particles,
+	             CRendererCVars::CV_r_oceanplanarreflection_volumetric_fog, CRendererCVars::CV_r_oceanplanarreflection_volumetric_clouds);
+	// Code Modification - Water Reflections RT Shared: Shared added to the report.
+	CryLogAlways("  Ray Trace: ResolutionScale=%.3f Geometry=%d Shadows=%d GI=%d Denoiser=%d Shared=%d HitMaterial=%d",
+	             CRendererCVars::CV_r_oceanreflections_rt_resolution_scale, CRendererCVars::CV_r_oceanreflections_rt_geometry,
+	             CRendererCVars::CV_r_oceanreflections_rt_shadows, CRendererCVars::CV_r_oceanreflections_rt_gi,
+	             CRendererCVars::CV_r_oceanreflections_rt_denoiser, CRendererCVars::CV_r_oceanreflections_rt_shared,
+	             CRendererCVars::CV_r_oceanreflections_rt_hit_material); // Code Modification - Water Reflections RT Hit Material
+	// End of Code Modification - Water Reflections RT Shared
+	CryLogAlways("  Distance (never changed by graphics levels): ObjectsMaxDistance=%.1f VegetationViewDistRatio=%.2f ViewDistRatio=%.3f MaxViewDistance=%.1f ObjectsRespectViewDist=%d",
+	             CRendererCVars::CV_r_oceanplanarreflection_objects_max_distance,
+	             CRendererCVars::CV_r_oceanplanarreflection_vegetation_view_dist_ratio,
+	             CRendererCVars::CV_r_oceanplanarreflection_view_dist_ratio,
+	             CRendererCVars::CV_r_oceanplanarreflection_max_view_distance,
+	             CRendererCVars::CV_r_oceanplanarreflection_objects_respect_view_dist);
+}
+
+static void PrintWaterVolumeReflectionsInfo(IConsoleCmdArgs* /*pArgs*/)
+{
+	const int mode = CRendererCVars::GetWaterVolumeReflectionMode();
+	const int ssr = CRendererCVars::GetWaterVolumeReflectionSSR();
+	CryLogAlways("Water-volume reflections: mode %d (%s), Planar_Extended=%d, SSR %d -> %d (%s, only materials with real-time reflection)",
+	             mode, GetWaterReflectionModeName(mode), CRendererCVars::CV_r_watervolumereflections_planar_extended,
+	             CRendererCVars::CV_r_watervolumereflections_ssr, ssr, GetWaterReflectionSSRName(ssr));
+	CryLogAlways("  SSR: Distance=%.3f Samples=%d DepthTrace Steps=%d Resolution=%d Thickness=%.3f MaxDistance=%.1f",
+	             CRendererCVars::CV_r_watervolumereflections_ssr_distance, CRendererCVars::CV_r_watervolumereflections_ssr_samples,
+	             CRendererCVars::CV_r_watervolumereflections_ssr_depthtrace_steps, CRendererCVars::CV_r_watervolumereflections_ssr_depthtrace_resolution,
+	             CRendererCVars::CV_r_watervolumereflections_ssr_depthtrace_thickness, CRendererCVars::CV_r_watervolumereflections_ssr_depthtrace_max_distance);
+	CryLogAlways("  Planar: ResolutionScale=%.3f UpdateRate=%d Geometry=%d Shadows=%d GI=%d GIUpdateRate=%d",
+	             CRendererCVars::CV_r_watervolumeplanarreflection_resolution_scale, CRendererCVars::CV_r_watervolumeplanarreflection_update_rate,
+	             CRendererCVars::CV_r_watervolumeplanarreflection_quality, CRendererCVars::CV_r_watervolumeplanarreflection_shadows,
+	             CRendererCVars::CV_r_watervolumeplanarreflection_svogi, CRendererCVars::CV_r_watervolumeplanarreflection_svogi_update_rate);
+	CryLogAlways("  Planar: SSDO=%d HeightMapAO=%d Caustics=%d Particles=%d VolumetricFog=%d VolumetricClouds=%d",
+	             CRendererCVars::CV_r_watervolumeplanarreflection_ssdo, CRendererCVars::CV_r_watervolumeplanarreflection_heightmapao,
+	             CRendererCVars::CV_r_watervolumeplanarreflection_caustics, CRendererCVars::CV_r_watervolumeplanarreflection_particles,
+	             CRendererCVars::CV_r_watervolumeplanarreflection_volumetric_fog, CRendererCVars::CV_r_watervolumeplanarreflection_volumetric_clouds);
+	// Code Modification - Water Reflections RT Shared: Shared added to the report.
+	CryLogAlways("  Ray Trace: ResolutionScale=%.3f Geometry=%d Shadows=%d GI=%d Denoiser=%d Shared=%d HitMaterial=%d",
+	             CRendererCVars::CV_r_watervolumereflections_rt_resolution_scale, CRendererCVars::CV_r_watervolumereflections_rt_geometry,
+	             CRendererCVars::CV_r_watervolumereflections_rt_shadows, CRendererCVars::CV_r_watervolumereflections_rt_gi,
+	             CRendererCVars::CV_r_watervolumereflections_rt_denoiser, CRendererCVars::CV_r_watervolumereflections_rt_shared,
+	             CRendererCVars::CV_r_watervolumereflections_rt_hit_material); // Code Modification - Water Reflections RT Hit Material
+	// End of Code Modification - Water Reflections RT Shared
+	CryLogAlways("  Distance (never changed by graphics levels): ObjectsMaxDistance=%.1f VegetationViewDistRatio=%.2f ViewDistRatio=%.3f MaxViewDistance=%.1f ObjectsRespectViewDist=%d",
+	             CRendererCVars::CV_r_watervolumeplanarreflection_objects_max_distance,
+	             CRendererCVars::CV_r_watervolumeplanarreflection_vegetation_view_dist_ratio,
+	             CRendererCVars::CV_r_watervolumeplanarreflection_view_dist_ratio,
+	             CRendererCVars::CV_r_watervolumeplanarreflection_max_view_distance,
+	             CRendererCVars::CV_r_watervolumeplanarreflection_objects_respect_view_dist);
+}
+// End of Code Modification - Water Reflections
 
 #if (CRY_RENDERER_DIRECT3D >= 120)
 static void OnChange_CV_D3D12HardwareComputeQueue(ICVar* /*pCVar*/)
@@ -1542,6 +1864,292 @@ void CRendererCVars::InitCVars()
 	REGISTER_CVAR3("r_AntialiasingTSAASmoothness", CV_r_AntialiasingTSAASmoothness, 40.0f, VF_NULL,
 	               "Adjusts smoothness of image under motion.\n");
 
+	// Code Modification - DLSS Streamline: The SDK has to be loaded before the device is created, so it is loaded by
+	// default (only on NVIDIA adapters) and DLSS itself stays off until r_DLSS_Enable is set; with 0 no DLSS pass,
+	// texture or feature exists and the native AA/scale path runs unchanged.
+	// Code Modification - DLSS Streamline Auto Load: Default -1. Streamline loaded at boot cost frames even with DLSS off,
+	// so it is now only loaded when the launch asks for DLSS or Frame Generation.
+	REGISTER_CVAR3("r_DLSS_Streamline", CV_r_DLSS_Streamline, -1, VF_REQUIRE_APP_RESTART,
+	               "Loads NVIDIA Streamline (sl.interposer.dll next to the renderer)\n"
+	               "at device creation, on NVIDIA adapters only.\n"
+	               // Code Modification - DLSS Menu: the game now always loads it in auto mode so DLSS can be turned on at run time
+	               "  -1: auto (default); the game always loads it (DLSS\n"
+	               "      can be turned on later from the menu or console),\n"
+	               "      the editor only if r_DLSS_Enable > 0 or r_DLSS_FG\n"
+	               "      is 2/3/4/-1 at boot\n"
+	               // End of Code Modification - DLSS Menu
+	               "  0: off (native renderer only, nothing is loaded)\n"
+	               "  1: always on, the interposer must pass the NVIDIA signature check\n"
+	               "  2: always on, skip the signature check\n"
+	               "     (development builds of Streamline only)");
+	// End of Code Modification - DLSS Streamline Auto Load
+	REGISTER_CVAR3("r_DLSS_AllowOTA", CV_r_DLSS_AllowOTA, 1, VF_REQUIRE_APP_RESTART,
+	               "Lets Streamline use NGX over-the-air model updates.\n"
+	               "0 = only the shipped DLLs\n"
+	               "1 = updates downloaded by the driver");
+	// Code Modification - DLSS Default Mode: One switch turns DLSS on in the selected quality preset (Quality by default).
+	// Preset 0 is the custom mode driven by r_DLSS_ScalePercent; presets 1..5 always ignore the percentage.
+	REGISTER_CVAR3("r_DLSS_Enable", CV_r_DLSS_Enable, 0, VF_NULL,
+	               "DLSS Super Resolution.\n"
+	               "Replaces the temporal AA and the upscaler while active.\n"
+	               "  0: off (default; native AA and r_CustomResWidth/Height scaling)\n"
+	               "  1: on, using r_DLSS_QualityPreset");
+	REGISTER_CVAR3("r_DLSS_QualityPreset", CV_r_DLSS_QualityPreset, 2, VF_NULL,
+	               "DLSS quality preset (input resolution) used while r_DLSS_Enable is 1.\n"
+	               "  0: custom, the input size comes from r_DLSS_ScalePercent\n"
+	               "  1: DLAA (native resolution)\n"
+	               "  2: Quality (default)\n"
+	               "  3: Balanced\n"
+	               "  4: Performance\n"
+	               "  5: Ultra Performance");
+	// End of Code Modification - DLSS Default Mode
+	// Code Modification - DLSS Model Generation: One switch for the model family, so a menu can offer
+	// DLSS 3 / DLSS 4.5 without knowing preset letters. Frame Generation, MFG and Reflex are independent
+	// of this choice. r_DLSS_Preset, when >= 0, overrides it for testing.
+	REGISTER_CVAR3("r_DLSS_Model", CV_r_DLSS_Model, 4, VF_NULL,
+	               "DLSS Super Resolution model family.\n"
+	               "  0: runtime default for each mode\n"
+	               "  3: DLSS 3 (CNN, preset E; deprecated by NVIDIA,\n"
+	               "     newer runtimes may fall back to the default)\n"
+	               "  4: DLSS 4.x (default;\n" // Code Modification - DLSS Performance Preset Cost
+	               "     preset K for DLAA/Quality/Balanced/Performance,\n"
+	               "     L for Ultra Performance;\n"
+	               "     K replaces M on Performance because M cost more than\n"
+	               "     the lower input resolution saves at 4K)\n"
+	               "  Cost of the DLSS evaluate at 4K output (RTX 5070, low clocks):\n"
+	               "  E ~1.0 ms, K ~2.1 ms, L ~3.4 ms, M ~2.8-4.1 ms.\n"
+	               "  In light scenes only model 3 (E) is faster than native rendering.");
+	// End of Code Modification - DLSS Model Generation
+	// Code Modification - DLSS Render Scale
+	REGISTER_CVAR3("r_DLSS_ScalePercent", CV_r_DLSS_ScalePercent, 0, VF_NULL,
+	               "DLSS input resolution as a percentage of the current\n"
+	               "output/window size (e.g. 50 = half of each axis).\n"
+	               "Used only while r_DLSS_QualityPreset is 0 (custom);\n"
+	               "any preset 1..5 ignores it.\n"
+	               "Clamped to the range DLSS accepts, 100 = DLAA.\n"
+	               "0 with the custom preset falls back to Quality.");
+	// End of Code Modification - DLSS Render Scale
+	// Code Modification - DLSS Preset Per Mode: The default -1 picks NVIDIA's recommended preset for each mode (SL 2.14
+	// header: K for DLAA/Quality/Balanced, M for Performance, L for Ultra Performance). Values >= 0 force one preset.
+	REGISTER_CVAR3("r_DLSS_Preset", CV_r_DLSS_Preset, -1, VF_NULL,
+	               "DLSS model preset requested from the runtime\n"
+	               "(the driver may override it).\n"
+	               "Overrides r_DLSS_Model when >= 0.\n"
+	               "  -1: recommended preset per mode for r_DLSS_Model (default;\n"
+	               "      model 4: K for DLAA/Quality/Balanced,\n"
+	               "      K for Performance, L for Ultra Performance; model 3: E)\n"
+	               "  0: runtime default for every mode\n"
+	               "  5: E (CNN, DLSS 3, deprecated)\n"
+	               "  6: F (CNN, DLSS 3, deprecated)\n"
+	               "  10: J (transformer)\n"
+	               "  11: K (transformer, DLSS 4)\n"
+	               "  12: L (2nd generation transformer, DLSS 4.5,\n"
+	               "      Ultra Performance default)\n"
+	               "  13: M (2nd generation transformer, DLSS 4.5, Performance default)");
+	// End of Code Modification - DLSS Preset Per Mode
+	REGISTER_CVAR3("r_DLSS_MipBiasOffset", CV_r_DLSS_MipBiasOffset, -1.0f, VF_NULL,
+	               "Offset added to log2(render width / display width)\n"
+	               "for the texture mip bias while DLSS is active.");
+	// Code Modification - DLSS Detail Recovery: The original bias only reached the anisotropic material samplers. Height maps
+	// (POM), smoothness, detail maps, blend masks and decals use the trilinear samplers or an explicit LOD, so they kept
+	// the render-resolution mip and lost detail under DLSS. 0 restores the anisotropic-only bias.
+	// Code Modification - DLSS Performance: Default 0. The wider coverage sharpens the trilinear samplers too, which raises
+	// texture bandwidth in every DLSS frame; it stays available as 1.
+	REGISTER_CVAR3("r_DLSS_MipBiasCoverage", CV_r_DLSS_MipBiasCoverage, 0, VF_NULL,
+	               "Which material textures get the DLSS mip bias.\n"
+	               "0 = anisotropic samplers only (original, default)\n"
+	               "1 = also trilinear/border material samplers\n"
+	               "    (height, smoothness, detail, decals)\n"
+	               "    and the explicit POM/relief LOD.");
+	// End of Code Modification - DLSS Performance
+	// Bending/wind vegetation was drawn without object velocity, so DLSS reprojected moving leaves and grass with the camera
+	// motion only and smeared them. 1 writes velocity from the previous frame's bending (DLSS frames only).
+	// Code Modification - DLSS Performance: Default 2. Mode 1 skinned all merged grass a second time on the CPU (+2.6 ms in
+	// dense grass); far grass moves by a fraction of a pixel, so only the near range gets velocity by default.
+	REGISTER_CVAR3("r_DLSS_VegetationVelocity", CV_r_DLSS_VegetationVelocity, 2, VF_NULL,
+	               "Writes object motion vectors for bending/wind vegetation\n"
+	               "and merged grass while DLSS is active.\n"
+	               "0 = original (vegetation has camera motion only)\n"
+	               "1 = previous-frame bending is evaluated for velocity\n"
+	               "2 = like 1, but merged grass only within (default)\n"
+	               "    r_DLSS_VegetationVelocityDistance of the camera\n"
+	               "Cost (DLSS only): vegetation joins the velocity pass\n"
+	               "(vertex shader evaluated twice) and merged grass\n"
+	               "skins its spines twice on the CPU.");
+	// End of Code Modification - DLSS Performance
+	REGISTER_CVAR3("r_DLSS_VegetationVelocityActive", CV_r_DLSS_VegetationVelocityActive, 0, VF_READONLY,
+	               "Effective vegetation velocity mode written by the renderer\n"
+	               "(read-only): r_DLSS_VegetationVelocity with DLSS requested\n"
+	               "and r_MotionVectors on.");
+	// Code Modification - DLSS Velocity Distance: The second CPU skinning of merged grass is the expensive part of the
+	// vegetation velocity; far blades move by less than a pixel, so mode 2 limits it to nodes within this distance.
+	REGISTER_CVAR3("r_DLSS_VegetationVelocityDistance", CV_r_DLSS_VegetationVelocityDistance, 20.0f, VF_NULL,
+	               "Distance in meters from the camera to a merged grass node's bounds\n"
+	               "within which r_DLSS_VegetationVelocity 2\n"
+	               "writes grass motion vectors (default 20).");
+	// End of Code Modification - DLSS Velocity Distance
+	// Native TAA sharpens its output (r_AntialiasingTAASharpening) in the final composite; DLSS frames skipped that step.
+	REGISTER_CVAR3("r_DLSS_Sharpness", CV_r_DLSS_Sharpness, 0.0f, VF_NULL,
+	               "Sharpening applied in the final composite after DLSS\n"
+	               "(same filter as the TAA sharpening).\n"
+	               "0 = off (original)\n"
+	               "0.2 matches the TAA default.");
+	// End of Code Modification - DLSS Detail Recovery
+	// Code Modification - DLSS Jitter Sign: The default was 2 (Y flipped). The projection jitter moves the image by the
+	// opposite of the NDC offset on X (clip w is -z), so DLSS receives the real pixel shift only with X flipped and Y kept.
+	// Measured on rt-viewanddebug, Performance, camera stopped: edge temporal std 3.41 (2) -> 1.36 (1).
+	REGISTER_CVAR3("r_DLSS_JitterSign", CV_r_DLSS_JitterSign, 1, VF_DEV_ONLY,
+	               "Sign convention of the jitter passed to DLSS.\n"
+	               "Bit 0 flips X, bit 1 flips Y (default 1).");
+	// End of Code Modification - DLSS Jitter Sign
+	REGISTER_CVAR3("r_DLSS_Reset", CV_r_DLSS_Reset, 0, VF_NULL,
+	               "Resets the DLSS history.\n"
+	               "1 = once (returns to 0)\n"
+	               "2 = every frame (debug)");
+	REGISTER_CVAR3("r_DLSS_ResetDistance", CV_r_DLSS_ResetDistance, 10.0f, VF_NULL,
+	               "Camera movement in meters between two frames that is treated\n"
+	               "as a cut and resets the DLSS history (0 disables).");
+	// Code Modification - DLSS Present Fallback: Level 3 adds the per-evaluate jitter trace.
+	REGISTER_CVAR3("r_DLSS_Log", CV_r_DLSS_Log, 1, VF_NULL,
+	               "DLSS logging.\n"
+	               "0 = errors and init summary\n"
+	               "1 = resets and swap chain events\n"
+	               "2 = verbose Streamline log\n"
+	               "3 = also one line per evaluate (jitter trace)");
+	// Code Modification - DLSS Menu Contract: Written by the renderer only. A future settings menu reads these to hide
+	// DLSS rows that cannot work on this GPU/driver/API (instead of showing dead controls) and to display the real
+	// input resolution of the selected mode.
+	REGISTER_CVAR3("r_DLSS_Status", CV_r_DLSS_Status, 0, VF_READONLY,
+	               "DLSS availability (read-only).\n"
+	               "0 = not requested\n"
+	               "1 = not compiled\n"
+	               "2 = interposer missing\n"
+	               "3 = signature invalid\n"
+	               "4 = slInit failed\n"
+	               "5 = device failed\n"
+	               "6 = unsupported GPU/driver/OS\n"
+	               "7 = ready (r_DLSS selectable)");
+	REGISTER_CVAR3("r_DLSS_RenderWidth", CV_r_DLSS_RenderWidth, 0, VF_READONLY,
+	               "Input width DLSS renders at for the current mode\n"
+	               "(read-only, 0 while DLSS is off).");
+	REGISTER_CVAR3("r_DLSS_RenderHeight", CV_r_DLSS_RenderHeight, 0, VF_READONLY,
+	               "Input height DLSS renders at for the current mode\n"
+	               "(read-only, 0 while DLSS is off).");
+	REGISTER_CVAR3("r_DLSS_FrameGenMax", CV_r_DLSS_FrameGenMax, 0, VF_READONLY,
+	               "Highest Frame Generation multiplier available (read-only).\n"
+	               "0 = no FG (D3D11, unsupported GPU, or sl.dlss_g not loaded\n"
+	               "    because r_DLSS_FG was 0 at boot).");
+	// End of Code Modification - DLSS Menu Contract
+	// Code Modification - DLSS Reflex and Frame Generation: Both default to 0 so the frame loop stays the original one.
+	// Frame Generation needs its Streamline plugin loaded before the swap chain exists, and a loaded plugin makes the
+	// game render off-screen even while FG is off (NVIDIA guide, section 18). So the plugin is only loaded when r_DLSS_FG
+	// is not 0 at boot; after that it can be switched between all values (0 included) at run time.
+	REGISTER_CVAR3("r_DLSS_Reflex", CV_r_DLSS_Reflex, 0, VF_NULL,
+	               "NVIDIA Reflex Low Latency (Streamline).\n"
+	               "Forced to at least 1 while Frame Generation runs.\n"
+	               "  0: off (default, no Reflex markers or sleep)\n"
+	               "  1: on\n"
+	               "  2: on + boost");
+	REGISTER_CVAR3("r_DLSS_ReflexFPSLimit", CV_r_DLSS_ReflexFPSLimit, 0, VF_NULL,
+	               "Frame rate cap applied by the Reflex sleep\n"
+	               "(rendered frames per second).\n"
+	               "0 = no cap\n"
+	               "Recommended pacing for dynamic Frame Generation.\n"
+	               "Active while Reflex markers run\n"
+	               "(r_DLSS_Reflex > 0 or Frame Generation on).");
+	REGISTER_CVAR3("r_DLSS_FG", CV_r_DLSS_FG, 0, VF_NULL,
+	               "DLSS Frame Generation (D3D12 only, needs r_DLSS_Enable 1).\n"
+	               "Set it before launch (command line or cfg) to load the plugin;\n"
+	               "then it can be changed at run time.\n"
+	               "While it runs, Reflex is forced on (DLSS-G requires it)\n"
+	               "and r_DLSS_PresentedFPS reports the presented frame rate.\n"
+	               "  0: off (default)\n"
+	               "  1: 1x, the same as off\n" // Code Modification - DLSS Frame Generation Values
+	               "     (no frame is generated and DLSS-G is not loaded)\n"
+	               "  2: 2x (DLSS 3 Frame Generation)\n"
+	               "  3: 3x (DLSS 4 Multi Frame Generation)\n"
+	               "  4: 4x (DLSS 4 Multi Frame Generation;\n"
+	               "     higher values up to r_DLSS_FrameGenMax)\n"
+	               "  -1: dynamic (DLSS 4.5 Dynamic Multi Frame Generation,\n"
+	               "      targets r_DLSS_FG_TargetFPS)");
+	REGISTER_CVAR3("r_DLSS_FG_TargetFPS", CV_r_DLSS_FG_TargetFPS, 0.0f, VF_NULL,
+	               "Output frame rate targeted by dynamic Frame Generation\n"
+	               "(r_DLSS_FG -1).\n"
+	               "0 = display refresh rate");
+	// End of Code Modification - DLSS Reflex and Frame Generation
+	// Code Modification - DLSS Presented Frame Rate: The engine frame counters only see rendered frames.
+	// Code Modification - DLSS Frame Generation Preload: DLSS-G can only be loaded at boot; with this on, FG can be turned
+	// on later from the console or a menu without a restart.
+	REGISTER_CVAR3("r_DLSS_FG_Preload", CV_r_DLSS_FG_Preload, 0, VF_REQUIRE_APP_RESTART,
+	               "Loads DLSS-G (Frame Generation) whenever Streamline loads\n"
+	               "in the D3D12 game, so r_DLSS_FG can be switched on at run time.\n"
+	               "  0: only when r_DLSS_FG is 2/3/4/-1 at boot (default);\n"
+	               "     r_DLSS_FrameGenMax 0 then means a restart is needed\n"
+	               "  1: always with Streamline;\n"
+	               "     FG stays off until r_DLSS_FG asks for it,\n"
+	               "     but DLSS-G reserves about 440 MiB of VRAM");
+	// End of Code Modification - DLSS Frame Generation Preload
+	REGISTER_CVAR3("r_DLSS_PresentedFPS", CV_r_DLSS_PresentedFPS, 0.0f, VF_READONLY,
+	               "Frames per second actually presented while Frame Generation runs\n"
+	               "(read-only, 1 s average, 0 when FG is off).\n"
+	               "Shown by r_displayInfo next to the rendered FPS.");
+	REGISTER_CVAR3("r_DLSS_RenderedFPS", CV_r_DLSS_RenderedFPS, 0.0f, VF_READONLY,
+	               "Rendered frames per second over the same window\n"
+	               "as r_DLSS_PresentedFPS (read-only, 0 when FG is off).");
+	// End of Code Modification - DLSS Presented Frame Rate
+	// Code Modification - DLSS Editor Viewports: Only read while r_DLSS_Enable is 1; 0 keeps every editor viewport on the
+	// original path (no DLSS state, no depth upscale, native sizing).
+	REGISTER_CVAR3("r_DLSS_Editor", CV_r_DLSS_Editor, 1, VF_NULL,
+	               "DLSS Super Resolution/DLAA in the Sandbox perspective viewports\n"
+	               "(also in game mode, Ctrl+G) while r_DLSS_Enable is 1.\n"
+	               "Each viewport has its own history and render size.\n"
+	               "Previews (material, particle, mannequin) and 2D views stay native.\n"
+	               "Frame Generation is never used in the editor.\n"
+	               "0 = editor viewports use the native path\n"
+	               "1 = DLSS (default)");
+	// End of Code Modification - DLSS Editor Viewports
+	// Code Modification - DLSS HDR Evaluate: Opt-in. 0 keeps DLSS at the end of the pipeline on the tone-mapped image.
+	// With 1 the scene is upscaled in HDR right before tone mapping, which Ray Reconstruction needs (it denoises lighting).
+	REGISTER_CVAR3("r_DLSS_HDR", CV_r_DLSS_HDR, 0, VF_NULL,
+	               "Where DLSS Super Resolution runs in the game pipeline\n"
+	               "(editor viewports always use 0).\n"
+	               "  0: after tone mapping and the LDR post effects,\n"
+	               "     on the display-referred image (default)\n"
+	               "  1: on the HDR scene before tone mapping;\n"
+	               "     tone mapping and color grading then run at the output size.\n"
+	               "     Depth of field, motion blur, bloom and sun shafts still run\n"
+	               "     at the render size before DLSS, and the LDR post effects\n"
+	               "     (film grain, lens flares, 3D HUD) are not applied\n"
+	               "     to the output in this mode.");
+	REGISTER_CVAR3("r_DLSS_RR", CV_r_DLSS_RR, 0, VF_NULL,
+	               "DLSS Ray Reconstruction (sl.dlss_d) replaces Super Resolution\n"
+	               "while r_DLSS_HDR is 1 (game only).\n"
+	               "Uses the ray tracing guides given by SetRayReconstructionGuides,\n"
+	               "or the G-buffer (albedo, specular, normal + roughness,\n"
+	               "no hit distance) when none were set for the frame.\n"
+	               "  0: off (default)\n"
+	               "  1: on");
+	// End of Code Modification - DLSS HDR Evaluate
+	// Code Modification - DLSS Performance: eOnlyValidNow lets Streamline copy every tagged resource into its own storage
+	// (the SL header warns about the unnecessary copies). The engine records the evaluate right after the tags on the same
+	// command list and keeps the textures alive until then, so eValidUntilEvaluate is valid and needs no copy.
+	// Default 1: woodland 4K, DLSS Quality K: evaluate 2.19 -> 2.04 ms, 98.2 -> 103.2 FPS.
+	REGISTER_CVAR3("r_DLSS_TagLifecycle", CV_r_DLSS_TagLifecycle, 1, VF_NULL,
+	               "Lifecycle given to Streamline for the DLSS inputs\n"
+	               "and output (color, depth, motion vectors, output).\n"
+	               "  0: only valid now (original; SL may copy them)\n"
+	               "  1: valid until the evaluate (no copies, default)\n"
+	               "Frame Generation frames always use 0.");
+	// The DLSS output reached the back buffer through a full-screen shader pass (R10G10B10A2 -> back buffer format). With
+	// the output in the back buffer's format a plain resource copy does the same at 4K for less GPU time.
+	REGISTER_CVAR3("r_DLSS_OutputCopy", CV_r_DLSS_OutputCopy, 0, VF_NULL,
+	               "How the DLSS output reaches the back buffer.\n"
+	               "  0: full-screen resolve pass (original)\n"
+	               "  1: resource copy; the output takes the back buffer\n"
+	               "     format (used without stretch or sharpening)");
+	// End of Code Modification - DLSS Performance
+	// End of Code Modification - DLSS Streamline
+
 	DefineConstIntCVar3("r_AntialiasingModeEditor", CV_r_AntialiasingModeEditor, 1, VF_NULL,
 	                    "Sets antialiasing modes to editing mode (disables jitter on modes using camera jitter which can cause flickering of helper objects)\n"
 	                    "Usage: r_AntialiasingModeEditor [0/1]");
@@ -1590,6 +2198,110 @@ void CRendererCVars::InitCVars()
 	                    "Usage: r_CustomVisions [0/1/2/3]\n"
 	                    "Default is 0 (disabled). 1 enables. 2 - cheaper version, no post processing. 3 - cheaper post version");
 
+	// Code Modification - Anime Outline Controls: Keep the default enabled while preserving a
+	// zero-GPU-work path for profiling and lower-end configurations. Mode zero retains only the
+	// inexpensive CPU CVar gates required for runtime re-enabling; it performs no anime item
+	// collection, target allocation, clear, draw, scene-color copy, or fullscreen resolve.
+	DefineConstIntCVar3("r_AnimeOutline", CV_r_AnimeOutline, 1, VF_NULL,
+	                    "Enables the independent anime silhouette pass.\n"
+	                    "0: no item collection, mask draw, clear, or fullscreen resolve.\n"
+	                    "1: render objects whose shaders declare AnimeOutline (default).\n"
+	                    "2: display the generated object mask in red for diagnostics.");
+	// Code Modification - Anime Outline Distance Readability: Preserve the approved seven-pixel 4K
+	// authored width. The resolve converts this reference width to the active render resolution and
+	// independently reduces distant coverage, so restoring the close-range weight cannot turn small
+	// characters into the former solid black mass.
+	REGISTER_CVAR3("r_AnimeOutlineThickness", CV_r_AnimeOutlineThickness, 7.0f, VF_NULL,
+	               "Anime outline width at the 2160p reference resolution. Values from 1 to 8 are supported; default is 7.");
+	// End of Code Modification - Anime Outline Distance Readability
+	REGISTER_CVAR3("r_AnimeOutlineOpacity", CV_r_AnimeOutlineOpacity, 0.8f, VF_NULL,
+	               "Global anime outline opacity. 0 is transparent and 1 preserves full opacity.");
+	REGISTER_CVAR3("r_AnimeOutlineModelColor", CV_r_AnimeOutlineModelColor, 0.6f, VF_NULL,
+	               "Adapts each exterior and internal outline pixel to the visible model color.\n"
+	               "0 keeps the original black outline without copying the scene.\n"
+	               "0.5 uses the sampled model color; values above 0.5 multiply its brightness while preserving hue; default is 0.6.");
+	REGISTER_CVAR3("r_AnimeOutlineModelColorBrightness", CV_r_AnimeOutlineModelColorBrightness, 0.37f, VF_NULL,
+	               "Adjusts brightness after the outline has inherited the model color.\n"
+	               "0 darkens to black, 0.5 preserves the inherited color, and 1 brightens it by 50 percent; default is 0.37.");
+	REGISTER_CVAR3("r_AnimeOutlineModelColorSaturation", CV_r_AnimeOutlineModelColorSaturation, 2.0f, VF_NULL,
+	               "Controls saturation of the inherited outline color.\n"
+	               "0 is grayscale, 1 preserves the source saturation, and the default value of 2 doubles it.");
+	DefineConstIntCVar3("r_AnimeOutlineInternalOcclusion", CV_r_AnimeOutlineInternalOcclusion, 1, VF_NULL,
+	                    "Enables automatic internal contours where one visible surface occludes another.\n"
+	                    "0: exterior silhouette only.\n"
+	                    "1: add one-sided contours for hair, capes, and clothing layers regardless of material IDs (default).");
+	REGISTER_CVAR3("r_AnimeOutlineOcclusionThreshold", CV_r_AnimeOutlineOcclusionThreshold, 0.5f, VF_NULL,
+	               "Normalized internal depth-edge threshold from 0 to 1.\n"
+	               "0 uses the minimum useful threshold; 0.1 approximates the former 0.001 raw value; default is 0.5.");
+	// Code Modification - Anime Outline Edge Controls: These parameters affect only the existing
+	// fullscreen resolve and therefore add no render-list, mask, or fullscreen cost when r_AnimeOutline is 0.
+	REGISTER_CVAR3("r_AnimeOutlineInternalThickness", CV_r_AnimeOutlineInternalThickness, 2.0f, VF_NULL,
+	               "Internal depth/normal outline width in pixels authored at 2160p.\n"
+	               "It is scaled with resolution independently from the exterior silhouette; default is 2.");
+	REGISTER_CVAR3("r_AnimeOutlineNormalEdgeThreshold", CV_r_AnimeOutlineNormalEdgeThreshold, 0.25f, VF_NULL,
+	               "Normal discontinuity required for an internal anime outline.\n"
+	               "0 detects very subtle curvature changes, while 1 keeps only the strongest creases; default is 0.25.");
+	REGISTER_CVAR3("r_AnimeOutlineViewAngleCompensation", CV_r_AnimeOutlineViewAngleCompensation, 0.75f, VF_NULL,
+	               "Raises the depth-edge threshold on grazing surfaces to reject false perspective lines.\n"
+	               "0 disables compensation and 1 applies the full correction; default is 0.75.");
+	// Code Modification - Anime Internal Outline Distance Fade: The approved 8-to-28-unit behavior
+	// remains the default while exposing its range and residual opacity for scene-specific art direction.
+	REGISTER_CVAR3("r_AnimeOutlineInternalFadeStart", CV_r_AnimeOutlineInternalFadeStart, 8.0f, VF_NULL,
+	               "World-space distance where internal anime outlines begin fading; default is 8.");
+	REGISTER_CVAR3("r_AnimeOutlineInternalFadeEnd", CV_r_AnimeOutlineInternalFadeEnd, 28.0f, VF_NULL,
+	               "World-space distance where internal anime outlines reach minimum opacity; default is 28.");
+	REGISTER_CVAR3("r_AnimeOutlineInternalMinOpacity", CV_r_AnimeOutlineInternalMinOpacity, 0.0f, VF_NULL,
+	               "Internal outline opacity retained beyond the fade end distance.\n"
+	               "0 removes distant internal details and 1 disables opacity fading; default is 0.");
+	// End of Code Modification - Anime Internal Outline Distance Fade
+	// End of Code Modification - Anime Outline Edge Controls
+	// Code Modification - Anime Edge Highlight: This inverted silhouette is resolved inside the
+	// existing Anime mask. Disabling it skips all additional neighborhood samples, while
+	// r_AnimeOutline=0 also removes the parent mask and fullscreen pass entirely.
+	DefineConstIntCVar3("r_AnimeEdgeHighlight", CV_r_AnimeEdgeHighlight, 1, VF_NULL,
+	                    "Enables the material-controlled bright edge inside Anime silhouettes.\n"
+	                    "0 skips all highlight neighborhood samples. 1 enables the effect (default).");
+	REGISTER_CVAR3("r_AnimeEdgeHighlightWidth", CV_r_AnimeEdgeHighlightWidth, 25.0f, VF_NULL,
+	               "Maximum edge-highlight width in pixels at the 2160p reference resolution.\n"
+	               "The material Edge Highlight Width slider multiplies this value; default is 25.");
+	REGISTER_CVAR3("r_AnimeEdgeHighlightOpacity", CV_r_AnimeEdgeHighlightOpacity, 1.0f, VF_NULL,
+	               "Global edge-highlight opacity multiplied by each material's opacity; default is 1.");
+	REGISTER_CVAR3("r_AnimeEdgeHighlightSoftness", CV_r_AnimeEdgeHighlightSoftness, 0.0f, VF_NULL,
+	               "Controls the inward edge profile with one finishing control.\n"
+	               "0 produces a sharp solid band and 1 produces the strongest inward gradient; default is 0.");
+	REGISTER_CVAR3("r_AnimeEdgeHighlightColorR", CV_r_AnimeEdgeHighlightColorR, 1.0f, VF_NULL,
+	               "Red component of the global edge-highlight color; default is 1.");
+	REGISTER_CVAR3("r_AnimeEdgeHighlightColorG", CV_r_AnimeEdgeHighlightColorG, 1.0f, VF_NULL,
+	               "Green component of the global edge-highlight color; default is 1.");
+	REGISTER_CVAR3("r_AnimeEdgeHighlightColorB", CV_r_AnimeEdgeHighlightColorB, 1.0f, VF_NULL,
+	               "Blue component of the global edge-highlight color; default is 1.");
+	// End of Code Modification - Anime Edge Highlight
+	// Code Modification - Anime Sharp Received Shadows: This affects only Anime
+	// forward shading and does not enable the outline render list or fullscreen resolve.
+	DefineConstIntCVar3("r_AnimeSharpReceivedShadows", CV_r_AnimeSharpReceivedShadows, 1, VF_NULL,
+	                    "Enables clean cel-style reception of Sun and local-light shadow maps on Anime materials.\n"
+	                    "0: use conventional filtered shadow attenuation on Anime.\n"
+	                    "1: use the material Cast Shadow Blur/Sharpness and Face Shadow Tint controls (default).\n"
+	                    "This is independent from r_AnimeOutline and has no shader cost for conventional PBR materials.");
+	// Code Modification - Anime Spatial Shadow Stability: The global shadow mask changes when Time of Day
+	// rotates the Sun or animates its PCF jitter radius. Cel thresholding magnifies those subpixel
+	// changes, so Anime reconstructs current-frame spatial coverage before applying the cel edge.
+	REGISTER_CVAR3("r_AnimeShadowStability", CV_r_AnimeShadowStability, 1.0f, VF_DUMPTODISK,
+	               "Reduces Anime cast-shadow crawling while the Sun/Time of Day moves.\n"
+	               "0: exact original Anime shadow resolve.\n"
+	               "0..1: continuous current-frame spatial reconstruction; 1 uses the maximum 7x7 binomial resolve.\n"
+	               "The maximum setting costs 49 current-frame mask taps per Anime Sun visibility evaluation.\n"
+	               "No previous-frame texture is allocated or sampled.\n"
+	               "This affects only Anime shading and never changes the shared Sun cascades or conventional PBR materials. Default is 1.");
+	// End of Code Modification - Anime Spatial Shadow Stability
+	// End of Code Modification - Anime Sharp Received Shadows
+	REGISTER_CVAR3("r_AnimeOutlineSmoothSeams", CV_r_AnimeOutlineSmoothSeams, 0.8f, VF_NULL,
+	               "Amount of narrow unwelded-seam suppression from 0 to 1.\n"
+	               "0 preserves every detected exterior and internal outline.\n"
+	               "1 applies complete normal-guided smoothing; default is 0.8.");
+	// End of Code Modification - Anime Outline Controls
+
+
 	DefineConstIntCVar3("r_DebugLayerEffect", CV_r_DebugLayerEffect, 0, VF_NULL,
 	                    "Enables debug mode (independent from game code) for layer effects\n"
 	                    "Usage: r_DebugLayerEffect [0/1/2/3/etc]\n"
@@ -1637,6 +2349,159 @@ void CRendererCVars::InitCVars()
 	DefineConstIntCVar3("r_SnowFlakeClusters", CV_r_snowFlakeClusters, 100, VF_NULL,
 	                    "Number of snow flake clusters.\n"
 	                    "Usage: r_SnowFlakeClusters [n]");
+
+	// Code Modification - Ocean Wetness: Off by default, so the original frame does no new work.
+	REGISTER_CVAR3("r_OceanWetness", CV_r_OceanWetness, 0, VF_NULL,
+	               "Surfaces and characters touched by the ocean stay wet\n"
+	               "and dry slowly from the top.\n"
+	               "Usage: r_OceanWetness [0/1]\n"
+	               "0 - off (original)\n"
+	               "1 - on");
+	// End of Code Modification - Ocean Wetness
+
+	// Code Modification - Strand Hair CVars: Off by default, so the original frame allocates and draws nothing new.
+	REGISTER_CVAR3("r_HairStrands", CV_r_HairStrands, 0, VF_NULL,
+	               "Draws hair spawned with r_HairStrands_Spawn as\n"
+	               "individual strands with smooth, order-independent\n"
+	               "transparency (no MSAA/TAA needed).\n"
+	               "Usage: r_HairStrands [0/1]\n"
+	               "0 - off (original)\n"
+	               "1 - on");
+	REGISTER_CVAR3("r_HairStrands_KBuffer", CV_r_HairStrands_KBuffer, 16, VF_NULL,
+	               "Nearest hair layers per pixel sorted exactly;\n"
+	               "farther layers are merged into one average.\n"
+	               "Each r_HairStrands_Tier caps it (4, 6, 8, 8).\n" // Code Modification - Strand Hair Resolve Speed
+	               "Usage: r_HairStrands_KBuffer [1..16]");
+	REGISTER_CVAR3("r_HairStrands_PPLLBudget", CV_r_HairStrands_PPLLBudget, 8, VF_NULL,
+	               "Hair fragments kept per screen pixel on average\n"
+	               "(memory: 16 bytes each, a quarter of the screen).\n"
+	               "Usage: r_HairStrands_PPLLBudget [1..32]");
+	REGISTER_CVAR3("r_HairStrands_MinPixelWidth", CV_r_HairStrands_MinPixelWidth, 1.0f, VF_NULL,
+	               "Thinner strands are drawn this wide (pixels)\n"
+	               "with their opacity lowered to keep the coverage.\n"
+	               "Usage: r_HairStrands_MinPixelWidth [0.5..4]");
+	REGISTER_CVAR3("r_HairStrands_CoverageCurve", CV_r_HairStrands_CoverageCurve, 0, VF_NULL,
+	               "Falloff of the strand edge.\n"
+	               "Usage: r_HairStrands_CoverageCurve [0/1]\n"
+	               "0 - linear by distance to the centre line\n"
+	               "1 - square root (softer, fuller strands)");
+	REGISTER_CVAR3("r_HairStrands_TipFade", CV_r_HairStrands_TipFade, 1, VF_NULL,
+	               "Fades every strand to transparent at its tip.\n"
+	               "Usage: r_HairStrands_TipFade [0/1]");
+	REGISTER_CVAR3("r_HairStrands_Debug", CV_r_HairStrands_Debug, 0, VF_NULL,
+	               "Usage: r_HairStrands_Debug [0..4]\n"
+	               "0 - off\n"
+	               "1 - strands as debug lines\n"
+	               "2 - hair layers per pixel (blue 1, red 16+)\n"
+	               "3 - sun light reaching the hair (white lit, black shadowed)\n"
+	               "4 - sky light reaching the hair (ambient occlusion)");
+	REGISTER_CVAR3("r_HairStrands_TestMotion", CV_r_HairStrands_TestMotion, 0, VF_NULL,
+	               "Moves the spawned hair for tests.\n"
+	               "Usage: r_HairStrands_TestMotion [0..4]\n"
+	               "0 - off\n"
+	               "1 - walk, cruise and sudden stop\n"
+	               "2 - head turn left/right\n"
+	               "3 - jump\n"
+	               "4 - wind gusts (sway)");
+	REGISTER_CVAR3("r_HairStrands_Shadows", CV_r_HairStrands_Shadows, 1, VF_NULL,
+	               "Sun shadows for strand hair: the sun cascades\n"
+	               "shadow the hair, and a deep opacity map of the\n"
+	               "hair shadows the hair itself and the scene.\n"
+	               "Usage: r_HairStrands_Shadows [0/1]\n"
+	               "0 - hair fully lit, no shadow passes");
+	REGISTER_CVAR3("r_HairStrands_AO", CV_r_HairStrands_AO, 1, VF_NULL,
+	               "Darkens the sky light inside thick hair by the\n"
+	               "hair density seen from above.\n"
+	               "Usage: r_HairStrands_AO [0/1]");
+	REGISTER_CVAR3("r_HairStrands_Shading", CV_r_HairStrands_Shading, 1, VF_NULL,
+	               "Strand hair shading model.\n"
+	               "Usage: r_HairStrands_Shading [0/1]\n"
+	               "0 - Kajiya-Kay, as the hair card shader\n"
+	               "1 - fiber scattering: reflection, light through\n"
+	               "    the hair (backlit tips) and second highlight");
+	REGISTER_CVAR3("r_HairStrands_Simulation", CV_r_HairStrands_Simulation, 1, VF_NULL,
+	               "Simulates the guide strands on the GPU (gravity, wind,\n"
+	               "inertia, collision with the body) and moves every other\n"
+	               "strand with its guide.\n"
+	               "Usage: r_HairStrands_Simulation [0/1/2]\n"
+	               "0 - rigid hair, no simulation buffers or passes\n"
+	               "1 - stiff hair, only the tips swing\n"
+	               // Code Modification - Strand Hair Flowing Physics: Opt-in mode, it costs more (sub-steps, three guides per point).
+	               "2 - flowing hair: soft along its length, sub-steps,\n"
+	               "    each strand blends its three nearest guides");
+	               // End of Code Modification - Strand Hair Flowing Physics
+	// Code Modification - Strand Hair Performance Defaults: High and the screen-size LOD by default, so the hair costs a
+	// small share of the frame; Ultra and LOD 0 keep every strand at any distance.
+	REGISTER_CVAR3("r_HairStrands_Tier", CV_r_HairStrands_Tier, 2, VF_NULL,
+	               "Strand hair quality tier: the share of the strands drawn;\n"
+	               "the strands drawn are wider, so the hair keeps its look.\n"
+	               "Usage: r_HairStrands_Tier [0..3]\n"
+	               "0 - low, 25% of the strands, no ambient occlusion map\n"
+	               "1 - medium, 50%\n"
+	               "2 - high, 75% (default)\n"
+	               "3 - ultra, every strand");
+	REGISTER_CVAR3("r_HairStrands_LOD", CV_r_HairStrands_LOD, 1, VF_NULL,
+	               "Draws fewer, wider strands as the hair gets smaller on\n"
+	               "screen, down to 5% of the strands.\n"
+	               "Usage: r_HairStrands_LOD [0/1]\n"
+	               "0 - the tier's strands at any distance\n"
+	               "1 - fewer strands with the screen size (default)");
+	// End of Code Modification - Strand Hair Performance Defaults
+	// Code Modification - Strand Hair Tiled Raster
+	// Code Modification - Strand Hair Opaque Cull
+	REGISTER_CVAR3("r_HairStrands_OpaqueCull", CV_r_HairStrands_OpaqueCull, 0, VF_NULL,
+	               "Skips the hair fragments hidden behind hair that was\n"
+	               "already opaque at that place last frame (compute raster).\n"
+	               "Slower for now: the per-fragment test costs more than\n"
+	               "the fragments it skips.\n"
+	               "Usage: r_HairStrands_OpaqueCull [0/1]\n"
+	               "0 - every fragment is stored and resolved (default)\n"
+	               "1 - hidden fragments are skipped");
+	// End of Code Modification - Strand Hair Opaque Cull
+	REGISTER_CVAR3("r_HairStrands_TiledRaster", CV_r_HairStrands_TiledRaster, 0, VF_NULL,
+	               "Draws the strands tile by tile in group memory instead of\n"
+	               "per-pixel fragment lists in video memory (slower on dense\n"
+	               "hair for now).\n"
+	               "Usage: r_HairStrands_TiledRaster [0/1]\n"
+	               "0 - fragment lists and resolve (default)\n"
+	               "1 - tiles");
+	// End of Code Modification - Strand Hair Tiled Raster
+	// Code Modification - Strand Hair Hardware Raster
+	REGISTER_CVAR3("r_HairStrands_Raster", CV_r_HairStrands_Raster, 0, VF_NULL,
+	               "How the strands are drawn into the fragment lists\n"
+	               "(same look, the faster one is the default).\n"
+	               "Usage: r_HairStrands_Raster [0/1]\n"
+	               "0 - compute, one thread walks each segment (default)\n"
+	               "1 - graphics card rasterizer");
+	// End of Code Modification - Strand Hair Hardware Raster
+	// Code Modification - Strand Hair Simulation Single Dispatch
+	REGISTER_CVAR3("r_HairStrands_SimulationBatch", CV_r_HairStrands_SimulationBatch, 1, VF_NULL,
+	               "Simulates the guides of up to 3 grooms in one dispatch\n"
+	               "(flowing physics, same motion).\n"
+	               "Usage: r_HairStrands_SimulationBatch [0/1]\n"
+	               "0 - one dispatch per groom\n"
+	               "1 - one dispatch per 3 grooms (default)");
+	// End of Code Modification - Strand Hair Simulation Single Dispatch
+	// Code Modification - Strand Hair Scene Lighting
+	REGISTER_CVAR3("r_HairStrands_Probes", CV_r_HairStrands_Probes, 1, VF_NULL,
+	               "Lights the hair with the environment probes of the tiled\n"
+	               "shading, like the rest of the scene, times the hair's own\n"
+	               "ambient occlusion.\n"
+	               "Usage: r_HairStrands_Probes [0/1]\n"
+	               "0 - ambient from the sky color only");
+	REGISTER_CVAR3("r_HairStrands_LocalLights", CV_r_HairStrands_LocalLights, 1, VF_NULL,
+	               "Lights the hair with the point and spot lights of the\n"
+	               "tiled shading (no local light shadows on the hair).\n"
+	               "Usage: r_HairStrands_LocalLights [0/1]\n"
+	               "0 - sun and ambient only");
+	REGISTER_CVAR3("r_HairStrands_Fog", CV_r_HairStrands_Fog, 1, VF_NULL,
+	               "Applies the global and the volumetric fog to the hair at\n"
+	               "its depth.\n"
+	               "Usage: r_HairStrands_Fog [0/1]\n"
+	               "0 - the hair is drawn without fog");
+	// End of Code Modification - Strand Hair Scene Lighting
+	HairStrands::RegisterCommands();
+	// End of Code Modification - Strand Hair CVars
 
 	REGISTER_CVAR3("r_Rain", CV_r_rain, 2, VF_NULL,
 	               "Enables rain rendering\n"
@@ -1694,7 +2559,9 @@ void CRendererCVars::InitCVars()
 	               "1 - Use lower resolution depth\n"
 	               "2 - Low res depth except for small camera FOVs to avoid artifacts\n"
 	               "3 - Half resolution output");
-	REGISTER_CVAR3("r_ssdoColorBleeding", CV_r_ssdoColorBleeding, 1, VF_NULL,
+	// Code Modification - Screen AO Direct Light: off by default; it cuts up to 70% of the occlusion on bright surfaces, so
+	// the lit image showed only a fraction of what the AO view (and the ray traced AO) computes. 1 is the original behaviour.
+	REGISTER_CVAR3("r_ssdoColorBleeding", CV_r_ssdoColorBleeding, 0, VF_NULL,
 	               "Enables AO color bleeding to avoid overly dark occlusion on bright surfaces (requires tiled deferred shading)\n"
 	               "Usage: r_ssdoColorBleeding [0/1]\n");
 	REGISTER_CVAR3("r_ssdoRadius", CV_r_ssdoRadius, 1.2f, VF_NULL, "SSDO radius");
@@ -1704,52 +2571,250 @@ void CRendererCVars::InitCVars()
 	REGISTER_CVAR3("r_ssdoAmountAmbient", CV_r_ssdoAmountAmbient, 1.0f, VF_NULL, "Strength of occlusion applied to probe irradiance");
 	REGISTER_CVAR3("r_ssdoAmountReflection", CV_r_ssdoAmountReflection, 1.5f, VF_NULL, "Strength of occlusion applied to probe specular");
 	// Code Modification - GTDO: Select the sampling method independently of the existing SSDO switch.
+	// Code Modification - Independent Screen AO: SSDO (0) by default in every GI mode; GT-SSDO stays an option the user picks.
 	REGISTER_CVAR3("r_ssdoMethod", CV_r_ssdoMethod, 0, VF_NULL,
 	               "Selects how the directional occlusion is computed (requires r_ssdo)\n"
-	               "0 - SSDO\n"
-	               "1 - CTAO: circular occluders traced with a ray mask\n"
-	               "2 - GT-SSDO: analytic occluders of SSDO, with the ray mask of CTAO resolving their overlap\n"
-	               "3 - Reference: brute force ray marching accumulated over frames (measurements only, needs AA disabled)");
+	               "0 - SSDO (default)\n"
+	               // Code Modification - Single Screen Space AO: one occluder based method; 2 loads it for levels saved with the removed one.
+	               "1 - GT-SSDO: circular occluders traced with a ray mask\n"
+	               "2 - Same as 1 (the analytic occluder method was removed;\n"
+	               "    kept so saved values still load)\n"
+	               // End of Code Modification - Single Screen Space AO
+	               "3 - Reference: brute force ray marching accumulated over frames\n"
+	               "    (measurements only, needs AA disabled)\n"
+	               // Code Modification - RTAO: The ray traced method shares the output of the screen space methods.
+	               "4 - RTAO: rays traced against the triangle BVH near the camera,\n"
+	               "    GT-SSDO beyond it (see r_RTAO_*)");
+	               // End of Code Modification - RTAO
 	REGISTER_CVAR3("r_ssdoDebug", CV_r_ssdoDebug, 0, VF_NULL,
 	               "Replaces the final image with the directional occlusion buffer\n"
 	               "1 - Visibility as applied to the ambient lighting\n"
 	               "2 - Occlusion direction\n"
-	               "3/4/5 - World position: high, middle and low byte of a 24 bit fixed point value (4096 m range)\n"
+	               "3/4/5 - World position: high, middle and low byte\n"
+	               "        of a 24 bit fixed point value (4096 m range)\n"
 	               "6 - World space normal as stored in the GBuffer\n"
 	               "9 - Constant 0.5 (calibration)");
 	REGISTER_CVAR3("r_ssdoGTQuality", CV_r_ssdoGTQuality, 2, VF_NULL,
-	               "Samples per pixel for r_ssdoMethod 1 and 2\n"
+	               "Samples per pixel for r_ssdoMethod 1 (GT-SSDO)\n"
 	               "0 - 8 samples\n"
 	               "1 - 12 samples\n"
 	               "2 - 16 samples\n"
 	               "3 - 24 samples\n"
 	               "4 - 32 samples");
-	REGISTER_CVAR3("r_ssdoGTRays", CV_r_ssdoGTRays, 32, VF_NULL, "Rays in the mask resolving occluder overlap for r_ssdoMethod 2 [16/32/64]");
+	REGISTER_CVAR3("r_ssdoGTRays", CV_r_ssdoGTRays, 32, VF_NULL,
+	               "Unused: drove the removed analytic occluder method\n"
+	               "(kept so saved configs still load)"); // Code Modification - Single Screen Space AO
 	REGISTER_CVAR3("r_ssdoGTPattern", CV_r_ssdoGTPattern, 0, VF_NULL,
-	               "Interleaved sampling pattern for r_ssdoMethod 1 and 2\n"
+	               "Interleaved sampling pattern for r_ssdoMethod 1 (GT-SSDO)\n"
 	               "0 - Automatic (4x4 with r_ssdoGTTemporal, otherwise 16x16)\n"
 	               "1 - 4x4 pattern with one filter pass\n"
 	               "2 - 16x16 pattern with two filter passes");
+	// Code Modification - Single Screen Space AO: the analytic occluder method that read this was removed.
 	REGISTER_CVAR3("r_ssdoGTOverlap", CV_r_ssdoGTOverlap, 2, VF_NULL,
-	               "How r_ssdoMethod 2 resolves overlapping occluders\n"
-	               "0 - Not at all (sum of the analytic occluders)\n"
-	               "1 - Per occluder: only the fraction of rays not blocked by closer occluders counts\n"
-	               "2 - Globally: the sum is scaled by blocked rays / sum of rays blocked per occluder");
+	               "Unused: drove the removed analytic occluder method\n"
+	               "(kept so saved configs still load)");
 	REGISTER_CVAR3("r_ssdoGTTemporal", CV_r_ssdoGTTemporal, 1, VF_NULL,
-	               "Accumulates r_ssdoMethod 1 and 2 over frames, reprojected with the depth buffer (works without temporal AA)\n"
+	               "Accumulates r_ssdoMethod 1 (GT-SSDO) over frames,\n"
+	               "reprojected with the depth buffer (works without temporal AA)\n"
 	               "Usage: r_ssdoGTTemporal [0/1]");
 	REGISTER_CVAR3("r_ssdoGTTemporalFrames", CV_r_ssdoGTTemporalFrames, 16, VF_NULL,
-	               "Length of the temporal accumulation in frames [1..64]. Longer is smoother, but reacts slower to moving objects");
+	               "Length of the temporal accumulation in frames [1..64].\n"
+	               "Longer is smoother, but reacts slower to moving objects");
+	// Code Modification - CTAO Stable History: the ray count of GT-SSDO varies strongly from frame to frame, so a still view of
+	// the same history length shimmered. 0 keeps the original history length.
+	REGISTER_CVAR3("r_ssdoCTAOStableHistory", CV_r_ssdoCTAOStableHistory, 1, VF_NULL,
+	               "Accumulates r_ssdoMethod 1 (GT-SSDO) over twice\n"
+	               "r_ssdoGTTemporalFrames while the view holds still,\n"
+	               "back to r_ssdoGTTemporalFrames as it moves\n"
+	               "(removes the shimmer of a still view)\n"
+	               "Usage: r_ssdoCTAOStableHistory [0/1]");
+	// End of Code Modification - CTAO Stable History
+	// Code Modification - Screen AO Motion History: the camera-only reprojection left the history of whatever was at a place
+	// before on moving objects, and the contact shadow of an object trailed behind it. 0 returns to that behaviour.
+	// Code Modification - Screen AO Direct Light: the final image darkens like the AO view; 0 is the original look.
+	REGISTER_CVAR3("r_ssdoDirectLightAO", CV_r_ssdoDirectLightAO, 1.0f, VF_NULL,
+	               "How much the screen space AO also darkens direct lights and the sun,\n"
+	               "with the r_ssdoAmountAmbient curve [0..1]\n"
+	               "0 - Original: direct lights only lose the light that comes\n"
+	               "    from the direction of the occluders\n"
+	               "1 - Direct light is darkened like the indirect light,\n"
+	               "    so the final image matches the AO view (default)");
+	// End of Code Modification - Screen AO Direct Light
+	REGISTER_CVAR3("r_ssdoGTMotionHistory", CV_r_ssdoGTMotionHistory, 1, VF_NULL,
+	               "History of r_ssdoMethod 1 (GT-SSDO) under motion\n"
+	               "0 - Camera-only reprojection and depth test (previous behaviour)\n"
+	               "1 - Also follows moving objects through the velocity buffer\n"
+	               "    and clips the history to the neighbourhood of the current frame,\n"
+	               "    which removes the trails of moving objects\n"
+	               "    and their contact shadows");
+	// End of Code Modification - Screen AO Motion History
 	REGISTER_CVAR3("r_ssdoGTDetail", CV_r_ssdoGTDetail, 2.0f, VF_NULL,
-	               "Occlusion of the detail in normal maps for r_ssdoMethod 1 and 2: a surface whose shading normal is tilted\n"
-	               "against the geometry sees less of the hemisphere, the geometry itself covers the rest.\n"
-	               "1 is the analytic amount, 2 is about as strong as what the native SSDO shows, 0 turns it off");
-	REGISTER_CVAR3("r_ssdoGTRadius", CV_r_ssdoGTRadius, 1.5f, VF_NULL, "World space radius in meters for r_ssdoMethod 1 to 3");
-	REGISTER_CVAR3("r_ssdoGTMaxScreenRadius", CV_r_ssdoGTMaxScreenRadius, 0.2f, VF_NULL, "Max radius on screen as a fraction of the screen height for r_ssdoMethod 1 to 3");
-	REGISTER_CVAR3("r_ssdoGTBackfaceBoost", CV_r_ssdoGTBackfaceBoost, 0.5f, VF_NULL, "Enlarges back facing occluders to reduce light leaking through thin geometry [0..1]");
-	REGISTER_CVAR3("r_ssdoRefThickness", CV_r_ssdoRefThickness, 1.0f, VF_NULL, "Assumed thickness in meters of the surfaces in the depth buffer for r_ssdoMethod 3");
+	               "Occlusion of the detail in normal maps for r_ssdoMethod 1 (GT-SSDO)\n"
+	               "A surface whose shading normal is tilted against the geometry\n"
+	               "sees less of the hemisphere, the geometry itself covers the rest.\n"
+	               "1 = the analytic amount\n"
+	               "2 = about as strong as what the native SSDO shows\n"
+	               "0 = turns it off");
+	// Code Modification - Independent Screen AO: 3 m keeps distant contacts visible; the original default was 1.5.
+	REGISTER_CVAR3("r_ssdoGTRadius", CV_r_ssdoGTRadius, 3.0f, VF_NULL, "World space radius in meters for r_ssdoMethod 1 to 3");
+	REGISTER_CVAR3("r_ssdoGTMaxScreenRadius", CV_r_ssdoGTMaxScreenRadius, 0.2f, VF_NULL,
+	               "Max radius on screen as a fraction of the screen height\n"
+	               "for r_ssdoMethod 1 to 3");
+	// Code Modification - Screen AO Min Screen Radius: 0 keeps the original behaviour.
+	REGISTER_CVAR3("r_ssdoGTMinScreenRadius", CV_r_ssdoGTMinScreenRadius, 0.0f, VF_NULL,
+	               "Min radius on screen as a fraction of the screen height\n"
+	               "for r_ssdoMethod 1, keeps distant geometry shaded\n"
+	               "0 = none");
+	// End of Code Modification - Screen AO Min Screen Radius
+	REGISTER_CVAR3("r_ssdoGTBackfaceBoost", CV_r_ssdoGTBackfaceBoost, 0.5f, VF_NULL,
+	               "Enlarges back facing occluders to reduce light leaking\n"
+	               "through thin geometry [0..1]");
+	REGISTER_CVAR3("r_ssdoRefThickness", CV_r_ssdoRefThickness, 1.0f, VF_NULL,
+	               "Assumed thickness in meters of the surfaces in the depth buffer\n"
+	               "for r_ssdoMethod 3");
 	REGISTER_CVAR3("r_ssdoRefFrames", CV_r_ssdoRefFrames, 256, VF_NULL, "Number of frames r_ssdoMethod 3 accumulates (16 rays per frame)");
 	// End of Code Modification - GTDO
+
+	// Code Modification - RTAO: All runtime switches; the defaults leave r_ssdoMethod 0 to 3 untouched.
+	REGISTER_CVAR3("r_RTAO_Quality", CV_r_RTAO_Quality, 1, VF_NULL,
+	               "Ray density of r_ssdoMethod 4\n"
+	               "0 - Half resolution checkerboard (one ray per 8 pixels)\n"
+	               "1 - Half resolution (one ray per 4 pixels, default)\n"
+	               "2 - Full resolution");
+	// Code Modification - RTAO Panel Defaults: radius, power, bias, fade and history length are the values the user picked
+	// in the Performance Debug menu (2026-12-12).
+	REGISTER_CVAR3("r_RTAO_Radius", CV_r_RTAO_Radius, 2.5f, VF_NULL,
+	               "Length of the ambient occlusion rays of r_ssdoMethod 4\n"
+	               "in meters (up to 250).\n"
+	               "An occluder darkens by (1 - t / radius)^2 of its distance t,\n"
+	               "so long rays give broad soft darkening.\n"
+	               "Rays only find what the BVH holds (e_svoTI_BVH_MaxDistCam)");
+	// End of Code Modification - RTAO Panel Defaults
+	// Code Modification - RTAO Far Field: A second, long ray per traced cell (one cell in four per frame) beyond the near
+	// radius, so long-range darkening does not cost the sharp contact occlusion of a short near ray.
+	REGISTER_CVAR3("r_RTAO_FarRadius", CV_r_RTAO_FarRadius, 0.0f, VF_NULL,
+	               "Far-field occlusion of r_ssdoMethod 4\n"
+	               "Length in meters (up to 250) of a second ray\n"
+	               "that starts where the r_RTAO_Radius ray ends.\n"
+	               "Its visibility multiplies the near one.\n"
+	               "0 - Off (default): no far rays, no far targets");
+	// End of Code Modification - RTAO Far Field
+	REGISTER_CVAR3("r_RTAO_ScreenTraces", CV_r_RTAO_ScreenTraces, 1, VF_NULL,
+	               "1 = marches a few depth buffer steps before each BVH ray\n"
+	               "    of r_ssdoMethod 4 and skips the BVH ray\n"
+	               "    when they find an occluder\n"
+	               "    (covers characters missing from the BVH and fine contact)\n"
+	               "0 = traces the BVH only");
+	REGISTER_CVAR3("r_RTAO_Denoiser", CV_r_RTAO_Denoiser, 1, VF_NULL,
+	               "Denoiser of r_ssdoMethod 4\n"
+	               "0 - None (temporal accumulation only)\n"
+	               "1 - Temporal reprojection with an edge aware spatial filter (default)");
+	// Code Modification - RTAO Adaptive Rays: Off by default so the measured path stays the default until compared.
+	REGISTER_CVAR3("r_RTAO_AdaptiveRays", CV_r_RTAO_AdaptiveRays, 0, VF_NULL,
+	               "Ray budget of r_ssdoMethod 4\n"
+	               "0 - One ray per traced pixel every frame\n"
+	               "1 - Converged pixels of fully open or fully occluded tiles\n"
+	               "    trace every fourth frame; a change restores every ray");
+	// End of Code Modification - RTAO Adaptive Rays
+	// Code Modification - RTAO Screen Detail: Off by default: it costs one GT-SSDO pass per frame on top of the rays.
+	REGISTER_CVAR3("r_RTAO_ScreenDetail", CV_r_RTAO_ScreenDetail, 0, VF_NULL,
+	               "Small contact detail of r_ssdoMethod 4\n"
+	               "A screen space method under the rays, the darker of both is kept\n"
+	               "0 - Rays only once their history exists (GT-SSDO is skipped)\n"
+	               "1 - GT-SSDO underneath (costs one GT-SSDO pass)\n"
+	               "2 - SSDO underneath (costs one SSDO pass)\n"
+	               "3 - Same as 1 (GT-SSDO was named CTAO before)");  // Code Modification - Single Screen Space AO
+	// End of Code Modification - RTAO Screen Detail
+	// Code Modification - RTAO Normal Detail: Off by default so the look of r_ssdoMethod 4 stays as it was.
+	REGISTER_CVAR3("r_RTAO_NormalDetail", CV_r_RTAO_NormalDetail, 0, VF_NULL,
+	               "Normal map relief for r_ssdoMethod 4 (the rays see the triangles only)\n"
+	               "0 - Off\n"
+	               "1 - The normal map term of GT-SSDO, strength r_ssdoGTDetail\n"
+	               "    (a few depth reads per pixel)");
+	// End of Code Modification - RTAO Normal Detail
+	// Code Modification - RTAO Far Fallback: Off by default: it costs one GT-SSDO pass per frame, also where nothing is far.
+	REGISTER_CVAR3("r_RTAO_FarFallback", CV_r_RTAO_FarFallback, 0, VF_NULL,
+	               "Occlusion beyond the BVH reach for r_ssdoMethod 4\n"
+	               "0 - Only the depth buffer steps there\n"
+	               "    (GT-SSDO is skipped once the rays have a history)\n"
+	               "1 - GT-SSDO keeps running and takes over beyond the reach\n"
+	               "    (costs one GT-SSDO pass)");
+	// End of Code Modification - RTAO Far Fallback
+	// Code Modification - RTAO Max Distance
+	REGISTER_CVAR3("r_RTAO_MaxDistance", CV_r_RTAO_MaxDistance, 0.0f, VF_NULL,
+	               "Distance from the camera (m) up to which r_ssdoMethod 4 casts rays\n"
+	               "0 - The whole BVH reach\n"
+	               "    (r_RT_Reflections_MaxCameraDistance + MaxRayDistance - radius)\n"
+	               "Larger values are limited to that reach");
+	REGISTER_CVAR3("r_RTAO_MaxDistanceFade", CV_r_RTAO_MaxDistanceFade, 0.3f, VF_NULL,
+	               "Part of the r_ssdoMethod 4 distance over which the rays fade out\n"
+	               "at its end (0.01 - 1)");
+	// End of Code Modification - RTAO Max Distance
+	// Code Modification - RTAO Panel Controls: the defaults are the values the passes used before they had controls.
+	REGISTER_CVAR3("r_RTAO_Power", CV_r_RTAO_Power, 0.7f, VF_NULL,
+	               "Contrast of the r_ssdoMethod 4 occlusion\n"
+	               "The visibility is raised to this power\n"
+	               "1 = leaves it as traced");
+	REGISTER_CVAR3("r_RTAO_Bias", CV_r_RTAO_Bias, 0.1f, VF_NULL,
+	               "Distance (m) a r_ssdoMethod 4 ray skips before it can hit\n"
+	               "Larger values ignore more self occlusion");
+	REGISTER_CVAR3("r_RTAO_RaysPerPixel", CV_r_RTAO_RaysPerPixel, 1, VF_NULL,
+	               "BVH rays per traced pixel for r_ssdoMethod 4 (1, 2 or 4)\n"
+	               "Less noise, each ray adds its trace cost");
+	REGISTER_CVAR3("r_RTAO_TemporalFrames", CV_r_RTAO_TemporalFrames, 1, VF_NULL,
+	               "Frames the r_ssdoMethod 4 history accumulates (1 - 64)\n"
+	               "Fewer react faster and show more noise");
+	// Code Modification - RTAO Motion Response: with the camera moving the full history lagged behind and new surfaces
+	// built up from single rays; 0 keeps that original path.
+	REGISTER_CVAR3("r_RTAO_MotionResponse", CV_r_RTAO_MotionResponse, 1, VF_NULL,
+	               "Makes the r_ssdoMethod 4 history follow camera motion\n"
+	               "0 - Original history\n"
+	               "1 - Default\n"
+	               "The history shortens with the screen motion of each pixel,\n"
+	               "rejects history from another surface with a depth test\n"
+	               "that is tighter on surfaces facing the camera,\n"
+	               "and a pixel without enough history averages the rays\n"
+	               "of its neighbours on the same surface instead of using one ray.\n"
+	               "A still camera keeps the full r_RTAO_TemporalFrames history");
+	// End of Code Modification - RTAO Motion Response
+	REGISTER_CVAR3("r_RTAO_NormalDetailStrength", CV_r_RTAO_NormalDetailStrength, 2.0f, VF_NULL,
+	               "Strength of the normal map term of r_RTAO_NormalDetail\n"
+	               "(2 is the r_ssdoGTDetail default it used before)");
+	REGISTER_CVAR3("r_RTAO_CombinedStrength", CV_r_RTAO_CombinedStrength, 1.0f, VF_NULL,
+	               "How much the screen space partner of r_RTAO_ScreenDetail\n"
+	               "darkens on top of the rays (0 - 1)\n"
+	               "1 = keeps the darker of both");
+	// End of Code Modification - RTAO Panel Controls
+	REGISTER_CVAR3("r_RTAO_Backend", CV_r_RTAO_Backend, -1, VF_NULL,
+	               "Ray tracing backend of r_ssdoMethod 4\n"
+	               "-1 - Follow r_RT_Reflections_Backend (default)\n"
+	               "0 - Software BVH walk (not available yet: screen traces with GT-SSDO)\n"
+	               "1 - DXR inline ray queries (DX12)");
+	// Code Modification - Display Info Lighting Status: What r_ssdoMethod 4 really ran last frame, for r_DisplayInfo and menus.
+	REGISTER_CVAR3("r_RTAO_ActiveState", CV_r_RTAO_ActiveState, -1, VF_READONLY,
+	               "State of r_ssdoMethod 4 in the last frame (read-only)\n"
+	               "-1 - Not requested or not on DX12\n"
+	               "1 - DXR passes still compiling, GT-SSDO shown\n"
+	               "2 - DXR passes not available, GT-SSDO shown\n"
+	               "3 - Triangle BVH not ready, depth buffer steps with GT-SSDO\n"
+	               "4 - DXR ray queries against the triangle BVH, GT-SSDO beyond them");
+	// End of Code Modification - Display Info Lighting Status
+	REGISTER_CVAR3("r_RTAO_ReleaseOnDisable", CV_r_RTAO_ReleaseOnDisable, 0, VF_NULL,
+	               "1 = frees the targets of r_ssdoMethod 4\n"
+	               "    as soon as another method is selected\n"
+	               "0 = keeps them so switching back is instant");
+	REGISTER_CVAR3("r_RTAO_Debug", CV_r_RTAO_Debug, 0, VF_NULL,
+	               "Writes a diagnostic of r_ssdoMethod 4 into the occlusion buffer\n"
+	               "(view it with r_ssdoDebug 1)\n"
+	               "1 - Raw ray results\n"
+	               "2 - Denoised ray traced visibility without the GT-SSDO fade\n"
+	               "3 - Pixels that cast a BVH ray (dark)\n"
+	               "4 - BVH state: dark while it is not ready\n"
+	               "5 - Tile classification: open bright, occluded black,\n"
+	               "    filtered (mixed) grey\n"
+	               "6 - The screen space partner alone (r_RTAO_ScreenDetail),\n"
+	               "    before it is combined"); // Code Modification - RTAO Debug Screen Space
+	// End of Code Modification - RTAO
 
 	REGISTER_CVAR3("r_DepthOfField", CV_r_dof, DOF_DEFAULT_VAL, VF_NULL,
 	               "Enables depth of field.\n"
@@ -1837,6 +2902,42 @@ void CRendererCVars::InitCVars()
 
 	REGISTER_CVAR3("r_ShadowsScreenSpaceLength", CV_r_ShadowsScreenSpaceLength, 0.03f, VF_NULL,
 	               "Controls the tracing length of Screen Space Shadows");
+
+	// Code Modification - Sun Shadow Mode: 0 by default so the original cascade filter stays unchanged.
+	REGISTER_CVAR3("r_ShadowsSunMode", CV_r_ShadowsSunMode, 0, VF_NULL,
+	               "Sun shadow mode\n"
+	               "0 - Original filter (default)\n"
+	               "1 - Soft shadows: sharp at contact,\n"
+	               "    wider with distance to the occluder\n"
+	               "2 - Ray traced near the camera (DX12),\n"
+	               "    soft or original filter beyond\n"
+	               "    (DX11 and while loading: runs as 1)\n"
+	               "Softness follows the Time of Day\n"
+	               "Shadow jittering value");
+	REGISTER_CVAR3("r_ShadowsSunModeActiveState", CV_r_ShadowsSunModeActiveState, -1, VF_READONLY,
+	               "Sun shadow mode used last frame (read-only)\n"
+	               "0 - Original, 1 - Soft, 2 - Ray traced\n"
+	               "3 - Ray tracing preparing, soft shown\n"
+	               "4 - Ray tracing unavailable, soft shown");
+	// End of Code Modification - Sun Shadow Mode
+	// Code Modification - RT Sun Shadows: Only read in r_ShadowsSunMode 2.
+	REGISTER_CVAR3("r_RTShadows_Quality", CV_r_RTShadows_Quality, 0, VF_NULL,
+	               "Ray traced sun shadow resolution\n"
+	               "(r_ShadowsSunMode 2)\n"
+	               "0 - Half resolution, edges refined (default)\n"
+	               "1 - Full resolution");
+	REGISTER_CVAR3("r_RTShadows_FarFilter", CV_r_RTShadows_FarFilter, 1, VF_NULL,
+	               "Sun shadow filter beyond the ray traced range\n"
+	               "(r_ShadowsSunMode 2)\n"
+	               "0 - Original filter\n"
+	               "1 - Soft shadows (default)");
+	REGISTER_CVAR3("r_RTShadows_MaxDistance", CV_r_RTShadows_MaxDistance, 0.0f, VF_NULL,
+	               "Ray traced sun shadow range in metres\n"
+	               "(r_ShadowsSunMode 2)\n"
+	               "0 - Same as the ray traced reflections (default)\n"
+	               "Longer ranges add instances to the\n"
+	               "ray tracing scene (CPU and memory)");
+	// End of Code Modification - RT Sun Shadows
 
 	DefineConstIntCVar3("r_ShadowTexFormat", CV_r_shadowtexformat, 0, VF_NULL,
 	                    "0=use D32 texture format for depth map\n"
@@ -2479,13 +3580,32 @@ void CRendererCVars::InitCVars()
 	REGISTER_CVAR3_CB("r_ShadersAllowCompilation", CV_r_shadersAllowCompilation, SHADERS_ALLOW_COMPILATION_DEFAULT_VAL, VF_NULL, "", OnChange_CV_r_ShadersAllowCompiliation);
 
 	REGISTER_CVAR3("r_ShadersRemoteCompiler", CV_r_shadersremotecompiler, 0, VF_DUMPTODISK, "Enables remote shader compilation on dedicated machine");
-	REGISTER_CVAR3("r_ShadersAsyncCompiling", CV_r_shadersasynccompiling, 3, VF_NULL,
+	// Code Modification - Shader Async Compile Guard: Register with a change callback so the guard knows the requested value.
+	REGISTER_CVAR3_CB("r_ShadersAsyncCompiling", CV_r_shadersasynccompiling, 3, VF_NULL,
 	               "Enable asynchronous shader compiling\n"
 	               "Usage: r_ShadersAsyncCompiling [0/1/2/3]\n"
 	               " 0 = off, (stalling) shaders compiling\n"
 	               " 1 = on, shaders are compiled in parallel, missing shaders are rendered in yellow\n"
 	               " 2 = on, shaders are compiled in parallel, missing shaders are not rendered\n"
-	               " 3 = on, shaders are compiled in parallel in precache mode");
+	               " 3 = on, shaders are compiled in parallel in precache mode",
+	               OnChange_CV_r_ShadersAsyncCompiling);
+	s_nShadersAsyncCompilingRequested = CV_r_shadersasynccompiling;
+	REGISTER_CVAR3("r_ShadersAsyncCompilingGuard", CV_r_ShadersAsyncCompilingGuard, 1, VF_NULL,
+	               "Keep r_ShadersAsyncCompiling at the value set by the console\n"
+	               "or a config file\n"
+	               "0: Original behavior; the main thread saves and restores it\n"
+	               "   around every scene, which can leave it at 0\n"
+	               "1: The main thread only touches it for views that request\n"
+	               "   synchronous shaders, and each render frame starts with\n"
+	               "   the requested value again\n"
+	               "   (character/material shaders keep compiling in the background)");
+	REGISTER_CVAR3("r_SandboxKeepShaderAsyncCompiling", CV_r_SandboxKeepShaderAsyncCompiling, 1, VF_NULL,
+	               "Keep asynchronous shader compiling in Sandbox passes\n"
+	               "that normally force synchronous compiles\n"
+	               "0: Respect the original synchronous request\n"
+	               "1: Vegetation sprite generation keeps compiling in the background\n"
+	               "   in Sandbox (cubemap generation stays synchronous)");
+	// End of Code Modification - Shader Async Compile Guard
 	REGISTER_CVAR3("r_ShadersAsyncActivation", CV_r_shadersasyncactivation, 0, VF_NULL,
 	               "Enable asynchronous shader activation\n"
 	               "Usage: r_ShadersAsyncActivation [0/1]\n"
@@ -2496,24 +3616,29 @@ void CRendererCVars::InitCVars()
 
 	// Code Modification - Global Shader Cache Builder: Capture uses the renderer's canonical serialization, while the two cache policies preserve CRC/version validation.
 	REGISTER_CVAR3("r_ShaderCacheBuilderCapture", CV_r_ShaderCacheBuilderCapture, 0, VF_NULL,
-	               "Capture every requested shader permutation into the active user shaderlist.txt\n"
+	               "Capture every requested shader permutation\n"
+	               "into the active user shaderlist.txt\n"
 	               "0: Disabled (no additional runtime work)\n"
-	               "1: Capture exact requested combinations for the Sandbox Global Shader Cache Builder");
+	               "1: Capture exact requested combinations\n"
+	               "   for the Sandbox Global Shader Cache Builder");
 	REGISTER_CVAR3("r_ShaderCacheBuilderRenderPass", CV_r_ShaderCacheBuilderRenderPass, 0, VF_NULL,
-	               "Select a real main-viewport render path for the Sandbox Full Project Shader Cook\n"
+	               "Select a real main-viewport render path\n"
+	               "for the Sandbox Full Project Shader Cook\n"
 	               "0: Normal full scene\n"
 	               "1: Forward-minimal scene\n"
 	               "2: Secondary viewport\n"
 	               "3: Planar reflection\n"
 	               "4: Water-volume planar reflection");
 	REGISTER_CVAR3("r_ShadersUseEngineCacheWhenEditing", CV_r_ShadersUseEngineCacheWhenEditing, 0, VF_NULL,
-	               "Allow a CRC/version-valid read-only Engine/Shaders/Cache cache to remain a fallback while r_ShadersEditing is enabled\n"
+	               "Allow a CRC/version-valid read-only Engine/Shaders/Cache cache\n"
+	               "to remain a fallback while r_ShadersEditing is enabled\n"
 	               "0: Editing uses only the writable user cache\n"
 	               "1: Writable user cache first, then read-only engine cache");
 	REGISTER_CVAR3("r_ShaderCacheGenUseReadOnly", CV_r_ShaderCacheGenUseReadOnly, 0, VF_NULL,
 	               "Select the cache source used by ShaderCacheGen\n"
 	               "0: Writable user cache for normal cache generation\n"
-	               "1: Read-only engine cache for release verification with compilation disabled");
+	               "1: Read-only engine cache for release verification\n"
+	               "   with compilation disabled");
 	// End of Code Modification - Global Shader Cache Builder
 
 	DefineConstIntCVar3("r_ShadersCompileAutoActivate", CV_r_shaderscompileautoactivate, 0, VF_NULL, "Automatically reenable shader compilation if outdated shader is detected");
@@ -2654,106 +3779,417 @@ void CRendererCVars::InitCVars()
 	                    "Default is 0 (terrain only), 1 (terrain + particles), 2 (terrain + particles + brushes), 3 (everything)");
 
 	// Code Modification - Complete Planar Reflection CVars: Register every ocean and water-volume policy used by the 5.5 implementation.
-	REGISTER_CVAR3("r_WaterVolumePlanarReflection", CV_r_watervolumeplanarreflection, 0, VF_DUMPTODISK, "Enables dedicated water-volume planar reflections (0 off, 1 conservative, 2 extended).");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionResolutionScale", CV_r_watervolumeplanarreflection_resolution_scale, 0.5f, VF_DUMPTODISK, "Water-volume planar reflection viewport resolution scale.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionQuality", CV_r_watervolumeplanarreflection_quality, 2, VF_DUMPTODISK, "Water-volume planar reflection quality: 0 sky, 1 terrain, 2 complete scene.");
+	// Code Modification - Water Reflections: Mode selector replaces the former planar on/off switch.
+	// Graphics levels never write it, so the menu stays the only place that picks Planar or Ray Trace.
+	REGISTER_CVAR3("r_WaterVolumeReflections", CV_r_watervolumereflections, 0, VF_DUMPTODISK,
+	               "Selects the water-volume reflection mode.\n"
+	               "Usage: r_WaterVolumeReflections [0/1/2]\n"
+	               "0 = cubemap + SSR (default)\n"
+	               "1 = planar\n"
+	               "2 = ray trace");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_Extended", CV_r_watervolumereflections_planar_extended, 0, VF_DUMPTODISK,
+	               "Extended water-volume planar capture policy.\n"
+	               "Usage: r_WaterVolumeReflections_Planar_Extended [0/1]\n"
+	               "0 = conservative (default)\n"
+	               "1 = extended");
+	// End of Code Modification - Water Reflections
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_ResolutionScale", CV_r_watervolumeplanarreflection_resolution_scale, 0.5f, VF_DUMPTODISK, "Water-volume planar reflection viewport resolution scale.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_Geometry", CV_r_watervolumeplanarreflection_quality, 2, VF_DUMPTODISK,
+	               "Water-volume planar reflection quality\n"
+	               "0 = sky\n"
+	               "1 = terrain\n"
+	               "2 = complete scene");
 	// Code Modification - Planar Reflection Scheduling: Keep the captured projection and ignore camera motion in stable mode.
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionUpdateRateMode", CV_r_watervolumeplanarreflection_update_rate_mode, 0, VF_DUMPTODISK,
-		"Selects the capture scheduling policy (0: camera-aware, 1: cadence-only stable reuse).");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_UpdateRateMode", CV_r_watervolumeplanarreflection_update_rate_mode, 0, VF_DUMPTODISK,
+	               "Selects the capture scheduling policy\n"
+	               "0 = camera-aware\n"
+	               "1 = cadence-only stable reuse");
 	// End of Code Modification - Planar Reflection Scheduling
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionUpdateRate", CV_r_watervolumeplanarreflection_update_rate, 1, VF_DUMPTODISK, "Water-volume planar reflection update rate.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionUpdateMaxCameraDistance", CV_r_watervolumeplanarreflection_update_max_camera_distance, 0.1f, VF_DUMPTODISK, "Camera movement threshold forcing a water-volume planar update.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionUpdateMaxCameraAngle", CV_r_watervolumeplanarreflection_update_max_camera_angle, 2.0f, VF_DUMPTODISK, "Camera rotation threshold forcing a water-volume planar update.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionObjectsMaxDistance", CV_r_watervolumeplanarreflection_objects_max_distance, 150.0f, VF_DUMPTODISK, "Maximum object distance in water-volume planar reflections; zero disables the limit.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionRippleDistortion", CV_r_watervolumeplanarreflection_ripple_distortion, 1.0f, VF_DUMPTODISK, "Water-volume planar reflection ripple distortion scale.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionClipPlane", CV_r_watervolumeplanarreflection_clip_plane, 1, VF_DUMPTODISK, "Water-volume planar reflection oblique clip-plane mode.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionClipPlaneDepth", CV_r_watervolumeplanarreflection_clip_plane_depth, 0.035f, VF_DUMPTODISK, "Water-volume planar reflection clip-plane depth bias.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionCameraOffset", CV_r_watervolumeplanarreflection_camera_offset, 0.0f, VF_DUMPTODISK, "Water-volume planar reflection camera offset scale.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionSVOGI", CV_r_watervolumeplanarreflection_svogi, 1, VF_DUMPTODISK, "SVOGI mode for water-volume planar reflections.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionSVOGIUpdateRate", CV_r_watervolumeplanarreflection_svogi_update_rate, 1, VF_DUMPTODISK, "SVOGI update rate for water-volume planar reflections.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionSceneProbes", CV_r_watervolumeplanarreflection_scene_probes, 1, VF_DUMPTODISK, "Enables scene probes in water-volume planar reflections.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionLightEntities", CV_r_watervolumeplanarreflection_light_entities, 1, VF_DUMPTODISK, "Enables light entities in water-volume planar reflections.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionSSDO", CV_r_watervolumeplanarreflection_ssdo, 1, VF_DUMPTODISK, "Enables SSDO in water-volume planar reflections.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionHeightMapAO", CV_r_watervolumeplanarreflection_heightmapao, 1, VF_DUMPTODISK, "Enables height-map AO in water-volume planar reflections.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionCaustics", CV_r_watervolumeplanarreflection_caustics, 1, VF_DUMPTODISK, "Enables caustics in water-volume planar reflections.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionParticles", CV_r_watervolumeplanarreflection_particles, 0, VF_DUMPTODISK, "Enables particles in water-volume planar reflections.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_UpdateRate", CV_r_watervolumeplanarreflection_update_rate, 1, VF_DUMPTODISK, "Water-volume planar reflection update rate.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_UpdateMaxCameraDistance", CV_r_watervolumeplanarreflection_update_max_camera_distance, 0.1f, VF_DUMPTODISK, "Camera movement threshold forcing a water-volume planar update.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_UpdateMaxCameraAngle", CV_r_watervolumeplanarreflection_update_max_camera_angle, 2.0f, VF_DUMPTODISK, "Camera rotation threshold forcing a water-volume planar update.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_ObjectsMaxDistance", CV_r_watervolumeplanarreflection_objects_max_distance, 150.0f, VF_DUMPTODISK,
+	               "Maximum object distance in water-volume planar reflections.\n"
+	               "Zero disables the limit.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_RippleDistortion", CV_r_watervolumeplanarreflection_ripple_distortion, 1.0f, VF_DUMPTODISK, "Water-volume planar reflection ripple distortion scale.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_ClipPlane", CV_r_watervolumeplanarreflection_clip_plane, 1, VF_DUMPTODISK, "Water-volume planar reflection oblique clip-plane mode.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_ClipPlaneDepth", CV_r_watervolumeplanarreflection_clip_plane_depth, 0.035f, VF_DUMPTODISK, "Water-volume planar reflection clip-plane depth bias.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_CameraOffset", CV_r_watervolumeplanarreflection_camera_offset, 0.0f, VF_DUMPTODISK, "Water-volume planar reflection camera offset scale.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_GI", CV_r_watervolumeplanarreflection_svogi, 1, VF_DUMPTODISK, "SVOGI mode for water-volume planar reflections.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_GIUpdateRate", CV_r_watervolumeplanarreflection_svogi_update_rate, 1, VF_DUMPTODISK, "SVOGI update rate for water-volume planar reflections.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_SceneProbes", CV_r_watervolumeplanarreflection_scene_probes, 1, VF_DUMPTODISK, "Enables scene probes in water-volume planar reflections.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_LightEntities", CV_r_watervolumeplanarreflection_light_entities, 1, VF_DUMPTODISK, "Enables light entities in water-volume planar reflections.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_SSDO", CV_r_watervolumeplanarreflection_ssdo, 1, VF_DUMPTODISK, "Enables SSDO in water-volume planar reflections.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_HeightMapAO", CV_r_watervolumeplanarreflection_heightmapao, 1, VF_DUMPTODISK, "Enables height-map AO in water-volume planar reflections.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_Caustics", CV_r_watervolumeplanarreflection_caustics, 1, VF_DUMPTODISK, "Enables caustics in water-volume planar reflections.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_Particles", CV_r_watervolumeplanarreflection_particles, 0, VF_DUMPTODISK, "Enables particles in water-volume planar reflections.");
 	// Code Modification - Water Volume Planar Clouds: Match the 5.5.2 default for active captures.
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionVolumetricClouds", CV_r_watervolumeplanarreflection_volumetric_clouds, 1, VF_DUMPTODISK, "Enables volumetric clouds in water-volume planar reflections.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionVolumetricFog", CV_r_watervolumeplanarreflection_volumetric_fog, 1, VF_DUMPTODISK, "Enables volumetric fog in water-volume planar reflections.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionSelectionMode", CV_r_watervolumeplanarreflection_selection_mode, 2, VF_DUMPTODISK, "Water-volume planar surface selection mode.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionDebug", CV_r_watervolumeplanarreflection_debug, 0, VF_DUMPTODISK, "Enables water-volume planar reflection diagnostics.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionFadeOutTime", CV_r_watervolumeplanarreflection_fade_out_time, 0.15f, VF_DUMPTODISK, "Water-volume planar winner fade-out time.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionFadeInTime", CV_r_watervolumeplanarreflection_fade_in_time, 0.15f, VF_DUMPTODISK, "Water-volume planar winner fade-in time.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionPendingConfirmTime", CV_r_watervolumeplanarreflection_pending_confirm_time, 0.035f, VF_DUMPTODISK, "Water-volume planar candidate confirmation time.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionMinimumHoldTime", CV_r_watervolumeplanarreflection_minimum_hold_time, 0.05f, VF_DUMPTODISK, "Water-volume planar winner minimum hold time.");
-	REGISTER_CVAR3("r_WaterVolumePlanarReflectionWinnerMargin", CV_r_watervolumeplanarreflection_winner_margin, 1.5f, VF_DUMPTODISK, "Water-volume planar winner switching margin.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_VolumetricClouds", CV_r_watervolumeplanarreflection_volumetric_clouds, 1, VF_DUMPTODISK, "Enables volumetric clouds in water-volume planar reflections.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_VolumetricFog", CV_r_watervolumeplanarreflection_volumetric_fog, 1, VF_DUMPTODISK, "Enables volumetric fog in water-volume planar reflections.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_SelectionMode", CV_r_watervolumeplanarreflection_selection_mode, 2, VF_DUMPTODISK, "Water-volume planar surface selection mode.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_Debug", CV_r_watervolumeplanarreflection_debug, 0, VF_DUMPTODISK, "Enables water-volume planar reflection diagnostics.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_FadeOutTime", CV_r_watervolumeplanarreflection_fade_out_time, 0.15f, VF_DUMPTODISK, "Water-volume planar winner fade-out time.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_FadeInTime", CV_r_watervolumeplanarreflection_fade_in_time, 0.15f, VF_DUMPTODISK, "Water-volume planar winner fade-in time.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_PendingConfirmTime", CV_r_watervolumeplanarreflection_pending_confirm_time, 0.035f, VF_DUMPTODISK, "Water-volume planar candidate confirmation time.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_MinimumHoldTime", CV_r_watervolumeplanarreflection_minimum_hold_time, 0.05f, VF_DUMPTODISK, "Water-volume planar winner minimum hold time.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_WinnerMargin", CV_r_watervolumeplanarreflection_winner_margin, 1.5f, VF_DUMPTODISK, "Water-volume planar winner switching margin.");
 	// Code Modification - Ocean Planar Reflection Console Controls: Preserve the complete 5.5 usage contract in console help so every runtime control documents its range and dependencies.
-	REGISTER_CVAR3("r_OceanPlanarReflection", CV_r_oceanplanarreflection, 1, VF_DUMPTODISK,
-	               "Master switch for the dedicated ocean planar reflection path.\nUsage: r_OceanPlanarReflection [0/1]\nDefault is 1.");
-	REGISTER_CVAR3("r_OceanPlanarReflectionResolutionScale", CV_r_oceanplanarreflection_resolution_scale, 0.5f, VF_DUMPTODISK,
-	               "Scales the target from the current viewport.\nUsage: r_OceanPlanarReflectionResolutionScale [0..1], legacy [2..4] accepted\n0.5 = half resolution, 1 or 4 = full resolution. Default is 0.5.");
-	REGISTER_CVAR3("r_OceanPlanarReflectionCameraOffset", CV_r_oceanplanarreflection_camera_offset, 0.0f, VF_DUMPTODISK,
-	               "Scales the legacy horizontal reflected-camera offset.\nUsage: r_OceanPlanarReflectionCameraOffset [0..2]\n0 = exact mirrored camera, 1 = legacy offset. Default is 0.");
-	REGISTER_CVAR3("r_OceanPlanarReflectionQuality", CV_r_oceanplanarreflection_quality, 2, VF_DUMPTODISK,
-	               "Selects submitted ocean reflection geometry.\nUsage: r_OceanPlanarReflectionQuality [0..2]\n0 = sky, 1 = detailed terrain, 2 = terrain plus objects/entities/decals. Default is 2.");
+	// Code Modification - Water Reflections: Mode selector replaces the former planar on/off switch.
+	// The ocean now starts in cubemap + SSR; Planar and Ray Trace are chosen explicitly.
+	REGISTER_CVAR3("r_OceanReflections", CV_r_oceanreflections, 0, VF_DUMPTODISK,
+	               "Selects the ocean reflection mode.\n"
+	               "Usage: r_OceanReflections [0/1/2]\n"
+	               "0 = cubemap + SSR (default)\n"
+	               "1 = planar\n"
+	               "2 = ray trace");
+	// End of Code Modification - Water Reflections
+	REGISTER_CVAR3("r_OceanReflections_Planar_ResolutionScale", CV_r_oceanplanarreflection_resolution_scale, 0.5f, VF_DUMPTODISK,
+	               "Scales the target from the current viewport.\n"
+	               "Usage: r_OceanReflections_Planar_ResolutionScale [0..1]\n"
+	               "Legacy [2..4] accepted\n"
+	               "0.5 = half resolution\n"
+	               "1 or 4 = full resolution\n"
+	               "Default is 0.5.");
+	REGISTER_CVAR3("r_OceanReflections_Planar_CameraOffset", CV_r_oceanplanarreflection_camera_offset, 0.0f, VF_DUMPTODISK,
+	               "Scales the legacy horizontal reflected-camera offset.\n"
+	               "Usage: r_OceanReflections_Planar_CameraOffset [0..2]\n"
+	               "0 = exact mirrored camera\n"
+	               "1 = legacy offset\n"
+	               "Default is 0.");
+	REGISTER_CVAR3("r_OceanReflections_Planar_Geometry", CV_r_oceanplanarreflection_quality, 2, VF_DUMPTODISK,
+	               "Selects submitted ocean reflection geometry.\n"
+	               "Usage: r_OceanReflections_Planar_Geometry [0..2]\n"
+	               "0 = sky\n"
+	               "1 = detailed terrain\n"
+	               "2 = terrain plus objects/entities/decals\n"
+	               "Default is 2.");
 	// Code Modification - Planar Reflection Scheduling: Keep the captured projection and ignore camera motion in stable mode.
-	REGISTER_CVAR3("r_OceanPlanarReflectionUpdateRateMode", CV_r_oceanplanarreflection_update_rate_mode, 0, VF_DUMPTODISK,
-		"Selects the capture scheduling policy (0: camera-aware, 1: cadence-only stable reuse).");
+	REGISTER_CVAR3("r_OceanReflections_Planar_UpdateRateMode", CV_r_oceanplanarreflection_update_rate_mode, 0, VF_DUMPTODISK,
+	               "Selects the capture scheduling policy.\n"
+	               "0 = camera-aware\n"
+	               "1 = cadence-only stable reuse");
 	// End of Code Modification - Planar Reflection Scheduling
-	REGISTER_CVAR3("r_OceanPlanarReflectionUpdateRate", CV_r_oceanplanarreflection_update_rate, 1, VF_DUMPTODISK,
-	               "Limits ocean capture updates.\nUsage: r_OceanPlanarReflectionUpdateRate [1..120]\n1 = every frame, 2..9 = every N frames, 10..120 = updates per second. Default is 1.");
-	REGISTER_CVAR3("r_OceanPlanarReflectionUpdateMaxCameraDistance", CV_r_oceanplanarreflection_update_max_camera_distance, 0.1f, VF_DUMPTODISK,
-	               "Forces refresh after camera movement.\nUsage: r_OceanPlanarReflectionUpdateMaxCameraDistance [0..10]\n0 disables the override. Default is 0.1 meters.");
-	REGISTER_CVAR3("r_OceanPlanarReflectionUpdateMaxCameraAngle", CV_r_oceanplanarreflection_update_max_camera_angle, 2.0f, VF_DUMPTODISK,
-	               "Forces refresh after camera rotation.\nUsage: r_OceanPlanarReflectionUpdateMaxCameraAngle [0..45]\n0 disables the override. Default is 2 degrees.");
-	REGISTER_CVAR3("r_OceanPlanarReflectionObjectsMaxDistance", CV_r_oceanplanarreflection_objects_max_distance, 150.0f, VF_DUMPTODISK,
-	               "Sets absolute brush/entity/decal distance.\nUsage: r_OceanPlanarReflectionObjectsMaxDistance [0..]\n0 disables the limit. Default is 150 meters.");
-	REGISTER_CVAR3("r_OceanPlanarReflectionRippleDistortion", CV_r_oceanplanarreflection_ripple_distortion, 1.0f, VF_DUMPTODISK,
-	               "Scales ripple distortion of planar UVs.\nUsage: r_OceanPlanarReflectionRippleDistortion [0..4]\n0 = stable UVs, 1 = normal distortion. Default is 1.");
-	REGISTER_CVAR3("r_OceanPlanarReflectionDebug", CV_r_oceanplanarreflection_debug, 0, VF_DUMPTODISK,
-	               "Enables ocean planar diagnostics.\nUsage: r_OceanPlanarReflectionDebug [0/1]\nDefault is 0.");
-	REGISTER_CVAR3("r_OceanPlanarReflectionSVOGI", CV_r_oceanplanarreflection_svogi, 1, VF_DUMPTODISK,
-	               "Selects reflection-local SVOGI mode.\nUsage: r_OceanPlanarReflectionSVOGI [0..5]\n0 = off, 1 = full, 2..5 = progressively lower internal tracing resolution. Default is 1.");
-	REGISTER_CVAR3("r_OceanPlanarReflectionSVOGIUpdateRate", CV_r_oceanplanarreflection_svogi_update_rate, 1, VF_DUMPTODISK,
-	               "Limits reflection-local SVOGI refreshes.\nUsage: r_OceanPlanarReflectionSVOGIUpdateRate [1..]\nDefault is 1.");
-	REGISTER_CVAR3("r_OceanPlanarReflectionSceneProbes", CV_r_oceanplanarreflection_scene_probes, 1, VF_DUMPTODISK,
-	               "Enables scene probe entities.\nUsage: r_OceanPlanarReflectionSceneProbes [0/1]\nDefault is 1.");
-	REGISTER_CVAR3("r_OceanPlanarReflectionLightEntities", CV_r_oceanplanarreflection_light_entities, 1, VF_DUMPTODISK,
-	               "Enables point, projector, and area lights.\nUsage: r_OceanPlanarReflectionLightEntities [0/1]\nDefault is 1.");
-	REGISTER_CVAR3("r_OceanPlanarReflectionSSDO", CV_r_oceanplanarreflection_ssdo, 1, VF_DUMPTODISK,
-	               "Enables reflection-local SSDO. Requires r_ssdo > 0.\nUsage: r_OceanPlanarReflectionSSDO [0/1]\nDefault is 1.");
-	REGISTER_CVAR3("r_OceanPlanarReflectionHeightMapAO", CV_r_oceanplanarreflection_heightmapao, 1, VF_DUMPTODISK,
-	               "Enables reflection-local Height Map AO. Requires r_HeightMapAO, r_ssdo, and ocean SSDO.\nUsage: r_OceanPlanarReflectionHeightMapAO [0/1]\nDefault is 1.");
-	REGISTER_CVAR3("r_OceanPlanarReflectionCaustics", CV_r_oceanplanarreflection_caustics, 1, VF_DUMPTODISK,
-	               "Enables caustics in the reflected scene. Requires normal water caustics.\nUsage: r_OceanPlanarReflectionCaustics [0/1]\nDefault is 1.");
-	REGISTER_CVAR3("r_OceanPlanarReflectionParticles", CV_r_oceanplanarreflection_particles, 1, VF_DUMPTODISK,
-	               "Enables particle submission.\nUsage: r_OceanPlanarReflectionParticles [0/1]\nDefault is 1.");
-	REGISTER_CVAR3("r_OceanPlanarReflectionVolumetricClouds", CV_r_oceanplanarreflection_volumetric_clouds, 1, VF_DUMPTODISK,
-	               "Enables procedural volumetric clouds. Requires normal volumetric clouds.\nUsage: r_OceanPlanarReflectionVolumetricClouds [0/1]\nDefault is 1.");
-	REGISTER_CVAR3("r_OceanPlanarReflectionVolumetricFog", CV_r_oceanplanarreflection_volumetric_fog, 1, VF_DUMPTODISK,
-	               "Enables voxel volumetric fog. Requires normal volumetric fog.\nUsage: r_OceanPlanarReflectionVolumetricFog [0/1]\nDefault is 1.");
-	REGISTER_CVAR3("r_OceanPlanarReflectionShadows", CV_r_oceanplanarreflection_shadows, 1, VF_DUMPTODISK,
-	               "Enables reflected shadow passes together with r_PlanarReflectionShadows.\nUsage: r_OceanPlanarReflectionShadows [0/1]\nDefault is 1.");
-	REGISTER_CVAR3("r_OceanPlanarReflectionClipPlane", CV_r_oceanplanarreflection_clip_plane, 1, VF_DUMPTODISK,
-	               "Selects water-plane clipping.\nUsage: r_OceanPlanarReflectionClipPlane [0/1/2]\n0 = off, 1 = clipped depth, 2 = separate unclipped volumetric depth. Default is 1.");
-	REGISTER_CVAR3("r_OceanPlanarReflectionClipPlaneDepth", CV_r_oceanplanarreflection_clip_plane_depth, 0.035f, VF_DUMPTODISK,
-	               "Moves only the reflection clip plane below the ocean surface.\nUsage: r_OceanPlanarReflectionClipPlaneDepth [0..10] meters\nDefault is 0.035.");
-	REGISTER_CVAR3("r_OceanPlanarReflectionVegetationViewDistRatio", CV_r_oceanplanarreflection_vegetation_view_dist_ratio, 1.0f, VF_DUMPTODISK,
-	               "Scales reflected vegetation distance.\nUsage: r_OceanPlanarReflectionVegetationViewDistRatio [0..4]\n0 = engine recursive default, 1 = main-view distance. Default is 1.");
+	REGISTER_CVAR3("r_OceanReflections_Planar_UpdateRate", CV_r_oceanplanarreflection_update_rate, 1, VF_DUMPTODISK,
+	               "Limits ocean capture updates.\n"
+	               "Usage: r_OceanReflections_Planar_UpdateRate [1..120]\n"
+	               "1 = every frame\n"
+	               "2..9 = every N frames\n"
+	               "10..120 = updates per second\n"
+	               "Default is 1.");
+	REGISTER_CVAR3("r_OceanReflections_Planar_UpdateMaxCameraDistance", CV_r_oceanplanarreflection_update_max_camera_distance, 0.1f, VF_DUMPTODISK,
+	               "Forces refresh after camera movement.\n"
+	               "Usage: r_OceanReflections_Planar_UpdateMaxCameraDistance [0..10]\n"
+	               "0 disables the override.\n"
+	               "Default is 0.1 meters.");
+	REGISTER_CVAR3("r_OceanReflections_Planar_UpdateMaxCameraAngle", CV_r_oceanplanarreflection_update_max_camera_angle, 2.0f, VF_DUMPTODISK,
+	               "Forces refresh after camera rotation.\n"
+	               "Usage: r_OceanReflections_Planar_UpdateMaxCameraAngle [0..45]\n"
+	               "0 disables the override.\n"
+	               "Default is 2 degrees.");
+	REGISTER_CVAR3("r_OceanReflections_ObjectsMaxDistance", CV_r_oceanplanarreflection_objects_max_distance, 150.0f, VF_DUMPTODISK,
+	               "Sets absolute brush/entity/decal distance.\n"
+	               "Usage: r_OceanReflections_ObjectsMaxDistance [0..]\n"
+	               "0 disables the limit.\n"
+	               "Default is 150 meters.");
+	REGISTER_CVAR3("r_OceanReflections_Planar_RippleDistortion", CV_r_oceanplanarreflection_ripple_distortion, 1.0f, VF_DUMPTODISK,
+	               "Scales ripple distortion of planar UVs.\n"
+	               "Usage: r_OceanReflections_Planar_RippleDistortion [0..4]\n"
+	               "0 = stable UVs\n"
+	               "1 = normal distortion\n"
+	               "Default is 1.");
+	REGISTER_CVAR3("r_OceanReflections_Planar_Debug", CV_r_oceanplanarreflection_debug, 0, VF_DUMPTODISK,
+	               "Enables ocean planar diagnostics.\nUsage: r_OceanReflections_Planar_Debug [0/1]\nDefault is 0.");
+	REGISTER_CVAR3("r_OceanReflections_Planar_GI", CV_r_oceanplanarreflection_svogi, 1, VF_DUMPTODISK,
+	               "Selects reflection-local SVOGI mode.\n"
+	               "Usage: r_OceanReflections_Planar_GI [0..5]\n"
+	               "0 = off\n"
+	               "1 = full\n"
+	               "2..5 = progressively lower internal tracing resolution\n"
+	               "Default is 1.");
+	REGISTER_CVAR3("r_OceanReflections_Planar_GIUpdateRate", CV_r_oceanplanarreflection_svogi_update_rate, 1, VF_DUMPTODISK,
+	               "Limits reflection-local SVOGI refreshes.\nUsage: r_OceanReflections_Planar_GIUpdateRate [1..]\nDefault is 1.");
+	REGISTER_CVAR3("r_OceanReflections_Planar_SceneProbes", CV_r_oceanplanarreflection_scene_probes, 1, VF_DUMPTODISK,
+	               "Enables scene probe entities.\nUsage: r_OceanReflections_Planar_SceneProbes [0/1]\nDefault is 1.");
+	REGISTER_CVAR3("r_OceanReflections_Planar_LightEntities", CV_r_oceanplanarreflection_light_entities, 1, VF_DUMPTODISK,
+	               "Enables point, projector, and area lights.\nUsage: r_OceanReflections_Planar_LightEntities [0/1]\nDefault is 1.");
+	REGISTER_CVAR3("r_OceanReflections_Planar_SSDO", CV_r_oceanplanarreflection_ssdo, 1, VF_DUMPTODISK,
+	               "Enables reflection-local SSDO.\n"
+	               "Requires r_ssdo > 0.\n"
+	               "Usage: r_OceanReflections_Planar_SSDO [0/1]\n"
+	               "Default is 1.");
+	REGISTER_CVAR3("r_OceanReflections_Planar_HeightMapAO", CV_r_oceanplanarreflection_heightmapao, 1, VF_DUMPTODISK,
+	               "Enables reflection-local Height Map AO.\n"
+	               "Requires r_HeightMapAO, r_ssdo, and ocean SSDO.\n"
+	               "Usage: r_OceanReflections_Planar_HeightMapAO [0/1]\n"
+	               "Default is 1.");
+	REGISTER_CVAR3("r_OceanReflections_Planar_Caustics", CV_r_oceanplanarreflection_caustics, 1, VF_DUMPTODISK,
+	               "Enables caustics in the reflected scene.\n"
+	               "Requires normal water caustics.\n"
+	               "Usage: r_OceanReflections_Planar_Caustics [0/1]\n"
+	               "Default is 1.");
+	REGISTER_CVAR3("r_OceanReflections_Planar_Particles", CV_r_oceanplanarreflection_particles, 1, VF_DUMPTODISK,
+	               "Enables particle submission.\nUsage: r_OceanReflections_Planar_Particles [0/1]\nDefault is 1.");
+	REGISTER_CVAR3("r_OceanReflections_Planar_VolumetricClouds", CV_r_oceanplanarreflection_volumetric_clouds, 1, VF_DUMPTODISK,
+	               "Enables procedural volumetric clouds.\n"
+	               "Requires normal volumetric clouds.\n"
+	               "Usage: r_OceanReflections_Planar_VolumetricClouds [0/1]\n"
+	               "Default is 1.");
+	REGISTER_CVAR3("r_OceanReflections_Planar_VolumetricFog", CV_r_oceanplanarreflection_volumetric_fog, 1, VF_DUMPTODISK,
+	               "Enables voxel volumetric fog.\n"
+	               "Requires normal volumetric fog.\n"
+	               "Usage: r_OceanReflections_Planar_VolumetricFog [0/1]\n"
+	               "Default is 1.");
+	REGISTER_CVAR3("r_OceanReflections_Planar_Shadows", CV_r_oceanplanarreflection_shadows, 1, VF_DUMPTODISK,
+	               "Enables reflected shadow passes\n"
+	               "together with r_WaterReflections_Planar_Shadows.\n"
+	               "Usage: r_OceanReflections_Planar_Shadows [0/1]\n"
+	               "Default is 1.");
+	REGISTER_CVAR3("r_OceanReflections_Planar_ClipPlane", CV_r_oceanplanarreflection_clip_plane, 1, VF_DUMPTODISK,
+	               "Selects water-plane clipping.\n"
+	               "Usage: r_OceanReflections_Planar_ClipPlane [0/1/2]\n"
+	               "0 = off\n"
+	               "1 = clipped depth\n"
+	               "2 = separate unclipped volumetric depth\n"
+	               "Default is 1.");
+	REGISTER_CVAR3("r_OceanReflections_Planar_ClipPlaneDepth", CV_r_oceanplanarreflection_clip_plane_depth, 0.035f, VF_DUMPTODISK,
+	               "Moves only the reflection clip plane below the ocean surface.\nUsage: r_OceanReflections_Planar_ClipPlaneDepth [0..10] meters\nDefault is 0.035.");
+	REGISTER_CVAR3("r_OceanReflections_VegetationViewDistRatio", CV_r_oceanplanarreflection_vegetation_view_dist_ratio, 1.0f, VF_DUMPTODISK,
+	               "Scales reflected vegetation distance.\n"
+	               "Usage: r_OceanReflections_VegetationViewDistRatio [0..4]\n"
+	               "0 = engine recursive default\n"
+	               "1 = main-view distance\n"
+	               "Default is 1.");
 	// End of Code Modification - Ocean Planar Reflection Console Controls
-	REGISTER_CVAR3("r_PlanarReflectionVegetationViewDistRatio", CV_r_planarreflection_vegetation_view_dist_ratio, 1.0f, VF_DUMPTODISK, "Water-volume planar reflection vegetation distance ratio.");
-	REGISTER_CVAR3("r_PlanarReflectionSVOGITemporalFiltering", CV_r_planarreflection_svogi_temporal_filtering, 1, VF_DUMPTODISK, "Enables temporal filtering for planar-reflection SVOGI.");
-	REGISTER_CVAR3("r_PlanarReflectionTerrainSoftDepth", CV_r_planarreflection_terrain_soft_depth, 1, VF_DUMPTODISK, "Enables terrain soft-depth behavior in planar reflections.");
+	REGISTER_CVAR3("r_WaterReflections_Planar_GITemporalFiltering", CV_r_planarreflection_svogi_temporal_filtering, 1, VF_DUMPTODISK, "Enables temporal filtering for planar-reflection SVOGI.");
+	REGISTER_CVAR3("r_WaterReflections_Planar_TerrainSoftDepth", CV_r_planarreflection_terrain_soft_depth, 1, VF_DUMPTODISK, "Enables terrain soft-depth behavior in planar reflections.");
 	// Code Modification - Planar Reflection Terrain Self Shadows: Keep terrain height rays enabled by default.
-	REGISTER_CVAR3("r_PlanarReflectionTerrainSelfShadows", CV_r_planarreflection_terrain_self_shadows, 1, VF_DUMPTODISK,
-		"Enables height-field self shadows on terrain in water-volume and ocean planar captures.");
+	REGISTER_CVAR3("r_WaterReflections_Planar_TerrainSelfShadows", CV_r_planarreflection_terrain_self_shadows, 1, VF_DUMPTODISK,
+	               "Enables height-field self shadows on terrain\n"
+	               "in water-volume and ocean planar captures.");
 	// End of Code Modification - Planar Reflection Terrain Self Shadows
 	// Code Modification - Planar Reflection Particle Multi-View: Preserve shared particle data only for the opt-in multi-view path.
-	REGISTER_CVAR3("r_PlanarReflectionParticlesMultiView", CV_r_planarreflection_particles_multiview, 0, VF_DUMPTODISK,
-		"Preserve and remap shared dynamic particle data across planar reflection views.");
+	REGISTER_CVAR3("r_WaterReflections_Planar_ParticlesMultiView", CV_r_planarreflection_particles_multiview, 0, VF_DUMPTODISK,
+	               "Preserve and remap shared dynamic particle data\n"
+	               "across planar reflection views.");
 	// End of Code Modification - Planar Reflection Particle Multi-View
-	REGISTER_CVAR3("r_PlanarReflectionShadows", CV_r_planarreflection_shadows, 1, VF_DUMPTODISK, "Enables shared planar-reflection shadow passes.");
+	REGISTER_CVAR3("r_WaterReflections_Planar_Shadows", CV_r_planarreflection_shadows, 1, VF_DUMPTODISK, "Enables shared planar-reflection shadow passes.");
 	// End of Code Modification - Complete Planar Reflection CVars
+
+	// Code Modification - Water Reflections: SSR overlay, depth trace and ray trace controls per family.
+	// Only the mode and the SSR selector stay out of the graphics levels; every quality control
+	// below is written by sys_spec_Water and can still be changed by hand afterwards.
+	REGISTER_CVAR3("r_OceanReflections_SSR", CV_r_oceanreflections_ssr, -1, VF_DUMPTODISK,
+	               "Screen-space reflection drawn over the ocean reflection.\n"
+	               "Independent of r_SSReflections and of GI.\n"
+	               "Usage: r_OceanReflections_SSR [-1/0/1/2]\n"
+	               "-1 = automatic: simple SSR in mode 0, off otherwise (default)\n"
+	               "0 = off\n"
+	               "1 = simple SSR\n"
+	               "2 = depth trace SSR");
+	REGISTER_CVAR3("r_WaterVolumeReflections_SSR", CV_r_watervolumereflections_ssr, -1, VF_DUMPTODISK,
+	               "Screen-space reflection drawn over the water-volume reflection.\n"
+	               "Only materials with real-time reflection enabled use it.\n"
+	               "Usage: r_WaterVolumeReflections_SSR [-1/0/1/2]\n"
+	               "-1 = automatic: simple SSR in mode 0, off otherwise (default)\n"
+	               "0 = off\n"
+	               "1 = simple SSR\n"
+	               "2 = depth trace SSR");
+	REGISTER_CVAR3("r_OceanReflections_SSR_Distance", CV_r_oceanreflections_ssr_distance, 0.25f, VF_DUMPTODISK,
+	               "Ocean SSR trace length relative to the far plane.\n"
+	               "Usage: r_OceanReflections_SSR_Distance [0..1]\n"
+	               "Default is 0.25.");
+	REGISTER_CVAR3("r_OceanReflections_SSR_Samples", CV_r_oceanreflections_ssr_samples, 28, VF_DUMPTODISK,
+	               "Ocean simple SSR samples, in addition to 4 fixed ones.\n"
+	               "Usage: r_OceanReflections_SSR_Samples [0..]\n"
+	               "Default is 28.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_SSR_Distance", CV_r_watervolumereflections_ssr_distance, 0.25f, VF_DUMPTODISK,
+	               "Water-volume SSR trace length relative to the far plane.\n"
+	               "Usage: r_WaterVolumeReflections_SSR_Distance [0..1]\n"
+	               "Default is 0.25.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_SSR_Samples", CV_r_watervolumereflections_ssr_samples, 28, VF_DUMPTODISK,
+	               "Water-volume simple SSR samples.\n"
+	               "Usage: r_WaterVolumeReflections_SSR_Samples [0..]\n"
+	               "Default is 28.");
+	REGISTER_CVAR3("r_OceanReflections_SSR_DepthTrace_Steps", CV_r_oceanreflections_ssr_depthtrace_steps, 32, VF_DUMPTODISK,
+	               "Ocean depth trace SSR steps.\n"
+	               "Usage: r_OceanReflections_SSR_DepthTrace_Steps [4..128]\n"
+	               "Default is 32.");
+	REGISTER_CVAR3("r_OceanReflections_SSR_DepthTrace_Resolution", CV_r_oceanreflections_ssr_depthtrace_resolution, 1, VF_DUMPTODISK,
+	               "Ocean depth trace SSR resolution.\n"
+	               "Usage: r_OceanReflections_SSR_DepthTrace_Resolution [0/1]\n"
+	               "0 = half\n"
+	               "1 = full (default)");
+	REGISTER_CVAR3("r_OceanReflections_SSR_DepthTrace_Thickness", CV_r_oceanreflections_ssr_depthtrace_thickness, 0.5f, VF_DUMPTODISK,
+	               "Ocean depth trace hit thickness in meters.\n"
+	               "Usage: r_OceanReflections_SSR_DepthTrace_Thickness [0.01..]\n"
+	               "Default is 0.5.");
+	REGISTER_CVAR3("r_OceanReflections_SSR_DepthTrace_MaxDistance", CV_r_oceanreflections_ssr_depthtrace_max_distance, 150.0f, VF_DUMPTODISK,
+	               "Ocean depth trace length in meters.\n"
+	               "Usage: r_OceanReflections_SSR_DepthTrace_MaxDistance [1..]\n"
+	               "Default is 150.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_SSR_DepthTrace_Steps", CV_r_watervolumereflections_ssr_depthtrace_steps, 32, VF_DUMPTODISK,
+	               "Water-volume depth trace SSR steps.\n"
+	               "Usage: r_WaterVolumeReflections_SSR_DepthTrace_Steps [4..128]\n"
+	               "Default is 32.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_SSR_DepthTrace_Resolution", CV_r_watervolumereflections_ssr_depthtrace_resolution, 1, VF_DUMPTODISK,
+	               "Water-volume depth trace SSR resolution.\n"
+	               "Usage: r_WaterVolumeReflections_SSR_DepthTrace_Resolution [0/1]\n"
+	               "0 = half\n"
+	               "1 = full (default)");
+	REGISTER_CVAR3("r_WaterVolumeReflections_SSR_DepthTrace_Thickness", CV_r_watervolumereflections_ssr_depthtrace_thickness, 0.5f, VF_DUMPTODISK,
+	               "Water-volume depth trace hit thickness in meters.\n"
+	               "Usage: r_WaterVolumeReflections_SSR_DepthTrace_Thickness [0.01..]\n"
+	               "Default is 0.5.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_SSR_DepthTrace_MaxDistance", CV_r_watervolumereflections_ssr_depthtrace_max_distance, 150.0f, VF_DUMPTODISK,
+	               "Water-volume depth trace length in meters.\n"
+	               "Usage: r_WaterVolumeReflections_SSR_DepthTrace_MaxDistance [1..]\n"
+	               "Default is 150.");
+	REGISTER_CVAR3("r_OceanReflections_RT_ResolutionScale", CV_r_oceanreflections_rt_resolution_scale, 0.5f, VF_DUMPTODISK,
+	               "Ocean ray trace reflection resolution scale.\n"
+	               "Usage: r_OceanReflections_RT_ResolutionScale [0.25..1]\n"
+	               "Default is 0.5.");
+	REGISTER_CVAR3("r_OceanReflections_RT_Geometry", CV_r_oceanreflections_rt_geometry, 2, VF_DUMPTODISK,
+	               "Geometry traced by ocean ray trace reflections.\n"
+	               "Usage: r_OceanReflections_RT_Geometry [0/1/2]\n"
+	               "0 = sky only, no rays\n"
+	               "1 = terrain + static objects\n"
+	               "2 = everything (default)");
+	REGISTER_CVAR3("r_OceanReflections_RT_Shadows", CV_r_oceanreflections_rt_shadows, 1, VF_DUMPTODISK,
+	               "Sun shadow ray at ocean ray trace hits.\n"
+	               "Usage: r_OceanReflections_RT_Shadows [0/1]\n"
+	               "Default is 1.");
+	REGISTER_CVAR3("r_OceanReflections_RT_GI", CV_r_oceanreflections_rt_gi, 1, VF_DUMPTODISK,
+	               "Indirect light at ocean ray trace hits.\n"
+	               "Usage: r_OceanReflections_RT_GI [0/1/2]\n"
+	               "0 = environment probe\n"
+	               "1 = cache (default)\n"
+	               "2 = active r_GI method");
+	REGISTER_CVAR3("r_OceanReflections_RT_Denoiser", CV_r_oceanreflections_rt_denoiser, 2, VF_DUMPTODISK,
+	               "Ocean ray trace reflection denoiser.\n"
+	               "Usage: r_OceanReflections_RT_Denoiser [0..3]\n"
+	               "0 = off\n"
+	               "1 = temporal\n"
+	               "2 = temporal + spatial (default)\n"
+	               "3 = temporal + wide spatial");
+	REGISTER_CVAR3("r_WaterVolumeReflections_RT_ResolutionScale", CV_r_watervolumereflections_rt_resolution_scale, 0.5f, VF_DUMPTODISK,
+	               "Water-volume ray trace reflection resolution scale.\n"
+	               "Usage: r_WaterVolumeReflections_RT_ResolutionScale [0.25..1]\n"
+	               "Default is 0.5.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_RT_Geometry", CV_r_watervolumereflections_rt_geometry, 2, VF_DUMPTODISK,
+	               "Geometry traced by water-volume ray trace reflections.\n"
+	               "Usage: r_WaterVolumeReflections_RT_Geometry [0/1/2]\n"
+	               "0 = sky only, no rays\n"
+	               "1 = terrain + static objects\n"
+	               "2 = everything (default)");
+	REGISTER_CVAR3("r_WaterVolumeReflections_RT_Shadows", CV_r_watervolumereflections_rt_shadows, 1, VF_DUMPTODISK,
+	               "Sun shadow ray at water-volume ray trace hits.\n"
+	               "Usage: r_WaterVolumeReflections_RT_Shadows [0/1]\n"
+	               "Default is 1.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_RT_GI", CV_r_watervolumereflections_rt_gi, 1, VF_DUMPTODISK,
+	               "Indirect light at water-volume ray trace hits.\n"
+	               "Usage: r_WaterVolumeReflections_RT_GI [0/1/2]\n"
+	               "0 = environment probe\n"
+	               "1 = cache (default)\n"
+	               "2 = active r_GI method");
+	REGISTER_CVAR3("r_WaterVolumeReflections_RT_Denoiser", CV_r_watervolumereflections_rt_denoiser, 2, VF_DUMPTODISK,
+	               "Water-volume ray trace reflection denoiser.\n"
+	               "Usage: r_WaterVolumeReflections_RT_Denoiser [0..3]\n"
+	               "0 = off\n"
+	               "1 = temporal\n"
+	               "2 = temporal + spatial (default)\n"
+	               "3 = temporal + wide spatial");
+	// Code Modification - Water Reflections RT Shared: One ray dispatch for the objects and the water.
+	REGISTER_CVAR3("r_OceanReflections_RT_Shared", CV_r_oceanreflections_rt_shared, 0, VF_DUMPTODISK,
+	               "Ocean ray trace rays in the object RT reflection dispatch.\n"
+	               "Usage: r_OceanReflections_RT_Shared [0/1]\n"
+	               "0 = own ray pass (default)\n"
+	               "1 = shared with the object RT reflections\n"
+	               "Falls back to 0 while the object RT reflections\n"
+	               "are off or use the fused software trace,\n"
+	               "and with RT_Geometry 0.\n"
+	               "Shared rays use the object trace resolution\n"
+	               "and, on DX12, its sun shadow setting.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_RT_Shared", CV_r_watervolumereflections_rt_shared, 0, VF_DUMPTODISK,
+	               "Water-volume ray trace rays in the object RT reflection dispatch.\n"
+	               "Usage: r_WaterVolumeReflections_RT_Shared [0/1]\n"
+	               "0 = own ray pass (default)\n"
+	               "1 = shared with the object RT reflections\n"
+	               "Falls back to 0 while the object RT reflections\n"
+	               "are off or use the fused software trace,\n"
+	               "and with RT_Geometry 0.\n"
+	               "Shared rays use the object trace resolution\n"
+	               "and, on DX12, its sun shadow setting.");
+	// End of Code Modification - Water Reflections RT Shared
+	// Code Modification - Water Reflections RT Hit Material: Water-only hit shading controls.
+	REGISTER_CVAR3("r_OceanReflections_RT_HitMaterial", CV_r_oceanreflections_rt_hit_material, 1, VF_DUMPTODISK,
+	               "Material response at ocean ray trace hits.\n"
+	               "Usage: r_OceanReflections_RT_HitMaterial [0/1]\n"
+	               "0 = same hit shading as the object reflections\n"
+	               "1 = full material (default): normal, gloss and\n"
+	               "specular maps at full screen texel size,\n"
+	               "probe and sky specular, and one mirror bounce\n"
+	               "on glossy hits even with HitSpecular 0.\n"
+	               "Maps need r_RT_Reflections_HitMaterialMaps 1.\n"
+	               "Object reflections are not changed.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_RT_HitMaterial", CV_r_watervolumereflections_rt_hit_material, 1, VF_DUMPTODISK,
+	               "Material response at water-volume ray trace hits.\n"
+	               "Usage: r_WaterVolumeReflections_RT_HitMaterial [0/1]\n"
+	               "0 = same hit shading as the object reflections\n"
+	               "1 = full material (default): normal, gloss and\n"
+	               "specular maps at full screen texel size,\n"
+	               "probe and sky specular, and one mirror bounce\n"
+	               "on glossy hits even with HitSpecular 0.\n"
+	               "Maps need r_RT_Reflections_HitMaterialMaps 1.\n"
+	               "Object reflections are not changed.");
+	// End of Code Modification - Water Reflections RT Hit Material
+	REGISTER_CVAR3("r_WaterVolumeReflections_Planar_Shadows", CV_r_watervolumeplanarreflection_shadows, 1, VF_DUMPTODISK,
+	               "Enables reflected shadow passes for water-volume planar reflections\n"
+	               "together with r_WaterReflections_Planar_Shadows.\n"
+	               "Usage: r_WaterVolumeReflections_Planar_Shadows [0/1]\n"
+	               "Default is 1.");
+	REGISTER_COMMAND("r_OceanReflectionsInfo", &PrintOceanReflectionsInfo, VF_NULL,
+	                 "Prints the ocean reflection mode, the SSR overlay\n"
+	                 "and the current quality and distance values.");
+	REGISTER_COMMAND("r_WaterVolumeReflectionsInfo", &PrintWaterVolumeReflectionsInfo, VF_NULL,
+	                 "Prints the water-volume reflection mode, the SSR overlay\n"
+	                 "and the current quality and distance values.");
+	// End of Code Modification - Water Reflections
+
+	// Code Modification - Planar Reflection Independent Distance: Each family owns its distance
+	// controls. Zero keeps the current behavior, so these defaults change nothing.
+	REGISTER_CVAR3("r_OceanReflections_ViewDistRatio", CV_r_oceanplanarreflection_view_dist_ratio, 0.0f, VF_DUMPTODISK,
+	               "Replaces e_RecursionViewDistRatio for the ocean capture only\n"
+	               "(object distance and LOD).\n"
+	               "Usage: r_OceanReflections_ViewDistRatio [0..1]\n"
+	               "0 = use e_RecursionViewDistRatio (default).");
+	REGISTER_CVAR3("r_OceanReflections_MaxViewDistance", CV_r_oceanplanarreflection_max_view_distance, 0.0f, VF_DUMPTODISK,
+	               "Far plane of the reflected ocean camera in meters.\nUsage: r_OceanReflections_MaxViewDistance [0..]\n"
+	               "0 = world max view distance (default).");
+	REGISTER_CVAR3("r_OceanReflections_ObjectsRespectViewDist", CV_r_oceanplanarreflection_objects_respect_view_dist, 0, VF_DUMPTODISK,
+	               "1 = r_OceanReflections_ObjectsMaxDistance only culls\n"
+	               "and no longer extends objects past their own view distance.\n"
+	               "Usage: r_OceanReflections_ObjectsRespectViewDist [0/1]\n"
+	               "Default is 0.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_ViewDistRatio", CV_r_watervolumeplanarreflection_view_dist_ratio, 0.0f, VF_DUMPTODISK,
+	               "Replaces e_RecursionViewDistRatio for the water-volume capture only\n"
+	               "(object distance and LOD).\n"
+	               "Usage: r_WaterVolumeReflections_ViewDistRatio [0..1]\n"
+	               "0 = use e_RecursionViewDistRatio (default).");
+	REGISTER_CVAR3("r_WaterVolumeReflections_MaxViewDistance", CV_r_watervolumeplanarreflection_max_view_distance, 0.0f, VF_DUMPTODISK,
+	               "Far plane of the reflected water-volume camera in meters.\nUsage: r_WaterVolumeReflections_MaxViewDistance [0..]\n"
+	               "0 = world max view distance (default).");
+	REGISTER_CVAR3("r_WaterVolumeReflections_ObjectsRespectViewDist", CV_r_watervolumeplanarreflection_objects_respect_view_dist, 0, VF_DUMPTODISK,
+	               "1 = r_WaterVolumeReflections_ObjectsMaxDistance only culls\n"
+	               "and no longer extends objects past their own view distance.\n"
+	               "Usage: r_WaterVolumeReflections_ObjectsRespectViewDist [0/1]\n"
+	               "Default is 0.");
+	REGISTER_CVAR3("r_WaterVolumeReflections_VegetationViewDistRatio", CV_r_watervolumeplanarreflection_vegetation_view_dist_ratio, 0.0f, VF_DUMPTODISK,
+	               "Scales reflected vegetation distance for water volumes.\n"
+	               "Usage: r_WaterVolumeReflections_VegetationViewDistRatio [0..4]\n"
+	               "0 = engine recursive default (current behavior, default)\n"
+	               "1 = main-view distance.");
+	// End of Code Modification - Planar Reflection Independent Distance
+
 
 	DefineConstIntCVar3("r_WaterReflectionsUseMinOffset", CV_r_waterreflections_use_min_offset, 1, VF_DUMPTODISK,
 	                    "Activates water reflections use min distance offset.");
@@ -2857,7 +4293,9 @@ void CRendererCVars::InitCVars()
 	                    "\t12 - Visualise textures that have more or less mips in memory than needed\n"
 	                    "Default is 0 (disabled).");
 // Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
-	REGISTER_CVAR3("r_POMSelfShadows", CV_r_POMSelfShadows, 0, VF_REQUIRE_APP_RESTART, "Enable dedicated POM shadows for terrain detail, roads and decals. Requires renderer restart.");
+	REGISTER_CVAR3("r_POMSelfShadows", CV_r_POMSelfShadows, 0, VF_REQUIRE_APP_RESTART,
+	               "Enable dedicated POM shadows for terrain detail, roads and decals.\n"
+	               "Requires renderer restart.");
 // End of Code Modification - Overlay POM
 
 	// Code Modification - Local Light Material Self Shadows: Use the existing self-shadow RT RGB layout so one CVar also defines the bounded light count.
@@ -2866,16 +4304,58 @@ void CRendererCVars::InitCVars()
 	// - CommonZPass.cfi / Terrain.cfx / DeferredShading.cfx: Ray-march object, terrain, and decal height maps toward each selected light.
 	// - SceneGBuffer.cpp / TiledShading.cfi / ForwardShading.cfi: Store R=Sun, G/B=local lights and apply only the matching channel to each light.
 	REGISTER_CVAR3("r_SelfShadowsLocalLights", CV_r_SelfShadowsLocalLights, 0, VF_NULL,
-	               "Enable direction-correct POM/OBM material self-shadows from local Light Entities.\n"
+	               "Enable direction-correct POM/OBM material self-shadows\n"
+	               "from local Light Entities.\n"
 	               "0 preserves the existing sun-only path.\n"
-	               "1 selects one local light; 2 selects two local lights. Values are clamped to 0-2.\n"
-	               "Point and projector lights are eligible; area lights keep their existing lighting without this material self-shadow.\n"
+	               "1 selects one local light\n"
+	               "2 selects two local lights\n"
+	               "Values are clamped to 0-2.\n"
+	               "Point and projector lights are eligible\n"
+	               "Area lights keep their existing lighting\n"
+	               "without this material self-shadow.\n"
 	               "Usage: r_SelfShadowsLocalLights [0/1/2]\n"
 	               "Default is 0.");
 	// End of Code Modification - Local Light Material Self Shadows
 	REGISTER_CVAR3("r_DrawNearShadows", CV_r_DrawNearShadows, 0, VF_NULL,
 	               "Enable shadows for near objects.\n"
 	               "Usage: r_DrawNearShadows [0/1]\n");
+	// Code Modification - DrawNear Local Light Shadows: Runtime controls for the isolated first-person local-light shadow pipeline.
+	// Maintenance map for r_DrawNearShadowsLocalLights:
+	// - RenderView.cpp: Collect first-person casters, select local lights and build targeted frustums.
+	// - D3DShadows.cpp: Keep eligible local-light frustums alive even when no world caster was gathered.
+	// - ShadowMap.cpp: Allocate one depth target per selected light and render it through the local-light PSOs.
+	// - ShadowMask.cpp / ShadowMaskGen.cfx: Sample each map into its owning light's mask slice.
+	// - TiledLightVolumes.cpp: Let every face of a selected light consume the composed first-person result.
+	// - Shadow_Renderer.h / ShadowUtils.cpp: Describe the standalone map layout and sampling transform.
+	// - RenderView.h: Declare the LocalNearest frustum group, caster-bound storage and selected-light bookkeeping.
+	// - RendererCVars.h / RendererCVars.cpp: Declare and register these opt-in controls; 0 keeps the original path.
+	// - Engine/Config/CVarGroups/sys_spec_Shadows.cfg: Off on Low and Medium spec, enabled from High.
+	REGISTER_CVAR3("r_DrawNearShadowsLocalLights", CV_r_DrawNearShadowsLocalLights, 0, VF_NULL,
+	               "Enable targeted local Light Entity shadows for DrawNear objects.\n"
+	               "Requires r_DrawNearShadows=1.\n"
+	               "Uses r_ShadowsNearestMapResolution as the base resolution.\n"
+	               "Usage: r_DrawNearShadowsLocalLights [0/1/2]\n"
+	               "0 preserves the original sun-only path\n"
+	               "and performs no local-light work.\n"
+	               "1 selects the strongest eligible local lights\n"
+	               "intersecting the first-person caster bounds.\n"
+	               "2 uses one hard local-depth comparison\n"
+	               "without PCF/contact hardening for diagnosis.\n"
+	               "Default is 0.");
+	REGISTER_CVAR3("r_DrawNearShadowsLocalLightsMax", CV_r_DrawNearShadowsLocalLightsMax, 2, VF_NULL,
+	               "Maximum simultaneous local Light Entity shadows on DrawNear objects.\n"
+	               "Clamped to 1-4.\n"
+	               "Each selected light owns an independent nearest-local depth map.\n"
+	               "Usage: r_DrawNearShadowsLocalLightsMax [1-4]\n"
+	               "Default is 2.");
+	REGISTER_CVAR3("r_DrawNearShadowsLocalLightsResolutionScale", CV_r_DrawNearShadowsLocalLightsResolutionScale, 1.0f, VF_NULL,
+	               "Resolution multiplier applied only to local Light Entity\n"
+	               "DrawNear shadow maps.\n"
+	               "The base resolution remains r_ShadowsNearestMapResolution.\n"
+	               "Clamped to 0.25-2.0 and 8192 pixels.\n"
+	               "Usage: r_DrawNearShadowsLocalLightsResolutionScale [0.25-2.0]\n"
+	               "Default is 1.0.");
+	// End of Code Modification - DrawNear Local Light Shadows
 	// Code Modification - DrawNear Shadow Bias: Match the tuned 5.5.2 controls while allowing runtime adjustment.
 	REGISTER_CVAR3("r_DrawNearShadowsConstBias", CV_r_DrawNearShadowsConstBias, 0.0001f, VF_NULL,
 	               "Constant depth bias applied when creating the DrawNear shadow frustum.\n"
@@ -2890,8 +4370,10 @@ void CRendererCVars::InitCVars()
 	               "Scale applied to the DrawNear PCF filtering kernel.\n"
 	               "Default is 0.1.");
 	REGISTER_CVAR3("r_DrawNearShadowsBoundsScale", CV_r_DrawNearShadowsBoundsScale, 0.2f, VF_NULL,
-	               "Proportional margin added to each side of the DrawNear shadow caster bounds.\n"
-	               "Increase this value if long weapons are clipped at extreme sun angles. Default is 0.2.");
+	               "Proportional margin added to each side\n"
+	               "of the DrawNear shadow caster bounds.\n"
+	               "Increase this value if long weapons are clipped at extreme sun angles.\n"
+	               "Default is 0.2.");
 	// End of Code Modification - DrawNear Shadow Bias
 	REGISTER_CVAR3("r_NoDrawNear", CV_r_nodrawnear, 0, VF_RENDERER_CVAR,
 	               "Disable drawing of near objects.\n"
@@ -2963,6 +4445,23 @@ void CRendererCVars::InitCVars()
 	                    "2 - disable hardware gamma correction in Editor\n");
 
 	DefineConstIntCVar3("r_wireframe", CV_r_wireframe, R_SOLID_MODE, VF_CHEAT, "Toggles wireframe rendering mode");
+	// Code Modification - Water Wireframe Debug: Ocean and water volumes are drawn by the water stage,
+	// which the wireframe debug view skips, so they have their own pass and can be hidden per type.
+	REGISTER_CVAR3("r_OceanWireframe", CV_r_OceanWireframe, 1, VF_CHEAT,
+	               "Controls whether the generated ocean mesh is included\n"
+	               "in wireframe rendering (r_wireframe).\n"
+	               "Usage: r_OceanWireframe [0/1]\n"
+	               "0 - hide ocean wireframe while keeping\n"
+	               "other wireframe debug geometry visible\n"
+	               "1 - show ocean wireframe\n");
+	REGISTER_CVAR3("r_WaterVolumeWireframe", CV_r_WaterVolumeWireframe, 1, VF_CHEAT,
+	               "Controls whether water volume and river surface meshes are included\n"
+	               "in wireframe rendering (r_wireframe).\n"
+	               "Usage: r_WaterVolumeWireframe [0/1]\n"
+	               "0 - hide water volume wireframe while keeping\n"
+	               "other wireframe debug geometry visible\n"
+	               "1 - show water volume wireframe\n");
+	// End of Code Modification - Water Wireframe Debug
 
 	REGISTER_CVAR3("r_GetScreenShot", CV_r_GetScreenShot, 0, VF_NULL,
 	               "To capture one screenshot (variable is set to 0 after capturing)\n"
@@ -3020,6 +4519,14 @@ void CRendererCVars::InitCVars()
 	               "  Single Exponential Smoothing -> (1-a)*oldVal + a*newVal\n"
 	               "  Range: [0.0, 1.0]");
 
+	// Code Modification - Unpresented Frames: the graphics driver holds windows that are not in the foreground at a fixed
+	// frame rate when they present, which makes unattended measurements meaningless.
+	REGISTER_CVAR3("r_SkipPresent", CV_r_SkipPresent, 0, VF_NULL,
+	               "Render frames without presenting them to the window,\n"
+	               "for measurements on a hidden desktop.\n"
+	               "The window shows nothing while it is 1.\n"
+	               "Usage: r_SkipPresent [0/1]");
+	// End of Code Modification - Unpresented Frames
 	REGISTER_CVAR3("r_VSync", CV_r_vsync, 1, VF_RESTRICTEDMODE | VF_DUMPTODISK,
 	               "Toggles vertical sync.\n"
 	               "0: Disabled\n"
@@ -3080,7 +4587,9 @@ void CRendererCVars::InitCVars()
 #if (CRY_RENDERER_DIRECT3D >= 120)
 	// Code Modification - DX12 Shadow Draw Recording: Preserve parallel recording by default.
 	REGISTER_CVAR3("r_D3D12ShadowDrawJobs", CV_r_D3D12ShadowDrawJobs, 1, VF_NULL,
-	               "Control DX12 shadow draw recording. 1: use the global draw job settings. 0: record shadow draws on the core list.");
+	               "Control DX12 shadow draw recording.\n"
+	               "1 = use the global draw job settings.\n"
+	               "0 = record shadow draws on the core list.");
 #endif
 	REGISTER_CVAR3("r_D3D12WaitableSwapChain", CV_r_D3D12WaitableSwapChain, 0, VF_REQUIRE_APP_RESTART | VF_CHEAT,
 	               "Enables highest performance in windowed mode (does not allow switching to fullscreen).");
