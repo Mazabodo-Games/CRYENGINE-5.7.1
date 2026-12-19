@@ -82,6 +82,7 @@ bool CSoftwareMesh::Create(const CMesh& mesh, const DynArray<RChunk>& renderChun
 
 	const uint32 vertexCount = mesh.GetVertexCount();
 	AllocateVertices(vertexCount);
+	m_redChannelByte = 0; // Code Modification - VCloth Pinning: CMesh stores RGBA.
 
 	strided_pointer<Vec3> positions = GetWritePositions();
 	strided_pointer<uint32> colors = GetWriteColors();
@@ -205,6 +206,7 @@ bool CSoftwareMesh::Create(IRenderMesh& renderMesh, const DynArray<RChunk>& rend
 		return false;
 
 	AllocateVertices(vertexCount);
+	m_redChannelByte = offsetof(UCol, r); // Code Modification - VCloth Pinning: Render streams store BGRA.
 
 	CRY_ASSERT(renderMesh.GetVertexFormat() == EDefaultInputLayouts::P3F_C4B_T2F || renderMesh.GetVertexFormat() == EDefaultInputLayouts::P3S_C4B_T2S);
 
