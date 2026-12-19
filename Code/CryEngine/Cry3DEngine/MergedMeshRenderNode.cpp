@@ -2787,6 +2787,15 @@ void CMergedMeshRenderNode::Render(const struct SRendParams& EntDrawParams, cons
 	if (!passInfo.RenderVegetation() || GetCVars()->e_MergedMeshes == 0)
 		return;
 
+	// Code Modification - Auto Merge Shadows: Shadow views are prepared before the main view builds the merged mesh.
+	if (passInfo.IsShadowPass())
+	{
+		if (GroupsCastShadows(RUT_STATIC) || GroupsCastShadows(RUT_DYNAMIC))
+			Cry3DEngineBase::m_pMergedMeshesManager->RegisterShadowCaster(this, passInfo);
+		return;
+	}
+	// End of Code Modification - Auto Merge Shadows
+
 	size_t i = 0;
 	extents = (m_visibleAABB.max - m_visibleAABB.min) * 0.5f;
 	origin = m_pos - extents;
@@ -4198,6 +4207,8 @@ void CMergedMeshesManager::Shutdown()
 	stl::free_container(m_VisibleNodes);
 	stl::free_container(m_Projectiles);
 	stl::free_container(m_PostRenderNodes);
+	// Code Modification - Auto Merge Shadows: Release deferred views on manager shutdown.
+	stl::free_container(m_DeferredShadowCasters);
 
 	if (s_MergedMeshPool)
 	{
@@ -4943,6 +4954,21 @@ skip:
 	return 1;
 }
 
+// Code Modification - Auto Merge Physics: Preserve the original 35 ms step as a fallback.
+float CMergedMeshesManager::GetFixedSimulationStep()
+{
+	static constexpr float steps[] = { 0.035f, 1.0f / 60.0f, 1.0f / 90.0f, 1.0f / 120.0f };
+	return steps[clamp_tpl(GetCVars()->e_MergedMeshesSimulationFPS, 0, 3)];
+}
+// End of Code Modification - Auto Merge Physics
+
+// Code Modification - Auto Merge Shadows: Retain the specific cascade or light view until meshes are ready.
+void CMergedMeshesManager::RegisterShadowCaster(CMergedMeshRenderNode* node, const SRenderingPassInfo& passInfo)
+{
+	m_DeferredShadowCasters.emplace_back(node, passInfo);
+}
+// End of Code Modification - Auto Merge Shadows
+
 void CMergedMeshesManager::RegisterForPostRender(CMergedMeshRenderNode* node)
 {
 	assert(node);
@@ -4983,6 +5009,24 @@ void CMergedMeshesManager::PostRenderMeshes(const SRenderingPassInfo& passInfo)
 		}
 	}
 	while (true);
+
+	// Code Modification - Auto Merge Shadows: Submit casters before the renderer closes the shadow views.
+	for (const auto& caster : m_DeferredShadowCasters)
+	{
+		CMergedMeshRenderNode* node = caster.first;
+		const SRenderingPassInfo& shadowPass = caster.second;
+		const float distance = (shadowPass.GetCamera().GetPosition() - node->m_pos).len();
+		for (const auto type : { CMergedMeshRenderNode::RUT_STATIC, CMergedMeshRenderNode::RUT_DYNAMIC })
+		{
+			if (!node->m_renderMeshes[type].empty() && node->GroupsCastShadows(type))
+			{
+				Get3DEngine()->CheckAndCreateRenderNodeTempData(node, shadowPass);
+				node->RenderRenderMesh(type, distance, shadowPass);
+			}
+		}
+	}
+	m_DeferredShadowCasters.clear();
+	// End of Code Modification - Auto Merge Shadows
 }
 
 void CMergedMeshesManager::ResetActiveNodes()

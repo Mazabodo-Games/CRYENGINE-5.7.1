@@ -1380,6 +1380,14 @@ void CVars::Init()
 	REGISTER_CVAR(e_MergedMeshesPool, 2750, VF_NULL, "amount of mainmeory (in kb) that merged meshes are allowed to sustain");
 	REGISTER_CVAR(e_MergedMeshesPoolSpines, 32, VF_NULL, "percentage of the pool for spines");
 	REGISTER_CVAR(e_MergedMeshesTesselationSupport, 0, VF_NULL, "Enable or disable support for tesselation on mergedmeshes");
+	// Code Modification - Auto Merge: Expose the 5.5.2 simulation modes.
+	REGISTER_CVAR(e_MergedMeshesSimulationFPS, 1, VF_NULL,
+	              "Fixed-step rate of merged vegetation physics.\n"
+	              "0 = original 35 ms\n"
+	              "1 = 60 Hz (default)\n"
+	              "2 = 90 Hz\n"
+	              "3 = 120 Hz.");
+	// End of Code Modification - Auto Merge
 	REGISTER_CVAR(e_MergedMeshesViewDistRatio, 30.f, VF_NULL, "merged meshes view dist ratio");
 	REGISTER_CVAR(e_MergedMeshesLodRatio, 3.f, VF_NULL, "merged meshes lod ratio");
 	REGISTER_CVAR(e_MergedMeshesDeformViewDistMod, 0.45f, VF_NULL, "distance modifier applied to view dist ratios after which deformables stop updating");

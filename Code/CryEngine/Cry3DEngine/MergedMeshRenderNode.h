@@ -659,6 +659,9 @@ class CMergedMeshesManager
 	NodeArrayT       m_StreamedOutNodes;
 	NodeArrayT       m_VisibleNodes;
 	NodeArrayT       m_PostRenderNodes;
+	// Code Modification - Auto Merge Shadows: Keep caster submissions separate from the simulation queue.
+	std::vector<std::pair<CMergedMeshRenderNode*, SRenderingPassInfo>> m_DeferredShadowCasters;
+	// End of Code Modification - Auto Merge Shadows
 	ProjectileArrayT m_Projectiles;
 	InstanceSectors  m_InstanceSectors;
 	volatile int     m_ProjectileLock;
@@ -731,6 +734,10 @@ public:
 
 	void                   PostRenderMeshes(const SRenderingPassInfo& passInfo);
 	void                   RegisterForPostRender(CMergedMeshRenderNode*);
+	// Code Modification - Auto Merge: Share fixed-step modes and queue the original shadow view.
+	static float           GetFixedSimulationStep();
+	void                   RegisterShadowCaster(CMergedMeshRenderNode* node, const SRenderingPassInfo& passInfo);
+	// End of Code Modification - Auto Merge
 
 	// Called once a frame
 	void   Update(const SRenderingPassInfo& passInfo);
