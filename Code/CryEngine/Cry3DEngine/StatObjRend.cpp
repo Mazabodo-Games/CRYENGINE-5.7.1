@@ -1518,9 +1518,17 @@ void CStatObj::RenderRenderMesh(CRenderObject* pRenderObject, SInstancingInfo* p
 		    m_pMaterial != m_pLod0->GetMaterial())
 		{
 			const IRenderNode* pRenderNode = static_cast<const IRenderNode*>(pRenderObject->m_pRenderNode);
+			// Code Modification - Bridge Export Tool LODs: A brush whose material is the model's own .mtl (the Bridge Export
+			// Tool and the Material property both assign it) is not a real override; treating it as one drew baked LODs with
+			// the LOD0 material on their atlas UVs.
+			const IMaterial* pNodeOverride = pRenderNode ? pRenderNode->GetMaterialOverride() : nullptr;
+			const IMaterial* pLod0Material = m_pLod0->GetMaterial();
+			const bool overrideIsOwnMaterial = pNodeOverride && pLod0Material &&
+				(pNodeOverride == pLod0Material || stricmp(pNodeOverride->GetName(), pLod0Material->GetName()) == 0);
 			const bool hasOverride = pRenderNode
-				? pRenderNode->GetMaterialOverride() != nullptr
+				? pNodeOverride != nullptr && !overrideIsOwnMaterial
 				: pRenderObject->m_pCurrMaterial && pRenderObject->m_pCurrMaterial != m_pLod0->GetMaterial();
+			// End of Code Modification - Bridge Export Tool LODs
 			if (!hasOverride)
 			{
 				pObj = GetRenderer()->EF_DuplicateRO(pRenderObject, passInfo);

@@ -89,6 +89,21 @@ if(WIN32
 	add_subdirectory("Code/Sandbox/Plugins/LODGenerator")
 endif()
 # End of Code Modification - LOD Generator
+# Code Modification - Texture Toolkit Registration: Add the editor-only texture tool; its image codecs are Windows ones.
+if(WIN32)
+	add_subdirectory("Code/Sandbox/Plugins/TextureToolkit")
+endif()
+# End of Code Modification - Texture Toolkit Registration
+# Code Modification - Bridge Export Tool Registration: Add the editor-only DCC bridge (named pipe and shared memory are Windows APIs).
+if(WIN32)
+	add_subdirectory("Code/Sandbox/Plugins/BridgeExportTool")
+endif()
+# End of Code Modification - Bridge Export Tool Registration
+# Code Modification - FlowGraph AI Control Registration: Add the editor-only plugin that exposes flow graph commands to tools.
+if(WIN32)
+	add_subdirectory("Code/Sandbox/Plugins/FlowGraphAIControl")
+endif()
+# End of Code Modification - FlowGraph AI Control Registration
 # Code Modification - Shader Cache Builder: Install the shader cache workflow as a Windows Sandbox pane.
 if(WIN32)
 	add_subdirectory("Code/Sandbox/Plugins/GlobalShaderCacheBuilder")
