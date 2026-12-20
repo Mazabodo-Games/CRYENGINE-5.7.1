@@ -580,7 +580,8 @@ public:
 
 	//============================================================================
 	// Binary cache support
-	SDeviceShaderEntry mfGetCacheItem(CShader* pFX, const char* name, SDiskShaderCache* cache, uint32& nFlags);
+	// Code Modification - Shader Cache Builder: Report decoded bytecode independently of GPU object creation.
+	SDeviceShaderEntry mfGetCacheItem(CShader* pFX, const char* name, SDiskShaderCache* cache, uint32& nFlags, bool* offlineHit = nullptr);
 	bool               mfAddCacheItem(SDiskShaderCache* pCache, SShaderCacheHeaderItem* pItem, const byte* pData, int nLen, bool bFlush, CCryNameTSCRC Name);
 
 	static byte*       mfBindsToCache(SHWSInstance* pInst, std::vector<SCGBind>* Binds, int nParams, byte* pP);
@@ -705,7 +706,8 @@ public:
 
 	bool                  mfWarmupCache(CShader* pFX);
 	void                  mfPrecacheAllCombinations(CShader* pFX, CResFileOpenScope& rfOpenGuard, SDiskShaderCache& cache);
-	SDeviceShaderEntry    mfShaderEntryFromCache(CShader* pFX, const CDirEntry& de, CResFileOpenScope& rfOpenGuard, SDiskShaderCache& cache);
+	// Code Modification - Shader Cache Builder: Offline verification reads the cache without uploading shaders.
+	SDeviceShaderEntry    mfShaderEntryFromCache(CShader* pFX, const CDirEntry& de, CResFileOpenScope& rfOpenGuard, SDiskShaderCache& cache, bool* offlineHit = nullptr);
 
 	// Vertex shader specific functions
 	virtual InputLayoutHandle mfVertexFormat(bool& bUseTangents, bool& bUseLM, bool& bUseHWSkin) override;

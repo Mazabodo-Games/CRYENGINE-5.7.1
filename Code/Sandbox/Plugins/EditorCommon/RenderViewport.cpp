@@ -40,6 +40,30 @@ namespace
 {
 const char renderViewportTitleName[] = "Perspective";
 const float g_renderMeshTestDistance = 0.2f;
+
+// Code Modification - Shader Cache Builder: Use real minimum pipelines for the cook's forward and reflection stages.
+const uint32 g_shaderCookPipelineFlags[] = {
+	SHDF_ALLOWHDR | SHDF_FORWARD_MINIMAL | SHDF_ALLOW_SKY,
+	SHDF_ALLOWHDR | SHDF_FORWARD_MINIMAL | SHDF_ALLOW_SKY | SHDF_SECONDARY_VIEWPORT,
+	SHDF_ALLOWHDR | SHDF_FORWARD_MINIMAL | SHDF_ALLOW_SKY | SHDF_SECONDARY_VIEWPORT | SHDF_PLANAR_REFLECTION,
+	SHDF_ALLOWHDR | SHDF_FORWARD_MINIMAL | SHDF_ALLOW_SKY | SHDF_SECONDARY_VIEWPORT | SHDF_PLANAR_REFLECTION | SHDF_WATER_VOLUME_PLANAR_REFLECTION
+};
+SGraphicsPipelineKey g_shaderCookPipelines[CRY_ARRAY_COUNT(g_shaderCookPipelineFlags)];
+bool g_shaderCookPipelinesCreated = false;
+
+void ReleaseShaderCookPipelines(IRenderer& renderer)
+{
+	for (auto& key : g_shaderCookPipelines)
+	{
+		if (key != SGraphicsPipelineKey::InvalidGraphicsPipelineKey)
+		{
+			renderer.DeleteGraphicsPipeline(key);
+			key = SGraphicsPipelineKey::InvalidGraphicsPipelineKey;
+		}
+	}
+	g_shaderCookPipelinesCreated = false;
+}
+// End of Code Modification - Shader Cache Builder
 }
 
 SCameraPreferences CRenderViewport::s_cameraPreferences;
@@ -552,6 +576,38 @@ void CRenderViewport::Update()
 		// Configures Aux to draw to the current display-context
 		SDisplayContext displayContext = InitDisplayContext(m_displayContextKey);
 
+		// Code Modification - Shader Cache Builder: Select the matching pipeline before BeginFrame so its resources and render view agree.
+		const SGraphicsPipelineKey normalPipelineKey = m_graphicsPipelineKey;
+		const auto normalPipelineDesc = m_graphicsPipelineDesc;
+		if (normalPipelineKey == SGraphicsPipelineKey::BaseGraphicsPipelineKey)
+		{
+			static const ICVar* capture = gEnv->pConsole->GetCVar("r_ShaderCacheBuilderCapture");
+			static const ICVar* stage = gEnv->pConsole->GetCVar("r_ShaderCacheBuilderRenderPass");
+			const bool cooking = capture && capture->GetIVal() != 0;
+			const int pass = cooking && stage ? stage->GetIVal() : 0;
+			if (pass >= 1 && pass <= CRY_ARRAY_COUNT(g_shaderCookPipelines))
+			{
+				auto& key = g_shaderCookPipelines[pass - 1];
+				IRenderer::SGraphicsPipelineDescription desc;
+				desc.type = EGraphicsPipelineType::Minimum;
+				desc.shaderFlags = static_cast<EShaderRenderingFlags>(g_shaderCookPipelineFlags[pass - 1]);
+				if (key == SGraphicsPipelineKey::InvalidGraphicsPipelineKey)
+					key = m_renderer->CreateGraphicsPipeline(desc);
+				if (key != SGraphicsPipelineKey::InvalidGraphicsPipelineKey)
+				{
+					g_shaderCookPipelinesCreated = true;
+					m_graphicsPipelineKey = key;
+					m_graphicsPipelineDesc = desc;
+					m_renderer->ResizeGraphicsPipeline(key, m_currentResolution.width, m_currentResolution.height);
+				}
+			}
+			else if (!cooking && g_shaderCookPipelinesCreated)
+			{
+				ReleaseShaderCookPipelines(*m_renderer);
+			}
+		}
+		// End of Code Modification - Shader Cache Builder
+
 		// 3D engine stats
 		GetIEditor()->GetSystem()->RenderBegin(m_displayContextKey, m_graphicsPipelineKey);
 
@@ -589,6 +645,9 @@ void CRenderViewport::Update()
 		}
 
 		GetIEditor()->GetSystem()->RenderEnd(bRenderStats);
+		// Code Modification - Shader Cache Builder: Subsequent editor frames and viewport lifecycle calls use the original pipeline.
+		m_graphicsPipelineKey = normalPipelineKey;
+		m_graphicsPipelineDesc = normalPipelineDesc;
 		gEnv->pSystem->SetViewCamera(CurCamera);
 
 		CViewport::Update();
@@ -1689,6 +1748,9 @@ void CRenderViewport::DestroyRenderContext()
 			m_renderer->DeleteContext(m_displayContextKey);
 
 		m_renderer->ResetActiveGraphicsPipeline();
+		// Code Modification - Shader Cache Builder: Closing the Perspective viewport also releases any temporary cook pipelines.
+		if (m_graphicsPipelineKey == SGraphicsPipelineKey::BaseGraphicsPipelineKey && g_shaderCookPipelinesCreated)
+			ReleaseShaderCookPipelines(*m_renderer);
 		m_renderer->DeleteGraphicsPipeline(m_graphicsPipelineKey);
 
 		m_bRenderContextCreated = false;

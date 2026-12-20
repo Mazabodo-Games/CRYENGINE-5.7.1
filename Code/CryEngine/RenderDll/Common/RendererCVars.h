@@ -606,6 +606,20 @@ public:
 	static int CV_r_shadersAllowCompilation;
 	DeclareStaticConstIntCVar(CV_r_shaderscompileautoactivate, 0);
 	DeclareStaticConstIntCVar(CV_r_shadersediting, 0);
+	// Code Modification - Global Shader Cache Builder: These opt-in policies capture cache hits and allow validated engine caches without disabling source editing globally.
+	static int CV_r_ShaderCacheBuilderCapture;
+	static int CV_r_ShaderCacheBuilderRenderPass;
+	static int CV_r_ShadersUseEngineCacheWhenEditing;
+	static int CV_r_ShaderCacheGenUseReadOnly;
+	// End of Code Modification - Global Shader Cache Builder
+	// Code Modification - Shader Async Compile Guard: Older passes lower r_ShadersAsyncCompiling to 0 and restore it without
+	// synchronization between the main and render threads, so a restore can write back a 0 read mid-scope and leave every later
+	// character/material compile synchronous (first-view stalls in Sandbox and Ctrl+G). The guard keeps the value set by the
+	// console or a config file; 0 restores the original behavior.
+	static int CV_r_ShadersAsyncCompilingGuard;
+	static int CV_r_SandboxKeepShaderAsyncCompiling;
+	static int s_nShadersAsyncCompilingRequested; // Last value set through the console or a config file.
+	// End of Code Modification - Shader Async Compile Guard
 	DeclareStaticConstIntCVar(CV_r_shadersprecachealllights, 1);
 	DeclareStaticConstIntCVar(CV_r_ReflectTextureSlots, 1);
 	DeclareStaticConstIntCVar(CV_r_debugrendermode, 0);

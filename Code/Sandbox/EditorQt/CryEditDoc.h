@@ -32,6 +32,8 @@ public:
 	bool                              Save();
 	static const std::vector<string>& GetLevelFilenames();
 	string                            GetPathName() const { return m_pathName; }
+	// Code Modification - Shader Cache Builder: Level coverage must detect unsaved edits before switching documents.
+	bool                              HasUnsavedLevelChanges() const { return IsModified(); }
 	string                            GetTitle() const;
 	void                              ChangeMission();
 	void                              DeleteContents();

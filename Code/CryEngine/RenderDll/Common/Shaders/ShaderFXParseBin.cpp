@@ -1000,6 +1000,14 @@ SShaderBin* CShaderManBin::GetBinShader(const char* szName, bool bInclude, uint3
 	if (CRenderer::CV_r_shadersediting)
 		i = 1;
 
+	// Code Modification - Shader Cache Builder: A replacement cache must include its own parsed shaders, and verification must test only the selected cache.
+	if (gRenDev->IsShaderCacheGenMode() && CParserBin::m_nPlatform == SF_D3D11)
+	{
+		i = CRendererCVars::CV_r_ShaderCacheGenUseReadOnly ? 0 : 1;
+		n = i + 1;
+	}
+	// End of Code Modification - Shader Cache Builder
+
 	string szDst = m_pCEF->m_szUserPath + (nameBin.c_str() + 9); // skip '%ENGINE%/'
 	byte bValid = 0;
 	float fVersion = (float)FX_CACHE_VER;

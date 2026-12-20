@@ -304,6 +304,24 @@ ICVar*      CRendererCVars::CV_r_VkShaderCompiler = nullptr;
 AllocateConstIntCVar(CRendererCVars, CV_r_shadersignoreincludeschanging);
 int CRendererCVars::CV_r_shadersAllowCompilation;
 AllocateConstIntCVar(CRendererCVars, CV_r_shadersediting);
+// Code Modification - Global Shader Cache Builder: Runtime controls keep normal rendering unchanged unless the editor tool or verifier explicitly opts in.
+int CRendererCVars::CV_r_ShaderCacheBuilderCapture;
+int CRendererCVars::CV_r_ShaderCacheBuilderRenderPass;
+int CRendererCVars::CV_r_ShadersUseEngineCacheWhenEditing;
+int CRendererCVars::CV_r_ShaderCacheGenUseReadOnly;
+// End of Code Modification - Global Shader Cache Builder
+// Code Modification - Shader Async Compile Guard: Storage for the guard CVars and the requested compile mode.
+int CRendererCVars::CV_r_ShadersAsyncCompilingGuard;
+int CRendererCVars::CV_r_SandboxKeepShaderAsyncCompiling;
+int CRendererCVars::s_nShadersAsyncCompilingRequested = 3;
+
+// Only console and config writes reach this callback; the temporary writes of the renderer passes go straight to the int.
+static void OnChange_CV_r_ShadersAsyncCompiling(ICVar* pCVar)
+{
+	if (pCVar)
+		CRendererCVars::s_nShadersAsyncCompilingRequested = pCVar->GetIVal();
+}
+// End of Code Modification - Shader Async Compile Guard
 AllocateConstIntCVar(CRendererCVars, CV_r_shaderscompileautoactivate);
 int CRendererCVars::CV_r_shadersremotecompiler;
 int CRendererCVars::CV_r_shadersasynccompiling;
@@ -3761,6 +3779,33 @@ void CRendererCVars::InitCVars()
 	               " 1 = on, shaders are activated/streamed asynchronously\n");
 
 	DefineConstIntCVar3("r_ShadersEditing", CV_r_shadersediting, 0, VF_NULL, "Force all cvars to settings, which allow shader editing");
+
+	// Code Modification - Global Shader Cache Builder: Capture uses the renderer's canonical serialization, while the two cache policies preserve CRC/version validation.
+	REGISTER_CVAR3("r_ShaderCacheBuilderCapture", CV_r_ShaderCacheBuilderCapture, 0, VF_NULL,
+	               "Capture every requested shader permutation\n"
+	               "into the active user shaderlist.txt\n"
+	               "0: Disabled (no additional runtime work)\n"
+	               "1: Capture exact requested combinations\n"
+	               "   for the Sandbox Global Shader Cache Builder");
+	REGISTER_CVAR3("r_ShaderCacheBuilderRenderPass", CV_r_ShaderCacheBuilderRenderPass, 0, VF_NULL,
+	               "Select a real main-viewport render path\n"
+	               "for the Sandbox Full Project Shader Cook\n"
+	               "0: Normal full scene\n"
+	               "1: Forward-minimal scene\n"
+	               "2: Secondary viewport\n"
+	               "3: Planar reflection\n"
+	               "4: Water-volume planar reflection");
+	REGISTER_CVAR3("r_ShadersUseEngineCacheWhenEditing", CV_r_ShadersUseEngineCacheWhenEditing, 0, VF_NULL,
+	               "Allow a CRC/version-valid read-only Engine/Shaders/Cache cache\n"
+	               "to remain a fallback while r_ShadersEditing is enabled\n"
+	               "0: Editing uses only the writable user cache\n"
+	               "1: Writable user cache first, then read-only engine cache");
+	REGISTER_CVAR3("r_ShaderCacheGenUseReadOnly", CV_r_ShaderCacheGenUseReadOnly, 0, VF_NULL,
+	               "Select the cache source used by ShaderCacheGen\n"
+	               "0: Writable user cache for normal cache generation\n"
+	               "1: Read-only engine cache for release verification\n"
+	               "   with compilation disabled");
+	// End of Code Modification - Global Shader Cache Builder
 
 	DefineConstIntCVar3("r_ShadersCompileAutoActivate", CV_r_shaderscompileautoactivate, 0, VF_NULL, "Automatically reenable shader compilation if outdated shader is detected");
 
