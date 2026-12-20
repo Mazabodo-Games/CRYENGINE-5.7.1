@@ -125,6 +125,13 @@ bool CProjectManager::ParseProjectFile()
 #endif
 	CCryFile file;
 	file.Open(m_project.filePath.c_str(), "rb", flags);
+	// Code Modification - Project Packager: Profile packages use the same config.pak layout as Release.
+#ifndef CRY_FORCE_CRYPROJECT_IN_PAK
+	const string packagedProject = PathUtil::ToUnixPath(PathUtil::Make(szEngineRootDirectory, "game.cryproject"));
+	if (!file.GetHandle() && !stricmp(m_project.filePath.c_str(), packagedProject.c_str()))
+		file.Open(m_project.filePath.c_str(), "rb", 0);
+#endif
+	// End of Code Modification - Project Packager
 
 	std::vector<char> projectFileJson;
 	size_t fileSize = 0;

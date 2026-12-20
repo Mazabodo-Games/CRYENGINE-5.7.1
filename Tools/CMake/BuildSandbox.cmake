@@ -70,6 +70,45 @@ add_subdirectory("Code/Sandbox/Plugins/DependencyGraph")
 add_subdirectory("Code/Sandbox/Plugins/MaterialEditorPlugin")
 add_subdirectory("Code/Sandbox/Plugins/PrefabAssetType")
 add_subdirectory("Code/Sandbox/Plugins/CryTestRunnerPlugin")
+# Code Modification - Project Packager: Register the Windows packaging tools with Sandbox.
+if(WIN32
+	AND EXISTS "${CRYENGINE_DIR}/Code/SDKs/zlib-1.2.11/contrib/minizip/zip.c"
+	AND EXISTS "${CRYENGINE_DIR}/Code/SDKs/zlib-1.2.11/contrib/minizip/ioapi.c"
+	AND EXISTS "${CRYENGINE_DIR}/Code/SDKs/zlib-1.2.11/contrib/minizip/iowin32.c")
+	add_subdirectory("Code/Sandbox/Plugins/ProjectPackager")
+endif()
+# End of Code Modification - Project Packager
+# Code Modification - LOD Generator: Register static-mesh LOD authoring with Sandbox.
+if(WIN32
+	AND EXISTS "${CRYENGINE_DIR}/Code/SDKs/meshoptimizer/meshoptimizer.h"
+	AND EXISTS "${CRYENGINE_DIR}/Code/SDKs/meshoptimizer/allocator.cpp"
+	AND EXISTS "${CRYENGINE_DIR}/Code/SDKs/meshoptimizer/simplifier.cpp"
+	AND EXISTS "${CRYENGINE_DIR}/Code/SDKs/meshoptimizer/vfetchoptimizer.cpp"
+	AND EXISTS "${CRYENGINE_DIR}/Code/SDKs/xatlas/xatlas.h"
+	AND EXISTS "${CRYENGINE_DIR}/Code/SDKs/xatlas/xatlas.cpp")
+	add_subdirectory("Code/Sandbox/Plugins/LODGenerator")
+endif()
+# End of Code Modification - LOD Generator
+# Code Modification - Texture Toolkit Registration: Add the editor-only texture tool; its image codecs are Windows ones.
+if(WIN32)
+	add_subdirectory("Code/Sandbox/Plugins/TextureToolkit")
+endif()
+# End of Code Modification - Texture Toolkit Registration
+# Code Modification - Bridge Export Tool Registration: Add the editor-only DCC bridge (named pipe and shared memory are Windows APIs).
+if(WIN32)
+	add_subdirectory("Code/Sandbox/Plugins/BridgeExportTool")
+endif()
+# End of Code Modification - Bridge Export Tool Registration
+# Code Modification - FlowGraph AI Control Registration: Add the editor-only plugin that exposes flow graph commands to tools.
+if(WIN32)
+	add_subdirectory("Code/Sandbox/Plugins/FlowGraphAIControl")
+endif()
+# End of Code Modification - FlowGraph AI Control Registration
+# Code Modification - Shader Cache Builder: Install the shader cache workflow as a Windows Sandbox pane.
+if(WIN32)
+	add_subdirectory("Code/Sandbox/Plugins/GlobalShaderCacheBuilder")
+endif()
+# End of Code Modification - Shader Cache Builder
 if(OPTION_SANDBOX_SUBSTANCE)
 	include("${CRYENGINE_DIR}/Tools/CMake/modules/Substance.cmake")
 	add_subdirectory("Code/Sandbox/Libs/CrySubstance")
