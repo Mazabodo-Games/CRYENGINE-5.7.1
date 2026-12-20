@@ -1497,6 +1497,157 @@ ISOLATE
 }
 
 // Output view space position (If skinning used, position and tangent space is skinned)
+// Code Modification - LOD Generator Impostor: View-atlas impostor for the last LOD of static meshes. The mesh is
+// one quad whose UVs are its corners; every vertex is rebuilt in object space around the baked centre, facing the
+// camera, and its UVs are moved to the atlas frame baked from the nearest view. The frame layout matches the LOD
+// Generator bake: Horizontal = columns x rows views evenly around Z starting at +X; Hemisphere and Sphere =
+// hemi-octahedral and octahedral grids. Only materials with the Impostor flag compile or run this code.
+#if %IMPOSTOR
+float ImpostorCenterX
+<
+  register = REG_PM_PARAM_9.x;
+  string UIName = "Impostor Center X";
+  string UIHelp = "Object-space centre of the baked views (written by the LOD Generator)";
+  string UIWidget = "slider";
+  float UIMin = -1000.0;
+  float UIMax = 1000.0;
+  float UIStep = 0.001;
+> = 0.0;
+float ImpostorCenterY
+<
+  register = REG_PM_PARAM_9.y;
+  string UIName = "Impostor Center Y";
+  string UIWidget = "slider";
+  float UIMin = -1000.0;
+  float UIMax = 1000.0;
+  float UIStep = 0.001;
+> = 0.0;
+float ImpostorCenterZ
+<
+  register = REG_PM_PARAM_9.z;
+  string UIName = "Impostor Center Z";
+  string UIWidget = "slider";
+  float UIMin = -1000.0;
+  float UIMax = 1000.0;
+  float UIStep = 0.001;
+> = 0.0;
+float ImpostorHalfWidth
+<
+  register = REG_PM_PARAM_9.w;
+  string UIName = "Impostor Half Width";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 1000.0;
+  float UIStep = 0.001;
+> = 1.0;
+float ImpostorColumns
+<
+  register = REG_PM_PARAM_10.x;
+  string UIName = "Impostor Columns";
+  string UIWidget = "slider";
+  float UIMin = 1.0;
+  float UIMax = 32.0;
+  float UIStep = 1.0;
+> = 4.0;
+float ImpostorRows
+<
+  register = REG_PM_PARAM_10.y;
+  string UIName = "Impostor Rows";
+  string UIWidget = "slider";
+  float UIMin = 1.0;
+  float UIMax = 32.0;
+  float UIStep = 1.0;
+> = 4.0;
+float ImpostorCoverage
+<
+  register = REG_PM_PARAM_10.z;
+  string UIName = "Impostor Coverage";
+  string UIHelp = "0 = horizontal, 1 = hemisphere, 2 = sphere";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 2.0;
+  float UIStep = 1.0;
+> = 0.0;
+float ImpostorHalfHeight
+<
+  register = REG_PM_PARAM_10.w;
+  string UIName = "Impostor Half Height";
+  string UIWidget = "slider";
+  float UIMin = 0.0;
+  float UIMax = 1000.0;
+  float UIStep = 0.001;
+> = 1.0;
+
+void Impostor_VS(inout streamPos IN, float3 cameraPosition)
+{
+	const float3 center = float3(ImpostorCenterX, ImpostorCenterY, ImpostorCenterZ);
+
+	// Camera in object space. Static meshes carry rotation and uniform scale, so the inverse of the linear part
+	// is its transpose divided by the squared scale.
+	const float3x3 linearPart = (float3x3)IN.InstMatrix;
+	const float3 translation = float3(IN.InstMatrix[0][3], IN.InstMatrix[1][3], IN.InstMatrix[2][3]);
+	const float scaleSquared = max(dot(linearPart[0], linearPart[0]), 1e-8);
+	float3 toCamera = mul(transpose(linearPart), cameraPosition - translation) / scaleSquared - center;
+
+	const int columns = max((int)ImpostorColumns, 1);
+	const int rows = max((int)ImpostorRows, 1);
+	const int coverage = (int)ImpostorCoverage;
+	int2 cell;
+	float3 facing;
+	if (coverage == 0)
+	{
+		// Horizontal views only: the quad turns about Z and never tilts.
+		toCamera.z = 0;
+		facing = normalize(toCamera + float3(1e-5, 0, 0));
+		const int viewCount = columns * rows;
+		const int view = (int)floor(frac(atan2(facing.y, facing.x) / PI_X2) * viewCount + 0.5) % viewCount;
+		cell = int2(view % columns, view / columns);
+	}
+	else
+	{
+		facing = normalize(toCamera + float3(0, 0, 1e-5));
+		float3 direction = facing;
+		if (coverage == 1)
+		{
+			direction.z = max(direction.z, 0);
+		}
+		float2 octahedral = direction.xy / (abs(direction.x) + abs(direction.y) + abs(direction.z));
+		float2 grid;
+		if (coverage == 1)
+		{
+			grid = float2(octahedral.x + octahedral.y, octahedral.x - octahedral.y);
+		}
+		else
+		{
+			if (direction.z < 0)
+			{
+				octahedral = (1 - abs(octahedral.yx)) * (octahedral >= 0 ? 1 : -1);
+			}
+			grid = octahedral;
+		}
+		cell = clamp((int2)floor((grid * 0.5 + 0.5) * float2(columns, rows)), int2(0, 0), int2(columns - 1, rows - 1));
+	}
+
+	// Same basis as the bake: world Z is "up" on every view except near the poles, where Y takes over.
+	const float3 worldUp = abs(facing.z) > 0.9 ? float3(0, 1, 0) : float3(0, 0, 1);
+	const float3 right = normalize(cross(worldUp, facing));
+	const float3 up = cross(facing, right);
+	const float2 corner = IN.baseTC.xy;
+	IN.Position.xyz = center + right * ((corner.x * 2 - 1) * ImpostorHalfWidth) + up * ((1 - corner.y * 2) * ImpostorHalfHeight);
+	IN.baseTC.xy = (float2(cell) + corner) / float2(columns, rows);
+
+	// Tangent frame of the baked normal map: u along right, v down, normal towards the camera.
+	IN.ObjToTangentSpace[0] = right;
+	IN.ObjToTangentSpace[1] = -up;
+	IN.ObjToTangentSpace[2] = facing;
+#if !%TEMP_TERRAIN
+	IN.Tangent = float4(right, 1);
+	IN.Binormal = float4(-up, 1);
+#endif
+}
+#endif
+// End of Code Modification - LOD Generator Impostor
+
 float4 Pos_VS_General(float4x4 VPMatrix, inout streamPos IN, bool bRelativeToCam=true, bool bInstanceMatToWorld=false)
 {
 ISOLATE
@@ -1578,6 +1729,13 @@ ISOLATE
 }
 
 #endif
+
+	// Code Modification - LOD Generator Impostor: Rebuild the quad around the baked centre, facing the camera
+	// (absolute camera position when the instance matrix is not camera relative, as in shadow passes).
+#if %IMPOSTOR
+	Impostor_VS(IN, bRelativeToCam ? float3(0, 0, 0) : g_VS_WorldViewPos.xyz);
+#endif
+	// End of Code Modification - LOD Generator Impostor
 
 	 HPosition = _pos_Modificators(VPMatrix, IN.InstMatrix, IN, bRelativeToCam);
 
