@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Code Modification - Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
+<!--
+  Emissive / glow colour maps.
+
+  Format: <Alias name="..."/> inside <Type name="..."> or <Packed r="" g="" b="" a="">.
+  Names ignore case and the separators _ - . space, so "base_color", "BaseColor" and "basecolor"
+  are one entry. The longest name ending the file name wins. standardOutput="1" marks a suffix that
+  already is an engine ready name. One name may exist only once in the whole folder.
+
+  One letter names are ambiguous. They count only as the last word of the name and only when
+  another texture in the same folder shares the rest of the name ("wall_m" alone is ignored).
+  "e" = emissive.
+-->
+<NameAliases>
+	<Type name="Emissive">
+		<Alias name="em" standardOutput="1"/>
+		<Alias name="emissive"/>
+		<Alias name="emission"/>
+		<Alias name="emit"/>
+		<Alias name="emis"/>
+		<Alias name="emi"/>
+		<Alias name="emm"/>
+		<Alias name="emisive"/>
+		<Alias name="emissve"/>
+		<Alias name="emittance"/>
+		<Alias name="emissive_map"/>
+		<Alias name="emission_map"/>
+		<Alias name="emissive_color"/>
+		<Alias name="emissive_colour"/>
+		<Alias name="emission_color"/>
+		<Alias name="emission_colour"/>
+		<Alias name="glow"/>
+		<Alias name="glow_map"/>
+		<Alias name="illum"/>
+		<Alias name="illumination"/>
+		<Alias name="self_illum"/>
+		<Alias name="self_illumination"/>
+		<Alias name="incandescence"/>
+		<Alias name="luminosity"/>
+		<Alias name="emissivo"/>
+		<Alias name="emissiva"/>
+		<Alias name="emissao"/>
+		<Alias name="e"/>
+	</Type>
+</NameAliases>
+<!-- End of Code Modification - Texture Toolkit Alias Files -->

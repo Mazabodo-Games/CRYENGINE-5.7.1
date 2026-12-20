@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Code Modification - Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
+<!--
+  Gloss / smoothness maps; they end in the alpha of the normal map.
+
+  Format: <Alias name="..."/> inside <Type name="..."> or <Packed r="" g="" b="" a="">.
+  Names ignore case and the separators _ - . space, so "base_color", "BaseColor" and "basecolor"
+  are one entry. The longest name ending the file name wins. standardOutput="1" marks a suffix that
+  already is an engine ready name. One name may exist only once in the whole folder.
+
+  One letter names are ambiguous. They count only as the last word of the name and only when
+  another texture in the same folder shares the rest of the name ("wall_m" alone is ignored).
+  "g" = gloss.
+-->
+<NameAliases>
+	<Type name="Glossiness">
+		<Alias name="glossiness"/>
+		<Alias name="gloss"/>
+		<Alias name="glossy"/>
+		<Alias name="gloss_map"/>
+		<Alias name="glossiness_map"/>
+		<Alias name="glos"/>
+		<Alias name="glossines"/>
+		<Alias name="glosiness"/>
+		<Alias name="gls"/>
+		<Alias name="smoothness"/>
+		<Alias name="smooth"/>
+		<Alias name="smooth_map"/>
+		<Alias name="smoothness_map"/>
+		<Alias name="smoothnes"/>
+		<Alias name="smth"/>
+		<Alias name="micro_surface"/>
+		<Alias name="micro_smoothness"/>
+		<Alias name="brilho"/>
+		<Alias name="lisura"/>
+		<Alias name="suavidade"/>
+		<Alias name="g"/>
+	</Type>
+</NameAliases>
+<!-- End of Code Modification - Texture Toolkit Alias Files -->

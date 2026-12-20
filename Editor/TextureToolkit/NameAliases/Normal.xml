@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Code Modification - Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
+<!--
+  Tangent space normal maps. Green direction markers are listed in Markers.xml.
+
+  Format: <Alias name="..."/> inside <Type name="..."> or <Packed r="" g="" b="" a="">.
+  Names ignore case and the separators _ - . space, so "base_color", "BaseColor" and "basecolor"
+  are one entry. The longest name ending the file name wins. standardOutput="1" marks a suffix that
+  already is an engine ready name. One name may exist only once in the whole folder.
+
+  One letter names are ambiguous. They count only as the last word of the name and only when
+  another texture in the same folder shares the rest of the name ("wall_m" alone is ignored).
+  "n" = normal. "ddna" = normal with gloss in alpha, "ddn" = normal alone.
+-->
+<NameAliases>
+	<Type name="Normal">
+		<Alias name="normal"/>
+		<Alias name="normals"/>
+		<Alias name="nrm"/>
+		<Alias name="nor"/>
+		<Alias name="norm"/>
+		<Alias name="nml"/>
+		<Alias name="nrml"/>
+		<Alias name="nmap"/>
+		<Alias name="nm"/>
+		<Alias name="nrm_map"/>
+		<Alias name="nor_map"/>
+		<Alias name="norm_map"/>
+		<Alias name="normal_map"/>
+		<Alias name="normals_map"/>
+		<Alias name="normal_texture"/>
+		<Alias name="normal_bump"/>
+		<Alias name="bump_normal"/>
+		<Alias name="tangent_normal"/>
+		<Alias name="normal_tangent"/>
+		<Alias name="ts_normal"/>
+		<Alias name="normal_gl"/>
+		<Alias name="normal_dx"/>
+		<Alias name="nrm_gl"/>
+		<Alias name="nrm_dx"/>
+		<Alias name="nor_gl"/>
+		<Alias name="nor_dx"/>
+		<Alias name="normal_opengl"/>
+		<Alias name="normal_directx"/>
+		<Alias name="normal_map_gl"/>
+		<Alias name="normal_map_dx"/>
+		<Alias name="normais"/>
+		<Alias name="mapa_normal"/>
+		<Alias name="mapa_de_normal"/>
+		<Alias name="ddn" standardOutput="1"/>
+		<Alias name="ddna" standardOutput="1"/>
+		<Alias name="ddn_map"/>
+		<Alias name="n"/>
+	</Type>
+</NameAliases>
+<!-- End of Code Modification - Texture Toolkit Alias Files -->

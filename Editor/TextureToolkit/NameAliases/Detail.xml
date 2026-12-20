@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Code Modification - Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
+<!--
+  Detail maps. Listed so they are not taken as the colour or normal map; they are not converted.
+
+  Format: <Alias name="..."/> inside <Type name="..."> or <Packed r="" g="" b="" a="">.
+  Names ignore case and the separators _ - . space, so "base_color", "BaseColor" and "basecolor"
+  are one entry. The longest name ending the file name wins. standardOutput="1" marks a suffix that
+  already is an engine ready name. One name may exist only once in the whole folder.
+-->
+<NameAliases>
+	<Type name="Detail">
+		<Alias name="detail" standardOutput="1"/>
+		<Alias name="detail_map"/>
+		<Alias name="detail_normal"/>
+		<Alias name="detail_normal_map"/>
+		<Alias name="detail_albedo"/>
+		<Alias name="detail_diffuse"/>
+		<Alias name="detail_color"/>
+		<Alias name="detail_mask"/>
+		<Alias name="detalhe"/>
+	</Type>
+</NameAliases>
+<!-- End of Code Modification - Texture Toolkit Alias Files -->

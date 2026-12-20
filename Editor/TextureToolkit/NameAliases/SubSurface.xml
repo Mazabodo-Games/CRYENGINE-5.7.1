@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Code Modification - Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
+<!--
+  Subsurface scattering maps.
+
+  Format: <Alias name="..."/> inside <Type name="..."> or <Packed r="" g="" b="" a="">.
+  Names ignore case and the separators _ - . space, so "base_color", "BaseColor" and "basecolor"
+  are one entry. The longest name ending the file name wins. standardOutput="1" marks a suffix that
+  already is an engine ready name. One name may exist only once in the whole folder.
+-->
+<NameAliases>
+	<Type name="SubSurface">
+		<Alias name="sss" standardOutput="1"/>
+		<Alias name="subsurface"/>
+		<Alias name="subsurf"/>
+		<Alias name="subsurface_map"/>
+		<Alias name="sss_map"/>
+		<Alias name="subsurface_color"/>
+		<Alias name="subsurface_colour"/>
+		<Alias name="sss_color"/>
+		<Alias name="scattering"/>
+		<Alias name="scatter"/>
+		<Alias name="subsurface_scattering"/>
+		<Alias name="subsuperficie"/>
+	</Type>
+</NameAliases>
+<!-- End of Code Modification - Texture Toolkit Alias Files -->

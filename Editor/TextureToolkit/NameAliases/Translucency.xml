@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Code Modification - Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
+<!--
+  Translucency / transmission maps.
+
+  Format: <Alias name="..."/> inside <Type name="..."> or <Packed r="" g="" b="" a="">.
+  Names ignore case and the separators _ - . space, so "base_color", "BaseColor" and "basecolor"
+  are one entry. The longest name ending the file name wins. standardOutput="1" marks a suffix that
+  already is an engine ready name. One name may exist only once in the whole folder.
+-->
+<NameAliases>
+	<Type name="Translucency">
+		<Alias name="trans" standardOutput="1"/>
+		<Alias name="translucency"/>
+		<Alias name="translucent"/>
+		<Alias name="translucence"/>
+		<Alias name="translucency_map"/>
+		<Alias name="translucency_color"/>
+		<Alias name="translucent_color"/>
+		<Alias name="transmission"/>
+		<Alias name="transmissive"/>
+		<Alias name="transmission_color"/>
+		<Alias name="translucidez"/>
+		<!-- Code Modification - Bridge Export Tool Character Materials: transmission map name of character creator exports ("_TransMap"). -->
+		<Alias name="trans_map"/>
+		<Alias name="transmission_map"/>
+		<!-- End of Code Modification - Bridge Export Tool Character Materials -->
+	</Type>
+</NameAliases>
+<!-- End of Code Modification - Texture Toolkit Alias Files -->

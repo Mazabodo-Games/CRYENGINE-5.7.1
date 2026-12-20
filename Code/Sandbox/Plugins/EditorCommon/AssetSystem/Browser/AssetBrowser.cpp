@@ -60,6 +60,7 @@
 #include <QLineEdit>
 #include <QListView>
 #include <QSplitter>
+#include <QTimer>
 #include <QToolButton>
 #include <QVariant>
 #include <QClipboard>
@@ -68,6 +69,8 @@ REGISTER_VIEWPANE_FACTORY(CAssetBrowser, "Asset Browser", "Tools", false);
 
 CCrySignal<void(CAbstractMenu&, const std::shared_ptr<IUIContext>&)> CAssetBrowser::s_signalMenuCreated;
 CCrySignal<void(CAbstractMenu&, const std::vector<CAsset*>&, const std::vector<string>& folders, const std::shared_ptr<IUIContext>&)> CAssetBrowser::s_signalContextMenuRequested;
+// Code Modification - Texture Source Recovery: Share folder operations between the File and context menus.
+CCrySignal<void(CAbstractMenu&, const std::vector<string>&)> CAssetBrowser::s_signalFolderRecoveryMenu;
 
 namespace Private_AssetBrowser
 {
@@ -921,6 +924,24 @@ void CAssetBrowser::InitMenus()
 
 		pMenuFile->AddCommandAction(m_pActionGenerateRepairMetaData, section);
 		m_pActionGenerateRepairMetaData->setEnabled(!CAssetManager::GetInstance()->IsScanning());
+
+		// Code Modification - Texture Source Recovery: Use the same per-type recovery actions for textures selected in the browser.
+		if (!property("assetPicker").toBool())
+		{
+			s_signalFolderRecoveryMenu(*pMenuFile, GetSelectedFolders());
+			const auto* textureType = CAssetManager::GetInstance()->FindAssetType("Texture");
+			auto textures = GetSelectedAssets();
+			textures.erase(std::remove_if(textures.begin(), textures.end(), [textureType](const CAsset* asset)
+			{
+				return asset->GetType() != textureType;
+			}), textures.end());
+			if (!textures.empty())
+			{
+				pMenuFile->SetSectionName(pMenuFile->GetNextEmptySection(), "Texture Source Recovery");
+				textureType->AppendContextMenuActions(textures, pMenuFile);
+			}
+		}
+		// End of Code Modification - Texture Source Recovery
 	});
 
 	// Edit menu
@@ -1745,6 +1766,12 @@ void CAssetBrowser::CreateContextMenu(bool isFolderView /*= false*/)
 void CAssetBrowser::BuildContextMenuForEmptiness(CAbstractMenu& abstractMenu)
 {
 	const std::vector<string> selectedFolders = GetSelectedFolders();
+	// Code Modification - Texture Source Recovery: Make the current folder available from empty asset-view space.
+	if (selectedFolders.empty())
+		return;
+	if (!property("assetPicker").toBool())
+		s_signalFolderRecoveryMenu(abstractMenu, selectedFolders);
+	// End of Code Modification - Texture Source Recovery
 	CAssetFoldersModel* const pModel = CAssetFoldersModel::GetInstance();
 
 	int foldersSection = abstractMenu.GetNextEmptySection();
@@ -1778,6 +1805,12 @@ void CAssetBrowser::BuildContextMenuForEmptiness(CAbstractMenu& abstractMenu)
 
 void CAssetBrowser::BuildContextMenuForFolders(const std::vector<string>& folders, CAbstractMenu& abstractMenu)
 {
+	// Code Modification - Texture Source Recovery: Allow batch recovery over multiple folders, including tree selections.
+	if (folders.empty())
+		return;
+	if (!property("assetPicker").toBool())
+		s_signalFolderRecoveryMenu(abstractMenu, folders);
+	// End of Code Modification - Texture Source Recovery
 	if (folders.size() > 1)
 	{
 		return;
@@ -1816,6 +1849,10 @@ void CAssetBrowser::BuildContextMenuForAssets(const std::vector<CAsset*>& assets
 
 	int section = abstractMenu.GetNextEmptySection();
 	abstractMenu.AddCommandAction(m_pActionSaveAll, section);
+
+	// Code Modification - Texture Source Recovery: Only editing browsers offer recovery actions.
+	if (!property("assetPicker").toBool())
+		abstractMenu.SetSectionName(abstractMenu.GetNextEmptySection(), "Texture Source Recovery");
 
 	QMap<const CAssetType*, std::vector<CAsset*>> assetsByType;
 	for (CAsset* pAsset : assets)

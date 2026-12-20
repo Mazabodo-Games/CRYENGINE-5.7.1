@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Code Modification - Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
+<!--
+  Words that are neither part of the asset name nor a map type; they are removed from the name.
+  <OpenGlNormal> / <DirectXNormal> also record the green direction of a normal map,
+  <Ignored> are bit depths, formats and similar. Resolutions (1k..16k, 512..8192) need no entry.
+
+  Format: <Alias name="..."/> inside <Type name="..."> or <Packed r="" g="" b="" a="">.
+  Names ignore case and the separators _ - . space, so "base_color", "BaseColor" and "basecolor"
+  are one entry. The longest name ending the file name wins. standardOutput="1" marks a suffix that
+  already is an engine ready name. One name may exist only once in the whole folder.
+-->
+<NameAliases>
+	<Markers>
+		<OpenGlNormal name="gl"/>
+		<OpenGlNormal name="ogl"/>
+		<OpenGlNormal name="opengl"/>
+		<OpenGlNormal name="yup"/>
+		<OpenGlNormal name="y_plus"/>
+		<DirectXNormal name="dx"/>
+		<DirectXNormal name="directx"/>
+		<DirectXNormal name="d3d"/>
+		<DirectXNormal name="dx9"/>
+		<DirectXNormal name="dx11"/>
+		<DirectXNormal name="dx12"/>
+		<DirectXNormal name="ydown"/>
+		<DirectXNormal name="y_minus"/>
+		<Ignored name="8bit"/>
+		<Ignored name="16bit"/>
+		<Ignored name="32bit"/>
+		<Ignored name="png"/>
+		<Ignored name="jpg"/>
+		<Ignored name="jpeg"/>
+		<Ignored name="tga"/>
+		<Ignored name="tif"/>
+		<Ignored name="tiff"/>
+		<Ignored name="exr"/>
+		<Ignored name="bmp"/>
+		<Ignored name="dds"/>
+		<Ignored name="srgb"/>
+		<Ignored name="linear"/>
+		<Ignored name="raw"/>
+		<Ignored name="seamless"/>
+		<Ignored name="tileable"/>
+		<Ignored name="udim"/>
+	</Markers>
+</NameAliases>
+<!-- End of Code Modification - Texture Toolkit Alias Files -->

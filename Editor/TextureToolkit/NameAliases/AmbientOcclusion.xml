@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Code Modification - Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
+<!--
+  Ambient occlusion maps (multiplied into the colour map).
+
+  Format: <Alias name="..."/> inside <Type name="..."> or <Packed r="" g="" b="" a="">.
+  Names ignore case and the separators _ - . space, so "base_color", "BaseColor" and "basecolor"
+  are one entry. The longest name ending the file name wins. standardOutput="1" marks a suffix that
+  already is an engine ready name. One name may exist only once in the whole folder.
+
+  "o" is deliberately absent: it is used for both occlusion and opacity.
+-->
+<NameAliases>
+	<Type name="AmbientOcclusion">
+		<Alias name="ao"/>
+		<Alias name="ambient_occlusion"/>
+		<Alias name="ambient_occ"/>
+		<Alias name="amb_occ"/>
+		<Alias name="ambient_oclusion"/>
+		<Alias name="ambient_occlussion"/>
+		<Alias name="occlusion"/>
+		<Alias name="occ"/>
+		<Alias name="oclusion"/>
+		<Alias name="ao_map"/>
+		<Alias name="occlusion_map"/>
+		<Alias name="ambient_occlusion_map"/>
+		<Alias name="mixed_ao"/>
+		<Alias name="aoc"/>
+		<Alias name="oclusao"/>
+		<Alias name="oclusao_ambiente"/>
+		<Alias name="oclusao_de_ambiente"/>
+		<Alias name="ambient_occlusao"/>
+	</Type>
+</NameAliases>
+<!-- End of Code Modification - Texture Toolkit Alias Files -->
