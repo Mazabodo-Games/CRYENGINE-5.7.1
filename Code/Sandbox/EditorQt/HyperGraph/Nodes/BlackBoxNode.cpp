@@ -68,7 +68,11 @@ void CBlackBoxNode::Serialize(XmlNodeRef& node, bool bLoading, CObjectArchive* a
 		XmlNodeRef children = XmlHelpers::CreateXmlNode("BlackBoxChildren");
 		for (int i = 0; i < m_nodesIDs.size(); ++i)
 		{
-			children->setAttr("NodeId", m_nodesIDs[i]);
+			// Code Modification - BlackBox Persistence: A repeated key overwrote the previous child, so only the last one was saved.
+			string key;
+			key.Format("NodeId%d", static_cast<int>(i));
+			children->setAttr(key.c_str(), m_nodesIDs[i]);
+			// End of Code Modification - BlackBox Persistence
 		}
 		node->addChild(children);
 	}
