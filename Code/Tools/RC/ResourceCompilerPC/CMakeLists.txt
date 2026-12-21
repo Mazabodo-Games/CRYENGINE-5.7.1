@@ -190,6 +190,20 @@ if (OPTION_FBX_SDK)
 	)
 endif()
 
+# Code Modification - Bridge Export Tool Offline Compile: Converter for Bridge Export Tool packages, with the mesh,
+# material and collision code it shares with the Sandbox plugin.
+add_sources("NoUberFile"
+	SOURCE_GROUP "BridgeExportCompiler"
+		"BridgeExportCompiler.cpp"
+		"BridgeExportCompiler.h"
+		"../../../Sandbox/Plugins/_Shared/BridgeCompile/BridgeJson.h"
+		"../../../Sandbox/Plugins/_Shared/BridgeCompile/BridgeCompile.h"
+		"../../../Sandbox/Plugins/_Shared/BridgeCompile/BridgeCompile.cpp"
+		"../../../Sandbox/Plugins/_Shared/CollisionGen/CollisionGen.h"
+		"../../../Sandbox/Plugins/_Shared/CollisionGen/CollisionGen.cpp"
+)
+# End of Code Modification - Bridge Export Tool Offline Compile
+
 sources_platform(WIN32)
 add_sources("NoUberFile"
 	SOURCE_GROUP "CryCommonTools"
