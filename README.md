@@ -6,7 +6,17 @@ This build starts with stock CRYENGINE 5.7.1. I've added rendering features, San
 
 I plan to refine the existing fixes, improve rendering performance, and add new features. One area I'd like to explore is making face shadows follow an animated character's head without relying on specific bone names.
 
-I'd love to hear how this build runs in your projects. [Share your test results or suggest a feature](https://github.com/Mazabodo-Games/CRYENGINE-5.7.1/issues/new). What worked, what broke, and what would you like to see next? For performance reports, please include your GPU, DX11 or DX12, resolution, and frame times if available.
+I'd love to hear how this build runs in your projects. [Share your test results or suggest a feature](https://github.com/Mazabodo-Games/CRYENGINE-5.7.1/issues/new). What worked, what broke, and what would you like to see next?
+
+### Before you benchmark
+
+Load the level, apply your preset, then check the active settings in the console. Change one feature at a time and keep the camera and resolution fixed. Use the values below to check which features are running before you enable anything else.
+
+- **Diffuse GI** - Use `r_GI` for session overrides. `-1` follows the level, `0` turns diffuse GI off, `1` selects Basic SVOGI, `2` Advanced SVOGI, `3` Probe GI, `4` Surfel GI, and `5` Split Radiance Cascades. Older `e_svoTI_IntegrationMode` values use different numbering. For example, Basic SVOGI was mode `0` and is now `r_GI=1`.
+- **Reflections** - `r_GI=0` can leave ray-traced reflections running. For a baseline without BVH reflections, SSR, or SVOGI depth tracing, use `r_GI_Reflections=1` (environment probes), `r_SSReflections=0` and `e_svoTI_SSDepthTrace=0`. `r_GI_Reflections=0` also selects Default.
+- **Sun shadows** - `r_ShadowsSunMode` selects the original filter (`0`), PCSS soft shadows (`1`), or near-camera ray tracing (`2`, DX12). Check `r_ShadowsSunModeActiveState` for what actually ran. States `3` and `4` show soft shadows while ray tracing is preparing or unavailable.
+
+For performance reports, include your GPU, DX11 or DX12, resolution, and frame times if available. Alongside `sys_spec` or `sys_spec_full`, list the relevant CVar names and values for each run, including overrides and the equivalent settings in any build you're comparing against. If a setting follows the level, include the selected Environment Editor mode.
 
 ## Windows Build Quick Start
 
