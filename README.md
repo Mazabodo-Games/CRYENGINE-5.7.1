@@ -1,5 +1,7 @@
 # CRYENGINE 5.7.1 Custom
 
+**This is an independent community project for CRYENGINE developers and creators.**
+
 This build starts with stock CRYENGINE 5.7.1. I've added rendering features, Sandbox tools, and fixes for issues I ran into while working on my projects. Browse the [commit history](https://github.com/Mazabodo-Games/CRYENGINE-5.7.1/commits/main/) for the full list of changes, or jump to the [feature overview](#what-changed-in-this-version).
 
 ## What's Next
