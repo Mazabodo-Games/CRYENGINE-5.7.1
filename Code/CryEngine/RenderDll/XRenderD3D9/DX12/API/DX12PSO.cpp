@@ -7,7 +7,7 @@
 namespace NCryDX12
 {
 
-// Code Modification - DX12 PSO Diagnostics: Include the validation reason when the debug layer is enabled.
+// DX12 PSO Diagnostics: Include the validation reason when the debug layer is enabled.
 static void LogPipelineCreationFailure(ID3D12Device* pDevice, const char* pipelineType, HRESULT result)
 {
 	DX12_ERROR("Could not create %s pipeline state (HRESULT 0x%08X)", pipelineType, static_cast<unsigned int>(result));
@@ -32,7 +32,6 @@ static void LogPipelineCreationFailure(ID3D12Device* pDevice, const char* pipeli
 	}
 #endif
 }
-// End of Code Modification - DX12 PSO Diagnostics
 
 bool CPSO::Init(ID3D12PipelineState* pD3D12PipelineState)
 {

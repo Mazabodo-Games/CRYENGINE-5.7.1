@@ -111,13 +111,12 @@ class CFlowGraphAIControlPlugin : public IPlugin
 public:
 	CFlowGraphAIControlPlugin()
 	{
-		// Code Modification - Console Help Format: Split the help into short lines so the console shows it without running off screen.
+		// Console Help Format: Split the help into short lines so the console shows it without running off screen.
 		REGISTER_CVAR2("fg_ai_bridge", &CV_fg_ai_bridge, 1, VF_NULL,
 		               "Lets external tools run flow graph commands\n"
 		               "through <project>/user/flowgraph_ai.\n"
 		               "0 = off\n"
 		               "1 = on");
-		// End of Code Modification - Console Help Format
 		QDir().mkpath(BridgeFolder() + "/requests");
 		m_timer.setInterval(250);
 		QObject::connect(&m_timer, &QTimer::timeout, &ProcessRequests);

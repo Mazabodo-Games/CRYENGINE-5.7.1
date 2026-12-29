@@ -50,12 +50,10 @@ enum EGraphicsPipelineStage
 	eStage_PostEffect,
 	eStage_Rain,
 	eStage_Snow,
-	// Code Modification - Ocean Wetness: Wet surfaces left by the ocean.
+	// Ocean Wetness: Wet surfaces left by the ocean.
 	eStage_OceanWetness,
-	// End of Code Modification - Ocean Wetness
-	// Code Modification - Strand Hair Stage: Hair drawn as individual strands.
+	// Strand Hair Stage: Hair drawn as individual strands.
 	eStage_HairStrands,
-	// End of Code Modification - Strand Hair Stage
 	eStage_MobileComposition,
 	eStage_OmniCamera,
 	eStage_DebugRenderTargets,
@@ -72,9 +70,8 @@ public:
 	CTexture* m_pTexSceneDiffuse = nullptr;
 	CTexture* m_pTexSceneNormalsMap = nullptr;                                              // RT with normals for deferred shading
 	CTexture* m_pTexSceneSpecular = nullptr;
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 	CTexture* m_pTexSceneSelfShadow = nullptr;
-// End of Code Modification - Overlay POM
 	CTexture* m_pTexVelocityObjects[CCamera::eEye_eCount] = { nullptr, nullptr };           // CSceneGBufferStage, Dynamic object velocity (for left and right eye)
 	CTexture* m_pTexLinearDepth = nullptr;
 	CTexture* m_pTexHDRTarget = nullptr;
@@ -103,9 +100,8 @@ public:
 	CTexture* m_pTexSceneSelectionIDs = nullptr;                                            // Selection ID buffer used for selection and highlight passes
 	CTexture* m_pTexSceneTargetR11G11B10F[2] = { nullptr, nullptr };                        // CMotionBlurStage
 	CTexture* m_pTexHDRTargetPrev[2] = { nullptr, nullptr };                                // CScreenSpaceReflectionsStage, CWaterStage, CMotionBlurStage, CSvoRenderer
-	// Code Modification - SVOGI Screen Depth Trace History: A texture creation timestamp cannot validate a copied frame.
+	// SVOGI Screen Depth Trace History: A texture creation timestamp cannot validate a copied frame.
 	int m_hdrTargetPrevFrame[2] = { -1, -1 };
-	// End of Code Modification - SVOGI Screen Depth Trace History
 	CTexture* m_pTexHDRMeasuredLuminance[MAX_GPU_NUM];                                      // CAutoExposureStage, CScreenSpaceReflectionsStage
 	CTexture* m_pTexHDRTargetMasked = nullptr;                                              // CScreenSpaceReflectionsStage, CPostAAStage
 	CTexture* m_pTexSceneTarget = nullptr;                                                  // Shared rt for generic usage (refraction/srgb/diffuse accumulation/hdr motionblur/etc)
@@ -282,11 +278,10 @@ public:
 
 	CConstantBufferPtr                             GetMainViewConstantBuffer()                { return m_mainViewConstantBuffer.GetDeviceConstantBuffer(); }
 	std::array<SamplerStateHandle, EFSS_MAX>       GetDefaultMaterialSamplers()         const;
-	// Code Modification - DLSS Detail Recovery: DLSS mip bias for the trilinear material samplers and explicit material LODs
+	// DLSS Detail Recovery: DLSS mip bias for the trilinear material samplers and explicit material LODs
 	// (0 outside DLSS), and the animation time of the previous render frame for vegetation motion vectors.
 	static float                                  GetDLSSMaterialMipBias();
 	static float                                  GetPreviousAnimationTime(float currentAnimTime);
-	// End of Code Modification - DLSS Detail Recovery
 
 	const std::string&                             GetUniqueIdentifierName() const            { return m_uniquePipelineIdentifierName; }
 
@@ -321,9 +316,8 @@ public:
 	std::unique_ptr<CDownsamplePass>                            m_DownscalePass;
 	std::unique_ptr<CSharpeningUpsamplePass>                    m_UpscalePass;
 	std::unique_ptr<CAnisotropicVerticalBlurPass>               m_AnisoVBlurPass;
-	// Code Modification - Water Reflection Smoothness Blur: Mip chain of the water-volume planar capture, created on first use.
+	// Water Reflection Smoothness Blur: Mip chain of the water-volume planar capture, created on first use.
 	std::unique_ptr<CMipmapGenPass>                             m_WaterVolumePlanarMipmapGenPass;
-	// End of Code Modification - Water Reflection Smoothness Blur
 
 	int                                                         m_nStencilMaskRef;
 

@@ -779,14 +779,13 @@ void CTiledLightVolumesStage::GenerateLightList()
 	uint32 numRenderLights = 0;
 	uint32 numValidRenderLights = 0;
 
-	// Code Modification - Live Sky Global Probe: The same probe the SVO picks as global (largest deferred cubemap).
+	// Live Sky Global Probe: The same probe the SVO picks as global (largest deferred cubemap).
 	m_globalProbeAtlasIndex = -1;
 	CTexture* pGlobalSpecCM = nullptr;
 #if defined(FEATURE_SVO_GI)
 	if (CSvoRenderer::GetInstance())
 		pGlobalSpecCM = CSvoRenderer::GetInstance()->GetGlobalSpecularCubemap();
 #endif
-	// End of Code Modification - Live Sky Global Probe
 
 	// Reset lights
 	ZeroMemory(tileLightsCull, sizeof(STiledLightCullInfo) * MaxNumTileLights);
@@ -886,7 +885,7 @@ void CTiledLightVolumesStage::GenerateLightList()
 
 					lightShadeInfo.resIndex = arrayIndex;
 					if (pGlobalSpecCM && pSpecTexture == pGlobalSpecCM)
-						m_globalProbeAtlasIndex = arrayIndex; // Code Modification - Live Sky Global Probe
+						m_globalProbeAtlasIndex = arrayIndex; // Live Sky Global Probe
 					lightShadeInfo.resMipClamp0 = m_diffuseProbeAtlas .items[arrayIndex].lowestRenderableMip;
 					lightShadeInfo.resMipClamp1 = m_specularProbeAtlas.items[arrayIndex].lowestRenderableMip;
 				}
@@ -1070,7 +1069,7 @@ void CTiledLightVolumesStage::GenerateLightList()
 						ShadowMapFrustum& firstFrustum = *SMFrustums.front()->pFrustum;
 						assert(firstFrustum.bUseShadowsPool);
 
-						// Code Modification - DrawNear Local Light Shadows: The ordinary local frustum never renders first-person-only
+						// DrawNear Local Light Shadows: The ordinary local frustum never renders first-person-only
 						// lists into its cubemap faces. Let the isolated nearest frustum enable mask sampling for this light without
 						// changing ordinary local-shadow behavior. Mode 0 never creates such a frustum.
 						bool nearestLocalShadow = false;
@@ -1084,7 +1083,6 @@ void CTiledLightVolumesStage::GenerateLightList()
 								break;
 							}
 						}
-						// End of Code Modification - DrawNear Local Light Shadows
 
 						int numSides = firstFrustum.bOmniDirectionalShadow ? 6 : 1;
 						float kernelSize = firstFrustum.bOmniDirectionalShadow ? 2.5f : 1.5f;
@@ -1097,10 +1095,9 @@ void CTiledLightVolumesStage::GenerateLightList()
 
 						for (int side = 0; side < numSides; ++side)
 						{
-							// Code Modification - DrawNear Local Light Shadows: The targeted first-person projection is already composed into
+							// DrawNear Local Light Shadows: The targeted first-person projection is already composed into
 							// this light's screen-space slice, so every ordinary face that shades a first-person pixel must consume that mask.
 							bool shouldSample = (firstFrustum.ShouldSample(side) || nearestLocalShadow) && renderLight.m_ShadowMaskIndex < maxSliceCount;
-							// End of Code Modification - DrawNear Local Light Shadows
 
 							CShadowUtils::SShadowsSetupInfo shadowsSetup = rd->ConfigShadowTexgen(pRenderView, &firstFrustum, side);
 							Matrix44A shadowMat = shadowsSetup.ShadowMat;

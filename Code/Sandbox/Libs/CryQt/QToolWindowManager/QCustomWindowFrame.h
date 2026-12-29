@@ -53,9 +53,8 @@ class QTOOLWINDOWMANAGER_EXPORT QCustomWindowFrame : public QFrame
 
 public:
 	static QCustomWindowFrame* wrapWidget(QWidget* w);
-	// Code Modification - UI Menu Bar: Allow Sandbox to opt into the content stretch rule without changing other frame users.
+	// UI Menu Bar: Allow Sandbox to opt into the content stretch rule without changing other frame users.
 	static void setStretchContentsByDefault(bool enabled);
-	// End of Code Modification - UI Menu Bar
 
 public:
 	QCustomWindowFrame();

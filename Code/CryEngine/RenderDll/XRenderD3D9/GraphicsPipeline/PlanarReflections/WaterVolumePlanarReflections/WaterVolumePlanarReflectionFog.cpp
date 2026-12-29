@@ -28,13 +28,12 @@ bool IsVolumetricFogEnabled(const CRenderView* pRenderView, const bool bRenderer
 
 bool IsVolumetricCloudsEnabled(const CRenderView* pRenderView)
 {
-	// Code Modification - Planar Reflection Performance: A reflection-local cloud
+	// Planar Reflection Performance: A reflection-local cloud
 	// request has no consumer while the renderer-wide volumetric-cloud path is disabled.
 	// Gate the recursive work by both states without changing either CVar.
 	return IsRenderView(pRenderView) &&
 	       CRenderer::CV_r_watervolumeplanarreflection_volumetric_clouds > 0 &&
 	       CRenderer::CV_r_VolumetricClouds > 0;
-	// End of Code Modification - Planar Reflection Performance
 }
 
 bool NeedsVolumetricDepth(const CRenderView* pRenderView)
@@ -56,10 +55,9 @@ bool UsesClippedDepthForFogInjection()
 
 bool UsesClippedDepthForCloudComposition()
 {
-	// Code Modification - Water Volume Planar Reflection Clouds: Clip mode 1 must
+	// Water Volume Planar Reflection Clouds: Clip mode 1 must
 	// hide discarded geometry from cloud occlusion as well as from reflected color.
 	return CRenderer::CV_r_watervolumeplanarreflection_clip_plane == 1;
-	// End of Code Modification - Water Volume Planar Reflection Clouds
 }
 
 bool ShouldUseVoxelFog(const CRenderView* pRenderView, const bool bFog)

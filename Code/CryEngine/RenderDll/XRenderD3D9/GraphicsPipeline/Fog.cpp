@@ -27,11 +27,10 @@ inline float MaxChannel(const Vec4& col)
 void CFogStage::Init()
 {
 	m_pTexInterleaveSamplePattern = CTexture::ForNamePtr("%ENGINE%/EngineAssets/Textures/FogVolShadowJitter.tif", FT_DONT_STREAM | FT_NOMIPS, eTF_Unknown);
-	// Code Modification - Ocean Planar Reflection Depth Bridge: Allocate only the texture object here; the active mode-2 capture determines its real dimensions lazily.
+	// Ocean Planar Reflection Depth Bridge: Allocate only the texture object here; the active mode-2 capture determines its real dimensions lazily.
 	const std::string textureName = "$OceanPlanarFogLinearDepth" + m_graphicsPipeline.GetUniqueIdentifierName();
 	m_pOceanPlanarLinearDepth = CTexture::GetOrCreateTextureObjectPtr(textureName.c_str(), 0, 0, 1, eTT_2D, FT_DONT_RELEASE | FT_DONT_STREAM | FT_USAGE_RENDERTARGET, eTF_Unknown);
 	m_oceanPlanarDepthLinearizationPass.m_pass.SetGraphicsPipeline(&m_graphicsPipeline);
-	// End of Code Modification - Ocean Planar Reflection Depth Bridge
 }
 
 void CFogStage::ResizeResource(int resourceWidth, int resourceHeight)
@@ -107,13 +106,12 @@ void CFogStage::OnCVarsChanged(const CCVarUpdateRecorder& cvarUpdater)
 void CFogStage::Execute(CTexture* pColorTargetOverride)
 {
 	FUNCTION_PROFILER_RENDERER();
-	// Code Modification - Planar Reflection Fog Target: Keep standard rendering unchanged while allowing the dedicated recursive view to receive fullscreen fog directly.
+	// Planar Reflection Fog Target: Keep standard rendering unchanged while allowing the dedicated recursive view to receive fullscreen fog directly.
 	CTexture* pColorTarget = pColorTargetOverride ? pColorTargetOverride : m_graphicsPipelineResources.m_pTexHDRTarget;
 	if (!pColorTarget)
 		return;
-	// End of Code Modification - Planar Reflection Fog Target
 
-	// Code Modification - Ocean Planar Reflection Depth Bridge: Linearize the mode-2 regular-projection depth without replacing the clipped depth used by reflected geometry.
+	// Ocean Planar Reflection Depth Bridge: Linearize the mode-2 regular-projection depth without replacing the clipped depth used by reflected geometry.
 	CTexture* pFogLinearDepth = m_graphicsPipelineResources.m_pTexLinearDepth;
 	if (m_pOceanPlanarDepthOverride && m_pOceanPlanarLinearDepth)
 	{
@@ -129,7 +127,6 @@ void CFogStage::Execute(CTexture* pColorTargetOverride)
 			pFogLinearDepth = m_pOceanPlanarLinearDepth;
 		}
 	}
-	// End of Code Modification - Ocean Planar Reflection Depth Bridge
 
 	bool bFogEnabled = RenderView()->IsGlobalFogEnabled();
 

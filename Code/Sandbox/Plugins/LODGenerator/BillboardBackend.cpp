@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - LOD Generator Billboard LOD: Fit planes to LOD0 and lay them out in one atlas.
+// LOD Generator Billboard LOD: Fit planes to LOD0 and lay them out in one atlas.
 #include "StdAfx.h"
 #include "BillboardBackend.h"
 #include "LODGeneratorBvh.h"
@@ -602,4 +602,3 @@ bool CBillboardBackend::Generate(IStatObj* pLod0, const SBillboardSettings& sett
 	result.atlasCoverage = coveredArea / static_cast<float>(resolution * resolution);
 	return true;
 }
-// End of Code Modification - LOD Generator Billboard LOD

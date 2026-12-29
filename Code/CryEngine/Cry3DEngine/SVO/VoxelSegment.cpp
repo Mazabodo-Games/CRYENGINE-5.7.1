@@ -21,7 +21,7 @@
 	#include "SceneTree.h"
 	#include <CryThreading/IJobManager_JobDelegator.h>
 	#include <CryAnimation/ICryAnimation.h>
-	#include <Cry3DEngine/ITimeOfDay.h> // Code Modification - Independent Indirect Lighting
+	#include <Cry3DEngine/ITimeOfDay.h> // Independent Indirect Lighting
 
 	#pragma warning(push)
 	#pragma warning(disable: 4244) //conversion' conversion from 'type1' to 'type2', possible loss of data
@@ -115,7 +115,7 @@ void CVoxStreamEngine::CVoxStreamEngineThread::ThreadEntry()
 	}
 }
 
-// Code Modification - Voxel Streaming Shutdown: Only clears the flag. The workers share one semaphore, so a wake-up released for
+// Voxel Streaming Shutdown: Only clears the flag. The workers share one semaphore, so a wake-up released for
 // one worker can be taken by another that is still running; that one loops back to wait, and the last worker never wakes again
 // (the GI tree recreated by a live GI mode switch hung in JoinThread). The engine releases the semaphore once per worker only
 // after every flag is cleared, so each wake-up ends a worker.
@@ -123,7 +123,6 @@ void CVoxStreamEngine::CVoxStreamEngineThread::SignalStopWork()
 {
 	m_bRun = false;
 }
-// End of Code Modification - Voxel Streaming Shutdown
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Voxel Stream Engine
@@ -156,12 +155,11 @@ CVoxStreamEngine::~CVoxStreamEngine()
 	{
 		pWorker->SignalStopWork();
 	}
-	// Code Modification - Voxel Streaming Shutdown: Wake every worker after all of them are told to stop (see SignalStopWork).
+	// Voxel Streaming Shutdown: Wake every worker after all of them are told to stop (see SignalStopWork).
 	for (size_t i = 0; i < m_workerThreads.size(); ++i)
 	{
 		m_fileReadSemaphore.Release();
 	}
-	// End of Code Modification - Voxel Streaming Shutdown
 
 	for (CVoxStreamEngineThread* pWorker : m_workerThreads)
 	{
@@ -1089,7 +1087,7 @@ void CVoxelSegment::CheckAllocateTexturePool()
 			m_svoDataPoolsCounter++;
 		}
 
-		// Code Modification - Independent Indirect Lighting: A specular-only tree still needs injected voxel radiance.
+		// Independent Indirect Lighting: A specular-only tree still needs injected voxel radiance.
 		if (GetCVars()->e_svoTI_Active)
 		{
 			// direct lighting
@@ -1379,7 +1377,7 @@ ColorF CVoxelSegment::GetBilinearAt(float iniX, float iniY, const ColorB* pImg, 
 	float rx = iniX - x;    // fractional part
 	float ry = iniY - y;    // fractional part
 
-	// Code Modification - SVO GI Diffuse Textures: A rectangular or NPOT copy needs independent wrapping on each axis.
+	// SVO GI Diffuse Textures: A rectangular or NPOT copy needs independent wrapping on each axis.
 	const auto wrap = [](int coordinate, int size)
 	{
 		if (!(size & (size - 1)))
@@ -1395,7 +1393,6 @@ ColorF CVoxelSegment::GetBilinearAt(float iniX, float iniY, const ColorB* pImg, 
 	                   + GetColorF_255(x1, y0, pImg, imgSizeW, imgSizeH) * rx;
 	const ColorF bot = GetColorF_255(x0, y1, pImg, imgSizeW, imgSizeH) * (1.f - rx)
 	                   + GetColorF_255(x1, y1, pImg, imgSizeW, imgSizeH) * rx;
-	// End of Code Modification - SVO GI Diffuse Textures
 
 	return (top * (1.f - ry) + bot * ry) * multiplier;
 }
@@ -1557,7 +1554,7 @@ void CVoxelSegment::CombineLayers()
 	FreeBrickLayers();
 }
 
-// Code Modification - SVO GI Terrain Detail Layers: Resolve layer materials lazily and reuse them across the brick's samples.
+// SVO GI Terrain Detail Layers: Resolve layer materials lazily and reuse them across the brick's samples.
 struct CVoxelSegment::STerrainAlbedoCache
 {
 	struct SLayer
@@ -1632,7 +1629,6 @@ struct CVoxelSegment::STerrainAlbedoCache
 
 	std::map<int, SLayer> layers;
 };
-// End of Code Modification - SVO GI Terrain Detail Layers
 
 void CVoxelSegment::BuildVoxels(SBuildVoxelsParams params)
 {
@@ -1651,7 +1647,7 @@ void CVoxelSegment::BuildVoxels(SBuildVoxelsParams params)
 
 	PodArray<int> arrSubOpa[dimS][dimS][dimS];
 
-	// Code Modification - SVO GI Terrain Detail Layers: Allocate a cache only for enhanced terrain voxelization.
+	// SVO GI Terrain Detail Layers: Allocate a cache only for enhanced terrain voxelization.
 	std::unique_ptr<STerrainAlbedoCache> terrainAlbedo;
 	if (GetCVars()->e_svoTI_TerrainDetailLayerColor && GetSubSetsNum() > 1)
 		terrainAlbedo.reset(new STerrainAlbedoCache);
@@ -1849,7 +1845,7 @@ void CVoxelSegment::BuildVoxels(SBuildVoxelsParams params)
 
 											if (Overlap::AABB_Triangle(tr.materialID ? SubSubBox : SubSubBoxT, arrV[0], arrV[1], arrV[2])) // 8ms
 											{
-												// Code Modification - SVO GI Terrain Detail Layers: Share layer data during this brick build.
+												// SVO GI Terrain Detail Layers: Share layer data during this brick build.
 												ColorF colTraced = ProcessMaterial(tr, SubSubBox.GetCenter(), terrainAlbedo.get());
 												if (colTraced.a)
 												{
@@ -2008,7 +2004,7 @@ static int32 CompareTriArea(const void* v1, const void* v2)
 	return 0;
 };
 
-// Code Modification - SVO GI Diffuse Texture Readiness: Warm the shared cache before dispatching voxel workers.
+// SVO GI Diffuse Texture Readiness: Warm the shared cache before dispatching voxel workers.
 namespace
 {
 enum class ESvoDiffuseReadiness { NotRequested, Reading, Ready, Failed };
@@ -2018,10 +2014,9 @@ struct SSvoDiffuseRequest
 	_smart_ptr<ITexture> texture;
 	std::atomic<ESvoDiffuseReadiness> readiness{ ESvoDiffuseReadiness::NotRequested };
 	float waitStarted = 0.0f;
-	// Code Modification - SVO Diffuse Precache Backoff: A texture whose low-res copy cannot be read was read again every
+	// SVO Diffuse Precache Backoff: A texture whose low-res copy cannot be read was read again every
 	// 2 s forever, several milliseconds of worker time per frame on large maps. Each failure doubles the wait (2 s to 64 s).
 	int failures = 0;
-	// End of Code Modification - SVO Diffuse Precache Backoff
 };
 
 std::map<ITexture*, SSvoDiffuseRequest> svoDiffuseRequests;
@@ -2050,11 +2045,10 @@ bool ShouldPostponeSvoDiffuse(const IMaterial& material, float now)
 	}
 	const auto readiness = request.readiness.load();
 	const bool stillWaiting = now - request.waitStarted < 2.0f;
-	// Code Modification - SVO Diffuse Precache Backoff: The retry waits longer after each failure; the voxels do not wait.
+	// SVO Diffuse Precache Backoff: The retry waits longer after each failure; the voxels do not wait.
 	const float retryDelay = 2.0f * float(1 << min(request.failures, 5));
 	if (readiness == ESvoDiffuseReadiness::Failed && now - request.waitStarted < retryDelay)
 		return false;
-	// End of Code Modification - SVO Diffuse Precache Backoff
 	if (readiness == ESvoDiffuseReadiness::Ready || (readiness == ESvoDiffuseReadiness::Failed && stillWaiting))
 		return false;
 	if (readiness == ESvoDiffuseReadiness::Reading || format == eTF_Unknown || svoDiffuseJobsRunning >= 8)
@@ -2063,7 +2057,7 @@ bool ShouldPostponeSvoDiffuse(const IMaterial& material, float now)
 	if (readiness == ESvoDiffuseReadiness::Failed)
 	{
 		request.waitStarted = now;
-		++request.failures; // Code Modification - SVO Diffuse Precache Backoff
+		++request.failures; // SVO Diffuse Precache Backoff
 	}
 	if (!svoDiffuseJobState)
 		svoDiffuseJobState.reset(new JobManager::SJobState);
@@ -2087,14 +2081,13 @@ void CVoxelSegment::ResetDiffusePrecache()
 	svoDiffuseJobState.reset();
 	svoDiffuseRequests.clear();
 }
-// End of Code Modification - SVO GI Diffuse Texture Readiness
 
 bool CVoxelSegment::CheckCollectObjectsForVoxelization(const AABB& cloudBoxWS, PodArray<SObjInfo>* parrObjects, bool& bThisIsAreaParent, bool& bThisIsLowLodNode, bool bAllowStartStreaming)
 {
 	FUNCTION_PROFILER_3DENGINE;
 
 	bool bSuccess = true;
-	// Code Modification - SVO GI Diffuse Texture Readiness: Use the existing mesh readiness gate for live voxelization.
+	// SVO GI Diffuse Texture Readiness: Use the existing mesh readiness gate for live voxelization.
 	const bool prefetchDiffuse = bAllowStartStreaming && !m_bExportMode && gEnv->pJobManager &&
 	                             GetCVars()->e_svoTI_KeepLowResDiffuse && GetCVars()->e_svoTI_VoxelizationPostpone;
 	const float diffuseRequestTime = prefetchDiffuse ? GetTimer()->GetAsyncCurTime() : 0.0f;
@@ -2229,7 +2222,7 @@ bool CVoxelSegment::CheckCollectObjectsForVoxelization(const AABB& cloudBoxWS, P
 						if (info.pStatObj->m_nFlags & STATIC_OBJECT_HIDDEN)
 							continue;
 
-						// Code Modification - SVO GI Diffuse Texture Readiness: Request the diffuse slots used by this object's material.
+						// SVO GI Diffuse Texture Readiness: Request the diffuse slots used by this object's material.
 						if (prefetchDiffuse)
 						{
 							if (ShouldPostponeSvoDiffuse(*pMaterial, diffuseRequestTime))
@@ -2241,7 +2234,6 @@ bool CVoxelSegment::CheckCollectObjectsForVoxelization(const AABB& cloudBoxWS, P
 										bSuccess = false;
 							}
 						}
-						// End of Code Modification - SVO GI Diffuse Texture Readiness
 
 						info.bIndoor = pNode->GetEntityVisArea() != 0 || (pNode->GetRndFlags() & ERF_REGISTER_BY_BBOX);
 
@@ -2861,7 +2853,7 @@ void CVoxelSegment::SetVoxCamera(const CCamera& newCam)
 	}
 }
 
-// Code Modification - SVO GI Terrain Detail Layers: Accept the cache for the active brick build.
+// SVO GI Terrain Detail Layers: Accept the cache for the active brick build.
 ColorF CVoxelSegment::ProcessMaterial(const SRayHitTriangleIndexed& tr, const Vec3& vHitPos, STerrainAlbedoCache* pTerrainAlbedo)
 {
 	ColorF colVert = Col_White;
@@ -2938,13 +2930,12 @@ ColorF CVoxelSegment::ProcessMaterial(const SRayHitTriangleIndexed& tr, const Ve
 	{
 		if (rMI.pMat)
 		{
-			// Code Modification - SVO GI Diffuse Texture Transform: Sample the material's static diffuse UVs.
+			// SVO GI Diffuse Texture Transform: Sample the material's static diffuse UVs.
 			const Vec4& vTextureAtlasInfo = rMI.textureTransform;
 			colTex = GetBilinearAt(
 				vHitTC.x * vTextureAtlasInfo.z + vTextureAtlasInfo.x,
 				vHitTC.y * vTextureAtlasInfo.w + vTextureAtlasInfo.y,
 				pTexRgb, texWidth, texHeight, 1.f / 255.f);
-			// End of Code Modification - SVO GI Diffuse Texture Transform
 
 			// ignore alpha if material do not use it
 			if (pShItem && pShItem->m_pShaderResources && (pShItem->m_pShaderResources->GetAlphaRef() == 0.f) && (pShItem->m_pShaderResources->GetStrengthValue(EFTT_OPACITY) == 1.f))
@@ -2959,7 +2950,7 @@ ColorF CVoxelSegment::ProcessMaterial(const SRayHitTriangleIndexed& tr, const Ve
 				vHitPos.x / worldSize,
 				pTexRgb, texWidth, texHeight, 1.f / 255.f);
 
-			// Code Modification - SVO GI Terrain Color Match: The cached terrain copy already includes the brightness multiplier.
+			// SVO GI Terrain Color Match: The cached terrain copy already includes the brightness multiplier.
 			if (!pTerrainAlbedo)
 			{
 				colTex *= GetTerrain()->GetTerrainTextureMultiplier();
@@ -2971,7 +2962,7 @@ ColorF CVoxelSegment::ProcessMaterial(const SRayHitTriangleIndexed& tr, const Ve
 		}
 	}
 
-	// Code Modification - SVO GI Terrain Detail Layer Color Match: Blend painted layers around the macro albedo.
+	// SVO GI Terrain Detail Layer Color Match: Blend painted layers around the macro albedo.
 	if (pTerrainAlbedo && tr.hitObjectType == HIT_OBJ_TYPE_TERRAIN)
 	{
 		CTerrain* pTerrain = GetTerrain();
@@ -3046,18 +3037,16 @@ ColorF CVoxelSegment::ProcessMaterial(const SRayHitTriangleIndexed& tr, const Ve
 		colTex.b = max(colTex.b, 1.0f / 255.0f);
 		colTex.a = 1.0f;
 	}
-	// End of Code Modification - SVO GI Terrain Detail Layer Color Match
 
 	ColorF colMat = (pShItem && pShItem->m_pShaderResources) ? pShItem->m_pShaderResources->GetColorValue(EFTT_DIFFUSE) : Col_White;
 
 	ColorF colRes = colTex * colMat * colVert;
 
-	// Code Modification - SVOGI Diffuse Energy: Keep material opacity independent of its diffuse reflectance.
+	// SVOGI Diffuse Energy: Keep material opacity independent of its diffuse reflectance.
 	const float diffuseEnergy = 1.0f - rMI.diffuseEnergyLoss;
 	colRes.r *= diffuseEnergy;
 	colRes.g *= diffuseEnergy;
 	colRes.b *= diffuseEnergy;
-	// End of Code Modification - SVOGI Diffuse Energy
 	return colRes;
 }
 
@@ -3315,7 +3304,7 @@ int CVoxelSegment::StoreIndicesIntoPool(const PodArray<int>& nodeTInd, int& coun
 void CVoxelSegment::DebugDrawVoxels()
 {
 	const int debugMode = GetCVars()->e_svoDebug;
-	// Code Modification - SVO GI Albedo Debug: Inspect the material color before GI radiance changes it.
+	// SVO GI Albedo Debug: Inspect the material color before GI radiance changes it.
 	if (debugMode == 6 || debugMode == 3 || debugMode == 8)
 	{
 		if (m_voxData.pData[SVoxBrick::OPA3D] && CVoxelSegment::m_voxCam.IsAABBVisible_F(m_pNode->m_nodeBox) && gSvoEnv->m_debugDrawVoxelsCounter < 100000)
@@ -3364,7 +3353,7 @@ void CVoxelSegment::DebugDrawVoxels()
 
 							voxBox.Expand(-voxBox.GetSize() * 0.025f);
 
-							// Code Modification - SVO GI Albedo Debug: Show the RGB bytes stored in the color brick.
+							// SVO GI Albedo Debug: Show the RGB bytes stored in the color brick.
 							if (debugMode == 8)
 							{
 								const ColorB* pAlbedo = m_voxData.pData[SVoxBrick::COLOR];
@@ -3384,7 +3373,6 @@ void CVoxelSegment::DebugDrawVoxels()
 								                            (GetBoxSize() == GetCVars()->e_svoMinNodeSize * 4),
 								                            1));
 							}
-							// End of Code Modification - SVO GI Albedo Debug
 
 							gSvoEnv->m_debugDrawVoxelsCounter++;
 						}
@@ -3459,7 +3447,7 @@ int SSuperMesh::AddVertex(const SRayHitVertex& rVert, PodArray<SMINDEX> arrVertH
 	return vertsInArea.Count() - 1;
 }
 
-// Code Modification - SVO GI Diffuse Textures: Keep the sampled copy alive and capture the same UVs as the material.
+// SVO GI Diffuse Textures: Keep the sampled copy alive and capture the same UVs as the material.
 void SSuperMesh::PrepareDiffuseMaterial(SSvoMatInfo& matInfo)
 {
 	matInfo.textureTransform = Vec4(0, 0, 1, 1);
@@ -3470,7 +3458,7 @@ void SSuperMesh::PrepareDiffuseMaterial(SSvoMatInfo& matInfo)
 	if (!shaderItem.m_pShaderResources)
 		return;
 
-	// Code Modification - SVOGI Diffuse Energy: Match Illum's linear luminance weights for constant reflectance.
+	// SVOGI Diffuse Energy: Match Illum's linear luminance weights for constant reflectance.
 	// A spatially varying specular map needs a voxel texture sample before the energy budget can be evaluated.
 	if (Cry3DEngineBase::GetCVars()->e_svoTI_MaterialDiffuseEnergy && shaderItem.m_pShader
 	    && stricmp(shaderItem.m_pShader->GetName(), "Illum") == 0)
@@ -3482,7 +3470,6 @@ void SSuperMesh::PrepareDiffuseMaterial(SSvoMatInfo& matInfo)
 			matInfo.diffuseEnergyLoss = clamp_tpl(specular.r * 0.2126f + specular.g * 0.7152f + specular.b * 0.0722f, 0.0f, 1.0f);
 		}
 	}
-	// End of Code Modification - SVOGI Diffuse Energy
 
 	SEfResTexture* pDiffuse = shaderItem.m_pShaderResources->GetTexture(EFTT_DIFFUSE);
 	if (!pDiffuse)
@@ -3504,7 +3491,6 @@ void SSuperMesh::PrepareDiffuseMaterial(SSvoMatInfo& matInfo)
 	}
 	matInfo.pTexRgb = (ColorB*)pTexture->GetLowResSystemCopy(matInfo.textureWidth, matInfo.textureHeight);
 }
-// End of Code Modification - SVO GI Diffuse Textures
 
 void SSuperMesh::AddSuperTriangle(SRayHitTriangle& htIn, PodArray<SMINDEX> arrVertHash[hashDim][hashDim][hashDim], ObjectLayerIdType nObjLayerId)
 {
@@ -3529,7 +3515,7 @@ void SSuperMesh::AddSuperTriangle(SRayHitTriangle& htIn, PodArray<SMINDEX> arrVe
 	{
 		matId = m_pMatsInArea->Count();
 
-		// Code Modification - SVO GI Diffuse Textures: Prepare the same diffuse state for both geometry paths.
+		// SVO GI Diffuse Textures: Prepare the same diffuse state for both geometry paths.
 		PrepareDiffuseMaterial(matInfo);
 
 		m_pMatsInArea->Add(matInfo);
@@ -3616,7 +3602,7 @@ void SSuperMesh::AddSuperMesh(SSuperMesh& smIn, float vertexOffset)
 		{
 			matId = m_pMatsInArea->Count();
 
-			// Code Modification - SVO GI Diffuse Textures: Refresh the diffuse state when merging geometry.
+			// SVO GI Diffuse Textures: Refresh the diffuse state when merging geometry.
 			PrepareDiffuseMaterial(matInfo);
 
 			m_pMatsInArea->Add(matInfo);
@@ -3860,18 +3846,17 @@ void CVoxelSegment::CheckAllocateSubSets(SVoxBrick& voxData, int elemsNum, bool 
 	}
 }
 
-// Code Modification - Independent Indirect Lighting: Only Voxel opts mode 0 into color and lighting bricks.
+// Independent Indirect Lighting: Only Voxel opts mode 0 into color and lighting bricks.
 bool CVoxelSegment::IsSpecularOnlyRadianceRequested()
 {
 	const auto* pCVars = GetCVars();
-	// Code Modification - Basic GI Voxel Fallback: Basic diffuse only needs radiance when reflections consume it.
+	// Basic GI Voxel Fallback: Basic diffuse only needs radiance when reflections consume it.
 	const auto method = ITimeOfDay::ResolveReflectionMethod(pCVars->e_svoTI_ReflectionMethod, pCVars->e_svoTI_IntegrationMode);
 	const bool needsVoxelReflections = method == ITimeOfDay::EReflectionMethod::Voxel
 		|| (method == ITimeOfDay::EReflectionMethod::RayTracing && pCVars->e_svoTI_BVH_VoxelFallback > 0.0f);
 	return pCVars->e_svoTI_IntegrationMode == 0
 		&& needsVoxelReflections
 		&& pCVars->e_svoTI_Apply && pCVars->e_svoTI_SpecularAmplifier > 0.0f;
-	// End of Code Modification - Basic GI Voxel Fallback
 }
 
 int CVoxelSegment::GetRequestedSubSetsNum(bool specularOnlyRadiance)
@@ -3884,6 +3869,5 @@ int CVoxelSegment::GetSubSetsNum()
 {
 	return gSvoEnv ? gSvoEnv->m_voxelSubSetsNum : GetRequestedSubSetsNum(IsSpecularOnlyRadianceRequested());
 }
-// End of Code Modification - Independent Indirect Lighting
 
 #endif

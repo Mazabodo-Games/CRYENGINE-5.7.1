@@ -579,14 +579,13 @@ bool CHWShader_D3D::mfWarmupCache(CShader* pFX)
 	std::vector<cacheSource> cacheTypes = { cacheSource::readonly };
 	if (CRendererCVars::CV_r_shadersAllowCompilation)
 		cacheTypes = { cacheSource::user, cacheSource::readonly };
-	// Code Modification - Shader Cache Builder: Verification selects its cache explicitly while preserving the normal editing policy.
+	// Shader Cache Builder: Verification selects its cache explicitly while preserving the normal editing policy.
 	if (gRenDev->IsShaderCacheGenMode())
 		cacheTypes = { CRendererCVars::CV_r_ShaderCacheGenUseReadOnly ? cacheSource::readonly : cacheSource::user };
 	else if (CRendererCVars::CV_r_shadersediting && !CRendererCVars::CV_r_ShadersUseEngineCacheWhenEditing)
 		cacheTypes = { cacheSource::user };
 	else if (CRendererCVars::CV_r_shadersediting)
 		cacheTypes = { cacheSource::user, cacheSource::readonly };
-	// End of Code Modification - Shader Cache Builder
 
 	for (const auto& cacheType : cacheTypes)
 	{
@@ -621,7 +620,7 @@ bool CHWShader_D3D::mfWarmupCache(CShader* pFX)
 				LogWarningEngineOnly(error, cache->m_pRes->mfGetFileName());
 		}
 
-		// Code Modification - Shader Cache Builder: A verification miss must not create or replace the file it tests.
+		// Shader Cache Builder: A verification miss must not create or replace the file it tests.
 		if (cacheType == cacheSource::user && !validCache
 		    && (!gRenDev->IsShaderCacheGenMode() || CRendererCVars::CV_r_shadersAllowCompilation))
 		{
@@ -652,7 +651,7 @@ bool CHWShader_D3D::mfWarmupCache(CShader* pFX)
 	return true;
 }
 
-// Code Modification - Shader Cache Builder: Offline callers can prove the payload is present without constructing a device shader.
+// Shader Cache Builder: Offline callers can prove the payload is present without constructing a device shader.
 SDeviceShaderEntry CHWShader_D3D::mfShaderEntryFromCache(CShader* pFX, const CDirEntry& de, CResFileOpenScope& rfOpenGuard, SDiskShaderCache& cache, bool* offlineHit)
 {
 	const auto offset = de.GetOffset();
@@ -688,7 +687,7 @@ SDeviceShaderEntry CHWShader_D3D::mfShaderEntryFromCache(CShader* pFX, const CDi
 	std::vector<SCGBind> bindsFromCache;
 	const byte* pShaderData = pData.get() + sizeof(SShaderCacheHeaderItem);
 	const byte* pBuf = mfBindsFromCache(bindsFromCache, cacheItemHeader.m_nInstBinds, pShaderData);
-	// Code Modification - Shader Cache Builder: Offline verification also checks the decoded payload without uploading it.
+	// Shader Cache Builder: Offline verification also checks the decoded payload without uploading it.
 	if (offlineHit)
 	{
 		const auto bytecodeSize = dataSize - (pBuf - pData.get());
@@ -696,7 +695,6 @@ SDeviceShaderEntry CHWShader_D3D::mfShaderEntryFromCache(CShader* pFX, const CDi
 		              && bytecodeSize >= 4 && memcmp(pBuf, "DXBC", 4) == 0;
 		return {};
 	}
-	// End of Code Modification - Shader Cache Builder
 	const auto nSize = dataSize - sizeof(SShaderCacheHeaderItem) - std::distance(pBuf, pShaderData);
 
 	// Store whole binary for vertex shaders and other vertex properties, as they are special that way (and need the binary for generating input layout).
@@ -1700,7 +1698,7 @@ bool CHWShader_D3D::PrecacheShader(CShader* pShader, const SShaderCombIdent& cac
 
 int CHWShader_D3D::CheckActivation(CShader* pSH, SHWSInstance*& pInst, uint32 nFlags)
 {
-	// Code Modification - Shader Cache Builder: Capture requests before the already-loaded instance can bypass activation.
+	// Shader Cache Builder: Capture requests before the already-loaded instance can bypass activation.
 	if (CRendererCVars::CV_r_ShaderCacheBuilderCapture && gEnv->IsEditor())
 	{
 		CShaderMan& shaderManager = gRenDev->m_cEF;
@@ -1717,7 +1715,6 @@ int CHWShader_D3D::CheckActivation(CShader* pSH, SHWSInstance*& pInst, uint32 nF
 		// The exact-store mode retains the actual light mask instead of normalizing it.
 		shaderManager.mfInsertNewCombination(ident, pInst->m_eClass, nameCache, 0, nullptr, 2);
 	}
-	// End of Code Modification - Shader Cache Builder
 
 	ED3DShError eError = mfIsValid(pInst, true);
 	if (eError == ED3DShError_NotCompiled)

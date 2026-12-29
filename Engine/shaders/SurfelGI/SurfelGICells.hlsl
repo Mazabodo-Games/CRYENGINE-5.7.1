@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Surfel GI: Camera-centred cell lists (count, prefix sum, fill), rebuilt every frame so
+// Surfel GI: Camera-centred cell lists (count, prefix sum, fill), rebuilt every frame so
 // receivers read a compact list without atomics. Slot numbers must match SurfelGIDX11.inl.
 #include "SurfelGIShared.hlsli"
 
@@ -131,4 +131,3 @@ void FillCellsCS(uint3 thread : SV_DispatchThreadID)
             InterlockedAdd(SGGridCounters[SG_COUNTER_DROPPED_REFS], 1u);
     })
 }
-// End of Code Modification - Surfel GI

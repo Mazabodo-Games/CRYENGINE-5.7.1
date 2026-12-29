@@ -61,7 +61,7 @@ public:
 	void Finish(NCryDX12::CSwapChain* pDX12SwapChain);
 	void Finish();
 
-	// Code Modification - Surfel GI DX12 Compute Batch: opt-in mode for a caller that issues many dependent
+	// Surfel GI DX12 Compute Batch: opt-in mode for a caller that issues many dependent
 	// dispatches in a row. Outside the batch every emulated Dispatch submits the graphics list and then the compute
 	// list, so a sequence of N dispatches costs 2N submissions plus a cross-queue fence wait per dispatch. Inside the
 	// batch the dispatches are recorded on the graphics list in order, with a UAV barrier after each one, and nothing
@@ -69,11 +69,9 @@ public:
 	void BeginComputeBatch();
 	void EndComputeBatch();
 	bool IsComputeBatchActive() const { return m_bComputeBatch; }
-	// Code Modification - DX12 Compute Batch Barriers: the caller states that the next batched dispatch and the one after
+	// DX12 Compute Batch Barriers: the caller states that the next batched dispatch and the one after
 	// it touch disjoint data, so the UAV barrier between them can be left out. Ignored outside a batch.
 	void SkipNextComputeBatchBarrier() { m_bSkipComputeBatchBarrier = m_bComputeBatch; }
-	// End of Code Modification - DX12 Compute Batch Barriers
-	// End of Code Modification - Surfel GI DX12 Compute Batch
 
 	#pragma region /* ID3D11DeviceChild implementation */
 
@@ -817,12 +815,11 @@ private:
 
 	bool m_bCmdListBegins[CMDQUEUE_NUM];
 
-	// Code Modification - Surfel GI DX12 Compute Batch: queue that records emulated compute work; the compute queue
+	// Surfel GI DX12 Compute Batch: queue that records emulated compute work; the compute queue
 	// unless a compute batch is active.
 	bool m_bComputeBatch = false;
-	bool m_bSkipComputeBatchBarrier = false; // Code Modification - DX12 Compute Batch Barriers
+	bool m_bSkipComputeBatchBarrier = false; // DX12 Compute Batch Barriers
 	int  ComputeQueue() const { return m_bComputeBatch ? CMDQUEUE_GRAPHICS : CMDQUEUE_COMPUTE; }
-	// End of Code Modification - Surfel GI DX12 Compute Batch
 
 	DX12_PTR(NCryDX12::CPSO) m_pCurrentPSO;
 	DX12_PTR(NCryDX12::CRootSignature) m_pCurrentRootSignature;
@@ -836,7 +833,7 @@ private:
 
 	UINT                       m_OcclusionIndex;
 
-	// Code Modification - DX12 Timestamp Queries: D3D11 timestamp queries recorded by emulated D3D11 code (the Probe GI
+	// DX12 Timestamp Queries: D3D11 timestamp queries recorded by emulated D3D11 code (the Probe GI
 	// and Split Radiance Cascades pass timers). They use their own small heap and readback buffer, created on first use,
 	// so the engine profiler's timestamp groups are untouched and nothing is allocated unless a timestamp query is issued.
 	enum { kTimestampQueryCount = 256 };
@@ -844,7 +841,6 @@ private:
 	NCryDX12::CQueryHeap*      m_pTimestampQueryHeap = nullptr;
 	ID3D12Resource*            m_pTimestampReadback = nullptr;
 	UINT                       m_TimestampQueryIndex = 0;
-	// End of Code Modification - DX12 Timestamp Queries
 
 #ifdef DX12_STATS
 	size_t m_NumMapDiscardSkips;

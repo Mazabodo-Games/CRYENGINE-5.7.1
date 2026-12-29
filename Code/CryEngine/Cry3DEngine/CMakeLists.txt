@@ -180,7 +180,7 @@ add_sources("Cry3DEngine_main_3_uber.cpp"
 		"SVO/SceneTreeManager.h"
 		"SVO/VoxelSegment.h"
 		"SVO/SceneTreeCVars.inl"
-	# Code Modification - Ray Tracing File Layout: The triangle scene and its console variables live under RayTracing,
+	# Ray Tracing File Layout: The triangle scene and its console variables live under RayTracing,
 	# kept in the same uber file and order as before.
 	SOURCE_GROUP "RayTracing"
 		"RayTracing/BvhBuilder.h"
@@ -188,7 +188,6 @@ add_sources("Cry3DEngine_main_3_uber.cpp"
 		"RayTracing/BvhScene.cpp"
 		"RayTracing/BvhScene.h"
 		"RayTracing/RayTracingCVars.inl"
-	# End of Code Modification - Ray Tracing File Layout
 )
 
 add_sources("Cry3DEngine_objects_uber.cpp"
@@ -286,14 +285,12 @@ add_sources("Cry3DEngine_volume_water_uber.cpp"
 		"OpticsManager.h"
 	SOURCE_GROUP "Water"
 		"terrain_water.h"
-		# Code Modification - Ocean Shore Waves: Shoreline distance field of the Simulated ocean mode.
+		# Ocean Shore Waves: Shoreline distance field of the Simulated ocean mode.
 		"OceanShoreField.cpp"
 		"OceanShoreField.h"
-		# End of Code Modification - Ocean Shore Waves
-		# Code Modification - Ocean Local Simulation: Shallow-water simulation inside placed boxes.
+		# Ocean Local Simulation: Shallow-water simulation inside placed boxes.
 		"OceanLocalSim.cpp"
 		"OceanLocalSim.h"
-		# End of Code Modification - Ocean Local Simulation
 		"terrain_water_quad.cpp"
 		"WaterRippleManager.cpp"
 		"WaterRippleManager.h"

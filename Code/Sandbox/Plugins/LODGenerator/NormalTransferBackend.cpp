@@ -1,13 +1,12 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - LOD Generator Normal Transfer: Apply barycentrically interpolated LOD0 normals to generated LOD vertices.
+// LOD Generator Normal Transfer: Apply barycentrically interpolated LOD0 normals to generated LOD vertices.
 #include "StdAfx.h"
 #include "NormalTransferBackend.h"
-// Code Modification - LOD Generator Shared BVH: Shared projection tree and background-task helpers.
+// LOD Generator Shared BVH: Shared projection tree and background-task helpers.
 #include "LODGeneratorBvh.h"
 #include "LODGeneratorTasks.h"
-// End of Code Modification - LOD Generator Shared BVH
 
 #include <Cry3DEngine/IIndexedMesh.h>
 #include <Cry3DEngine/IStatObj.h>
@@ -55,9 +54,8 @@ struct SProjectionTriangle
 	Vec3 centroid;
 };
 
-// Code Modification - LOD Generator Shared BVH: The node and hit types now come from LODGeneratorBvh.h.
+// LOD Generator Shared BVH: The node and hit types now come from LODGeneratorBvh.h.
 using SClosestSurface = LODGeneratorBvh::SClosestHit;
-// End of Code Modification - LOD Generator Shared BVH
 
 uint32 CanonicalFloatBits(float value)
 {
@@ -85,7 +83,7 @@ SPositionKey MakePositionKey(const Vec3& position)
 
 Vec3 ReadReferenceNormal(const CMesh& mesh, vtx_idx vertex)
 {
-	// Code Modification - LOD Generator Explicit Normal Transfer: The checkbox represents
+	// LOD Generator Explicit Normal Transfer: The checkbox represents
 	// authored vertex-normal transfer, matching the Edit Normals operation in the Max
 	// reference script. Tangent-derived normals are only a compatibility fallback for
 	// legacy meshes that do not retain a separate normal stream.
@@ -97,15 +95,13 @@ Vec3 ReadReferenceNormal(const CMesh& mesh, vtx_idx vertex)
 	{
 		return mesh.m_pTangents[vertex].GetN();
 	}
-	// End of Code Modification - LOD Generator Explicit Normal Transfer
 	return Vec3(0.0f, 0.0f, 1.0f);
 }
 
-// Code Modification - LOD Generator Shared BVH: VisitEqualDistance keeps this backend's original pruning test.
+// LOD Generator Shared BVH: VisitEqualDistance keeps this backend's original pruning test.
 using LODGeneratorBvh::MinComponents;
 using LODGeneratorBvh::MaxComponents;
 using CProjectionBvh = LODGeneratorBvh::TTriangleBvh<SProjectionTriangle>;
-// End of Code Modification - LOD Generator Shared BVH
 
 void AppendReferenceMesh(
 	const CMesh& mesh,
@@ -119,7 +115,7 @@ void AppendReferenceMesh(
 	}
 
 	const Matrix33 normalTransform = Matrix33(transform).GetInverted().GetTransposed();
-	// Code Modification - LOD Generator Exact Decimation Normal Transfer: Meshoptimizer's
+	// LOD Generator Exact Decimation Normal Transfer: Meshoptimizer's
 	// current index-only simplification retains LOD0 vertex positions. Preserve that
 	// correspondence so surviving vertices receive the exact authored LOD0 normal instead
 	// of an arbitrary adjacent-face result. Multiple normals at the same position remain
@@ -132,7 +128,6 @@ void AppendReferenceMesh(
 			.GetNormalizedSafe(Vec3(0.0f, 0.0f, 1.0f));
 		exactNormals.emplace(MakePositionKey(position), normal);
 	}
-	// End of Code Modification - LOD Generator Exact Decimation Normal Transfer
 
 	for (int index = 0; index + 2 < mesh.GetIndexCount(); index += 3)
 	{
@@ -260,7 +255,7 @@ bool CNormalTransferBackend::Transfer(
 	SNormalTransferResult& result) const
 {
 	result = SNormalTransferResult();
-	// Code Modification - LOD Generator Background Tasks: Read and copy the engine meshes on the main
+	// LOD Generator Background Tasks: Read and copy the engine meshes on the main
 	// thread; the per-vertex projection below then works only on private copies.
 	IIndexedMesh* pTargetIndexedMesh = nullptr;
 	CMesh outputMesh;
@@ -291,10 +286,9 @@ bool CNormalTransferBackend::Transfer(
 		result.errorMessage = "LOD0 does not expose reference triangles for normal transfer.";
 		return false;
 	}
-	// End of Code Modification - LOD Generator Background Tasks
 
 	CProjectionBvh projectionBvh(sourceTriangles, LODGeneratorBvh::EPruning::VisitEqualDistance);
-	// Code Modification - LOD Generator Parallel Normal Transfer: Every vertex reads shared, immutable
+	// LOD Generator Parallel Normal Transfer: Every vertex reads shared, immutable
 	// LOD0 data and writes only its own normal, so chunks run on all cores with an identical result.
 	const int vertexCount = outputMesh.GetVertexCount();
 	const int chunkSize = 1024;
@@ -309,7 +303,7 @@ bool CNormalTransferBackend::Transfer(
 			.GetNormalizedSafe(Vec3(0.0f, 0.0f, 1.0f));
 		Vec3 transferredNormal(ZERO);
 
-		// Code Modification - LOD Generator Exact Decimation Normal Transfer: Prefer an
+		// LOD Generator Exact Decimation Normal Transfer: Prefer an
 		// exact LOD0 vertex correspondence for the current decimator. At a hard edge,
 		// choose among coincident authored normals using the target geometry only to
 		// identify the correct side; the stored result remains the unmodified LOD0 normal.
@@ -327,7 +321,6 @@ bool CNormalTransferBackend::Transfer(
 				transferredNormal = candidate->second;
 			}
 		}
-		// End of Code Modification - LOD Generator Exact Decimation Normal Transfer
 
 		if (exactMatch)
 		{
@@ -336,13 +329,12 @@ bool CNormalTransferBackend::Transfer(
 			continue;
 		}
 
-		// Code Modification - LOD Generator Max-Compatible Projection: The Max
+		// LOD Generator Max-Compatible Projection: The Max
 		// reference script performs an unconditional double-sided closest-face
 		// query. Do not bias the selected LOD0 face using the already simplified
 		// target normal, because that can project from a different surface patch.
 		const SClosestSurface closest =
 			projectionBvh.FindClosest(outputMesh.m_pPositions[vertex]);
-		// End of Code Modification - LOD Generator Max-Compatible Projection
 		if (closest.triangle < 0)
 		{
 			continue;
@@ -367,7 +359,6 @@ bool CNormalTransferBackend::Transfer(
 	{
 		result.transferredVertices += transferred;
 	}
-	// End of Code Modification - LOD Generator Parallel Normal Transfer
 
 	if (result.transferredVertices <= 0)
 	{
@@ -377,7 +368,7 @@ bool CNormalTransferBackend::Transfer(
 
 	// Tangents belong to the target topology and UVs, so only normals are transferred.
 	RebuildTangents(outputMesh);
-	// Code Modification - LOD Generator Background Tasks: Replace the engine mesh on the main thread.
+	// LOD Generator Background Tasks: Replace the engine mesh on the main thread.
 	LODGeneratorTasks::RunOnMainThread([&]()
 	{
 		pTargetIndexedMesh->SetMesh(outputMesh);
@@ -385,7 +376,5 @@ bool CNormalTransferBackend::Transfer(
 		pTargetIndexedMesh->Optimize();
 		pTargetLod->Invalidate(false);
 	});
-	// End of Code Modification - LOD Generator Background Tasks
 	return true;
 }
-// End of Code Modification - LOD Generator Normal Transfer

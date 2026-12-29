@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Code Modification - Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
+<!-- Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
 <!--
   Specular (reflectance) colour maps.
 
@@ -39,4 +39,3 @@
 		<Alias name="s"/>
 	</Type>
 </NameAliases>
-<!-- End of Code Modification - Texture Toolkit Alias Files -->

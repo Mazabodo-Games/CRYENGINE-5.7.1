@@ -12,20 +12,19 @@ struct SDebugRenderTargetConstants
 	Vec4 transform;
 };
 
-// Code Modification - Water Volume Reflection Debug: Keep the same console name across the SSR ping-pong and planar paths.
+// Water Volume Reflection Debug: Keep the same console name across the SSR ping-pong and planar paths.
 namespace
 {
 constexpr char WaterVolumeReflectionAlias[] = "$WaterVolumePlanarReflection";
-// Code Modification - Water Volume Planar SVOGI Debug: Resolve the output after each history swap.
+// Water Volume Planar SVOGI Debug: Resolve the output after each history swap.
 const CCryNameTSCRC WaterVolumeDiffuseGI("SVO_PLANAR_FIN_DIFF_OUT");
 const CCryNameTSCRC WaterVolumeSpecularGI("SVO_PLANAR_FIN_SPEC_OUT");
-// End of Code Modification - Water Volume Planar SVOGI Debug
 }
 
 CTexture* CDebugRenderTargetsStage::ResolveTarget(const SRenderTargetInfo& info) const
 {
 #if defined(FEATURE_SVO_GI)
-	// Code Modification - Water Volume Planar SVOGI Debug: Show the latest completed GI target.
+	// Water Volume Planar SVOGI Debug: Show the latest completed GI target.
 	if (info.textureName == WaterVolumeDiffuseGI || info.textureName == WaterVolumeSpecularGI)
 	{
 		auto* pSvo = CSvoRenderer::GetInstance();
@@ -34,14 +33,12 @@ CTexture* CDebugRenderTargetsStage::ResolveTarget(const SRenderTargetInfo& info)
 			: (info.textureName == WaterVolumeDiffuseGI ? pSvo->GetWaterVolumePlanarDiffuse(nullptr)
 			                                             : pSvo->GetWaterVolumePlanarSpecular(nullptr));
 	}
-	// End of Code Modification - Water Volume Planar SVOGI Debug
 #endif
 	if (!info.bWaterVolumeReflection)
 		return CTexture::GetByNameCRC(info.textureName);
 
 	return CTexture::GetByNameCRC(m_waterVolumeReflectionTexture);
 }
-// End of Code Modification - Water Volume Reflection Debug
 
 void CDebugRenderTargetsStage::ResetRenderTargetList()
 {
@@ -109,7 +106,7 @@ void CDebugRenderTargetsStage::OnShowRenderTargetsCmd(SDebugRenderTargetInfo& de
 		}
 	}
 
-	// Code Modification - Render Target Debug: Copy names while the registry pins its entries.
+	// Render Target Debug: Copy names while the registry pins its entries.
 	struct SRenderTargetName
 	{
 		string name;
@@ -130,7 +127,6 @@ void CDebugRenderTargetsStage::OnShowRenderTargetsCmd(SDebugRenderTargetInfo& de
 			}
 		}
 	}
-	// End of Code Modification - Render Target Debug
 
 	// Process actual arguments with possible '-nf', '-f', '-e' options.
 	bool bNoRegularArgs = true;
@@ -222,7 +218,7 @@ void CDebugRenderTargetsStage::OnShowRenderTargetsCmd(SDebugRenderTargetInfo& de
 
 			channelWeight *= multiplier;
 
-			// Code Modification - Water Volume Reflection Debug: Prefer the live alias for this filter and keep the raw targets available by their full names.
+			// Water Volume Reflection Debug: Prefer the live alias for this filter and keep the raw targets available by their full names.
 			const bool selectWaterAlias = nameTxt == "watervolumeplanarreflection" || nameTxt == "$watervolumeplanarreflection" ||
 			                              (bExactMatch && nameTxt == "$watervolumerefl");
 			for (size_t k = selectWaterAlias ? allRTs.size() : 0; k <= allRTs.size(); ++k)
@@ -333,13 +329,12 @@ void CDebugRenderTargetsStage::Execute()
 				iLog->Log("\t%" PRISIZE_T "  (NOT INITIALIZED)\n", i);
 		}
 
-		// Code Modification - Water Volume Reflection Debug: A filtered water list also pins the live preview.
+		// Water Volume Reflection Debug: A filtered water list also pins the live preview.
 		const auto firstRemoved = std::remove_if(m_renderTargetList.begin(), m_renderTargetList.end(),
 			[](const SRenderTargetInfo& info) { return !info.bWaterVolumeReflection && info.textureName != WaterVolumeDiffuseGI && info.textureName != WaterVolumeSpecularGI; });
 		m_renderTargetList.erase(firstRemoved, m_renderTargetList.end());
 		m_bShowList = false;
 		ExecuteShowTargets();
-		// End of Code Modification - Water Volume Reflection Debug
 	}
 	else if (!m_renderTargetList.empty())
 	{

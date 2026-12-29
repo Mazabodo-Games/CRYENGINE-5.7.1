@@ -1156,7 +1156,7 @@ static inline void WrapRenderVertexToSimMesh(
 
 	// if render particle is very close to sim particle, then use direct mapping to that position
 	const float threshold2 = 0.001f * 0.001f;
-	// Code Modification - VCloth Mapping: An empty simulation mesh cannot supply a valid particle or triangle.
+	// VCloth Mapping: An empty simulation mesh cannot supply a valid particle or triangle.
 	if (closestIdx < 0)
 		return;
 	if (closestDistance2 < threshold2)
@@ -1271,7 +1271,7 @@ namespace Helper
 		int numUnmapped = 0;
 		for (int i = 0; i < nVtx; i++)
 		{
-			// Code Modification - VCloth Mapping: A direct particle mapping leaves the triangle index unset.
+			// VCloth Mapping: A direct particle mapping leaves the triangle index unset.
 			skinMap[i].iMap = -1;
 			skinMap[i].iTri = -1;
 
@@ -1284,7 +1284,6 @@ namespace Helper
 			{
 				numUnmapped++;
 			}
-			// End of Code Modification - VCloth Mapping
 		}
 		if (numUnmapped)
 			CryLog("[Character cloth] Unmapped vertices: %d", numUnmapped);
@@ -1371,7 +1370,7 @@ SClothGeometry* CharacterManager::LoadVClothGeometry(const CAttachmentVCLOTH& pA
 	ret.weights = new float[ret.nUniqueVtx];
 	for (int i = 0; i < ret.nVtx; i++)
 	{
-		// Code Modification - VCloth Pinning: Match the Resource Compiler's authored red channel on either mesh path.
+		// VCloth Pinning: Match the Resource Compiler's authored red channel on either mesh path.
 		const float alpha = 1.0f - float(geometry.GetVertexColorRed(i)) / 255.0f;
 		ret.weights[ret.weldMap[i]] = alpha;
 	}

@@ -157,7 +157,7 @@ SViewportSelectionPreferences::SViewportSelectionPreferences()
 	, outlinePixelWidth(1)
 	, outlineGhostAlpha(0.5f)
 {
-	// Code Modification - Viewport Selection Defaults: Keep the preview swatch opacity independent of the geometry overlay.
+	// Viewport Selection Defaults: Keep the preview swatch opacity independent of the geometry overlay.
 	constexpr float previewColorAlpha = 0.2f;
 	colorPrefabBBox = ColorB(uint32(RGB(214, 172, 5)), previewColorAlpha);
 	colorGroupBBox = ColorB(uint32(RGB(0, 255, 0)), previewColorAlpha);
@@ -165,7 +165,6 @@ SViewportSelectionPreferences::SViewportSelectionPreferences()
 	geometryHighlightColor = ColorB(uint32(RGB(220, 220, 220)), previewColorAlpha);
 	geometrySelectionColor = ColorB(uint32(RGB(0, 0, 0)), previewColorAlpha);
 	solidBrushGeometryColor = ColorB(uint32(RGB(192, 0, 192)), previewColorAlpha);
-	// End of Code Modification - Viewport Selection Defaults
 }
 
 bool SViewportSelectionPreferences::Serialize(yasli::Archive& ar)

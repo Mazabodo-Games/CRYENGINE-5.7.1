@@ -208,11 +208,10 @@ static const float SVOTI_SpecularBoost         = 1.0f;
 // 1.0 = same glossiness as the material. 0.9 = slightly broader. 0.5 = very soft.
 #define HAIR_SHADOW_FILL_GLOSSINESS 0.8
 
-// Code Modification - Hair Blended GBuffer: Opacity from which a strand counts as solid. Only solid strands write the
+// Hair Blended GBuffer: Opacity from which a strand counts as solid. Only solid strands write the
 // GBuffer and depth. Anything more transparent is blended by the forward pass, so the deferred lighting of the hair
 // itself can no longer show through it as a pale layer.
 #define HAIR_SOLID_OPACITY 0.9
-// End of Code Modification - Hair Blended GBuffer
 
 // -----------------------------------------------------------------------
 // SVOTI diffuse blend: controls how much the GI darkens/tints the hair colour.
@@ -302,9 +301,8 @@ void Callback_ShadingDirect(in ForwardShadingAttribs attribs, in ForwardLightPar
 
 #include "ForwardShading.cfi"
 
-// Code Modification - Hair Cloud Shadows: Read the volume at the strand rather than a composite screen mask.
+// Hair Cloud Shadows: Read the volume at the strand rather than a composite screen mask.
 Texture3D<float4> Fwd_HairVolCloudShadow : register(t57);
-// End of Code Modification - Hair Cloud Shadows
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -321,7 +319,7 @@ struct pixoutHair2
 };
 
 //Here we can change and control how things are when we have 2 modes combiation (Alpha Blend + Alpha Blend)
-// Code Modification - Shadow System: Hybrid approach with direct light cloud shadow strength
+// Shadow System: Hybrid approach with direct light cloud shadow strength
 float4 HairShading(vert2FragHair IN)
 {
 	half4 diffuseMap =  GetDiffuseTex(diffuseTex, IN.Common.baseTC.xy);
@@ -388,7 +386,7 @@ float4 HairShading(vert2FragHair IN)
 	half fSavedCascadeOccl = 0;
 	half fCloudOccl = 0; // cloud-only occlusion, used to dim GI+probes (not light entities)
 
-	// Code Modification - Hair Cloud Shadows: A separate visibility keeps local lights independent of cloud shadows.
+	// Hair Cloud Shadows: A separate visibility keeps local lights independent of cloud shadows.
 	{
 		const float3 worldPos = attribs.worldPos + GetWorldViewPos();
 		fSavedCascadeOccl = Fwd_SampleSunShadowMaps(worldPos);
@@ -400,7 +398,6 @@ float4 HairShading(vert2FragHair IN)
 		}
 		fCloudOccl = 1.0f - cloudVisibility;
 		const float shadowOccl = 1.0f - (1.0f - fSavedCascadeOccl) * cloudVisibility;
-		// End of Code Modification - Hair Cloud Shadows
 		ForwardLightParams lightParams;
 		lightParams.type = LIGHT_TYPE_SUN;
 		lightParams.lightVec = CV_SunLightDir.xyz;
@@ -441,7 +438,7 @@ float4 HairShading(vert2FragHair IN)
 	half3 specularBeforeTiled = specularAcc;
 	TiledForwardShading(attribs, diffuseAcc, specularAcc, ssFwdBilinearWrap, ssFwdComparison, highQualityShadowFiltering, true, false, true);
 
-	// Code Modification - Hair Indirect Lighting: GI replaces or scales whatever it receives. Passing the sun together with the
+	// Hair Indirect Lighting: GI replaces or scales whatever it receives. Passing the sun together with the
 	// probes removed most of the direct highlight and half of the direct diffuse, so hair turned dark and flat with GI enabled.
 	// Keep the direct light apart and let GI modify the indirect part only, which leaves the highlight equal to the GI-off look.
 	// The probe contribution is still scaled by the hair-specific factors.
@@ -469,7 +466,6 @@ float4 HairShading(vert2FragHair IN)
 
 	diffuseAcc  = diffuseBeforeTiled  + indirectDiffuse;
 	specularAcc = specularBeforeTiled + indirectSpecular;
-	// End of Code Modification - Hair Indirect Lighting
 
 #if FEATURE_SVO_GI
 	if (cbSVOGI.IntegrationMode.y >= 0.f)
@@ -512,7 +508,6 @@ float4 HairShading(vert2FragHair IN)
 
 	return cFinal;
 }
-// End of Code Modification - Shadow System
 
 pixoutHair2 HairPS(vert2FragHair IN)
 {
@@ -525,11 +520,10 @@ pixoutHair2 HairPS(vert2FragHair IN)
 	float fZ = IN.Common.WPos.w * CV_NearFarClipDist.w;
 	OUT.Color.a = (OUT.Color.a > ThinHairThreshold) ? -fZ : 1;
 #else
-	// Code Modification - Hair Blended GBuffer: Blended strands are absent from the depth buffer, so hand their depth to
+	// Hair Blended GBuffer: Blended strands are absent from the depth buffer, so hand their depth to
 	// the transparent depth fixup. Solid strands keep the more precise depth written by the GBuffer pass.
 	const float blendedDepth = IN.Common.WPos.w * CV_NearFarClipDist.w;
 	OUT.Color.a = (OUT.Color.a < HAIR_SOLID_OPACITY) ? -blendedDepth : 1;
-	// End of Code Modification - Hair Blended GBuffer
 #endif
 	
   return OUT;
@@ -731,7 +725,7 @@ pixout_zpre ZPrePassPS(vert2fragZPre_C IN)
 	return OUT;
 }
 
-// Code Modification - Hair Buffer Visualization: Colour shown by r_DebugGBuffer for one strand. The modes match
+// Hair Buffer Visualization: Colour shown by r_DebugGBuffer for one strand. The modes match
 // DebugGBufferPS. The result is blended over the finished view, which leaves the GBuffer itself untouched.
 half3 GetHairBufferViewColor(half3 normalWorld, half smoothness, half3 reflectance, half3 albedo)
 {
@@ -765,7 +759,6 @@ half3 GetHairBufferViewColor(half3 normalWorld, half smoothness, half3 reflectan
 
 	return half3(0, 0, 0);  // Translucency, Subsurface scattering: none
 }
-// End of Code Modification - Hair Buffer Visualization
 
 pixout_gbuffer ZPassPS(vert2fragZ_C IN)
 {
@@ -773,7 +766,7 @@ pixout_gbuffer ZPassPS(vert2fragZ_C IN)
 	////////////////////////////////////////////////////////////////////////////////////////////////
 	// Depth and alpha test processing
 
-	// Code Modification - Hair Blended GBuffer: Use the same opacity as the forward pass, then keep solid strands only.
+	// Hair Blended GBuffer: Use the same opacity as the forward pass, then keep solid strands only.
 	// The visualization pass (%_RT_ALPHABLEND) shows every visible strand, so it stops at the forward pass cutoff.
 	const half4 diffuseMap = GetDiffuseTex(diffuseTex, IN.baseTC.xy);
 	const half fOpacity = saturate(diffuseMap.w * AlphaBlendMultiplier);
@@ -793,7 +786,6 @@ pixout_gbuffer ZPassPS(vert2fragZ_C IN)
 	fMinOpacity = max(fMinOpacity, HAIR_SOLID_OPACITY);
 #endif
 	clip(fOpacity - fMinOpacity);
-	// End of Code Modification - Hair Blended GBuffer
 
 //	ApplyDissolve(IN.baseTC.z, (int2)IN.WPos.xy);
 
@@ -817,24 +809,22 @@ pixout_gbuffer ZPassPS(vert2fragZ_C IN)
 	////////////////////////////////////////////////////////////////////////////////////////////////
 	// Output to GBuffer
 	
-	// Code Modification - Hair Blended GBuffer: A constant grey made the hair light up as a pale solid shape in the
+	// Hair Blended GBuffer: A constant grey made the hair light up as a pale solid shape in the
 	// deferred lighting and in the albedo view. Store the material colour instead.
 	attribs.Albedo = diffuseMap.rgb * MatDifColor.xyz;
-	// End of Code Modification - Hair Blended GBuffer
 	#if %_RT_SAMPLE0
 	EncodeMicroGBuffer(attribs, OUT.GBufferA, IN.WPos.xy);
 #else		
 	EncodeGBuffer( attribs, OUT.GBufferA, OUT.GBufferB, OUT.GBufferC );
 #endif
 
-	// Code Modification - Hair Buffer Visualization: Only the r_DebugGBuffer hair pass sets %_RT_ALPHABLEND here. It has
+	// Hair Buffer Visualization: Only the r_DebugGBuffer hair pass sets %_RT_ALPHABLEND here. It has
 	// a single colour target, which receives the view colour weighted by the opacity of the strand.
 #if %_RT_ALPHABLEND
 	const half3 viewReflectance = GetSpecularTex(specularTex, IN.baseTC.xy).rgb * MatSpecColor.xyz;
 	OUT.GBufferA.xyz = GetHairBufferViewColor(attribs.NormalWorld, attribs.Smoothness, viewReflectance, attribs.Albedo);
 	OUT.GBufferA.w = fOpacity;
 #endif
-	// End of Code Modification - Hair Buffer Visualization
 
 #if %_RT_MOTION_BLUR && !%_RT_ALPHABLEND
 	OUT.VelocityRT = OutputVelocityRT(IN.WPos.xy * (CV_ScreenSize.zw * 2), IN.HPosPrev.xy/IN.HPosPrev.z);
@@ -921,7 +911,7 @@ v2f_sh HairSG_VS(app2vertGeneral IN)
   return OUT;
 }
 
-// Code Modification - Hair Shadow Alpha: Honor the authored alpha test and let blended strands cast a shadow.
+// Hair Shadow Alpha: Honor the authored alpha test and let blended strands cast a shadow.
 pixout_shadow HairSG_PS(v2f_sh IN)
 {
 	pixout_shadow OUT = (pixout_shadow)0;
@@ -943,10 +933,9 @@ pixout_shadow HairSG_PS(v2f_sh IN)
 #endif
 
 #if %_RT_ALPHATEST
-	// Code Modification - Hair Alpha Test: Alpha-tested hair shadows must use the same
+	// Hair Alpha Test: Alpha-tested hair shadows must use the same
 	// material threshold as the visible and depth passes.
 	clip(saturate(baseColor.a * AlphaBlendMultiplier) - Get_MaterialAlphaTest());
-	// End of Code Modification - Hair Alpha Test
 #elif %_RT_ALPHABLEND
 	clip(baseColor.a - 0.15f);
 #endif
@@ -975,7 +964,6 @@ pixout_shadow HairSG_PS(v2f_sh IN)
 
 	return OUT;
 }
-// End of Code Modification - Hair Shadow Alpha
 
 technique ShadowGenHair
 {

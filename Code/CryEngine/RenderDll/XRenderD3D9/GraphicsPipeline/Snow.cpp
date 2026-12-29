@@ -495,7 +495,7 @@ void CSnowStage::ExecuteDeferredSnowDisplacement()
 	}
 }
 
-// Code Modification - HDR History From Tone Map: The same early-outs as the start of Execute(), without side effects.
+// HDR History From Tone Map: The same early-outs as the start of Execute(), without side effects.
 bool CSnowStage::WillDrawSnow() const
 {
 	if (!IsStageActive(EShaderRenderingFlags(m_graphicsPipeline.GetRenderFlags())))
@@ -509,7 +509,6 @@ bool CSnowStage::WillDrawSnow() const
 	return (rd->m_bDeferredSnowEnabled && m_SnowVolParams.m_fSnowFallBrightness > 0.005f && m_SnowVolParams.m_nSnowFlakeCount > 0)
 	       || m_nAliveClusters;
 }
-// End of Code Modification - HDR History From Tone Map
 
 void CSnowStage::Execute()
 {

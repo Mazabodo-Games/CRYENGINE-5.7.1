@@ -695,7 +695,7 @@ void CGaussianBlurPass::Execute(CTexture* pScrDestRT, CTexture* pTempRT, float s
 // CMipmapGenPass
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Code Modification - BVH Material Atlas: Optionally resample the original texture for each target mip.
+// BVH Material Atlas: Optionally resample the original texture for each target mip.
 void CMipmapGenPass::Execute(CTexture* pScrDestRT, int mipCount, CTexture* pAuthoredSource)
 {
 
@@ -744,7 +744,6 @@ void CMipmapGenPass::Execute(CTexture* pScrDestRT, int mipCount, CTexture* pAuth
 	DX12cmd->SetResourceState(DX12res, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
 #endif
 }
-// End of Code Modification - BVH Material Atlas
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // CClearSurfacePass
@@ -1066,7 +1065,7 @@ void CAnisotropicVerticalBlurPass::Execute(CTexture* pTex, int nAmount, float fS
 	}
 }
 
-// Code Modification - Planar Reflection Safe Blur: Use a separate directional, depth-aware filter for reflected water.
+// Planar Reflection Safe Blur: Use a separate directional, depth-aware filter for reflected water.
 void CAnisotropicVerticalBlurPass::ExecutePlanarReflection(CTexture* pTex, CTexture* pDepthTex, const float fScale, const Vec2& blurDirection, const bool preserveUndilutedBase)
 {
 	if (!pTex || !pTex->GetDevTexture() || fScale <= 0.0f)
@@ -1111,7 +1110,7 @@ void CAnisotropicVerticalBlurPass::ExecutePlanarReflection(CTexture* pTex, CText
 	pass.SetTextureSamplerPair(1, pBoundDepthTex, EDefaultSamplerStates::PointClamp);
 	pass.BeginConstantUpdate();
 
-	// Code Modification - Resolution-Invariant Planar Blur Footprint: Treat fScale as pixels
+	// Resolution-Invariant Planar Blur Footprint: Treat fScale as pixels
 	// on the approved 610x423 WaterVolume RT captured at resolution scale 0.5. Dividing by the
 	// actual target made both the main resolution and the planar-reflection resolution change
 	// the UV radius. These fixed reference dimensions reproduce that approved appearance while
@@ -1120,7 +1119,7 @@ void CAnisotropicVerticalBlurPass::ExecutePlanarReflection(CTexture* pTex, CText
 	const Vec2 safeDirection = blurDirection.GetNormalizedSafe(Vec2(0.0f, 1.0f));
 	const float blurReferenceWidth = 610.0f;
 	const float blurReferenceHeight = 423.0f;
-	// Code Modification - Planar Water Reflection Opacity: Pack the composition mode
+	// Planar Water Reflection Opacity: Pack the composition mode
 	// beside the depth flag so planar-water callers can retain the exact sharp base and lay
 	// their darker directional tail over it without changing the reusable normalized fallback.
 	// Bit 0 selects native depth rejection and bit 1 selects undiluted-base composition. Reusing
@@ -1131,12 +1130,10 @@ void CAnisotropicVerticalBlurPass::ExecutePlanarReflection(CTexture* pTex, CText
 		 safeDirection.y * fScale / blurReferenceHeight,
 		 1.0e-7f,
 		 packedFilterMode);
-	// End of Code Modification - Planar Water Reflection Opacity
-	// End of Code Modification - Resolution-Invariant Planar Blur Footprint
 	pass.SetConstant(paramName, blurParams);
 	pass.Execute();
 
-	// Code Modification - Planar Reflection Mip-Safe Resolve: CStretchRectPass selects a
+	// Planar Reflection Mip-Safe Resolve: CStretchRectPass selects a
 	// whole-resource GPU copy when dimensions and formats match. That works for Ocean's
 	// single-mip RT, but D3D11 rejects it for WaterVolume because the destination owns a full
 	// mip chain while this temporary source owns only mip zero. Resolve through a fullscreen
@@ -1151,6 +1148,4 @@ void CAnisotropicVerticalBlurPass::ExecutePlanarReflection(CTexture* pTex, CText
 	copyPass.SetState(GS_NODEPTHTEST);
 	copyPass.SetTextureSamplerPair(0, pBlurTempTex->m_pTexture, EDefaultSamplerStates::PointClamp);
 	copyPass.Execute();
-	// End of Code Modification - Planar Reflection Mip-Safe Resolve
 }
-// End of Code Modification - Planar Reflection Safe Blur

@@ -379,7 +379,7 @@ bool CAsset::WriteToFile()
 void CAsset::SetName(const char* szName)
 {
 	m_name = szName;
-	// Code Modification - Asset Browser Search: Renames invalidate the cached search text.
+	// Asset Browser Search: Renames invalidate the cached search text.
 	m_filterString.clear();
 }
 
@@ -395,28 +395,28 @@ void CAsset::SetMetadataFile(const char* szFilepath)
 	const char* const szEngine = "%engine%";
 	m_flags.immutable = strnicmp(szEngine, szFilepath, strlen(szEngine)) == 0;
 	m_folder.clear();
-	// Code Modification - Asset Browser Search: Moves change both the folder and metadata path.
+	// Asset Browser Search: Moves change both the folder and metadata path.
 	m_filterString.clear();
 }
 
 void CAsset::SetSourceFile(const char* szFilepath)
 {
 	m_sourceFile = PathUtil::ToUnixPath(szFilepath);
-	// Code Modification - Asset Browser Search: Reimports can change the source path.
+	// Asset Browser Search: Reimports can change the source path.
 	m_filterString.clear();
 }
 
 void CAsset::AddFile(const string& filePath)
 {
 	Private_Asset::AddUniqueFile(filePath, m_files, "file", m_name);
-	// Code Modification - Asset Browser Search: New payloads become searchable immediately.
+	// Asset Browser Search: New payloads become searchable immediately.
 	m_filterString.clear();
 }
 
 void CAsset::SetFiles(const std::vector<string>& filenames)
 {
 	m_files.clear();
-	// Code Modification - Asset Browser Search: Clearing the payload list also invalidates search text.
+	// Asset Browser Search: Clearing the payload list also invalidates search text.
 	m_filterString.clear();
 	m_files.reserve(filenames.size());
 	for (const string& filename : filenames)
@@ -506,7 +506,7 @@ const QString& CAsset::GetFilterString(bool forceCompute /*=false*/) const
 {
 	if (forceCompute || m_filterString.isEmpty())
 	{
-		// Code Modification - Asset Browser Search: Match filenames and locations alongside asset names and types.
+		// Asset Browser Search: Match filenames and locations alongside asset names and types.
 		QStringList terms;
 		terms.reserve(static_cast<int>(m_files.size()) + 6);
 		terms << QtUtil::ToQString(m_name)
@@ -518,7 +518,6 @@ const QString& CAsset::GetFilterString(bool forceCompute /*=false*/) const
 		for (const string& file : m_files)
 			terms << QtUtil::ToQString(file);
 		m_filterString = terms.join(QLatin1Char(' '));
-		// End of Code Modification - Asset Browser Search
 	}
 
 	return m_filterString;

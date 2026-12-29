@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Shared Collision Generators: See CollisionGen.h. Moved here from the Bridge Export Tool importer so
+// Shared Collision Generators: See CollisionGen.h. Moved here from the Bridge Export Tool importer so
 // the LOD Generator builds the same collision from the same code.
 #include "StdAfx.h"
 #include "CollisionGen.h"
@@ -1018,4 +1018,3 @@ void AddCollisionPart(IStatObj* pRoot, phys_geometry* pPhys, int parentSlot)
 	part.tm.SetIdentity();
 }
 } // namespace CollisionGen
-// End of Code Modification - Shared Collision Generators

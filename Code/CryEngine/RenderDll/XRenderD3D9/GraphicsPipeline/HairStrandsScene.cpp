@@ -1,19 +1,18 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Strand Hair Scene: Whole file is new, see HairStrandsScene.h for the purpose.
+// Strand Hair Scene: Whole file is new, see HairStrandsScene.h for the purpose.
 #include "StdAfx.h"
 #include "HairStrandsScene.h"
 
 #include <CryEntitySystem/IEntitySystem.h>
 #include <CryAnimation/ICryAnimation.h>
 #include <CrySystem/ITimer.h>
-// Code Modification - Strand Hair Skin Binding: Bind-pose vertices and weights of the character's skins.
+// Strand Hair Skin Binding: Bind-pose vertices and weights of the character's skins.
 #include <CryAnimation/IAttachment.h>
 #include <CryRenderer/IRenderMesh.h>
-#include <map> // Code Modification - Strand Hair Character Definition
-#include <set> // Code Modification - Strand Hair Character Definition
-// End of Code Modification - Strand Hair Skin Binding
+#include <map> // Strand Hair Character Definition
+#include <set> // Strand Hair Character Definition
 
 namespace HairStrands
 {
@@ -56,25 +55,21 @@ struct SInstance
 	EntityId                      entityId = 0;
 	Matrix34                      worldTM;
 	uint32                        id = 0;
-	// Code Modification - Strand Hair Skin Binding: jointName "skin" binds every strand to the skin under its root.
+	// Strand Hair Skin Binding: jointName "skin" binds every strand to the skin under its root.
 	std::shared_ptr<const std::vector<SGpuSkinBinding>> pSkinBindings;
 	std::vector<DualQuat>                               skinPalette;
-	// End of Code Modification - Strand Hair Skin Binding
-	// Code Modification - Strand Hair Skull Fit: Skull centre from the head mesh of the character, found once.
+	// Strand Hair Skull Fit: Skull centre from the head mesh of the character, found once.
 	Vec3                          skullFromJoint = Vec3(0.0f, 0.02f, 0.08f);
 	bool                          bSkullFitted = false;
-	// End of Code Modification - Strand Hair Skull Fit
-	Vec3                          physicsScale = Vec3(1.0f); // Code Modification - Strand Hair Physics Tuning
-	// Code Modification - Strand Hair Head Skinning: Hair on a joint of a character is bound to the skin under its roots
+	Vec3                          physicsScale = Vec3(1.0f); // Strand Hair Physics Tuning
+	// Strand Hair Head Skinning: Hair on a joint of a character is bound to the skin under its roots
 	// by default, so scalp, neck and jaw hair bend with the skin; "bone <joint>" keeps the rigid joint attachment.
 	bool                          bBoneOnly = false;
 	bool                          bHeadSkinTried = false; // Binding is tried once, when the head skin can be read
-	// End of Code Modification - Strand Hair Head Skinning
-	// Code Modification - Strand Hair Character Definition: Declared by the entity's .cdf, and which reading of that file.
+	// Strand Hair Character Definition: Declared by the entity's .cdf, and which reading of that file.
 	bool                          bFromCharacterDefinition = false;
 	string                        definitionPath;
 	uint32                        definitionVersion = 0;
-	// End of Code Modification - Strand Hair Character Definition
 };
 
 struct SScene
@@ -158,10 +153,9 @@ Vec3 GetTestGust(int motion, float time, const Matrix34& headTM)
 // Where the hair sits on a character's head, relative to the head joint at the character's default pose: the hair
 // assets have their origin at the centre of the skull, which on the human skeleton is above and in front of the joint.
 // The hair then follows the joint's motion from that default pose.
-// Code Modification - Strand Hair Skull Fit: The offset is fitted to the head mesh (FitSkullCentre); this estimate is
+// Strand Hair Skull Fit: The offset is fitted to the head mesh (FitSkullCentre); this estimate is
 // only used when the character has no skin weighted to the joint.
 bool GetJointAttachment(IEntity* pEntity, const char* szJoint, const Vec3& skullFromJoint, Matrix34& worldTM)
-// End of Code Modification - Strand Hair Skull Fit
 {
 	ICharacterInstance* pCharacter = pEntity ? pEntity->GetCharacter(0) : nullptr;
 	if (!pCharacter)
@@ -172,7 +166,7 @@ bool GetJointAttachment(IEntity* pEntity, const char* szJoint, const Vec3& skull
 	const QuatT& current = pCharacter->GetISkeletonPose()->GetAbsJointByID(jointId);
 	const QuatT& rest = pCharacter->GetIDefaultSkeleton().GetDefaultAbsJointByID(jointId);
 	// Character space: the skull centre at the default pose, then moved by the joint from its default pose.
-	const QuatT hairAtRest(Quat(IDENTITY), rest.t + skullFromJoint); // Code Modification - Strand Hair Skull Fit
+	const QuatT hairAtRest(Quat(IDENTITY), rest.t + skullFromJoint); // Strand Hair Skull Fit
 	const QuatT hair = current * rest.GetInverted() * hairAtRest;
 	Matrix34 entityTM = pEntity->GetWorldTM();
 	entityTM.OrthonormalizeFast();
@@ -184,10 +178,9 @@ bool GetJointAttachment(IEntity* pEntity, const char* szJoint, const Vec3& skull
 // skeleton does not have are skipped.
 void CollectJointCapsules(IEntity* pEntity, const Matrix34& hairTM, float headRadius, SCapsule* pCapsules, int& count)
 {
-	// Code Modification - Strand Hair Skin Binding: Skin-bound hair has no skull sphere (headRadius 0).
+	// Strand Hair Skin Binding: Skin-bound hair has no skull sphere (headRadius 0).
 	if (headRadius > 0.0f)
 		pCapsules[count++] = SCapsule { hairTM.GetTranslation(), hairTM.GetTranslation(), headRadius };
-	// End of Code Modification - Strand Hair Skin Binding
 	ICharacterInstance* pCharacter = pEntity->GetCharacter(0);
 	IDefaultSkeleton& skeleton = pCharacter->GetIDefaultSkeleton();
 	const ISkeletonPose& pose = *pCharacter->GetISkeletonPose();
@@ -236,7 +229,7 @@ void CollectCapsules(IEntity* pEntity, SCapsule* pCapsules, int& count)
 		CollectCapsules(pEntity->GetChild(i), pCapsules, count);
 }
 
-// Code Modification - Strand Hair Skin Binding: Bind-pose vertices of the character's skins (character space) with
+// Strand Hair Skin Binding: Bind-pose vertices of the character's skins (character space) with
 // their skeleton joints and weights, read like the reflection BVH reads them (CAttachmentSKIN::GetBindSkinningSource).
 struct SSkinVertex
 {
@@ -298,10 +291,9 @@ bool GatherSkinVertices(ICharacterInstance* pCharacter, std::vector<SSkinVertex>
 
 // Every strand takes the joints and weights of the skin vertex nearest its root (character space, default pose: the
 // asset is authored on the character at its default pose). A grid of 2 cm cells keeps the search local.
-// Code Modification - Strand Hair Head Skinning: rootOffset places a groom authored around its own origin (a head groom
+// Strand Hair Head Skinning: rootOffset places a groom authored around its own origin (a head groom
 // around the skull centre) on the character at its default pose.
 std::shared_ptr<const std::vector<SGpuSkinBinding>> BindToSkin(const SAsset& asset, const std::vector<SSkinVertex>& vertices, const Vec3& rootOffset = Vec3(ZERO))
-// End of Code Modification - Strand Hair Head Skinning
 {
 	const float cell = 0.02f;
 	auto cellKey = [cell](const Vec3& p, int dx, int dy, int dz)
@@ -317,7 +309,7 @@ std::shared_ptr<const std::vector<SGpuSkinBinding>> BindToSkin(const SAsset& ass
 	uint32 unbound = 0;
 	for (const SStrand& strand : asset.strands)
 	{
-		const Vec3 root = asset.points[strand.firstPoint].position + rootOffset; // Code Modification - Strand Hair Head Skinning
+		const Vec3 root = asset.points[strand.firstPoint].position + rootOffset; // Strand Hair Head Skinning
 		uint32 nearest = ~0u;
 		float nearestDistanceSq = FLT_MAX;
 		// Rings of cells outwards, up to 10 cm; a ring is enough once the best match is closer than its inner edge.
@@ -364,7 +356,7 @@ std::shared_ptr<const std::vector<SGpuSkinBinding>> BindToSkin(const SAsset& ass
 }
 
 // The skinning palette: every joint's pose relative to its default pose, in character space.
-// Code Modification - Strand Hair Head Skinning: With a groom offset, the palette is expressed around the groom's origin
+// Strand Hair Head Skinning: With a groom offset, the palette is expressed around the groom's origin
 // (offset^-1 * joint motion * offset), so the hair's world matrix is the entity's moved by that offset and the GPU skinning
 // pass and the debug view stay unchanged.
 void BuildSkinPalette(ICharacterInstance* pCharacter, std::vector<DualQuat>& palette, const Vec3& groomOffset = Vec3(ZERO))
@@ -377,10 +369,8 @@ void BuildSkinPalette(ICharacterInstance* pCharacter, std::vector<DualQuat>& pal
 	for (uint32 joint = 0; joint < uint32(palette.size()); ++joint)
 		palette[joint] = DualQuat(offsetInverse * pose.GetAbsJointByID(joint) * skeleton.GetDefaultAbsJointByID(joint).GetInverted() * offset);
 }
-// End of Code Modification - Strand Hair Head Skinning
-// End of Code Modification - Strand Hair Skin Binding
 
-// Code Modification - Strand Hair Skull Fit: The skull centre of a character from the skin weighted mostly to its head
+// Strand Hair Skull Fit: The skull centre of a character from the skin weighted mostly to its head
 // joint: the scalp sphere of the hair (asset head radius) is fitted into the top and back of that mesh's bounds, so
 // faces, jaws and noses of different heads do not shift it. Returns the offset from the joint's default position.
 // bSkinRead tells whether the skin could be read at all (it streams in after the character).
@@ -410,13 +400,12 @@ bool FitSkullCentre(ICharacterInstance* pCharacter, int32 headJoint, float headR
 	skullFromJoint = centre - pCharacter->GetIDefaultSkeleton().GetDefaultAbsJointByID(headJoint).t;
 	return true;
 }
-// End of Code Modification - Strand Hair Skull Fit
 
 void CmdSpawn(IConsoleCmdArgs* pArgs)
 {
 	if (pArgs->GetArgCount() < 2)
 	{
-		CryLogAlways("Usage: r_HairStrands_Spawn <file.cryhair> [entity name] [[bone] joint name]"); // Code Modification - Strand Hair Head Skinning
+		CryLogAlways("Usage: r_HairStrands_Spawn <file.cryhair> [entity name] [[bone] joint name]"); // Strand Hair Head Skinning
 		return;
 	}
 
@@ -433,7 +422,7 @@ void CmdSpawn(IConsoleCmdArgs* pArgs)
 	if (pArgs->GetArgCount() >= 3)
 	{
 		instance.entityName = pArgs->GetArg(2);
-		// Code Modification - Strand Hair Head Skinning: "bone" before the joint keeps the rigid joint attachment.
+		// Strand Hair Head Skinning: "bone" before the joint keeps the rigid joint attachment.
 		int firstJointArg = 3;
 		if (pArgs->GetArgCount() >= 5 && stricmp(pArgs->GetArg(3), "bone") == 0)
 		{
@@ -443,7 +432,6 @@ void CmdSpawn(IConsoleCmdArgs* pArgs)
 		// Joint names often have spaces ("Bip01 Head"): the rest of the line is the joint.
 		for (int i = firstJointArg; i < pArgs->GetArgCount(); ++i)
 			instance.jointName += (i > firstJointArg ? " " : "") + string(pArgs->GetArg(i));
-		// End of Code Modification - Strand Hair Head Skinning
 		instance.spawnTM.SetIdentity();
 	}
 	else
@@ -541,15 +529,14 @@ void CmdSpawnCharacter(IConsoleCmdArgs* pArgs)
 {
 	if (!gEnv->pEntitySystem || pArgs->GetArgCount() < 3)
 	{
-		CryLogAlways("Usage: r_HairStrands_SpawnCharacter <file.cdf> <animation> [distance m] [right m] [name]"); // Code Modification - Strand Hair Test Commands
+		CryLogAlways("Usage: r_HairStrands_SpawnCharacter <file.cdf> <animation> [distance m] [right m] [name]"); // Strand Hair Test Commands
 		return;
 	}
-	// Code Modification - Strand Hair Test Commands: Several test characters side by side, each by its own name.
+	// Strand Hair Test Commands: Several test characters side by side, each by its own name.
 	const char* const name = pArgs->GetArgCount() >= 6 ? pArgs->GetArg(5) : "HairCharacter";
 	const float right = pArgs->GetArgCount() >= 5 ? (float)atof(pArgs->GetArg(4)) : 0.0f;
 	if (IEntity* pOld = gEnv->pEntitySystem->FindEntityByName(name))
 		gEnv->pEntitySystem->RemoveEntity(pOld->GetId(), true);
-	// End of Code Modification - Strand Hair Test Commands
 
 	const CCamera& camera = gEnv->pSystem->GetViewCamera();
 	Vec3 forward = camera.GetViewdir();
@@ -557,11 +544,11 @@ void CmdSpawnCharacter(IConsoleCmdArgs* pArgs)
 	forward = forward.GetLengthSquared() > 0.0001f ? forward.GetNormalized() : Vec3(0.0f, 1.0f, 0.0f);
 	const float distance = pArgs->GetArgCount() >= 4 ? (float)atof(pArgs->GetArg(3)) : 1.5f;
 	// Feet one eye height below the camera, so the head is in view whatever the floor is made of.
-	const Vec3 position = camera.GetPosition() + forward * distance - Vec3(0.0f, 0.0f, 1.65f) + Vec3(forward.y, -forward.x, 0.0f) * right; // Code Modification - Strand Hair Test Commands
+	const Vec3 position = camera.GetPosition() + forward * distance - Vec3(0.0f, 0.0f, 1.65f) + Vec3(forward.y, -forward.x, 0.0f) * right; // Strand Hair Test Commands
 
 	SEntitySpawnParams params;
 	params.pClass = gEnv->pEntitySystem->GetClassRegistry()->GetDefaultClass();
-	params.sName = name; // Code Modification - Strand Hair Test Commands
+	params.sName = name; // Strand Hair Test Commands
 	params.nFlags = ENTITY_FLAG_CLIENT_ONLY | ENTITY_FLAG_NO_SAVE;
 	IEntity* pEntity = gEnv->pEntitySystem->SpawnEntity(params);
 	if (!pEntity)
@@ -577,11 +564,11 @@ void CmdSpawnCharacter(IConsoleCmdArgs* pArgs)
 	CryCharAnimationParams animation;
 	animation.m_nFlags = CA_LOOP_ANIMATION;
 	const bool bPlaying = pCharacter->GetISkeletonAnim()->StartAnimation(pArgs->GetArg(2), animation);
-	CryLogAlways("r_HairStrands_SpawnCharacter: %s spawned %.2f m in front of the camera, animation %s%s", name, distance, // Code Modification - Strand Hair Test Commands
+	CryLogAlways("r_HairStrands_SpawnCharacter: %s spawned %.2f m in front of the camera, animation %s%s", name, distance, // Strand Hair Test Commands
 	             pArgs->GetArg(2), bPlaying ? "" : " not found");
 }
 
-// Code Modification - Strand Hair Test Commands: Whole function is new. Moves a test entity in one frame, along the
+// Strand Hair Test Commands: Whole function is new. Moves a test entity in one frame, along the
 // camera's right and forward (flattened) and up, and turns it about the vertical: fast motion and teleport tests.
 void CmdMove(IConsoleCmdArgs* pArgs)
 {
@@ -603,9 +590,8 @@ void CmdMove(IConsoleCmdArgs* pArgs)
 	world = Matrix34(Matrix33::CreateRotationZ(turn) * Matrix33(world), position);
 	pEntity->SetWorldTM(world);
 }
-// End of Code Modification - Strand Hair Test Commands
 
-// Code Modification - Strand Hair Local Lighting: Test point light 'HairTestLight' near the camera's view line, in
+// Strand Hair Local Lighting: Test point light 'HairTestLight' near the camera's view line, in
 // memory only, to light the hair with a local light. Offset to the right of and above the line, at the distance given.
 void CmdSpawnLight(IConsoleCmdArgs* pArgs)
 {
@@ -636,12 +622,11 @@ void CmdSpawnLight(IConsoleCmdArgs* pArgs)
 	pEntity->LoadLight(-1, &light);
 	CryLogAlways("r_HairStrands_SpawnLight: HairTestLight at %.2f m, radius %.2f m", distance, radius);
 }
-// End of Code Modification - Strand Hair Local Lighting
 
-// Code Modification - Strand Hair Physics Tuning: Sets the physics of every spawned hair instance.
+// Strand Hair Physics Tuning: Sets the physics of every spawned hair instance.
 void CmdPhysics(IConsoleCmdArgs* pArgs)
 {
-	// Code Modification - Strand Hair Flowing Physics: Named presets, so the look can be picked without knowing the scales.
+	// Strand Hair Flowing Physics: Named presets, so the look can be picked without knowing the scales.
 	Vec3 scale(1.0f);
 	const char* preset = pArgs->GetArgCount() == 2 ? pArgs->GetArg(1) : "";
 	if (stricmp(preset, "soft") == 0)
@@ -657,14 +642,12 @@ void CmdPhysics(IConsoleCmdArgs* pArgs)
 		CryLogAlways("Usage: r_HairStrands_Physics <soft|default|stiff> or <stiffness> <drag> <friction> (scales, 1 = default)");
 		return;
 	}
-	// End of Code Modification - Strand Hair Flowing Physics
 	SScene& scene = GetScene();
 	AUTO_LOCK(scene.lock);
 	for (SInstance& instance : scene.instances)
 		instance.physicsScale = scale;
 	CryLogAlways("r_HairStrands_Physics: stiffness x%.2f, drag x%.2f, friction x%.2f on %u instances", scale.x, scale.y, scale.z, uint32(scene.instances.size()));
 }
-// End of Code Modification - Strand Hair Physics Tuning
 
 void CmdClear(IConsoleCmdArgs* pArgs)
 {
@@ -676,12 +659,12 @@ void CmdClear(IConsoleCmdArgs* pArgs)
 	// The test bust and character go too, so a test can switch between them without one hiding the other.
 	if (gEnv->pEntitySystem)
 	{
-		for (const char* szName : { "HairBustNeck", "HairBustTorso", "HairBustArmL", "HairBustArmR", "HairBust", "HairCharacter", "HairTestLight" }) // Code Modification - Strand Hair Local Lighting: and the test light
+		for (const char* szName : { "HairBustNeck", "HairBustTorso", "HairBustArmL", "HairBustArmR", "HairBust", "HairCharacter", "HairTestLight" }) // Strand Hair Local Lighting: and the test light
 		{
 			if (IEntity* pEntity = gEnv->pEntitySystem->FindEntityByName(szName))
 				gEnv->pEntitySystem->RemoveEntity(pEntity->GetId(), true);
 		}
-		// Code Modification - Strand Hair Test Commands: The extra test characters, HairCharacter2 to HairCharacter8.
+		// Strand Hair Test Commands: The extra test characters, HairCharacter2 to HairCharacter8.
 		for (int i = 2; i <= 8; ++i)
 		{
 			string name;
@@ -689,14 +672,12 @@ void CmdClear(IConsoleCmdArgs* pArgs)
 			if (IEntity* pEntity = gEnv->pEntitySystem->FindEntityByName(name.c_str()))
 				gEnv->pEntitySystem->RemoveEntity(pEntity->GetId(), true);
 		}
-		// End of Code Modification - Strand Hair Test Commands
 	}
 }
 }
 
-// Code Modification - Strand Hair Skin Binding: Builds the asset from strands and points, from a file or generated.
+// Strand Hair Skin Binding: Builds the asset from strands and points, from a file or generated.
 bool BuildAsset(const std::vector<SFilePoint>& filePoints, SAsset& asset, string& error);
-// End of Code Modification - Strand Hair Skin Binding
 
 bool LoadAsset(const char* szPath, SAsset& asset, string& error)
 {
@@ -739,7 +720,7 @@ bool LoadAsset(const char* szPath, SAsset& asset, string& error)
 
 		asset.path = szPath;
 		asset.scalpCentre = Vec3(header.scalpCentre[0], header.scalpCentre[1], header.scalpCentre[2]);
-		// Code Modification - Strand Hair Skin Binding: The rest is shared with hair generated in the engine.
+		// Strand Hair Skin Binding: The rest is shared with hair generated in the engine.
 		bOk = BuildAsset(filePoints, asset, error);
 	}
 	while (false);
@@ -754,7 +735,6 @@ bool BuildAsset(const std::vector<SFilePoint>& filePoints, SAsset& asset, string
 	bool bOk = false;
 	do
 	{
-		// End of Code Modification - Strand Hair Skin Binding
 		asset.points.resize(header.pointCount);
 		asset.shades.resize(header.pointCount);
 		asset.segments.clear();
@@ -862,7 +842,7 @@ bool BuildAsset(const std::vector<SFilePoint>& filePoints, SAsset& asset, string
 				asset.pointGuides[index] = SGpuPointGuide { guide, coordinate };
 			}
 		}
-		// Code Modification - Strand Hair Flowing Physics: The three guides with the nearest roots, weighted by inverse
+		// Strand Hair Flowing Physics: The three guides with the nearest roots, weighted by inverse
 		// distance. A guide keeps only itself, so the simulated strands stay exactly where they were simulated.
 		{
 			std::vector<Vec3> guideRoots(asset.guides.size());
@@ -911,20 +891,19 @@ bool BuildAsset(const std::vector<SFilePoint>& filePoints, SAsset& asset, string
 				blend = SGuideBlend { { nearest[0] | (w0 << 24), nearest[1] | (w1 << 24), nearest[2] | (w2 << 24) } };
 			}
 		}
-		// End of Code Modification - Strand Hair Flowing Physics
 		bOk = true;
 	}
 	while (false);
 	return bOk;
 }
 
-// Code Modification - Strand Hair Skin Binding: Test fur grown from the skin of a character around one joint, bound to
+// Strand Hair Skin Binding: Test fur grown from the skin of a character around one joint, bound to
 // that skin: every strand starts on a body vertex and points away from the joint, drooping a little at the tip.
 static void CmdSpawnFur(IConsoleCmdArgs* pArgs)
 {
 	if (pArgs->GetArgCount() < 3 || !gEnv->pEntitySystem)
 	{
-		CryLogAlways("Usage: r_HairStrands_SpawnFur <entity name> <joint name> [min weight 0..1] [length m] [strands]"); // Code Modification - Strand Hair Fur Roots
+		CryLogAlways("Usage: r_HairStrands_SpawnFur <entity name> <joint name> [min weight 0..1] [length m] [strands]"); // Strand Hair Fur Roots
 		return;
 	}
 	IEntity* pEntity = gEnv->pEntitySystem->FindEntityByName(pArgs->GetArg(1));
@@ -939,11 +918,11 @@ static void CmdSpawnFur(IConsoleCmdArgs* pArgs)
 		CryLogAlways("r_HairStrands_SpawnFur: no character skin or joint '%s' on '%s'", jointName.c_str(), pArgs->GetArg(1));
 		return;
 	}
-	const float minWeight = pArgs->GetArgCount() >= 4 ? crymath::clamp((float)atof(pArgs->GetArg(3)), 0.01f, 1.0f) : 0.5f; // Code Modification - Strand Hair Fur Roots
+	const float minWeight = pArgs->GetArgCount() >= 4 ? crymath::clamp((float)atof(pArgs->GetArg(3)), 0.01f, 1.0f) : 0.5f; // Strand Hair Fur Roots
 	const float length = pArgs->GetArgCount() >= 5 ? max((float)atof(pArgs->GetArg(4)), 0.005f) : 0.05f;
 	const uint32 strandCount = pArgs->GetArgCount() >= 6 ? crymath::clamp(uint32(atoi(pArgs->GetArg(5))), 1u, 200000u) : 6000u;
 
-	// Code Modification - Strand Hair Fur Roots: The roots are the skin the joint moves (its weight at least minWeight),
+	// Strand Hair Fur Roots: The roots are the skin the joint moves (its weight at least minWeight),
 	// not the skin near the joint's default position: on a T-pose character that also caught torso vertices.
 	const Vec3 jointPosition = pCharacter->GetIDefaultSkeleton().GetDefaultAbsJointByID(joint).t;
 	std::vector<uint32> roots;
@@ -969,7 +948,6 @@ static void CmdSpawnFur(IConsoleCmdArgs* pArgs)
 	// The fur grows away from the bone: the line from the joint through the middle of its skin.
 	const Vec3 boneAxis = (rootsCentre - jointPosition).GetNormalizedSafe(Vec3(0.0f, 0.0f, 1.0f));
 	const Vec3 centre = rootsCentre;
-	// End of Code Modification - Strand Hair Fur Roots
 
 	const uint32 pointsPerStrand = 6;
 	std::shared_ptr<SAsset> pAsset = std::make_shared<SAsset>();
@@ -985,10 +963,9 @@ static void CmdSpawnFur(IConsoleCmdArgs* pArgs)
 		// Spread inside the triangle fan around the vertex, so fur denser than the mesh does not grow in clumps.
 		const Vec3 jitter = Vec3(random() - 0.5f, random() - 0.5f, random() - 0.5f) * 0.01f;
 		const Vec3 root = vertex.position + jitter;
-		// Code Modification - Strand Hair Fur Roots
+		// Strand Hair Fur Roots
 		const Vec3 fromJoint = root - jointPosition;
 		const Vec3 outward = (fromJoint - boneAxis * (fromJoint | boneAxis)).GetNormalizedSafe(Vec3(0.0f, 0.0f, 1.0f));
-		// End of Code Modification - Strand Hair Fur Roots
 		const float strandLength = length * (0.7f + 0.6f * random());
 		const Vec3 colorRoot(0.09f, 0.06f, 0.04f), colorTip(0.35f, 0.26f, 0.17f);
 		pAsset->strands[s] = SStrand { s * pointsPerStrand, pointsPerStrand, 0xFFFFFFFFu, 0 };
@@ -1026,61 +1003,55 @@ static void CmdSpawnFur(IConsoleCmdArgs* pArgs)
 	CryLogAlways("r_HairStrands_SpawnFur: %u strands on %u skin vertices around '%s' of '%s'", strandCount, uint32(roots.size()),
 	             jointName.c_str(), pArgs->GetArg(1));
 }
-// End of Code Modification - Strand Hair Skin Binding
 
 void RegisterCommands()
 {
 	REGISTER_COMMAND("r_HairStrands_Spawn", &CmdSpawn, VF_NULL,
 	                 "Spawns strand hair from a .cryhair file (test, not saved).\n"
-	                 // Code Modification - Strand Hair Head Skinning
+	                 // Strand Hair Head Skinning
 	                 "Usage: r_HairStrands_Spawn <file.cryhair> [entity name] [[bone] joint name]\n"
 	                 "Without an entity it is placed in front of the camera. With a\n"
 	                 "joint it sits on that joint of the entity's character and every\n"
 	                 "root follows the skin under it; 'bone' before the joint keeps\n"
 	                 "it rigid on the joint (helmets, characters without skin). The\n"
 	                 "joint name 'skin' binds a groom made on the body to its skin.");
-	                 // End of Code Modification - Strand Hair Head Skinning
-	// Code Modification - Strand Hair Local Lighting
+	// Strand Hair Local Lighting
 	REGISTER_COMMAND("r_HairStrands_SpawnLight", &CmdSpawnLight, VF_NULL,
 	                 "Spawns the test point light 'HairTestLight' in front of the\n"
 	                 "camera, a little right and up, in memory only.\n"
 	                 "Usage: r_HairStrands_SpawnLight [distance m] [radius m] [r g b]");
-	// End of Code Modification - Strand Hair Local Lighting
-	// Code Modification - Strand Hair Physics Tuning
+	// Strand Hair Physics Tuning
 	REGISTER_COMMAND("r_HairStrands_Physics", &CmdPhysics, VF_NULL,
 	                 "Sets the hair physics of every spawned hair instance, as scales of\n"
 	                 "the defaults (1): shape stiffness, air drag, friction between strands.\n"
 	                 "Usage: r_HairStrands_Physics <stiffness> <drag> <friction>\n"
-	                 "   or: r_HairStrands_Physics <soft|default|stiff>"); // Code Modification - Strand Hair Flowing Physics
-	// End of Code Modification - Strand Hair Physics Tuning
-	// Code Modification - Strand Hair Skin Binding
+	                 "   or: r_HairStrands_Physics <soft|default|stiff>"); // Strand Hair Flowing Physics
+	// Strand Hair Skin Binding
 	REGISTER_COMMAND("r_HairStrands_SpawnFur", &CmdSpawnFur, VF_NULL,
 	                 "Grows test fur on the skin a joint moves (weight at least\n"
 	                 "min weight, default 0.5), bound to the skin (not saved).\n"
 	                 "Use _ for spaces in the joint name.\n"
-	                 "Usage: r_HairStrands_SpawnFur <entity> <joint> [min weight 0..1] [length m] [strands]"); // Code Modification - Strand Hair Fur Roots
-	// End of Code Modification - Strand Hair Skin Binding
+	                 "Usage: r_HairStrands_SpawnFur <entity> <joint> [min weight 0..1] [length m] [strands]"); // Strand Hair Fur Roots
 	REGISTER_COMMAND("r_HairStrands_SpawnBust", &CmdSpawnBust, VF_NULL,
 	                 "Spawns the test bust 'HairBust' (head, neck, torso, upper arms) in front of\n"
 	                 "the camera, in memory only, for the generated test hair.\n"
 	                 "Usage: r_HairStrands_SpawnBust [distance m]");
-	// Code Modification - Strand Hair Test Commands
+	// Strand Hair Test Commands
 	REGISTER_COMMAND("r_HairStrands_Move", &CmdMove, VF_NULL,
 	                 "Moves a test entity in one frame along the camera's right and\n"
 	                 "forward and up, and turns it about the vertical (degrees).\n"
 	                 "Usage: r_HairStrands_Move <entity> <right m> <forward m> <up m> [turn degrees]");
-	// End of Code Modification - Strand Hair Test Commands
 	REGISTER_COMMAND("r_HairStrands_SpawnCharacter", &CmdSpawnCharacter, VF_NULL,
 	                 "Spawns the test character 'HairCharacter' in front of the\n"
 	                 "camera, playing a looped animation, in memory only.\n"
 	                 "More side by side: a right offset and a name, HairCharacter2..8.\n"
-	                 "Usage: r_HairStrands_SpawnCharacter <file.cdf> <animation> [distance m] [right m] [name]"); // Code Modification - Strand Hair Test Commands
+	                 "Usage: r_HairStrands_SpawnCharacter <file.cdf> <animation> [distance m] [right m] [name]"); // Strand Hair Test Commands
 	REGISTER_COMMAND("r_HairStrands_Clear", &CmdClear, VF_NULL,
 	                 "Removes all hair spawned with r_HairStrands_Spawn and the test\n"
 	                 "bust and character.");
 }
 
-// Code Modification - Strand Hair Character Definition: Hair is a joint attachment of a character definition (.cdf)
+// Strand Hair Character Definition: Hair is a joint attachment of a character definition (.cdf)
 // whose geometry is a .cryhair file, made like any other attachment in the Character Tool:
 //   <Attachment Type="CA_BONE" AName="hair" BoneName="Bip01 Head" Binding="objects/.../hair.cryhair" .../>
 // The character loader keeps it as an empty joint attachment (it only loads cgf, cga, chr and cdf bindings), and every
@@ -1257,13 +1228,12 @@ static void UpdateDefinitionHair(SScene& scene)
 		}
 	}
 }
-// End of Code Modification - Strand Hair Character Definition
 
 void UpdateMainThread()
 {
 	SScene& scene = GetScene();
 	AUTO_LOCK(scene.lock);
-	UpdateDefinitionHair(scene); // Code Modification - Strand Hair Character Definition
+	UpdateDefinitionHair(scene); // Strand Hair Character Definition
 	if (scene.instances.empty())
 	{
 		scene.motion = 0;
@@ -1298,8 +1268,8 @@ void UpdateMainThread()
 			}
 		}
 
-		Matrix34 skullTM(IDENTITY); // Code Modification - Strand Hair Head Skinning: Skull sphere of skin-bound head hair
-		// Code Modification - Strand Hair Skin Binding: The joint name "skin" binds the strands to the skin under them.
+		Matrix34 skullTM(IDENTITY); // Strand Hair Head Skinning: Skull sphere of skin-bound head hair
+		// Strand Hair Skin Binding: The joint name "skin" binds the strands to the skin under them.
 		ICharacterInstance* pCharacter = pEntity ? pEntity->GetCharacter(0) : nullptr;
 		const bool bSkinBound = pCharacter && instance.jointName == "skin";
 		if (bSkinBound)
@@ -1324,7 +1294,6 @@ void UpdateMainThread()
 			BuildSkinPalette(pCharacter, instance.skinPalette);
 		}
 		else
-		// End of Code Modification - Strand Hair Skin Binding
 		if (pEntity && !instance.jointName.empty())
 		{
 			// On a character joint the animation moves the hair; the test motions move the whole character.
@@ -1332,7 +1301,7 @@ void UpdateMainThread()
 				instance.spawnTM = pEntity->GetWorldTM();
 			if (motion > 0 || bMotionChanged)
 				pEntity->SetWorldTM(instance.spawnTM * motionOffset);
-			// Code Modification - Strand Hair Skull Fit: Fitted once, when the head skin can be read.
+			// Strand Hair Skull Fit: Fitted once, when the head skin can be read.
 			if (!instance.bSkullFitted && pCharacter)
 			{
 				const int32 headJoint = pCharacter->GetIDefaultSkeleton().GetJointIDByName(instance.jointName.c_str());
@@ -1351,9 +1320,8 @@ void UpdateMainThread()
 				}
 			}
 			if (!GetJointAttachment(pEntity, instance.jointName.c_str(), instance.skullFromJoint, instance.worldTM))
-			// End of Code Modification - Strand Hair Skull Fit
 				instance.worldTM = pEntity->GetWorldTM();
-			// Code Modification - Strand Hair Head Skinning: Once the skull is placed on the head skin, every root takes the
+			// Strand Hair Head Skinning: Once the skull is placed on the head skin, every root takes the
 			// joints and weights of the skin under it. The joint attachment above stays the skull sphere of the collisions.
 			const int32 headJoint = pCharacter ? pCharacter->GetIDefaultSkeleton().GetJointIDByName(instance.jointName.c_str()) : -1;
 			if (!instance.bBoneOnly && instance.bSkullFitted && !instance.bHeadSkinTried && headJoint >= 0)
@@ -1377,7 +1345,6 @@ void UpdateMainThread()
 				entityTM.OrthonormalizeFast();
 				instance.worldTM = entityTM * Matrix34::CreateTranslationMat(groomOffset);
 			}
-			// End of Code Modification - Strand Hair Head Skinning
 		}
 		else if (pEntity)
 		{
@@ -1403,10 +1370,9 @@ void UpdateMainThread()
 
 		instance.capsuleCount = 0;
 		if (pEntity && !instance.jointName.empty() && pEntity->GetCharacter(0))
-			// Code Modification - Strand Hair Head Skinning: Skin-bound head hair keeps its skull sphere on the head joint.
+			// Strand Hair Head Skinning: Skin-bound head hair keeps its skull sphere on the head joint.
 			CollectJointCapsules(pEntity, bSkinBound ? instance.worldTM : (instance.pSkinBindings ? skullTM : instance.worldTM),
-			                     bSkinBound ? 0.0f : instance.pAsset->headRadius, instance.capsules, instance.capsuleCount); // Code Modification - Strand Hair Skin Binding
-			// End of Code Modification - Strand Hair Head Skinning
+			                     bSkinBound ? 0.0f : instance.pAsset->headRadius, instance.capsules, instance.capsuleCount); // Strand Hair Skin Binding
 		else
 			CollectCapsules(pEntity, instance.capsules, instance.capsuleCount);
 		instance.wind = gEnv->p3DEngine ? gEnv->p3DEngine->GetWind(AABB(instance.worldTM.GetTranslation(), 0.5f), false) : Vec3(ZERO);
@@ -1426,7 +1392,7 @@ void UpdateMainThread()
 			for (size_t s = 0; s < asset.strands.size(); s += step)
 			{
 				const SStrand& strand = asset.strands[s];
-				// Code Modification - Strand Hair Skin Binding: Skin-bound strands are drawn where the skin moved them (the
+				// Strand Hair Skin Binding: Skin-bound strands are drawn where the skin moved them (the
 				// GPU skins them the same way), not at the default pose.
 				auto debugPoint = [&instance, &asset](uint32 index)
 				{
@@ -1458,13 +1424,12 @@ void UpdateMainThread()
 					const uint32 index = strand.firstPoint + i;
 					pAux->DrawLine(debugPoint(index - 1), i == 1 ? rootColor : tipColor, debugPoint(index), tipColor);
 				}
-				// End of Code Modification - Strand Hair Skin Binding
 			}
 		}
 	}
 }
 
-// Code Modification - Strand Hair Frame Sync: The render thread draws frame N while the main thread already moves the
+// Strand Hair Frame Sync: The render thread draws frame N while the main thread already moves the
 // entities for frame N + 1. Reading the live instances on the render thread gave the hair the pose of the next frame,
 // one frame ahead of the body it is attached to (it led the head when the character moved). The main thread now takes
 // the snapshot of its frame and hands it to the render thread with that frame's render commands.
@@ -1479,7 +1444,7 @@ void BuildSnapshot(std::vector<SInstanceSnapshot>& instances)
 		snapshot.pAsset = instance.pAsset;
 		snapshot.worldTM = instance.worldTM;
 		snapshot.id = instance.id;
-		snapshot.entityId = instance.entityId; // Code Modification - Strand Hair Flowing Physics
+		snapshot.entityId = instance.entityId; // Strand Hair Flowing Physics
 		snapshot.frameTime = scene.frameTime;
 		snapshot.bTeleported = instance.bTeleported;
 		instance.bTeleported = false; // Taken by this frame
@@ -1487,14 +1452,13 @@ void BuildSnapshot(std::vector<SInstanceSnapshot>& instances)
 		snapshot.capsuleCount = instance.capsuleCount;
 		for (int i = 0; i < instance.capsuleCount; ++i)
 			snapshot.capsules[i] = instance.capsules[i];
-		snapshot.physicsScale = instance.physicsScale; // Code Modification - Strand Hair Physics Tuning
-		// Code Modification - Strand Hair Skin Binding
+		snapshot.physicsScale = instance.physicsScale; // Strand Hair Physics Tuning
+		// Strand Hair Skin Binding
 		if (instance.pSkinBindings && !instance.skinPalette.empty())
 		{
 			snapshot.pSkinBindings = instance.pSkinBindings;
 			snapshot.skinPalette = instance.skinPalette;
 		}
-		// End of Code Modification - Strand Hair Skin Binding
 		instances.push_back(snapshot);
 	}
 }
@@ -1515,6 +1479,4 @@ bool GetRenderSnapshot(std::vector<SInstanceSnapshot>& instances)
 	instances = RenderSnapshot();
 	return !instances.empty();
 }
-// End of Code Modification - Strand Hair Frame Sync
 }
-// End of Code Modification - Strand Hair Scene

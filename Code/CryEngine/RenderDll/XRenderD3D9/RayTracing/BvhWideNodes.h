@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - BVH Wide Nodes: Collapse the binary reflection hierarchy into four-wide nodes with quantized child boxes.
+// BVH Wide Nodes: Collapse the binary reflection hierarchy into four-wide nodes with quantized child boxes.
 // The 3D engine publishes binary nodes (64 bytes, both child boxes inline; see SvoBvhBuilder.h and CommonSVOBvh.cfi).
 // The renderer converts each published tree into this layout as it uploads it, so the trees the engine refits and the
 // binary copy other consumers read stay unchanged. A ray then reads one node per four children instead of one per two,
@@ -253,4 +253,3 @@ inline bool Convert(const SBinaryNode* pNodes, uint32_t numNodes, std::vector<SW
 	return true;
 }
 }
-// End of Code Modification - BVH Wide Nodes

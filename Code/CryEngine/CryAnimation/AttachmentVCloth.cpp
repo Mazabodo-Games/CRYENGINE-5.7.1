@@ -18,14 +18,14 @@
 
 void CAttachmentVCLOTH::ReleaseSoftwareRenderMeshes()
 {
-	// Code Modification - SVOGI Deformable Reflections: The counters belong to the released meshes.
+	// SVOGI Deformable Reflections: The counters belong to the released meshes.
 	m_simulationMeshes[0] = SSimulationMesh();
 	m_simulationMeshes[1] = SSimulationMesh();
 	m_pRenderMeshsSW[0] = NULL;
 	m_pRenderMeshsSW[1] = NULL;
 }
 
-// Code Modification - SVOGI Deformable Reflections: The vertex animation job releases its mesh streams before decrementing the counter.
+// SVOGI Deformable Reflections: The vertex animation job releases its mesh streams before decrementing the counter.
 IRenderMesh* CAttachmentVCLOTH::GetCompletedSimulationMesh(IRenderMesh*& pTopology, uint32& lod, int& frameId) const
 {
 	if (!m_pRenderSkin || !gEnv->pRenderer)
@@ -49,9 +49,8 @@ IRenderMesh* CAttachmentVCLOTH::GetCompletedSimulationMesh(IRenderMesh*& pTopolo
 	}
 	return nullptr;
 }
-// End of Code Modification - SVOGI Deformable Reflections
 
-// Code Modification - BVH Cloth Fallback: Match the hardware skinning input in RenderAttachment.
+// BVH Cloth Fallback: Match the hardware skinning input in RenderAttachment.
 IRenderMesh* CAttachmentVCLOTH::GetBindSkinningSource(uint32 lod, DynArray<uint16>& jointRemap, Vec3& meshOffset, bool& linearSkinning) const
 {
 	if (!m_pRenderSkin || m_arrRemapTable.empty())
@@ -67,7 +66,6 @@ IRenderMesh* CAttachmentVCLOTH::GetBindSkinningSource(uint32 lod, DynArray<uint1
 	linearSkinning = false;
 	return pModelMesh->m_pIRenderMesh.get();
 }
-// End of Code Modification - BVH Cloth Fallback
 
 uint32 CAttachmentVCLOTH::Immediate_AddBinding(IAttachmentObject* pIAttachmentObject, ISkin* pISkinRender, uint32 nLoadingFlags)
 {
@@ -458,7 +456,7 @@ void CAttachmentVCLOTH::GetMemoryUsage(ICrySizer *pSizer) const
 
 _smart_ptr<IRenderMesh> CAttachmentVCLOTH::CreateVertexAnimationRenderMesh(uint lod, uint id)
 {
-	// Code Modification - SVOGI Deformable Reflections: Clear the previous completion counter before replacing its owner.
+	// SVOGI Deformable Reflections: Clear the previous completion counter before replacing its owner.
 	m_simulationMeshes[id] = SSimulationMesh();
 	m_pRenderMeshsSW[id] = NULL; // smart pointer release
 
@@ -527,7 +525,7 @@ _smart_ptr<IRenderMesh> CAttachmentVCLOTH::CreateVertexAnimationRenderMesh(uint 
 	return m_pRenderMeshsSW[id];
 }
 
-// Code Modification - BVH Offscreen Cloth: The BVH shares raster's skinning-pool frame and double-buffered output.
+// BVH Offscreen Cloth: The BVH shares raster's skinning-pool frame and double-buffered output.
 bool CAttachmentVCLOTH::PrepareClothFrame(const Matrix34& worldTM, int nRenderLOD, bool bNeedSWskinning, bool reflectionOnly)
 {
 	bool bNewFrame = false;
@@ -556,9 +554,8 @@ bool CAttachmentVCLOTH::PrepareClothFrame(const Matrix34& worldTM, int nRenderLO
 	}
 	return bNewFrame;
 }
-// End of Code Modification - BVH Offscreen Cloth
 
-// Code Modification - BVH Offscreen Cloth: Queue the same vertex animation job without allocating a draw object.
+// BVH Offscreen Cloth: Queue the same vertex animation job without allocating a draw object.
 bool CAttachmentVCLOTH::QueueSoftwareMesh(int nRenderLOD, uint iCurrentRenderMeshID, SSkinningData* pSkinningData, bool& hasMotion)
 {
 	CreateVertexAnimationRenderMesh(nRenderLOD, iCurrentRenderMeshID);
@@ -679,11 +676,10 @@ bool CAttachmentVCLOTH::QueueSoftwareMesh(int nRenderLOD, uint iCurrentRenderMes
 	}
 
 	pVertexAnimation->pRenderMeshSyncVariable = pRenderMesh->SetAsyncUpdateState();
-	// Code Modification - SVOGI Deformable Reflections: Publish the slot identity before the worker can complete.
+	// SVOGI Deformable Reflections: Publish the slot identity before the worker can complete.
 	if (pVertexAnimation->commandBufferLength && (m_AttFlags & FLAGS_ATTACH_SW_SKINNING) && (Console::GetInst().ca_DrawCloth & 1))
 		m_simulationMeshes[iCurrentRenderMeshID] = { pVertexAnimation->pRenderMeshSyncVariable,
 		                                             int(m_vertexAnimation.m_skinningPoolID), uint32(nRenderLOD) };
-	// End of Code Modification - SVOGI Deformable Reflections
 
 	SSkinningData *pCurrentJobSkinningData = *pSkinningData->pMasterSkinningDataList;
 
@@ -709,9 +705,8 @@ bool CAttachmentVCLOTH::QueueSoftwareMesh(int nRenderLOD, uint iCurrentRenderMes
 	}
 	return true;
 }
-// End of Code Modification - BVH Offscreen Cloth
 
-// Code Modification - BVH Offscreen Cloth: Keep the native distance, simulation and buffer limits for culled characters.
+// BVH Offscreen Cloth: Keep the native distance, simulation and buffer limits for culled characters.
 void CAttachmentVCLOTH::RequestReflectionCloth(const Matrix34& worldTM, const SRenderingPassInfo& passInfo)
 {
 	const Console& console = Console::GetInst();
@@ -732,7 +727,6 @@ void CAttachmentVCLOTH::RequestReflectionCloth(const Matrix34& worldTM, const SR
 	bool useMotionBlur = false;
 	QueueSoftwareMesh(0, m_vertexAnimation.m_RenderMeshId & 1u, pSkinningData, useMotionBlur);
 }
-// End of Code Modification - BVH Offscreen Cloth
 
 void CAttachmentVCLOTH::RenderAttachment(SRendParams& RendParams, const SRenderingPassInfo &passInfo)
 {
@@ -882,14 +876,13 @@ void CAttachmentVCLOTH::RenderAttachment(SRendParams& RendParams, const SRenderi
 
 		if (bNewFrame)
 		{
-			// Code Modification - BVH Offscreen Cloth: Share the deformation job with reflection-only characters.
+			// BVH Offscreen Cloth: Share the deformation job with reflection-only characters.
 			bool useMotionBlur = hasMotion;
 			if (!QueueSoftwareMesh(nRenderLOD, iCurrentRenderMeshID, pD->m_pSkinningData, useMotionBlur))
 				return;
 			pRenderMesh = m_pRenderMeshsSW[iCurrentRenderMeshID];
 			if (!useMotionBlur)
 				pObj->m_ObjFlags &= ~FOB_MOTION_BLUR;
-			// End of Code Modification - BVH Offscreen Cloth
 
 			if ((Console::GetInst().ca_DebugSWSkinning > 0) || (pMaster->m_CharEditMode & CA_CharacterAuxEditor))
 			{
@@ -1194,7 +1187,7 @@ void CClothSimulator::GetVerticesFaded(Vector4* pWorldCoords)
 bool CClothSimulator::IsVisible(bool reflectionOnly)
 {
 	if (GetParams().hide) return false;
-	// Code Modification - BVH Offscreen Cloth: Raster visibility is irrelevant for a requested reflection pose.
+	// BVH Offscreen Cloth: Raster visibility is irrelevant for a requested reflection pose.
 	if (!reflectionOnly && m_pAttachmentManager->m_pSkelInstance->GetISkeletonPose() && !m_pAttachmentManager->m_pSkelInstance->IsCharacterVisible()) return false;
 	return true;
 }
@@ -2937,7 +2930,7 @@ bool CClothPiece::PrepareCloth(CSkeletonPose& skeletonPose, const Matrix34& worl
 		}
 	}
 
-	// Code Modification - BVH Offscreen Cloth: Publish visibility policy after the previous job relinquishes its buffers.
+	// BVH Offscreen Cloth: Publish visibility policy after the previous job relinquishes its buffers.
 	m_reflectionOnly = reflectionOnly;
 	m_currentLod = min(lod, m_numLods - 1);
 	m_charLocation = QuatT(worldMat); // TODO: direct conversion

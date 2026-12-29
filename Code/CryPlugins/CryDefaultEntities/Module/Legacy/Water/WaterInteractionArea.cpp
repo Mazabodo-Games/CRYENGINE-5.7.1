@@ -5,7 +5,7 @@
 
 #include <Cry3DEngine/I3DEngine.h>
 
-// Code Modification - Ocean Interaction Area Boxes: Whole file is new.
+// Ocean Interaction Area Boxes: Whole file is new.
 class CWaterInteractionAreaRegistrator : public IEntityRegistrator
 {
 	virtual void Register() override
@@ -17,10 +17,9 @@ class CWaterInteractionAreaRegistrator : public IEntityRegistrator
 			return;
 		}
 
-		// Code Modification - Ocean Interaction Area Component: New boxes are placed as the Water Interaction Area
+		// Ocean Interaction Area Component: New boxes are placed as the Water Interaction Area
 		// component, so this class stays hidden from the editor lists; it still loads saved levels and spawns by name.
 		RegisterEntityWithDefaultComponent<CWaterInteractionAreaEntity>("WaterInteractionArea", "Environment", "VVVArea.bmp");
-		// End of Code Modification - Ocean Interaction Area Component
 	}
 };
 
@@ -57,19 +56,18 @@ Cry::Entity::EventFlags CWaterInteractionAreaEntity::GetEventMask() const
 	return CDesignerEntityComponent::GetEventMask() | ENTITY_EVENT_XFORM | ENTITY_EVENT_HIDE | ENTITY_EVENT_UNHIDE | ENTITY_EVENT_DONE;
 }
 
-// Code Modification - Ocean Interaction Area Component: The properties are shared with the component.
+// Ocean Interaction Area Component: The properties are shared with the component.
 void CWaterInteractionAreaEntity::SerializeProperties(Serialization::IArchive& archive)
 {
 	m_settings.Serialize(archive);
 	if (archive.isInput())
 		OnResetState();
 }
-// End of Code Modification - Ocean Interaction Area Component
 
 void CWaterInteractionAreaEntity::OnResetState()
 {
 	// The local bounds make the editor select and outline the whole box.
-	const Vec3 halfSize = 0.5f * m_settings.boxSize; // Code Modification - Ocean Interaction Area Component
+	const Vec3 halfSize = 0.5f * m_settings.boxSize; // Ocean Interaction Area Component
 	GetEntity()->SetLocalBounds(AABB(-halfSize, halfSize), true);
 	UpdateArea();
 }
@@ -89,11 +87,10 @@ void CWaterInteractionAreaEntity::UpdateArea()
 	// grid itself is axis-aligned.
 	AABB worldBounds;
 	GetEntity()->GetWorldBounds(worldBounds);
-	// Code Modification - Ocean Interaction Area Component: The description is filled by the settings shared with the component.
+	// Ocean Interaction Area Component: The description is filled by the settings shared with the component.
 	SOceanInteractionAreaDesc desc;
 	m_settings.FillDesc(desc, worldBounds, GetEntity()->GetWorldTM());
 	gEnv->p3DEngine->SetOceanInteractionArea(GetEntityId(), desc);
-	// End of Code Modification - Ocean Interaction Area Component
 	m_bRegistered = true;
 }
 
@@ -103,4 +100,3 @@ void CWaterInteractionAreaEntity::RemoveArea()
 		gEnv->p3DEngine->RemoveOceanInteractionArea(GetEntityId());
 	m_bRegistered = false;
 }
-// End of Code Modification - Ocean Interaction Area Boxes

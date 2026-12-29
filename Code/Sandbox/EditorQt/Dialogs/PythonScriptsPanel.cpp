@@ -100,13 +100,12 @@ CPythonScriptsPanel::CPythonScriptsPanel()
 	}
 }
 
-// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar.
+// UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar.
 void CPythonScriptsPanel::Initialize()
 {
 	CDockableEditor::Initialize();
 	EnableMenuBar();
 }
-// End of Code Modification - UI Menu Bar
 
 CPythonScriptsPanel::~CPythonScriptsPanel()
 {

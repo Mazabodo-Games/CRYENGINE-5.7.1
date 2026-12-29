@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Bridge Export Tool Server: Named pipe server for the Blender and 3ds Max bridge clients.
+// Bridge Export Tool Server: Named pipe server for the Blender and 3ds Max bridge clients.
 // Control messages are small JSON documents framed by a 4 byte little-endian length. Bulk geometry never goes
 // through the pipe: the client creates a named file mapping and only sends its name and size, so a large mesh costs
 // one memcpy on this side instead of a serialisation round trip.
@@ -50,4 +50,3 @@ private:
 	std::mutex        m_timingsMutex;
 	QJsonObject       m_lastTimings;
 };
-// End of Code Modification - Bridge Export Tool Server

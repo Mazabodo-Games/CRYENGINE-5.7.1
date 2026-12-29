@@ -13,7 +13,7 @@ class CTexture;
 
 namespace WaterVolumePlanarReflections
 {
-// Code Modification - Water Volume Planar Reflections Prepare: Keep the main
+// Water Volume Planar Reflections Prepare: Keep the main
 // prepare flow readable by grouping the frame-local values that are passed between
 // selection, transition, frame-data, and render submission steps.
 struct SPrepareContext
@@ -28,6 +28,5 @@ struct SPrepareContext
 	int32 targetHeight;
 	float currTime;
 };
-// End of Code Modification - Water Volume Planar Reflections Prepare
 }
 

@@ -736,7 +736,7 @@ bool CShadowUtils::GetShadowCascadesSamplingInfo(SShadowCascadesSamplingInfo& sa
 	return valid;
 }
 
-// Code Modification - Water Fog Shadows: The stock functions only take the dynamic sun cascades, so with the shadow
+// Water Fog Shadows: The stock functions only take the dynamic sun cascades, so with the shadow
 // cache on the water fog shafts stop at the dynamic range. These fill the cached cascades first, placed by their
 // shadow-map LOD, then let the dynamic cascades override the slots they cover. Textures and sampling data use the
 // same placement so the shader always pairs a cascade with its own matrix.
@@ -861,7 +861,6 @@ bool CShadowUtils::GetShadowCascadesSamplingInfoWithCached(SShadowCascadesSampli
 
 	return valid;
 }
-// End of Code Modification - Water Fog Shadows
 
 
 Matrix44 CShadowUtils::GetClipToTexSpaceMatrix(const ShadowMapFrustum* pFrustum, int nSide)
@@ -1011,15 +1010,13 @@ void CShadowUtils::GetForwardShadowSamplingInfo(
 	if (pFr->m_Flags & DLF_DIRECTIONAL)
 	{
 		float fFilteredArea = gcpRendD3D->GetShadowJittering() * (pFr->fWidthS + pFr->fBlurS);
-		// Code Modification - DrawNear Shadow Bias: Keep the first-person PCF footprint independently adjustable.
-		// Code Modification - DrawNear Local Light Shadows: Keep the targeted local first-person map on the same tight PCF footprint.
+		// DrawNear Shadow Bias: Keep the first-person PCF footprint independently adjustable.
+		// DrawNear Local Light Shadows: Keep the targeted local first-person map on the same tight PCF footprint.
 		if (pFr->m_eFrustumType == ShadowMapFrustum::e_Nearest ||
 		    pFr->m_eFrustumType == ShadowMapFrustum::e_NearestLocal)
-		// End of Code Modification - DrawNear Local Light Shadows
 		{
 			fFilteredArea *= CRendererCVars::CV_r_DrawNearShadowsKernelScale;
 		}
-		// End of Code Modification - DrawNear Shadow Bias
 
 		kernelSize = fFilteredArea;
 	}
@@ -1032,9 +1029,8 @@ void CShadowUtils::GetForwardShadowSamplingInfo(
 
 	samplingInfo.shadowTexGen = shadowTexGen;
 	samplingInfo.oneDivFarDist = 1.0f / pFr->fFarDist;
-	// Code Modification - DrawNear Shadow Bias: Preserve the nearest depth-test multiplier as a runtime control.
+	// DrawNear Shadow Bias: Preserve the nearest depth-test multiplier as a runtime control.
 	samplingInfo.depthTestBias = pFr->fDepthConstBias * ((pFr->m_eFrustumType == ShadowMapFrustum::e_Nearest) ? CRendererCVars::CV_r_DrawNearShadowsDepthTestBiasScale : 1.0f);
-	// End of Code Modification - DrawNear Shadow Bias
 	samplingInfo.kernelRadius = kernelSize;
 	samplingInfo.invShadowMapSize = 1.0f / pFr->nTexSize;
 	samplingInfo.shadowFadingDist = pFr->fShadowFadingDist;

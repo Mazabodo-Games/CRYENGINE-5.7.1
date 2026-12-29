@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - RT Reflections NRD Denoiser: New file. See ReflectionDenoiserNRD.h for the design notes.
+// RT Reflections NRD Denoiser: New file. See ReflectionDenoiserNRD.h for the design notes.
 // This software contains source code provided by NVIDIA Corporation (the NRD integration layer, NRDIntegration.hpp,
 // is compiled into this translation unit unchanged). NRD and NRI are distributed under the NVIDIA RTX SDKs license,
 // see Code/SDKs/NRD/LICENSE.txt.
@@ -125,14 +125,13 @@ void NRI_CALL LogNriMessage(nri::Message messageType, const char* file, uint32_t
 	if (messageType == nri::Message::INFO || s_count >= 64)
 		return;
 	++s_count;
-	// Code Modification - RT Reflections Denoiser Status: NRI reports two harmless D3D12 warnings on every device it wraps
+	// RT Reflections Denoiser Status: NRI reports two harmless D3D12 warnings on every device it wraps
 	// (PIX entry points missing, an optional feature query the driver does not know). Warnings go to the verbose log so a
 	// mode 3 switch does not look like a failure; errors stay in the default log.
 	if (messageType == nri::Message::ERROR)
 		CryLogAlways("RT Reflections: NRI error: %s (%s:%u)", message, file, line);
 	else
 		CryLog("RT Reflections: NRI warning: %s (%s:%u)", message, file, line);
-	// End of Code Modification - RT Reflections Denoiser Status
 }
 
 	#if (CRY_RENDERER_DIRECT3D < 120)
@@ -267,10 +266,9 @@ bool CReflectionDenoiserNRD::Denoise(const SInputs& inputs)
 
 	if (!m_pImpl)
 	{
-		// Code Modification - RT Reflections Shader Prewarm: Time the creation, which compiles NRD's pipelines and allocates its
+		// RT Reflections Shader Prewarm: Time the creation, which compiles NRD's pipelines and allocates its
 		// history; this is the cost a switch to mode 3 pays each time the instance is created.
 		const CTimeValue creationStart = gEnv->pTimer->GetAsyncTime();
-		// End of Code Modification - RT Reflections Shader Prewarm
 		SImpl* pImpl = new SImpl;
 
 	#if (CRY_RENDERER_DIRECT3D >= 120)
@@ -333,10 +331,9 @@ bool CReflectionDenoiserNRD::Denoise(const SInputs& inputs)
 		pImpl->bProbabilisticHoles = inputs.bProbabilisticHoles;
 		m_pImpl = pImpl;
 		bReset = true;
-		// Code Modification - RT Reflections Shader Prewarm: Report the creation time with the size.
+		// RT Reflections Shader Prewarm: Report the creation time with the size.
 		CryLogAlways("RT Reflections: NRD ReLAX specular created at %ux%u, %.1f MB, %.1f ms", width, height, pImpl->integration.GetTotalMemoryUsageInMb(),
 		             (gEnv->pTimer->GetAsyncTime() - creationStart).GetMilliSeconds());
-		// End of Code Modification - RT Reflections Shader Prewarm
 	}
 
 	SImpl& impl = *m_pImpl;
@@ -365,26 +362,24 @@ bool CReflectionDenoiserNRD::Denoise(const SInputs& inputs)
 	common.denoisingRange = inputs.denoisingRange;
 	common.frameIndex = impl.frameIndex++;
 	common.accumulationMode = bReset ? nrd::AccumulationMode::CLEAR_AND_RESTART : nrd::AccumulationMode::CONTINUE;
-	common.isHistoryConfidenceAvailable = inputs.pConfidence != nullptr; // Code Modification - RT Reflection NRD Moving Hit History
+	common.isHistoryConfidenceAvailable = inputs.pConfidence != nullptr; // RT Reflection NRD Moving Hit History
 	impl.integration.SetCommonSettings(common);
 
 	nrd::RelaxSettings relax = {};
 	// Skipped rough receivers carry no hit distance; NRD rebuilds it from the neighbours that traced. The 5x5 area
 	// covers the sparsest default ray density (1 in 16).
 	relax.hitDistanceReconstructionMode = inputs.bProbabilisticHoles ? nrd::HitDistanceReconstructionMode::AREA_5X5 : nrd::HitDistanceReconstructionMode::OFF;
-	// Code Modification - RT Reflection NRD Tuning: Clamped to the ranges NRDSettings.h documents. The fast history must stay
+	// RT Reflection NRD Tuning: Clamped to the ranges NRDSettings.h documents. The fast history must stay
 	// shorter than the main one to act as its clamp; at or above it NRD turns the fast history off.
 	relax.specularMaxAccumulatedFrameNum = uint32_t(clamp_tpl(inputs.historyFrames, 0, int(nrd::RELAX_MAX_HISTORY_FRAME_NUM)));
-	// Code Modification - RT Reflection NRD Character Ghosting: The fast history and the anti-lag decide how quickly a change wins.
+	// RT Reflection NRD Character Ghosting: The fast history and the anti-lag decide how quickly a change wins.
 	relax.specularMaxFastAccumulatedFrameNum = uint32_t(clamp_tpl(inputs.fastHistoryFrames, 0, int(nrd::RELAX_MAX_HISTORY_FRAME_NUM)));
 	relax.antilagSettings.resetAmount = clamp_tpl(inputs.antilagReset, 0.0f, 1.0f);
 	relax.antilagSettings.spatialSigmaScale = max(inputs.antilagSigma, 0.01f);
-	// End of Code Modification - RT Reflection NRD Character Ghosting
 	relax.specularMaxFastAccumulatedFrameNum = min(relax.specularMaxFastAccumulatedFrameNum, relax.specularMaxAccumulatedFrameNum);
 	relax.atrousIterationNum = uint32_t(clamp_tpl(inputs.spatialPasses, 2, 8));
 	relax.specularPrepassBlurRadius = clamp_tpl(inputs.prepassBlurRadius, 0.0f, 100.0f);
 	relax.enableAntiFirefly = inputs.bAntiFirefly;
-	// End of Code Modification - RT Reflection NRD Tuning
 	impl.integration.SetDenoiserSettings(kSpecularDenoiser, &relax);
 
 	impl.worldToViewPrev = inputs.worldToView;
@@ -393,14 +388,13 @@ bool CReflectionDenoiserNRD::Denoise(const SInputs& inputs)
 	impl.bHasPrevious = true;
 
 	// Resources --------------------------------------------------------------------------------------------------------
-	// Code Modification - RT Reflection NRD Moving Hit History: The confidence input is optional, so the output moved to the front and the list
+	// RT Reflection NRD Moving Hit History: The confidence input is optional, so the output moved to the front and the list
 	// has a variable length.
 	CTexture* const textures[] = { inputs.pOutput, inputs.pMotion, inputs.pNormalRoughness, inputs.pViewZ, inputs.pRadianceHitDist, inputs.pConfidence };
 	const nrd::ResourceType types[] = { nrd::ResourceType::OUT_SPEC_RADIANCE_HITDIST, nrd::ResourceType::IN_MV, nrd::ResourceType::IN_NORMAL_ROUGHNESS,
 		                                  nrd::ResourceType::IN_VIEWZ, nrd::ResourceType::IN_SPEC_RADIANCE_HITDIST, nrd::ResourceType::IN_SPEC_CONFIDENCE };
 	const int outputIndex = 0;
 	const int textureCount = inputs.pConfidence ? CRY_ARRAY_COUNT(textures) : CRY_ARRAY_COUNT(textures) - 1;
-	// End of Code Modification - RT Reflection NRD Moving Hit History
 
 	// The states match what the engine is told below; restoreInitialState makes NRD return every texture to it, so the
 	// engine's own state tracking stays valid after the native work.
@@ -413,7 +407,7 @@ bool CReflectionDenoiserNRD::Denoise(const SInputs& inputs)
 	// Native work bypasses the engine's resource sets: announce reads and writes so the scheduler issues the barriers and
 	// keeps the resources alive for this command list.
 	const D3D12_RESOURCE_STATES d3dSrvState = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
-	for (int i = 1; i < textureCount; ++i) // Code Modification - RT Reflection NRD Moving Hit History: every texture after the output is read
+	for (int i = 1; i < textureCount; ++i) // RT Reflection NRD Moving Hit History: every texture after the output is read
 		pDX12CommandList->TrackResourceSRVUsage(GetDX12Resource(textures[i]), d3dSrvState);
 	pDX12CommandList->TrackResourceUsage(GetDX12Resource(inputs.pOutput), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, CMDTYPE_ANY, CMDTYPE_WRITE);
 	pDX12CommandList->PendingResourceBarriers();
@@ -423,7 +417,7 @@ bool CReflectionDenoiserNRD::Denoise(const SInputs& inputs)
 	snapshot.restoreInitialState = true;
 	nri::Texture* wrapped[CRY_ARRAY_COUNT(textures)] = {};
 	bool ok = true;
-	for (int i = 0; i < textureCount && ok; ++i) // Code Modification - RT Reflection NRD Moving Hit History
+	for (int i = 0; i < textureCount && ok; ++i) // RT Reflection NRD Moving Hit History
 	{
 	#if (CRY_RENDERER_DIRECT3D >= 120)
 		nri::TextureD3D12Desc textureDesc = {};
@@ -522,4 +516,3 @@ bool CReflectionDenoiserNRD::Denoise(const SInputs& inputs)
 	return false;
 #endif
 }
-// End of Code Modification - RT Reflections NRD Denoiser

@@ -384,7 +384,7 @@ pixout HDRFinalScenePS(vert2frag IN)
 	return (pixout)half4(oSample, 1.0f);
 }
 
-// Code Modification - HDR History From Tone Map: Same output as HDRFinalScenePS, plus the unmodified HDR sample in
+// HDR History From Tone Map: Same output as HDRFinalScenePS, plus the unmodified HDR sample in
 // target 1 (last frame's HDR copy). Target 1 has the history format, so the hardware conversion on write is the one the
 // separate copy pass did, and the separate full screen copy can be skipped.
 struct ToneMapHistoryOut
@@ -430,7 +430,6 @@ ToneMapHistoryOut HDRFinalSceneWithHistoryPS(vert2frag IN)
 	OUT.Color = half4(oSample, 1.0f);
 	return OUT;
 }
-// End of Code Modification - HDR History From Tone Map
 
 pixout HDRFinalSceneDebugPS(vert2frag IN)
 {
@@ -1146,7 +1145,7 @@ technique HDRFinalPass
   }
 }
 
-// Code Modification - HDR History From Tone Map: Tone mapping that also writes the HDR history (see the pixel shader).
+// HDR History From Tone Map: Tone mapping that also writes the HDR history (see the pixel shader).
 technique HDRFinalPassWithHistory
 {
   pass p0
@@ -1155,7 +1154,6 @@ technique HDRFinalPassWithHistory
     PixelShader = HDRFinalSceneWithHistoryPS() HDRPostProcessPS;
   }
 }
-// End of Code Modification - HDR History From Tone Map
 
 technique HDRFinalDebugPass
 {

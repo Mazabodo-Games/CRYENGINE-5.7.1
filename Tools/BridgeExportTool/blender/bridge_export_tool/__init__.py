@@ -32,11 +32,10 @@ from bridge_export_core import lods
 from bridge_export_core import offline
 from bridge_export_core import organize
 from bridge_export_core import character_fix
-# Code Modification - Bridge Export Tool UI Parity: the sidebar follows the 3ds Max window (bridge_export_core.ui_layout):
+# Bridge Export Tool UI Parity: the sidebar follows the 3ds Max window (bridge_export_core.ui_layout):
 # same tabs, group order, labels and tooltips; the project list is shared too.
 from bridge_export_core import projects
 from bridge_export_core.ui_layout import LABELS, TOOLTIPS, LIVE_LINK_DELAY_SECONDS
-# End of Code Modification - Bridge Export Tool UI Parity
 
 from . import reader
 from . import scene_fix
@@ -76,7 +75,7 @@ class BridgeExportSettings(bpy.types.PropertyGroup):
         ("ANIMATIONS", "Animations", "Animations (.caf)"),
         ("SETTINGS", "Settings", "Textures, materials and options"),
     ], default="PROPS")
-    # Code Modification - Bridge Export Tool UI Parity: labels, ranges and tooltips of the 3ds Max window.
+    # Bridge Export Tool UI Parity: labels, ranges and tooltips of the 3ds Max window.
     send_to_scene: BoolProperty(name=LABELS["send_to_scene"], default=True)
     distance: FloatProperty(name=LABELS["distance"], default=2.0, min=0.1, max=100.0)
     existing_instance: EnumProperty(name=LABELS["existing"], items=[
@@ -84,7 +83,6 @@ class BridgeExportSettings(bpy.types.PropertyGroup):
         ("place_new", LABELS["existing_place_new"], "Place another instance"),
     ], default="replace")
     live_link: BoolProperty(name=LABELS["live_link"], default=False, description=TOOLTIPS["live_link"])
-    # End of Code Modification - Bridge Export Tool UI Parity
     # Engine and project: same fields and wording as the 3ds Max Settings tab, stored per user and shared with it.
     # Empty Project / Engine root mean Auto; the detected values are shown under the fields.
     project_file: StringProperty(name="Project (.cryproject)", subtype="FILE_PATH",
@@ -103,7 +101,7 @@ class BridgeExportSettings(bpy.types.PropertyGroup):
                                        set=_set_stored("destination_folder"),
                                        description="Folder inside the project assets for the exported models, created "
                                                    "if missing. Relative (Objects/_temp) or an absolute folder inside the assets")
-    # Code Modification - Bridge Export Tool UI Parity: labels and tooltips of the 3ds Max window.
+    # Bridge Export Tool UI Parity: labels and tooltips of the 3ds Max window.
     convert_textures: BoolProperty(name=LABELS["convert_textures"], default=True)
     move_sources: BoolProperty(name=LABELS["move_sources"], default=True)
     always_replace_texture_paths: BoolProperty(name=LABELS["always_replace_texture_paths"], default=False)
@@ -124,7 +122,6 @@ class BridgeExportSettings(bpy.types.PropertyGroup):
     group_texture_options: BoolProperty(name="Texture & material options", default=True)
     group_level: BoolProperty(name="Level organization", default=True)
     group_collision: BoolProperty(name="Collision", default=True)
-    # End of Code Modification - Bridge Export Tool UI Parity
     collision_mode: EnumProperty(name="Collision", items=[(key, label, description) for key, label, description in organize.COLLISION_MODES],
                                  get=lambda self: [m[0] for m in organize.COLLISION_MODES].index(organize.load_settings()["collision_mode"])
                                  if organize.load_settings()["collision_mode"] in [m[0] for m in organize.COLLISION_MODES] else 3,
@@ -525,14 +522,13 @@ def character_armature(context, settings):
 def character_name(settings, armature):
     """The typed Character name, else the .blend file name, else the armature name; ASCII letters, digits and
     underscores only (organize.character_file_name, the same rule as 3ds Max)."""
-    # Code Modification - Bridge Export Tool Character Name: one naming rule in both DCCs.
+    # Bridge Export Tool Character Name: one naming rule in both DCCs.
     for base in (settings.character_name, os.path.splitext(os.path.basename(bpy.data.filepath))[0],
                  armature.name if armature is not None else ""):
         name = organize.character_file_name(base)
         if name:
             return name
     return "Character"
-    # End of Code Modification - Bridge Export Tool Character Name
 
 
 def character_options(settings, armature, mode):
@@ -669,11 +665,10 @@ class BRIDGE_OT_fix_character_scene(bpy.types.Operator):
         except Exception as error:
             log("%s: %s" % (character_fix.LABELS["run"], error))
             self.report({"ERROR"}, str(error))
-            # Code Modification - Bridge Export Tool Character Scene Fix Undo: a failure after the backup may leave
+            # Bridge Export Tool Character Scene Fix Undo: a failure after the backup may leave
             # the scene half changed; FINISHED records an undo step, so Undo returns to the scene before the fix
             # (CANCELLED records none, and Undo would skip past the user's previous step instead).
             return {"FINISHED"} if isinstance(error, scene_fix.SceneFixError) else {"CANCELLED"}
-            # End of Code Modification - Bridge Export Tool Character Scene Fix Undo
         for line in scene_fix.FIX_REPORT:
             log(line)
         self.report({"INFO"}, "Scene fixed; backup: %s" % result["backup"])
@@ -759,7 +754,7 @@ def _wrapped_label(layout, context, text):
         column.label(text=line)
 
 
-# Code Modification - Bridge Export Tool Project List: the Project dropdown of Settings > Engine and project, same list as
+# Bridge Export Tool Project List: the Project dropdown of Settings > Engine and project, same list as
 # 3ds Max (bridge_export_core.projects): Auto, the projects used before, then the projects the engine already knows.
 _PROJECT_ITEMS = []  # Blender needs the dynamic enum item strings kept alive while the dropdown is open
 _project_cache = {"key": None, "time": 0.0, "rows": []}
@@ -846,10 +841,9 @@ class BRIDGE_OT_remove_project(bpy.types.Operator):
         _project_cache["key"] = None
         _target_cache[:] = [targets.resolve()]
         return {"FINISHED"}
-# End of Code Modification - Bridge Export Tool Project List
 
 
-# Code Modification - Bridge Export Tool Find Textures: the 3ds Max "Find textures (selected)" button. The matching is
+# Bridge Export Tool Find Textures: the 3ds Max "Find textures (selected)" button. The matching is
 # the shared texlink.link_selected; only the Principled BSDF wiring is Blender specific (reader.link_textures_to_objects).
 class BRIDGE_OT_find_textures(bpy.types.Operator):
     bl_idname = "bridge_export.find_textures"
@@ -870,10 +864,9 @@ class BRIDGE_OT_find_textures(bpy.types.Operator):
         log("Find Textures: %d slot(s) linked." % count)
         self.report({"INFO"}, last_log_line())
         return {"FINISHED"}
-# End of Code Modification - Bridge Export Tool Find Textures
 
 
-# Code Modification - Bridge Export Tool UI Parity: the sidebar draws the 3ds Max window's layout (ui_layout.LAYOUT): the
+# Bridge Export Tool UI Parity: the sidebar draws the 3ds Max window's layout (ui_layout.LAYOUT): the
 # same header, tabs, groups in the same order (collapsible boxes here, group boxes in Max), fields and button names.
 def _group(layout, settings, prop, title):
     """Collapsible box; returns its body column, or None while it is closed."""
@@ -1070,7 +1063,6 @@ class BRIDGE_PT_panel(bpy.types.Panel):
             report.label(text=character_fix.LABELS["summary_title"])
             for line in scene_fix.FIX_REPORT[:40]:
                 _wrapped_label(report, context, line)
-# End of Code Modification - Bridge Export Tool UI Parity
 
 
 # ---------------------------------------------------------------------------------------------

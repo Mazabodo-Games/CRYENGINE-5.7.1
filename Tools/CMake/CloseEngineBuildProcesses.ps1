@@ -14,7 +14,7 @@ $ErrorActionPreference = 'Stop'
 $engineRootPath = [IO.Path]::GetFullPath($EngineRoot).TrimEnd('\')
 $enginePrefix = $engineRootPath + '\'
 
-# Code Modification - Engine Build Preflight: Verify shutdown before a linker can touch this engine's files.
+# Engine Build Preflight: Verify shutdown before a linker can touch this engine's files.
 $binaryNames = @('Sandbox.exe', 'GameLauncher.exe', 'WindowsLauncher.exe', 'Cry3DEngine.dll')
 if ($Target -notin @('ALL_BUILD', 'REGEN')) {
     $binaryNames += "$Target.dll", "$Target.exe"
@@ -95,4 +95,3 @@ if (-not $Elevated -and ($failedToClose -or $hasHiddenEditor)) {
 foreach ($path in $locked) { Write-Host "  [ERROR] Build output unavailable for writing: $path" }
 Write-Host '  [ERROR] Engine shutdown or output check failed. Build was not started.'
 exit 1
-# End of Code Modification - Engine Build Preflight

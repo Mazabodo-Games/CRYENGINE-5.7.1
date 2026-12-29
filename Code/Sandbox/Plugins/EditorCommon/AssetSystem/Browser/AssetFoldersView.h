@@ -61,7 +61,7 @@ private:
 	QString ToFolder(const QModelIndex& index);
 
 	QAdvancedTreeView*                     m_treeView;
-	// Code Modification - Asset Browser Search: Standalone folder choosers keep their own search field.
+	// Asset Browser Search: Standalone folder choosers keep their own search field.
 	QWidget*                               m_pSearchBoxContainer = nullptr;
 	QStringList                            m_selectedFolders;
 	std::unique_ptr<QDeepFilterProxyModel> m_pProxyModel;

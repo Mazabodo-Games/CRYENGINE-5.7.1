@@ -187,7 +187,7 @@ void CharacterToolForm::UpdatePanesMenu()
 {
 	if (m_menuView)
 	{
-		// Code Modification - UI Menu Bar: Remove the previous View menu from its actual container before rebuilding it.
+		// UI Menu Bar: Remove the previous View menu from its actual container before rebuilding it.
 		if (m_pClassicMenuBar)
 		{
 			m_pClassicMenuBar->removeAction(m_menuView->menuAction());
@@ -196,14 +196,13 @@ void CharacterToolForm::UpdatePanesMenu()
 		{
 			m_pPaneMenu->removeAction(m_menuView->menuAction());
 		}
-		// End of Code Modification - UI Menu Bar
 		m_menuView->deleteLater();
 	}
 
 	m_menuView = createPopupMenu();
 	m_menuView->setParent(this);
 	m_menuView->setTitle("&View");
-	// Code Modification - UI Menu Bar: Keep View between File and Layout in both menu modes.
+	// UI Menu Bar: Keep View between File and Layout in both menu modes.
 	if (m_pClassicMenuBar)
 	{
 		m_pClassicMenuBar->insertMenu(m_menuLayout->menuAction(), m_menuView);
@@ -212,7 +211,6 @@ void CharacterToolForm::UpdatePanesMenu()
 	{
 		m_pPaneMenu->insertMenu(m_menuLayout->menuAction(), m_menuView);
 	}
-	// End of Code Modification - UI Menu Bar
 }
 
 void CharacterToolForm::Initialize()
@@ -356,7 +354,7 @@ void CharacterToolForm::Initialize()
 	m_pPaneMenu->addSeparator();
 	QMenu* menuItem = m_pPaneMenu->addMenu("Help");
 	menuItem->addAction(GetIEditor()->GetICommandManager()->GetAction("general.help"));
-	// Code Modification - UI Menu Bar: Present the existing File, Layout and Help actions on a visible bar in classic mode.
+	// UI Menu Bar: Present the existing File, Layout and Help actions on a visible bar in classic mode.
 	if (IsSandboxClassicUiEnabled())
 	{
 		m_pClassicMenuBar = new QMenuBar(this);
@@ -366,7 +364,6 @@ void CharacterToolForm::Initialize()
 		m_pClassicMenuBar->addMenu(menuItem);
 		setMenuBar(m_pClassicMenuBar);
 	}
-	// End of Code Modification - UI Menu Bar
 
 	m_animEventPresetPanel = new AnimEventPresetPanel(this, m_system);
 
@@ -560,9 +557,8 @@ void CharacterToolForm::Serialize(Serialization::IArchive& ar)
 
 QMenu* CharacterToolForm::GetPaneMenu() const
 {
-	// Code Modification - UI Menu Bar: Expose the original pane menu when the classic bar is disabled.
+	// UI Menu Bar: Expose the original pane menu when the classic bar is disabled.
 	return m_pClassicMenuBar ? nullptr : m_pPaneMenu;
-	// End of Code Modification - UI Menu Bar
 }
 
 void CharacterToolForm::OnIdleUpdate()

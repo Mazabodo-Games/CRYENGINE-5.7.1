@@ -6,7 +6,7 @@
 
 namespace WaterVolumePlanarReflections
 {
-// Code Modification - Water Volume Planar Reflection Selection: WaterVolume render
+// Water Volume Planar Reflection Selection: WaterVolume render
 // items can keep surface vertices in local space and move them through the render
 // object matrix. Selection modes that raycast or measure screen coverage must use
 // the transformed surface, otherwise a moved volume can be rejected and fall back to SSR.
@@ -26,9 +26,8 @@ bool CalculateSurfaceBounds(const CREWaterVolume::SParams& params, const Matrix3
 	outBounds.Expand(Vec3(surfaceBoundsPadding));
 	return true;
 }
-// End of Code Modification - Water Volume Planar Reflection Selection
 
-// Code Modification - Water Volume Planar Reflection Visibility: Estimate how much
+// Water Volume Planar Reflection Visibility: Estimate how much
 // screen area the selected water-volume bounds occupy. The calculation is intentionally
 // conservative near the camera; if the bounds cross the near plane, CalcScreenBounds
 // returns the full viewport and the reflection remains enabled.
@@ -52,7 +51,6 @@ float CalculatePlanarScreenCoverage(const CCamera& camera, const AABB& bounds, c
 
 	return static_cast<float>(screenWidth * screenHeight) / static_cast<float>(viewportWidth * viewportHeight);
 }
-// End of Code Modification - Water Volume Planar Reflection Visibility
 
 bool ProjectSurfacePoint(const CCamera& camera, const SRenderViewport& viewport, const Vec3& position, Vec2& outScreenPos)
 {
@@ -93,7 +91,7 @@ void AddSurfaceCoverageSample(const CCamera& camera, const SRenderViewport& view
 	++visibleSampleCount;
 }
 
-// Code Modification - Water Volume Planar Reflection Visibility: Derive both visible
+// Water Volume Planar Reflection Visibility: Derive both visible
 // screen coverage and screen-center proximity from the projected water surface. The
 // dominant planar RT should follow the surface the player is mostly looking at, not just
 // whichever water body happens to be large somewhere near the viewport edge.
@@ -168,7 +166,6 @@ SSurfaceScreenMetrics CalculateSurfaceScreenMetrics(const CCamera& camera, const
 	metrics.viewPresence = (totalSampleCount > 0) ? (static_cast<float>(visibleSampleCount) / static_cast<float>(totalSampleCount)) : 0.0f;
 	return metrics;
 }
-// End of Code Modification - Water Volume Planar Reflection Visibility
 
 float CalculateSurfaceScreenCoverage(const CCamera& camera, const CREWaterVolume::SParams& params, const Matrix34& objectMatrix, const SRenderViewport& viewport)
 {

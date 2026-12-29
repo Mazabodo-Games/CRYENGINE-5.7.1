@@ -507,7 +507,7 @@ UINT STDMETHODCALLTYPE CCryDX12Device::GetCreationFlags()
 	return 0;
 }
 
-// Code Modification - DX12 Device Removal Diagnostics: Preserve the native HRESULT through the D3D11 facade.
+// DX12 Device Removal Diagnostics: Preserve the native HRESULT through the D3D11 facade.
 HRESULT STDMETHODCALLTYPE CCryDX12Device::GetDeviceRemovedReason()
 {
 	DX12_FUNC_LOG
@@ -541,15 +541,14 @@ HRESULT STDMETHODCALLTYPE CCryDX12Device::GetDeviceRemovedReason()
 					CryLogAlways("DX12 DRED queue=%p list=%p completed=%u/%u nextOp=%u context=%ls",
 						node->pCommandQueue, node->pCommandList, completed, node->BreadcrumbCount,
 						unsigned(node->pCommandHistory[completed % 65536u]), context);
-					// Code Modification - DX12 Device Removal Diagnostics: The op codes around the stuck one.
+					// DX12 Device Removal Diagnostics: The op codes around the stuck one.
 					{
 						string history;
 						for (UINT op = completed > 48 ? completed - 48 : 0; op < min(completed + 4, node->BreadcrumbCount); ++op)
 							history += string().Format(op == completed ? "[%u] " : "%u ", unsigned(node->pCommandHistory[op]));
 						CryLogAlways("DX12 DRED   ops: %s", history.c_str());
 					}
-					// End of Code Modification - DX12 Device Removal Diagnostics
-					// Code Modification - DX12 Device Removal Diagnostics: The pass names just before the stuck op, oldest first.
+					// DX12 Device Removal Diagnostics: The pass names just before the stuck op, oldest first.
 					UINT firstContext = 0;
 					for (UINT i = 0; node->pBreadcrumbContexts && i < node->BreadcrumbContextsCount; ++i)
 						if (node->pBreadcrumbContexts[i].BreadcrumbIndex <= completed)
@@ -557,7 +556,6 @@ HRESULT STDMETHODCALLTYPE CCryDX12Device::GetDeviceRemovedReason()
 					for (UINT i = firstContext > 8 ? firstContext - 8 : 0; i < firstContext; ++i)
 						CryLogAlways("DX12 DRED   op %u: %ls", node->pBreadcrumbContexts[i].BreadcrumbIndex,
 							node->pBreadcrumbContexts[i].pContextString ? node->pBreadcrumbContexts[i].pContextString : L"");
-					// End of Code Modification - DX12 Device Removal Diagnostics
 					++reported;
 				}
 			}
@@ -570,7 +568,6 @@ HRESULT STDMETHODCALLTYPE CCryDX12Device::GetDeviceRemovedReason()
 #endif
 	return reason;
 }
-// End of Code Modification - DX12 Device Removal Diagnostics
 
 void STDMETHODCALLTYPE CCryDX12Device::GetImmediateContext(
   _Out_ ID3D11DeviceContext** ppImmediateContext)

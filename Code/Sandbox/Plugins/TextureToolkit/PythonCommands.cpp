@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Texture Toolkit Python Commands: The "texturetoolkit" module runs every tool flow
+// Texture Toolkit Python Commands: The "texturetoolkit" module runs every tool flow
 // from Sandbox Python without a window or a dialog, so batches and tests can run unattended.
 #include "StdAfx.h"
 #include "ConvertPipeline.h"
@@ -172,9 +172,8 @@ bool ApplyOption(const QString& name, const QString& value)
 		{ "roughness_srgb",           &g_convertOptions.roughnessIsSrgb },
 		{ "resize_mismatched",        &g_convertOptions.resizeMismatched },
 		{ "normal_without_gloss_ddn", &g_convertOptions.normalWithoutGlossAsDdn },
-		// Code Modification - Texture Toolkit Normal From Height
+		// Texture Toolkit Normal From Height
 		{ "normal_from_height",       &g_convertOptions.normalFromHeight },
-		// End of Code Modification - Texture Toolkit Normal From Height
 		{ "rc_test",                  &g_convertOptions.testWithResourceCompiler },
 		{ "accept_non_standard",      &g_linkOptions.acceptNonStandardNames },
 		{ "adjust_material",          &g_linkOptions.adjustMaterialParameters },
@@ -245,12 +244,11 @@ bool ApplyOption(const QString& name, const QString& value)
 	{
 		return ParseNumber(value, 0.0f, 255.0f, g_convertOptions.defaultGloss);
 	}
-	// Code Modification - Texture Toolkit Normal From Height
+	// Texture Toolkit Normal From Height
 	if (name == "normal_from_height_strength")
 	{
 		return ParseNumber(value, 0.0f, 100.0f, g_convertOptions.normalFromHeightStrength);
 	}
-	// End of Code Modification - Texture Toolkit Normal From Height
 	if (name == "min_confidence")
 	{
 		return ParseNumber(value, 0.0f, 1.0f, g_linkOptions.minConfidence);
@@ -287,10 +285,9 @@ const char* PyGetOptions()
 	object["resize_mismatched"] = convert.resizeMismatched;
 	object["default_gloss"] = convert.defaultGloss;
 	object["normal_without_gloss_ddn"] = convert.normalWithoutGlossAsDdn;
-	// Code Modification - Texture Toolkit Normal From Height
+	// Texture Toolkit Normal From Height
 	object["normal_from_height"] = convert.normalFromHeight;
 	object["normal_from_height_strength"] = convert.normalFromHeightStrength;
-	// End of Code Modification - Texture Toolkit Normal From Height
 	object["existing"] = convert.existing == EExistingOutput::Overwrite ? "overwrite" : (convert.existing == EExistingOutput::Rename ? "rename" : "skip");
 	object["source_policy"] = convert.sourcePolicy == ESourcePolicy::Keep ? "keep" : "move";
 	object["rc_test"] = convert.testWithResourceCompiler;
@@ -564,4 +561,3 @@ REGISTER_PYTHON_COMMAND_WITH_EXAMPLE(Private_TextureToolkitPython::PyRestoreLast
 REGISTER_PYTHON_COMMAND_WITH_EXAMPLE(Private_TextureToolkitPython::PyStatus, texturetoolkit, status, "Returns the job state as JSON.", "json.loads(texturetoolkit.status())");
 REGISTER_PYTHON_COMMAND_WITH_EXAMPLE(Private_TextureToolkitPython::PyCancel, texturetoolkit, cancel, "Cancels the running job at the next safe point.", "texturetoolkit.cancel()");
 REGISTER_PYTHON_COMMAND_WITH_EXAMPLE(Private_TextureToolkitPython::PyReport, texturetoolkit, report, "Writes the last scan or conversion report as CSV.", "texturetoolkit.report('D:/report.csv')");
-// End of Code Modification - Texture Toolkit Python Commands

@@ -16,13 +16,12 @@ def get_script_dir():
     """
     if getattr(sys, 'frozen', False):
         exe_dir = os.path.dirname(sys.executable)
-        # Code Modification - CryVersionSelector Paths: Support legacy root executables as well as PyInstaller bin deployments.
+        # CryVersionSelector Paths: Support legacy root executables as well as PyInstaller bin deployments.
         if os.path.isfile(os.path.join(exe_dir, 'cryrun.py')):
             script_dir = exe_dir
         else:
             # Note the scripts are in CryVersionSelector root while the frozen binaries are deployed
             script_dir = os.path.join(exe_dir, '../..')
-        # End of Code Modification - CryVersionSelector Paths
     else:
         script_dir = os.path.dirname(__file__)
     return os.path.abspath(script_dir)

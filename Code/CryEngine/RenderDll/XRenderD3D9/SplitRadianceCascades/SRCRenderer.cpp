@@ -1,12 +1,12 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Split Radiance Cascades: Native compute backend for Probe GI method 3.
+// Split Radiance Cascades: Native compute backend for Probe GI method 3.
 // Compiled in the Probe GI translation unit (ProbeGIHostModule.cpp) after ProbeGIDX11.cpp, for D3D11 and D3D12.
 // See Engine/shaders/SRC/SplitRadianceCascades.hlsl for the algorithm. Every resource here is created on first use
 // and released with the host state, so the other Probe GI methods never pay for this one.
 #include "SRCRenderer.h"
-#include "../GIPassTimer.h" // Code Modification - GI Pass Timing
+#include "../GIPassTimer.h" // GI Pass Timing
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 #include <algorithm>
@@ -52,10 +52,9 @@ struct alignas(16) Constants
 	uint32_t directions[8];
 	float planeFalloff; uint32_t bounceCacheMask; uint32_t cascadeIndex; float lodWarm;
 	uint32_t retainFrames;
-	// Code Modification - Split Radiance Cascades Experimental: runtime parameters of the shader features (e_ti_SRC_Performance).
+	// Split Radiance Cascades Experimental: runtime parameters of the shader features (e_ti_SRC_Performance).
 	float expSkipRatio, expConvergedSamples; uint32_t pad3;
 	uint32_t pad7, pad4, pad5, pad6;
-	// End of Code Modification - Split Radiance Cascades Experimental
 };
 static_assert(sizeof(Constants) == 336, "SRC constant buffer layout changed");
 constexpr uint32_t SlotStride = 36; // SRCSlot: two hashes, probe, height sums, key, age.
@@ -139,7 +138,7 @@ bool MakeBuffer(ID3D11Device* device, uint32_t count, uint32_t stride, bool writ
 #endif
 }
 
-// Code Modification - SRC Reflection Field: views over a structured buffer the host allocated (an engine buffer the
+// SRC Reflection Field: views over a structured buffer the host allocated (an engine buffer the
 // reflection pass can bind). Same views as MakeBuffer creates for its own writable, clearable buffers.
 bool AdoptBuffer(ID3D11Device* device, ID3D11Buffer* resource, uint32_t count, uint32_t stride, Buffer& out, std::string& error)
 {
@@ -165,7 +164,6 @@ bool AdoptBuffer(ID3D11Device* device, ID3D11Buffer* resource, uint32_t count, u
 	return true;
 #endif
 }
-// End of Code Modification - SRC Reflection Field
 
 std::wstring Wide(const char* name)
 {
@@ -210,7 +208,7 @@ public:
 			std::unique_ptr<char[]> memory(new char[source.size() + 1]);
 			std::memcpy(memory.get(), source.data(), source.size());
 			memory[source.size()] = 0;
-			ProbeGI::DX11::ClearEffectRuntimeFlags(memory.get(), source.size()); // Code Modification - Raw HLSL Effect Flags
+			ProbeGI::DX11::ClearEffectRuntimeFlags(memory.get(), source.size()); // Raw HLSL Effect Flags
 			const void* pointer = memory.get();
 			*data = pointer;
 			*bytes = static_cast<UINT>(source.size());
@@ -226,7 +224,7 @@ private:
 	std::map<const void*, std::unique_ptr<char[]>> m_open;
 };
 
-// Code Modification - Split Radiance Cascades Experimental: bits each pass compiles in (SRC_EXP_* in the shader).
+// Split Radiance Cascades Experimental: bits each pass compiles in (SRC_EXP_* in the shader).
 // A pass is compiled with only the bits it implements, so toggling a bit rebuilds only the passes that use it, and the
 // default (no bits) compiles none of the experimental code: the original algorithm, with no extra branches or registers.
 constexpr uint32_t ExpConvergedSkip = 1u; // Trace: converged cascade 0 bins receive fewer rays.
@@ -243,9 +241,8 @@ constexpr uint32_t ExperimentalBitsOfPass(int pass)
 		: (pass == 6 || pass == 8) ? ExpHalfGather : 0u;
 }
 constexpr uint32_t CacheFilterWords = (1u << 22) / 32u; // 512 KB; SRC_CACHE_FILTER_MASK + 1 bits in the shader.
-// End of Code Modification - Split Radiance Cascades Experimental
 
-// Code Modification - Split Radiance Cascades Performance: what each e_ti_SRC_Performance level turns on.
+// Split Radiance Cascades Performance: what each e_ti_SRC_Performance level turns on.
 struct PerformanceLevel
 {
 	uint32_t shaderBits = 0;        // Experimental shader features (permutation bits).
@@ -280,14 +277,12 @@ PerformanceLevel GetPerformanceLevel(int requested)
 		level.skipRatio = 0.875f;
 		level.minRayStride = 3;
 	}
-	// Code Modification - Split Radiance Cascades Performance Level 4: The host also traces and gathers on a coarser grid at
+	// Split Radiance Cascades Performance Level 4: The host also traces and gathers on a coarser grid at
 	// high resolutions (ProbeGIHost.inl), and converged bins get one ray in sixteen. Same shader permutations as level 3.
 	if (requested >= 4)
 		level.skipRatio = 0.9375f;
-	// End of Code Modification - Split Radiance Cascades Performance Level 4
 	return level;
 }
-// End of Code Modification - Split Radiance Cascades Performance
 
 bool Compile(ID3D11Device* device, const std::wstring& directory, const std::wstring& shared, SourceReader reader,
              int pass, const char* entry, uint32_t experimental, ComPtr<ID3D11ComputeShader>& shader, std::string& error)
@@ -300,11 +295,10 @@ bool Compile(ID3D11Device* device, const std::wstring& directory, const std::wst
 	}
 	char passText[8];
 	sprintf_s(passText, "%d", pass);
-	// Code Modification - Split Radiance Cascades Experimental: one permutation per bit combination of this pass.
+	// Split Radiance Cascades Experimental: one permutation per bit combination of this pass.
 	char experimentalText[16];
 	sprintf_s(experimentalText, "%u", experimental & ExperimentalBitsOfPass(pass));
 	const D3D_SHADER_MACRO macros[] = { {"SRC_PASS", passText}, {"SRC_EXPERIMENTAL", experimentalText}, {nullptr, nullptr} };
-	// End of Code Modification - Split Radiance Cascades Experimental
 	Includes includes(directory, shared, reader);
 	ComPtr<ID3DBlob> preprocessed, messages;
 	const auto report = [&](HRESULT result)
@@ -318,14 +312,13 @@ bool Compile(ID3D11Device* device, const std::wstring& directory, const std::wst
 	// Bytecode survives a backend reset; recompilation happens only when the expanded source changes.
 	struct Cached { ComPtr<ID3DBlob> source, bytecode; };
 	static thread_local std::map<std::string, Cached> cache;
-	// Code Modification - Split Radiance Cascades Experimental: keyed by permutation, so toggling a bit back is instant.
+	// Split Radiance Cascades Experimental: keyed by permutation, so toggling a bit back is instant.
 	Cached& cached = cache[std::string(entry) + ":" + experimentalText];
-	// End of Code Modification - Split Radiance Cascades Experimental
 	if (!cached.source || cached.source->GetBufferSize() != preprocessed->GetBufferSize() ||
 		std::memcmp(cached.source->GetBufferPointer(), preprocessed->GetBufferPointer(), preprocessed->GetBufferSize()) != 0)
 	{
 		ComPtr<ID3DBlob> bytecode;
-		// Code Modification - GI Shader Disk Cache: Use bytecode another thread or a previous session compiled from the same expanded source.
+		// GI Shader Disk Cache: Use bytecode another thread or a previous session compiled from the same expanded source.
 		const bool bytecodeCache = ProbeGI::DX11::ShaderBytecodeCacheActive();
 		const uint64_t bytecodeKey = bytecodeCache ? ProbeGI::DX11::ShaderBytecodeKey(preprocessed->GetBufferPointer(),
 			preprocessed->GetBufferSize(), std::string("SRC:") + entry + ":" + experimentalText, "cs_5_0 strict O3") : 0;
@@ -335,22 +328,19 @@ bool Compile(ID3D11Device* device, const std::wstring& directory, const std::wst
 		else
 		{
 			bytecode.Reset();
-		// End of Code Modification - GI Shader Disk Cache
 		if (!report(D3DCompile(preprocessed->GetBufferPointer(), preprocessed->GetBufferSize(), entry, nullptr, nullptr, entry,
 			"cs_5_0", D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, bytecode.GetAddressOf(), messages.ReleaseAndGetAddressOf())))
 			return false;
-		// Code Modification - GI Shader Disk Cache
+		// GI Shader Disk Cache
 			if (bytecodeCache)
 				ProbeGI::DX11::StoreCachedShaderBytecode(bytecodeKey, bytecode->GetBufferPointer(), bytecode->GetBufferSize());
 		}
-		// End of Code Modification - GI Shader Disk Cache
 		cached.source = std::move(preprocessed);
 		cached.bytecode = std::move(bytecode);
 	}
-	// Code Modification - GI Shader Prewarm: A background compile has no device; it only fills the bytecode cache.
+	// GI Shader Prewarm: A background compile has no device; it only fills the bytecode cache.
 	if (!device)
 		return true;
-	// End of Code Modification - GI Shader Prewarm
 	return Check(device->CreateComputeShader(cached.bytecode->GetBufferPointer(), cached.bytecode->GetBufferSize(), nullptr,
 		shader.GetAddressOf()), entry, error);
 }
@@ -400,7 +390,7 @@ bool FindShaderDirectories(std::wstring& own, std::wstring& shared, SourceReader
 	return true;
 }
 
-// Code Modification - Split Radiance Cascades Profiling: optional GPU profiler section per pass (e_ti_SRC_Stats 2).
+// Split Radiance Cascades Profiling: optional GPU profiler section per pass (e_ti_SRC_Stats 2).
 // Sections nest under the host's TI_PROBE_GI section, so r_profiler shows where the method's time goes. Off by default,
 // because every section adds a pair of GPU timestamps.
 class PassSection
@@ -419,11 +409,9 @@ public:
 private:
 	const char* m_name;
 };
-// End of Code Modification - Split Radiance Cascades Profiling
 
-// Code Modification - Split Radiance Cascades Pass Timing: The timer now lives in GIPassTimer.h, shared with Probe GI.
+// Split Radiance Cascades Pass Timing: The timer now lives in GIPassTimer.h, shared with Probe GI.
 using GIPassTiming::PassTimer;
-// End of Code Modification - Split Radiance Cascades Pass Timing
 
 void ClearCompute(ID3D11DeviceContext* context)
 {
@@ -435,7 +423,7 @@ void ClearCompute(ID3D11DeviceContext* context)
 	context->CSSetConstantBuffers(0, 1, &cb);
 }
 
-// Code Modification - Split Radiance Cascades DX12 Lean Submission: the passes bind t0-t13, t50-t57, u0-u7 and b0 only;
+// Split Radiance Cascades DX12 Lean Submission: the passes bind t0-t13, t50-t57, u0-u7 and b0 only;
 // unbinding those is enough to leave a clean compute stage, without walking all 64 SRV slots.
 enum : int { LeanPackedConstants = 1, LeanUsedSlots = 2, LeanResolveBarriers = 4 };
 
@@ -449,33 +437,29 @@ void ClearComputeUsed(ID3D11DeviceContext* context)
 	context->CSSetUnorderedAccessViews(0, 8, uav, nullptr);
 	context->CSSetConstantBuffers(0, 1, &cb);
 }
-// End of Code Modification - Split Radiance Cascades DX12 Lean Submission
 }
 
 struct Renderer::Impl
 {
 	ComPtr<ID3D11Device> device;
 	ComPtr<ID3D11ComputeShader> insert, retain, allocate, trace, resolve, merge, gather;
-	// Code Modification - Split Radiance Cascades Performance: resources of the e_ti_SRC_Performance features.
+	// Split Radiance Cascades Performance: resources of the e_ti_SRC_Performance features.
 	ComPtr<ID3D11ComputeShader> gatherLow;
 	ComPtr<ID3D11Texture2D> gatherLowTexture;
 	ComPtr<ID3D11ShaderResourceView> gatherLowSRV;
 	ComPtr<ID3D11UnorderedAccessView> gatherLowUAV;
 	uint32_t gatherLowWidth = 0, gatherLowHeight = 0;
 	Buffer cacheFilter; // Bounce cache key bitmap; always cleared together with the bounce cache.
-	// End of Code Modification - Split Radiance Cascades Performance
 	Buffer slots[2], counters, probeInfo, accum, resolved[2], bounceCache, emptyBounceCache, lights, emptyHitMaps;
-	// Code Modification - Split Radiance Cascades DX12 Constants: one constant buffer per cascade index, all uploaded once
+	// Split Radiance Cascades DX12 Constants: one constant buffer per cascade index, all uploaded once
 	// per frame before the first dispatch. Dispatches only differ in cascadeIndex; rewriting one buffer between dispatches
 	// made the D3D12 layer serialize every pass behind a copy (per-pass GPU time 7-20x the D3D11 value).
 	ComPtr<ID3D11Buffer> constants[MaxCascades];
-	// End of Code Modification - Split Radiance Cascades DX12 Constants
-	// Code Modification - Split Radiance Cascades DX12 Lean Submission: every cascade index variant in one buffer, 256-byte
+	// Split Radiance Cascades DX12 Lean Submission: every cascade index variant in one buffer, 256-byte
 	// aligned, written with a single upload and bound by range. Each upload on the D3D12 layer submits the open command
 	// lists and goes through the copy queue, so five uploads per frame cost about as much GPU time as the smaller passes.
 	ComPtr<ID3D11Buffer> packedConstants;
 	bool packedActive = false; // This frame binds ranges of packedConstants instead of constants[].
-	// End of Code Modification - Split Radiance Cascades DX12 Lean Submission
 	ComPtr<ID3D11SamplerState> sampler;
 	ComPtr<ID3D11Texture2D> whiteTexture, output;
 	ComPtr<ID3D11ShaderResourceView> whiteSRV, outputSRV;
@@ -489,10 +473,10 @@ struct Renderer::Impl
 	uint32_t current = 0, frameCounter = 0;
 	uint64_t lastLightingRevision = 0;
 	bool historyValid = false, shadersReady = false, resourcesReady = false;
-	Renderer::ReflectionLookup reflection; // Code Modification - SRC Reflection Field: cache placement of the last rendered frame.
-	uint32_t compiledExperimental = 0; // Code Modification - Split Radiance Cascades Experimental: bits the shaders were built with.
+	Renderer::ReflectionLookup reflection; // SRC Reflection Field: cache placement of the last rendered frame.
+	uint32_t compiledExperimental = 0; // Split Radiance Cascades Experimental: bits the shaders were built with.
 	FrameStats stats;
-	PassTimer passTimer; // Code Modification - Split Radiance Cascades Pass Timing
+	PassTimer passTimer; // Split Radiance Cascades Pass Timing
 
 	bool CompileShaders(uint32_t experimental, std::string& error)
 	{
@@ -508,16 +492,14 @@ struct Renderer::Impl
 			!Compile(device.Get(), own, shared, reader, 5, "SRCMergeCS", experimental, merge, error) ||
 			!Compile(device.Get(), own, shared, reader, 6, "SRCGatherCS", experimental, gather, error))
 			return false;
-		// Code Modification - Split Radiance Cascades Performance: the half-resolution gather pass exists only with its bit.
+		// Split Radiance Cascades Performance: the half-resolution gather pass exists only with its bit.
 		if ((experimental & ExpHalfGather) && !Compile(device.Get(), own, shared, reader, 8, "SRCGatherLowCS", experimental, gatherLow, error))
 			return false;
-		// End of Code Modification - Split Radiance Cascades Performance
 		if (reader && !shadersReady)
 			CryLogAlways("Split Radiance Cascades: compute shader sources loaded through CryPak.");
-		// Code Modification - Split Radiance Cascades Experimental: log the active bits once per change.
+		// Split Radiance Cascades Experimental: log the active bits once per change.
 		if (shadersReady || experimental != 0u)
 			CryLogAlways("Split Radiance Cascades: shader feature bits %u (e_ti_SRC_Performance; 0 = original path).", experimental);
-		// End of Code Modification - Split Radiance Cascades Experimental
 		compiledExperimental = experimental;
 		shadersReady = true;
 		return true;
@@ -525,7 +507,7 @@ struct Renderer::Impl
 
 	bool CreateStaticResources(std::string& error)
 	{
-		if (constants[0]) return true; // Code Modification - Split Radiance Cascades DX12 Constants
+		if (constants[0]) return true; // Split Radiance Cascades DX12 Constants
 		D3D11_BUFFER_DESC cb = {};
 #if defined(CRY_RENDERER_DIRECT3D) && CRY_RENDERER_DIRECT3D == 120
 		cb.ByteWidth = (sizeof(Constants) + 255) & ~255u; // Constant buffers are allocated in 256-byte units on this backend.
@@ -534,15 +516,13 @@ struct Renderer::Impl
 #endif
 		cb.Usage = D3D11_USAGE_DEFAULT;
 		cb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
-		// Code Modification - Split Radiance Cascades DX12 Constants: one buffer per cascade index.
+		// Split Radiance Cascades DX12 Constants: one buffer per cascade index.
 		for (ComPtr<ID3D11Buffer>& buffer : constants)
 			if (!Check(device->CreateBuffer(&cb, nullptr, buffer.GetAddressOf()), "Create constants", error)) return false;
-		// End of Code Modification - Split Radiance Cascades DX12 Constants
 #if defined(CRY_RENDERER_DIRECT3D) && CRY_RENDERER_DIRECT3D == 120
-		// Code Modification - Split Radiance Cascades DX12 Lean Submission
+		// Split Radiance Cascades DX12 Lean Submission
 		cb.ByteWidth *= MaxCascades;
 		if (!Check(device->CreateBuffer(&cb, nullptr, packedConstants.GetAddressOf()), "Create packed constants", error)) return false;
-		// End of Code Modification - Split Radiance Cascades DX12 Lean Submission
 #endif
 		D3D11_SAMPLER_DESC samplerDesc = {};
 		samplerDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
@@ -571,9 +551,8 @@ struct Renderer::Impl
 		whiteView.Texture2DArray.MipLevels = whiteView.Texture2DArray.ArraySize = 1;
 		if (!Check(device->CreateShaderResourceView(whiteTexture.Get(), &whiteView, whiteSRV.GetAddressOf()), "Create material fallback SRV", error)) return false;
 		if (!MakeBuffer(device.Get(), MaxLights, sizeof(ProbeGI::DX11::Light), false, false, lights, error)) return false;
-		// Code Modification - RT Reflections Blend Layer: SSvoBvhHitMaterialMaps grew from 64 to 112 bytes with the blend layer fields.
-		if (!MakeBuffer(device.Get(), 1, 112, false, false, emptyHitMaps, error)) return false; // Code Modification - RT Reflections Vegetation Translucency
-		// End of Code Modification - RT Reflections Blend Layer
+		// RT Reflections Blend Layer: SSvoBvhHitMaterialMaps grew from 64 to 112 bytes with the blend layer fields.
+		if (!MakeBuffer(device.Get(), 1, 112, false, false, emptyHitMaps, error)) return false; // RT Reflections Vegetation Translucency
 		// Bound in place of the bounce cache when e_ti_SRC_BounceCacheSize is 0, because D3D12 needs every declared slot.
 		if (!MakeBuffer(device.Get(), 1, 16, true, false, emptyBounceCache, error)) return false;
 		if (!MakeBuffer(device.Get(), CounterCount, 4, true, true, counters, error)) return false;
@@ -629,7 +608,7 @@ struct Renderer::Impl
 	}
 
 	// Persistent world-space irradiance of cascade 0 probes, read at ray hits for multiple bounces (16 bytes per entry).
-	// Code Modification - SRC Reflection Field: with a host allocator the entries live in its engine buffer.
+	// SRC Reflection Field: with a host allocator the entries live in its engine buffer.
 	bool ConfigureBounceCache(uint32_t wanted, ProbeGI::DX11::FieldBufferAllocator allocate, void* allocateContext, std::string& error)
 	{
 		if (wanted == bounceCacheCapacity && (wanted == 0 || bounceCache.resource)) return true;
@@ -651,14 +630,13 @@ struct Renderer::Impl
 			}
 		}
 		else if (!MakeBuffer(device.Get(), wanted, 16, true, true, bounceCache, error)) return false;
-		// End of Code Modification - SRC Reflection Field
 		bounceCacheCapacity = wanted;
 		bounceCacheDirty = true;
 		CryLogAlways("Split Radiance Cascades: bounce cache %u entries, %.1f MB.", wanted, double(wanted) * 16.0 / (1024.0 * 1024.0));
 		return true;
 	}
 
-	// Code Modification - Split Radiance Cascades Performance: half-resolution gather target, created on first use.
+	// Split Radiance Cascades Performance: half-resolution gather target, created on first use.
 	bool ConfigureGatherLow(bool wanted, uint32_t w, uint32_t h, std::string& error)
 	{
 		const uint32_t lowWidth = wanted ? (w + 1u) / 2u : 0u, lowHeight = wanted ? (h + 1u) / 2u : 0u;
@@ -699,7 +677,6 @@ struct Renderer::Impl
 		bounceCacheDirty = true;
 		return true;
 	}
-	// End of Code Modification - Split Radiance Cascades Performance
 
 	bool Resize(uint32_t w, uint32_t h, std::string& error)
 	{
@@ -727,12 +704,12 @@ struct Renderer::Impl
 		return true;
 	}
 
-	// Code Modification - Split Radiance Cascades DX12 Constants: upload every cascade index variant up front, then
+	// Split Radiance Cascades DX12 Constants: upload every cascade index variant up front, then
 	// switch between them with a bind only.
 	void UploadConstants(ID3D11DeviceContext* context, Constants cb)
 	{
 #if defined(CRY_RENDERER_DIRECT3D) && CRY_RENDERER_DIRECT3D == 120
-		// Code Modification - Split Radiance Cascades DX12 Lean Submission: same contents as the per-index buffers, one upload.
+		// Split Radiance Cascades DX12 Lean Submission: same contents as the per-index buffers, one upload.
 		if (packedActive)
 		{
 			constexpr size_t stride = (sizeof(Constants) + 255) & ~size_t(255);
@@ -745,7 +722,6 @@ struct Renderer::Impl
 			context->UpdateSubresource(packedConstants.Get(), 0, nullptr, packed.data(), UINT(packed.size()), UINT(packed.size()));
 			return;
 		}
-		// End of Code Modification - Split Radiance Cascades DX12 Lean Submission
 #endif
 		for (uint32_t index = 0; index < MaxCascades; ++index)
 		{
@@ -763,7 +739,7 @@ struct Renderer::Impl
 	void BindConstants(ID3D11DeviceContext* context, uint32_t cascadeIndex)
 	{
 #if defined(CRY_RENDERER_DIRECT3D) && CRY_RENDERER_DIRECT3D == 120
-		// Code Modification - Split Radiance Cascades DX12 Lean Submission: offsets and sizes count 16-byte constants.
+		// Split Radiance Cascades DX12 Lean Submission: offsets and sizes count 16-byte constants.
 		if (packedActive)
 		{
 			constexpr UINT stride = UINT((sizeof(Constants) + 255) & ~size_t(255));
@@ -772,15 +748,13 @@ struct Renderer::Impl
 			context->CSSetConstantBuffers1(0, 1, &packed, &first, &count);
 			return;
 		}
-		// End of Code Modification - Split Radiance Cascades DX12 Lean Submission
 #endif
 		ID3D11Buffer* buffer = constants[std::min(cascadeIndex, MaxCascades - 1)].Get();
 		context->CSSetConstantBuffers(0, 1, &buffer);
 	}
-	// End of Code Modification - Split Radiance Cascades DX12 Constants
 };
 
-// Code Modification - GI Shader Prewarm: The permutation follows the e_ti_SRC_Performance level the host read on the render
+// GI Shader Prewarm: The permutation follows the e_ti_SRC_Performance level the host read on the render
 // thread (console variables are not read here); a later change of
 // that setting compiles on the render thread as before.
 bool PrewarmShaders(int performanceLevel, const volatile bool* cancel, std::string& error)
@@ -792,7 +766,7 @@ bool PrewarmShaders(int performanceLevel, const volatile bool* cancel, std::stri
 	struct Entry { int pass; const char* entry; };
 	static const Entry entries[] = { {1, "SRCInsertCS"}, {7, "SRCRetainCS"}, {2, "SRCAllocateCS"}, {3, "SRCTraceCS"},
 		{4, "SRCResolveCS"}, {5, "SRCMergeCS"}, {6, "SRCGatherCS"}, {8, "SRCGatherLowCS"} };
-	// Code Modification - GI Shader Prewarm Parallel
+	// GI Shader Prewarm Parallel
 	std::vector<Entry> needed;
 	for (const Entry& entry : entries)
 		if (entry.pass != 8 || (experimental & ExpHalfGather))
@@ -802,15 +776,13 @@ bool PrewarmShaders(int performanceLevel, const volatile bool* cancel, std::stri
 		ComPtr<ID3D11ComputeShader> unused;
 		return Compile(nullptr, own, shared, reader, needed[index].pass, needed[index].entry, experimental, unused, message);
 	}, cancel, error);
-	// End of Code Modification - GI Shader Prewarm Parallel
 }
-// End of Code Modification - GI Shader Prewarm
 
 Renderer::Renderer() : m(new Impl) {}
 Renderer::~Renderer() = default;
 ID3D11Texture2D* Renderer::GetOutputTexture() const { return m->output.Get(); }
 const FrameStats& Renderer::GetStats() const { return m->stats; }
-// Code Modification - SRC Reflection Field
+// SRC Reflection Field
 void Renderer::SetBounceCacheAllocator(ProbeGI::DX11::FieldBufferAllocator allocate, void* context)
 {
 	bounceCacheAllocate = allocate;
@@ -827,7 +799,6 @@ bool Renderer::GetReflectionLookup(ReflectionLookup& lookup) const
 	lookup.cache = m->bounceCache.resource.Get();
 	return true;
 }
-// End of Code Modification - SRC Reflection Field
 
 bool Renderer::Render(ID3D11Device* device, ID3D11DeviceContext* context,
                       const ProbeGI::DX11::SceneBindings& scene, const ProbeGI::DX11::Lighting& lighting,
@@ -842,11 +813,10 @@ bool Renderer::Render(ID3D11Device* device, ID3D11DeviceContext* context,
 	if (m->device.Get() != device)
 		m.reset(new Impl);
 	m->device = device;
-	// Code Modification - Split Radiance Cascades Performance: e_ti_SRC_Performance selects a level; each level enables
+	// Split Radiance Cascades Performance: e_ti_SRC_Performance selects a level; each level enables
 	// a set of shader features (compiled as their own permutation) and its internal parameters. 0 = original path.
 	const PerformanceLevel performance = GetPerformanceLevel(ReadInt("e_ti_SRC_Performance", 0));
 	const uint32_t experimental = performance.shaderBits & ExpAll;
-	// End of Code Modification - Split Radiance Cascades Performance
 	if (!m->CreateStaticResources(error) || !m->CompileShaders(experimental, error))
 		return false;
 
@@ -857,11 +827,10 @@ bool Renderer::Render(ID3D11Device* device, ID3D11DeviceContext* context,
 	uint32_t maxCascades = 1;
 	while (maxCascades < MaxCascades && (wanted.baseDirections << maxCascades) <= 32u) ++maxCascades;
 	wanted.cascades = uint32_t(clamp_tpl(ReadInt("e_ti_SRC_Cascades", 4), 2, int(maxCascades)));
-	// Code Modification - Split Radiance Cascades Probe Budget Default: Same fallback as the registered CVar default.
-	wanted.probeBudget = uint32_t(clamp_tpl(ReadInt("e_ti_SRC_ProbeBudget", 65536) /* Code Modification - Split Radiance Cascades Probe Budget Default: same as the CVar default */, 1024, 262144));
-	// End of Code Modification - Split Radiance Cascades Probe Budget Default
+	// Split Radiance Cascades Probe Budget Default: Same fallback as the registered CVar default.
+	wanted.probeBudget = uint32_t(clamp_tpl(ReadInt("e_ti_SRC_ProbeBudget", 65536) /* Split Radiance Cascades Probe Budget Default: same as the CVar default */, 1024, 262144));
 	wanted.spacing = clamp_tpl(ReadFloat("e_ti_SRC_ProbeSpacing", 0.25f), 0.05f, 4.0f);
-	// Code Modification - Split Radiance Cascades Bounce Cache: Power of two entries, 0 turns multiple bounces off.
+	// Split Radiance Cascades Bounce Cache: Power of two entries, 0 turns multiple bounces off.
 	const int cacheRequest = clamp_tpl(ReadInt("e_ti_SRC_BounceCacheSize", 131072), 0, 1 << 22);
 	uint32_t cacheEntries = 0;
 	if (cacheRequest > 0)
@@ -869,15 +838,13 @@ bool Renderer::Render(ID3D11Device* device, ID3D11DeviceContext* context,
 		cacheEntries = 4096u;
 		while (cacheEntries < uint32_t(cacheRequest)) cacheEntries <<= 1u;
 	}
-	// End of Code Modification - Split Radiance Cascades Bounce Cache
-	if (!m->ConfigureLayout(wanted, error) || !m->ConfigureBounceCache(cacheEntries, bounceCacheAllocate, bounceCacheAllocateContext, error) // Code Modification - SRC Reflection Field
+	if (!m->ConfigureLayout(wanted, error) || !m->ConfigureBounceCache(cacheEntries, bounceCacheAllocate, bounceCacheAllocateContext, error) // SRC Reflection Field
 		|| !m->Resize(view.width, view.height, error))
 		return false;
-	// Code Modification - Split Radiance Cascades Performance: resources of the active level only.
+	// Split Radiance Cascades Performance: resources of the active level only.
 	if (!m->ConfigureGatherLow((experimental & ExpHalfGather) != 0u, view.width, view.height, error) ||
 		!m->ConfigureCacheFilter((experimental & ExpCacheFilter) != 0u, error))
 		return false;
-	// End of Code Modification - Split Radiance Cascades Performance
 
 	// Without scene bindings (a BVH rebuild in progress) the previous merged field cannot be regathered for the new
 	// G-buffer, because the merged radiance is rebuilt each frame from traced samples. Keep the last output instead.
@@ -899,7 +866,7 @@ bool Renderer::Render(ID3D11Device* device, ID3D11DeviceContext* context,
 	cb.hashMask = m->hashCapacity - 1u;
 	cb.insertStride = uint32_t(clamp_tpl(ReadInt("e_ti_SRC_InsertStride", 2), 1, 4));
 	cb.rayStride = uint32_t(clamp_tpl(ReadInt("e_ti_SRC_RayStride", 2), 1, 4));
-	cb.rayStride = std::max(cb.rayStride, performance.minRayStride); // Code Modification - Split Radiance Cascades Performance
+	cb.rayStride = std::max(cb.rayStride, performance.minRayStride); // Split Radiance Cascades Performance
 	cb.intervalScale = clamp_tpl(ReadFloat("e_ti_SRC_IntervalScale", 1.0f), 0.25f, 4.0f);
 	cb.maxDistance = clamp_tpl(ReadFloat("e_ti_SRC_MaxDistance", 200.0f), 4.0f, 2000.0f);
 	cb.rayBias = clamp_tpl(ReadFloat("e_ti_SRC_RayBias", 0.02f), 0.001f, 0.5f);
@@ -913,10 +880,9 @@ bool Renderer::Render(ID3D11Device* device, ID3D11DeviceContext* context,
 	cb.planeFalloff = std::max(ReadFloat("e_ti_SRC_PlaneFalloff", 4.0f), 0.0f);
 	cb.bounceCacheMask = m->bounceCacheCapacity ? m->bounceCacheCapacity - 1u : 0u;
 	cb.retainFrames = uint32_t(clamp_tpl(ReadInt("e_ti_SRC_RetainFrames", 60), 0, 255));
-	// Code Modification - Split Radiance Cascades Performance: converged-bin ray skipping parameters of the level.
+	// Split Radiance Cascades Performance: converged-bin ray skipping parameters of the level.
 	cb.expSkipRatio = performance.skipRatio;
 	cb.expConvergedSamples = cb.historySamples * performance.convergedFraction;
-	// End of Code Modification - Split Radiance Cascades Performance
 	cb.debugMode = uint32_t(clamp_tpl(ReadInt("e_ti_SRC_Debug", 0), 0, 5));
 	cb.lightCount = std::min(lighting.lightCount, MaxLights);
 	cb.camera[0] = view.cameraPosition.x; cb.camera[1] = view.cameraPosition.y; cb.camera[2] = view.cameraPosition.z;
@@ -945,14 +911,13 @@ bool Renderer::Render(ID3D11Device* device, ID3D11DeviceContext* context,
 		| (m->historyValid && lighting.revision != m->lastLightingRevision ? FlagLightingReset : 0u)
 		| (m->historyValid && cb.bounceGain > 0.0f && m->bounceCacheCapacity ? FlagBounce : 0u);
 	m->lastLightingRevision = lighting.revision;
-	// Code Modification - SRC Reflection Field: the reflection lookup rebuilds the cache keys with these values.
+	// SRC Reflection Field: the reflection lookup rebuilds the cache keys with these values.
 	std::copy(cb.camera, cb.camera + 3, m->reflection.camera);
 	m->reflection.spacing = cb.spacing;
 	m->reflection.lodDistance = cb.lodDistance;
 	m->reflection.lodBlend = cb.lodBlend;
 	m->reflection.rayBias = cb.rayBias;
 	m->reflection.maxLod = cb.maxLod;
-	// End of Code Modification - SRC Reflection Field
 	// Bounce light stored under the old lighting would keep lighting off-screen surfaces after a switch; drop it.
 	if (!m->historyValid || (cb.flags & FlagLightingReset) != 0u)
 		m->bounceCacheDirty = true;
@@ -961,7 +926,7 @@ bool Renderer::Render(ID3D11Device* device, ID3D11DeviceContext* context,
 #if defined(CRY_RENDERER_DIRECT3D) && CRY_RENDERER_DIRECT3D == 120
 	context->ResetCachedState(false, true);
 #endif
-	// Code Modification - Split Radiance Cascades DX12 Lean Submission: e_ti_SRC_DX12Lean bits; 0 (and DX11) keep the original path.
+	// Split Radiance Cascades DX12 Lean Submission: e_ti_SRC_DX12Lean bits; 0 (and DX11) keep the original path.
 #if defined(CRY_RENDERER_DIRECT3D) && CRY_RENDERER_DIRECT3D == 120
 	const int lean = ReadInt("e_ti_SRC_DX12Lean", 0);
 #else
@@ -972,7 +937,6 @@ bool Renderer::Render(ID3D11Device* device, ID3D11DeviceContext* context,
 	if (lean & LeanUsedSlots)
 		ClearComputeUsed(context);
 	else
-	// End of Code Modification - Split Radiance Cascades DX12 Lean Submission
 	ClearCompute(context);
 	if (cb.lightCount)
 	{
@@ -988,15 +952,14 @@ bool Renderer::Render(ID3D11Device* device, ID3D11DeviceContext* context,
 	if (m->bounceCacheCapacity && m->bounceCacheDirty)
 	{
 		context->ClearUnorderedAccessViewUint(m->bounceCache.clearUAV.Get(), zero);
-		// Code Modification - Split Radiance Cascades Performance: the key filter describes the cache contents.
+		// Split Radiance Cascades Performance: the key filter describes the cache contents.
 		if (m->cacheFilter.resource.Get())
 			context->ClearUnorderedAccessViewUint(m->cacheFilter.clearUAV.Get(), zero);
-		// End of Code Modification - Split Radiance Cascades Performance
 		m->bounceCacheDirty = false;
 	}
 
 	const Buffer& bounceCache = m->bounceCacheCapacity ? m->bounceCache : m->emptyBounceCache;
-	ID3D11Buffer* constantBuffer = m->constants[0].Get(); // Code Modification - Split Radiance Cascades DX12 Constants
+	ID3D11Buffer* constantBuffer = m->constants[0].Get(); // Split Radiance Cascades DX12 Constants
 	ID3D11SamplerState* samplerState = m->sampler.Get();
 	ID3D11ShaderResourceView* sources[14] = {
 		m->slots[previous].srv.Get(), m->resolved[previous].srv.Get(), bounceCache.srv.Get(), nullptr,
@@ -1012,11 +975,10 @@ bool Renderer::Render(ID3D11Device* device, ID3D11DeviceContext* context,
 		context->CSSetShaderResources(0, 14, sources);
 		context->CSSetShaderResources(50, 8, geometry);
 		context->CSSetUnorderedAccessViews(0, 7, targets, nullptr);
-		// Code Modification - Split Radiance Cascades DX12 Lean Submission: the packed buffer is bound by range.
+		// Split Radiance Cascades DX12 Lean Submission: the packed buffer is bound by range.
 		if (m->packedActive)
 			m->BindConstants(context, 0);
 		else
-		// End of Code Modification - Split Radiance Cascades DX12 Lean Submission
 		context->CSSetConstantBuffers(0, 1, &constantBuffer);
 		context->CSSetSamplers(0, 1, &samplerState);
 	};
@@ -1025,20 +987,19 @@ bool Renderer::Render(ID3D11Device* device, ID3D11DeviceContext* context,
 		const uint32_t count = m->capacity[cascade];
 		context->Dispatch(std::min(count, 1024u), (count + 1023u) / 1024u, 1);
 	};
-	// Code Modification - Split Radiance Cascades Pass Timing: level 2 = profiler sections, level 3 = this context's own
+	// Split Radiance Cascades Pass Timing: level 2 = profiler sections, level 3 = this context's own
 	// timestamp queries only (the sections would add the engine's timestamps between the passes being measured).
 	// SRC_SETUP covers the constant upload and the resource binding before the first dispatch.
-	const bool passSections = ReadInt("e_ti_SRC_Stats", 0) == 2; // Code Modification - Split Radiance Cascades Profiling
+	const bool passSections = ReadInt("e_ti_SRC_Stats", 0) == 2; // Split Radiance Cascades Profiling
 	const bool passTiming = ReadInt("e_ti_SRC_Stats", 0) >= 3 && m->passTimer.Begin(device, context, "Split Radiance Cascades");
 	const auto passMark = [&](const char* name) { if (passTiming) m->passTimer.Mark(context, name); };
-	// End of Code Modification - Split Radiance Cascades Pass Timing
 	cb.cascadeIndex = 0;
-	m->UploadConstants(context, cb); // Code Modification - Split Radiance Cascades DX12 Constants: all cascade indices.
+	m->UploadConstants(context, cb); // Split Radiance Cascades DX12 Constants: all cascade indices.
 	bindAll();
-	passMark("SRC_SETUP"); // Code Modification - Split Radiance Cascades Pass Timing
+	passMark("SRC_SETUP"); // Split Radiance Cascades Pass Timing
 
 	{
-		PassSection section(passSections, "SRC_INSERT"); // Code Modification - Split Radiance Cascades Profiling
+		PassSection section(passSections, "SRC_INSERT"); // Split Radiance Cascades Profiling
 		context->CSSetShader(m->insert.Get(), nullptr, 0);
 		context->Dispatch(((cb.width + cb.insertStride - 1) / cb.insertStride + 7) / 8, ((cb.height + cb.insertStride - 1) / cb.insertStride + 7) / 8, 1);
 		// Probes that left the view keep their history for e_ti_SRC_RetainFrames frames.
@@ -1048,84 +1009,81 @@ bool Renderer::Render(ID3D11Device* device, ID3D11DeviceContext* context,
 			context->Dispatch((m->hashCapacity + 63) / 64, 1, 1);
 		}
 	}
-	passMark("SRC_INSERT"); // Code Modification - Split Radiance Cascades Pass Timing
+	passMark("SRC_INSERT"); // Split Radiance Cascades Pass Timing
 	{
-		PassSection section(passSections, "SRC_ALLOCATE"); // Code Modification - Split Radiance Cascades Profiling
+		PassSection section(passSections, "SRC_ALLOCATE"); // Split Radiance Cascades Profiling
 		// Two allocation phases: probes inserted this frame first, then retained probes with whatever capacity is left.
 		context->CSSetShader(m->allocate.Get(), nullptr, 0);
 		for (uint32_t phase = 0; phase < 2; ++phase)
 		{
 			cb.cascadeIndex = phase;
-			m->BindConstants(context, cb.cascadeIndex); // Code Modification - Split Radiance Cascades DX12 Constants
+			m->BindConstants(context, cb.cascadeIndex); // Split Radiance Cascades DX12 Constants
 			context->Dispatch((m->hashCapacity + 63) / 64, 1, 1);
 		}
 	}
-	passMark("SRC_ALLOCATE"); // Code Modification - Split Radiance Cascades Pass Timing
+	passMark("SRC_ALLOCATE"); // Split Radiance Cascades Pass Timing
 	{
-		PassSection section(passSections, "SRC_TRACE"); // Code Modification - Split Radiance Cascades Profiling
+		PassSection section(passSections, "SRC_TRACE"); // Split Radiance Cascades Profiling
 		cb.cascadeIndex = 0;
-		m->BindConstants(context, cb.cascadeIndex); // Code Modification - Split Radiance Cascades DX12 Constants
-		// Code Modification - Split Radiance Cascades Performance: the trace tests bounce cache keys against the filter (t3).
+		m->BindConstants(context, cb.cascadeIndex); // Split Radiance Cascades DX12 Constants
+		// Split Radiance Cascades Performance: the trace tests bounce cache keys against the filter (t3).
 		if (experimental & ExpCacheFilter)
 		{
 			ID3D11ShaderResourceView* filterSource = m->cacheFilter.srv.Get();
 			context->CSSetShaderResources(3, 1, &filterSource);
 		}
-		// End of Code Modification - Split Radiance Cascades Performance
 		context->CSSetShader(m->trace.Get(), nullptr, 0);
 		context->Dispatch(((cb.width + cb.rayStride - 1) / cb.rayStride + 7) / 8, ((cb.height + cb.rayStride - 1) / cb.rayStride + 7) / 8, 1);
 	}
-	passMark("SRC_TRACE"); // Code Modification - Split Radiance Cascades Pass Timing
+	passMark("SRC_TRACE"); // Split Radiance Cascades Pass Timing
 	{
-		PassSection section(passSections, "SRC_RESOLVE"); // Code Modification - Split Radiance Cascades Profiling
+		PassSection section(passSections, "SRC_RESOLVE"); // Split Radiance Cascades Profiling
 		context->CSSetShader(m->resolve.Get(), nullptr, 0);
 		for (uint32_t cascade = 0; cascade < cb.cascades; ++cascade)
 		{
 			cb.cascadeIndex = cascade;
-			m->BindConstants(context, cb.cascadeIndex); // Code Modification - Split Radiance Cascades DX12 Constants
-			// Code Modification - Split Radiance Cascades DX12 Lean Submission: each resolve reads and writes only its own
+			m->BindConstants(context, cb.cascadeIndex); // Split Radiance Cascades DX12 Constants
+			// Split Radiance Cascades DX12 Lean Submission: each resolve reads and writes only its own
 			// cascade's probe range (inputs come from earlier passes), so the batch needs no barrier between two of them;
 			// the last one keeps its barrier for the merge.
 #if defined(CRY_RENDERER_DIRECT3D) && CRY_RENDERER_DIRECT3D == 120
 			if (skipResolveBarriers && cascade + 1 < cb.cascades)
 				context->SkipNextComputeBatchBarrier();
 #endif
-			// End of Code Modification - Split Radiance Cascades DX12 Lean Submission
 			dispatchProbes(cascade);
 		}
 	}
-	passMark("SRC_RESOLVE"); // Code Modification - Split Radiance Cascades Pass Timing
+	passMark("SRC_RESOLVE"); // Split Radiance Cascades Pass Timing
 	// The bounce cache is read by the trace (t2) and written by the cascade 0 merge (u6); one buffer is never bound both ways.
 	{
 		ID3D11ShaderResourceView* noSource = nullptr;
 		ID3D11UnorderedAccessView* cacheTarget = bounceCache.uav.Get();
 		context->CSSetShaderResources(2, 1, &noSource);
 		context->CSSetUnorderedAccessViews(6, 1, &cacheTarget, nullptr);
-		// Code Modification - Split Radiance Cascades Performance: the merge store marks keys in the filter (u7).
+		// Split Radiance Cascades Performance: the merge store marks keys in the filter (u7).
 		if (experimental & ExpCacheFilter)
 		{
 			ID3D11UnorderedAccessView* filterTarget = m->cacheFilter.uav.Get();
 			context->CSSetShaderResources(3, 1, &noSource);
 			context->CSSetUnorderedAccessViews(7, 1, &filterTarget, nullptr);
 		}
-		// End of Code Modification - Split Radiance Cascades Performance
 	}
 	{
-		PassSection section(passSections, "SRC_MERGE"); // Code Modification - Split Radiance Cascades Profiling
+		PassSection section(passSections, "SRC_MERGE"); // Split Radiance Cascades Profiling
 		context->CSSetShader(m->merge.Get(), nullptr, 0);
 		for (int cascade = int(cb.cascades) - 2; cascade >= 0; --cascade)
 		{
 			cb.cascadeIndex = uint32_t(cascade);
-			m->BindConstants(context, cb.cascadeIndex); // Code Modification - Split Radiance Cascades DX12 Constants
+			m->BindConstants(context, cb.cascadeIndex); // Split Radiance Cascades DX12 Constants
 			dispatchProbes(uint32_t(cascade));
 		}
 	}
-	passMark("SRC_MERGE"); // Code Modification - Split Radiance Cascades Pass Timing
+	passMark("SRC_MERGE"); // Split Radiance Cascades Pass Timing
 	{
-		PassSection section(passSections, "SRC_GATHER"); // Code Modification - Split Radiance Cascades Profiling
+		PassSection section(passSections, "SRC_GATHER"); // Split Radiance Cascades Profiling
 		cb.cascadeIndex = 0;
-		m->BindConstants(context, cb.cascadeIndex); // Code Modification - Split Radiance Cascades DX12 Constants
-		// Code Modification - Split Radiance Cascades Performance: half-resolution gather (u7), then upsampled by pass 6 (t3).
+		m->BindConstants(context, cb.cascadeIndex); // Split Radiance Cascades DX12 Constants
+		// Split Radiance Cascades Performance: half-resolution gather (u7), then upsampled by pass 6 (t3).
 		if (experimental & ExpCacheFilter)
 		{
 			ID3D11UnorderedAccessView* noFilter = nullptr; // Free u7 before the gather uses it.
@@ -1142,18 +1100,16 @@ bool Renderer::Render(ID3D11Device* device, ID3D11DeviceContext* context,
 			context->CSSetUnorderedAccessViews(7, 1, &noTarget, nullptr);
 			context->CSSetShaderResources(3, 1, &lowSource);
 		}
-		// End of Code Modification - Split Radiance Cascades Performance
 		context->CSSetShader(m->gather.Get(), nullptr, 0);
 		context->Dispatch((cb.width + 7) / 8, (cb.height + 7) / 8, 1);
 	}
-	passMark("SRC_GATHER"); // Code Modification - Split Radiance Cascades Pass Timing
-	// Code Modification - Split Radiance Cascades DX12 Lean Submission
+	passMark("SRC_GATHER"); // Split Radiance Cascades Pass Timing
+	// Split Radiance Cascades DX12 Lean Submission
 	if (lean & LeanUsedSlots)
 		ClearComputeUsed(context);
 	else
-	// End of Code Modification - Split Radiance Cascades DX12 Lean Submission
 	ClearCompute(context);
-	if (passTiming) m->passTimer.End(context); // Code Modification - Split Radiance Cascades Pass Timing
+	if (passTiming) m->passTimer.End(context); // Split Radiance Cascades Pass Timing
 
 	// Optional occupancy log for tuning e_ti_SRC_ProbeBudget; reads a copy from two frames ago without waiting.
 	if (ReadInt("e_ti_SRC_Stats", 0) != 0)
@@ -1196,4 +1152,3 @@ bool Renderer::Render(ID3D11Device* device, ID3D11DeviceContext* context,
 	return true;
 }
 }
-// End of Code Modification - Split Radiance Cascades

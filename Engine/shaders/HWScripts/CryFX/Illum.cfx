@@ -117,7 +117,7 @@ float PomDisplacement
   float UIMax = 0.05;
   float UIStep = 0.001;
 > = 0.025;
-// Code Modification - POM Relief Normal: Controls height-derived normals for every Illum
+// POM Relief Normal: Controls height-derived normals for every Illum
 // material using parallax occlusion mapping, including props and deferred decals.
 float PomNormalStrength
 <
@@ -129,9 +129,8 @@ float PomNormalStrength
 	float UIMax = 2;
 	float UIStep = 0.01;
 > = 0.0;
-// End of Code Modification - POM Relief Normal
 
-// Code Modification - POM Step Control: Share one view-dependent ray-march quality control
+// POM Step Control: Share one view-dependent ray-march quality control
 // across regular props, road geometry, and the projected deferred decal path.
 float PomSteps
 <
@@ -143,7 +142,6 @@ float PomSteps
 	float UIMax = 128;
 	float UIStep = 1;
 > = 24;
-// End of Code Modification - POM Step Control
 #endif
 
 #if %SILHOUETTE_PARALLAX_OCCLUSION_MAPPING
@@ -585,19 +583,18 @@ void GatherMaterialAttribs(in half3x3 mTangentToWS, in float2 baseTC, in half4 v
 	attribs.Albedo += attribs.Albedo * detailMap.z;
 #endif
 
-// Code Modification - POM Relief Normal: Keep forward Illum shading consistent with the
+// POM Relief Normal: Keep forward Illum shading consistent with the
 // GBuffer path by deriving its normal from the displaced height field.
 #if %PARALLAX_OCCLUSION_MAPPING
-	// Code Modification - POM Normal Fast Path: Match the GBuffer fast path in forward passes.
+	// POM Normal Fast Path: Match the GBuffer fast path in forward passes.
 	[branch]
 	if (CV_TerrainInfo.z > 0.5f && PomDisplacement != 0.0 && PomNormalStrength > 0.0)
 	{
 		float2 pomHeightTexRes;
 		heightTex.GetDimensions(pomHeightTexRes.x, pomHeightTexRes.y);
 		const float maxPomHeightLod = log2(max(pomHeightTexRes.x, pomHeightTexRes.y));
-		// Code Modification - DLSS Detail Recovery: Explicit material LOD follows the DLSS mip bias.
+		// DLSS Detail Recovery: Explicit material LOD follows the DLSS mip bias.
 		const float pomHeightLod = clamp(ComputeMaterialTextureLOD(baseTC.xy, pomHeightTexRes), 0, maxPomHeightLod);
-		// End of Code Modification - DLSS Detail Recovery
 		const float2 pomHeightTexelSize = rcp(pomHeightTexRes) * exp2(pomHeightLod);
 
 		float heightLeft = GetHeightTexLod(heightTex, float4(
@@ -633,14 +630,12 @@ void GatherMaterialAttribs(in half3x3 mTangentToWS, in float2 baseTC, in half4 v
 		const float2 reliefSlope = -heightGradient * PomDisplacement * PomNormalStrength;
 		vNormalTS = normalize(half3(authoredNormalSlope + reliefSlope, 1.0));
 	}
-	// End of Code Modification - POM Normal Fast Path
 #endif
 	// Compute world space normal
 	attribs.NormalWorld = normalize(mTangentToWS[2] + 1e-6);
 #if %NORMAL_MAP || %WRINKLE_BLENDING || %DETAIL_MAPPING || %PARALLAX_OCCLUSION_MAPPING
 	attribs.NormalWorld = normalize(mul(vNormalTS, mTangentToWS));
 #endif
-	// End of Code Modification - POM Relief Normal
 
 }
 
@@ -757,11 +752,11 @@ pixout IlluminationPS(vert2FragGeneral IN)
 	vertexColor = IN.Color;
 #endif
 
-	// Code Modification - Illum Forward POM Projection: Carry the displaced coordinate into
+	// Illum Forward POM Projection: Carry the displaced coordinate into
 	// every material channel so forward props do not mix parallax color with undisplaced data.
 	float2 materialTC = IN.baseTC.xy;
 #if %PARALLAX_OCCLUSION_MAPPING
-	// Code Modification - Illum Forward POM Fast Path: Zero displacement preserves
+	// Illum Forward POM Fast Path: Zero displacement preserves
 	// the original UV, so dimensions, tangent ray setup, blend mask, and ray march are unnecessary.
 	[branch]
 	if (CV_TerrainInfo.z > 0.5f && PomDisplacement != 0.0)
@@ -779,19 +774,16 @@ pixout IlluminationPS(vert2FragGeneral IN)
 			pomBlendFac = GetLayerBlendingValue(
 				BlendTex, materialTC * BlendMaskTiling, 0, vertexColor.w, BlendFactor, BlendFalloff);
 		#endif
-		// Code Modification - DLSS Detail Recovery: Explicit material LOD follows the DLSS mip bias.
+		// DLSS Detail Recovery: Explicit material LOD follows the DLSS mip bias.
 		const float pomLod = ComputeMaterialTextureLOD(materialTC, pomNormalTexRes);
-		// End of Code Modification - DLSS Detail Recovery
 		const int pomStepCount = GetPomStepCount(pomViewTS.z, PomSteps);
 		const float3 pomHit = ParallaxOcclusionMap(
 			materialTC, pomLod, pomViewTS, pomStepCount, PomDisplacement, HeightBias, pomBlendFac, pomBlendLayer2Tiling);
 		materialTC = pomHit.xy;
 	}
-	// End of Code Modification - Illum Forward POM Fast Path
 #endif
 
 	GatherMaterialAttribs(mTangentToWS, materialTC, vertexColor, commonAttribs);
-	// End of Code Modification - Illum Forward POM Projection
 
 	ForwardShadingAttribs fwdAttribs;
 	fwdAttribs.screenUV = IN.screenProj.xy / IN.screenProj.w;
@@ -809,12 +801,11 @@ pixout IlluminationPS(vert2FragGeneral IN)
 	OUT.Color.a = 1;
 
 #if %_RT_ALPHABLEND
-	// Code Modification - Illum Forward POM Alpha: Sample opacity at the displaced coordinate
+	// Illum Forward POM Alpha: Sample opacity at the displaced coordinate
 	// so transparent forward materials retain the same relief alignment as their color.
 	float4 materialBaseTC = IN.baseTC;
 	materialBaseTC.xy = materialTC;
 	OUT.Color.a = GatherAlpha(materialBaseTC, vertexColor.w);
-	// End of Code Modification - Illum Forward POM Alpha
 #endif
 
 	const float3 worldPos = IN.vView.xyz + GetWorldViewPos();

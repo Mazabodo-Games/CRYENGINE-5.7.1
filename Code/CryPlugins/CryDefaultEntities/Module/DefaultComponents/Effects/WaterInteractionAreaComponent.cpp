@@ -7,7 +7,7 @@
 #include <CryRenderer/IRenderAuxGeom.h>
 #include <CrySerialization/Enum.h>
 
-// Code Modification - Ocean Interaction Area Component: Whole file is new.
+// Ocean Interaction Area Component: Whole file is new.
 // The names shown in the mode list, in order.
 SERIALIZATION_ENUM_BEGIN(EWaterAreaMode, "WaterAreaMode")
 SERIALIZATION_ENUM(EWaterAreaMode::Ripples, "Ripples", "Ripples")
@@ -228,4 +228,3 @@ void CWaterInteractionAreaComponent::Render(const IEntity& entity, const IEntity
 #endif
 }
 }
-// End of Code Modification - Ocean Interaction Area Component

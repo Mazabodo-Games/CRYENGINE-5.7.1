@@ -152,12 +152,11 @@ CEditorAdapter::CEditorAdapter(std::unique_ptr<MeshImporter::CBaseDialog> pDialo
 	pLayout->addWidget(m_pDialog.get(), 1);
 }
 
-// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar.
+// UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar.
 void CEditorAdapter::OnInitialize()
 {
 	EnableMenuBar();
 }
-// End of Code Modification - UI Menu Bar
 
 void CEditorAdapter::Host_AddMenu(const char* menu)
 {

@@ -14,14 +14,13 @@
 #include <QSet>
 #include <QTextStream>
 
-// Code Modification - Global Shader Cache Builder Worker Contract: The worker consumes
+// Global Shader Cache Builder Worker Contract: The worker consumes
 // the shader list captured by the editor, deduplicates it, runs ShaderCacheGen in an
 // isolated user root, validates the complete temporary cache, and only then promotes it
 // to Engine/Shaders/Cache. Promotion keeps the previous cache recoverable until the new
 // directory is known-good; cancellation or any failed validation leaves the last valid
 // engine cache untouched. All progress is reported through queued Qt signals because this
 // object never accesses editor entities, viewports, or other main-thread-only state.
-// End of Code Modification - Global Shader Cache Builder Worker Contract
 
 namespace
 {
@@ -78,7 +77,7 @@ QString CGlobalShaderCacheBuilderWorker::CookUserRoot() const
 	return NormalizedPath(m_params.userRoot + "/GlobalShaderCacheCook");
 }
 
-// Code Modification - Shader Cache Builder Render Targets: Each renderer owns its own cache folder, so DX11 and DX12 builds never overwrite each other.
+// Shader Cache Builder Render Targets: Each renderer owns its own cache folder, so DX11 and DX12 builds never overwrite each other.
 QString CGlobalShaderCacheBuilderWorker::CacheFolderName() const
 {
 	return m_params.renderTarget.compare("D3D12", Qt::CaseInsensitive) == 0 ? "D3D12" : "D3D11";
@@ -88,7 +87,6 @@ QString CGlobalShaderCacheBuilderWorker::RendererArgument() const
 {
 	return CacheFolderName() == "D3D12" ? "-dx12" : "-dx11";
 }
-// End of Code Modification - Shader Cache Builder Render Targets
 
 QString CGlobalShaderCacheBuilderWorker::UserCachePath() const
 {
@@ -151,7 +149,7 @@ bool CGlobalShaderCacheBuilderWorker::DeduplicateShaderList(int& removedCount, Q
 	error.clear();
 
 	QStringList sourcePaths;
-	// Code Modification - Shader Cache Builder: Live captures may include later editor work that was never part of the installed cache.
+	// Shader Cache Builder: Live captures may include later editor work that was never part of the installed cache.
 	if (verifyInstalled)
 	{
 		if (QFileInfo::exists(EngineShaderListPath()))
@@ -163,10 +161,9 @@ bool CGlobalShaderCacheBuilderWorker::DeduplicateShaderList(int& removedCount, Q
 			sourcePaths.push_back(ShaderListPath());
 		if (CanReuseEngineShaderList() && QFileInfo::exists(EngineShaderListPath()))
 			sourcePaths.push_back(EngineShaderListPath());
-		// Code Modification - Shader Cache Builder Render Targets: A secondary target compiles the primary target's full list.
+		// Shader Cache Builder Render Targets: A secondary target compiles the primary target's full list.
 		if (!m_params.sourceShaderListPath.isEmpty() && QFileInfo::exists(m_params.sourceShaderListPath))
 			sourcePaths.push_back(NormalizedPath(m_params.sourceShaderListPath));
-		// End of Code Modification - Shader Cache Builder Render Targets
 	}
 	if (sourcePaths.isEmpty())
 	{
@@ -201,7 +198,7 @@ bool CGlobalShaderCacheBuilderWorker::DeduplicateShaderList(int& removedCount, Q
 	}
 	entries.sort(Qt::CaseInsensitive);
 
-	// Code Modification - Full Project Shader Cook: ShaderCacheGen receives a private user folder because Sandbox keeps
+	// Full Project Shader Cook: ShaderCacheGen receives a private user folder because Sandbox keeps
 	// its live shader list open. This preserves atomic canonicalization without racing renderer writes or truncating them.
 	const QString expectedCookParent = NormalizedPath(m_params.userRoot) + "/";
 	if (!CookUserRoot().startsWith(expectedCookParent, Qt::CaseInsensitive)
@@ -238,7 +235,6 @@ bool CGlobalShaderCacheBuilderWorker::DeduplicateShaderList(int& removedCount, Q
 		error = QString("Could not atomically replace the canonical shader list: %1").arg(destination.errorString());
 		return false;
 	}
-	// End of Code Modification - Full Project Shader Cook
 	return true;
 }
 
@@ -266,7 +262,7 @@ bool CGlobalShaderCacheBuilderWorker::RunShaderCacheGen(bool disableCompilation,
 		return false;
 	}
 
-	// Code Modification - Shader Cache Builder: Load job settings before renderer initialization, including verification with compilation disabled.
+	// Shader Cache Builder: Load job settings before renderer initialization, including verification with compilation disabled.
 	QSaveFile config(CookUserRoot() + "/shadercachegen.cfg");
 	const QByteArray settings = QString(
 		"sys_spec_full=%1\n"
@@ -294,7 +290,6 @@ bool CGlobalShaderCacheBuilderWorker::RunShaderCacheGen(bool disableCompilation,
 		"-logfile", QDir::toNativeSeparators(CookUserRoot() + "/ShaderCacheGen.log"),
 		RendererArgument(), "-noprompt"
 	};
-	// End of Code Modification - Shader Cache Builder
 
 	Log(QString("Starting: %1 %2").arg(executable, QuotedLogArgument(arguments.join(" "))));
 
@@ -337,7 +332,7 @@ bool CGlobalShaderCacheBuilderWorker::RunShaderCacheGen(bool disableCompilation,
 		Log(QString("ERROR: ShaderCacheGen exited with code %1.").arg(process.exitCode()));
 		return false;
 	}
-	// Code Modification - Shader Cache Builder: The console job can exit successfully even if a listed stage was never processed.
+	// Shader Cache Builder: The console job can exit successfully even if a listed stage was never processed.
 	if (!output.contains("All shaders combinations compiled", Qt::CaseInsensitive)
 	    || output.contains("Shader cache coverage failure:", Qt::CaseInsensitive))
 	{
@@ -354,7 +349,7 @@ bool CGlobalShaderCacheBuilderWorker::RunCacheVerification(
 	misses.clear();
 	error.clear();
 
-	// Code Modification - Global Shader Cache Builder: A read-only ShaderCacheGen pass can remove its writable user
+	// Global Shader Cache Builder: A read-only ShaderCacheGen pass can remove its writable user
 	// cache while shutting down. Preserve the generated cache transactionally so verification cannot consume the build
 	// that still needs to be staged and promoted.
 	const QString verificationBackupRoot = NormalizedPath(CookUserRoot() + "/ShaderCacheVerificationBackup");
@@ -373,7 +368,6 @@ bool CGlobalShaderCacheBuilderWorker::RunCacheVerification(
 			return false;
 		}
 	}
-	// End of Code Modification - Global Shader Cache Builder
 
 	const QString missPath = ShaderCacheMissPath();
 	if (!QDir().mkpath(QFileInfo(missPath).absolutePath()))
@@ -662,7 +656,7 @@ void CGlobalShaderCacheBuilderWorker::Build()
 	for (const QString& rawLine : compilerLines)
 	{
 		const QString line = rawLine.trimmed();
-		// Code Modification - Shader Cache Builder: Renderer compiler messages include a worker number before "Compile".
+		// Shader Cache Builder: Renderer compiler messages include a worker number before "Compile".
 		static const QRegularExpression compileMessage("^\\d+: Compile ", QRegularExpression::CaseInsensitiveOption);
 		if (compileMessage.match(line).hasMatch())
 			++compileRequestCount;
@@ -778,7 +772,7 @@ void CGlobalShaderCacheBuilderWorker::Build()
 	else
 	{
 		QTextStream stream(&manifest);
-		// Code Modification - Shader Cache Builder: Mark the cache format for tools that deploy it.
+		// Shader Cache Builder: Mark the cache format for tools that deploy it.
 		stream << "format=CRYENGINE-5.7.1-" << CacheFolderName() << "\n";
 		stream << "created=" << QDateTime::currentDateTimeUtc().toString(Qt::ISODate) << "\n";
 		stream << "engine_build=" << m_params.engineBuild << "\n";

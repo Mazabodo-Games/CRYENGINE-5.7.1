@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Bridge Export Tool Offline Compile: See BridgeExportCompiler.h. Reads a package the DCC wrote
+// Bridge Export Tool Offline Compile: See BridgeExportCompiler.h. Reads a package the DCC wrote
 // (uint32 header length, JSON header, streams), writes each asset's .cgf/.mtl/texture copies under options.assets_root
 // and a "<package>.result.json" reply in the same shape the Sandbox plugin sends through the pipe.
 #include "StdAfx.h"
@@ -16,13 +16,12 @@
 #include "PhysWorld.h"
 #include <Cry3DEngine/CGF/CGFContent.h>
 #include <chrono>
-// Code Modification - Bridge Export Tool Characters: Uncompiled character save, nested skinning compile and the
+// Bridge Export Tool Characters: Uncompiled character save, nested skinning compile and the
 // reader of a reference .chr.
 #include "../CryEngine/Cry3DEngine/CGF/CGFLoader.h"
 #include "../CryEngine/Cry3DEngine/CGF/ReadOnlyChunkFile.h"
 #include "CGF/SkinSaver.h"
 #include <set>
-// End of Code Modification - Bridge Export Tool Characters
 
 namespace
 {
@@ -137,14 +136,13 @@ bool CBridgeExportCompiler::Process()
 	const uint8* pBlob = bytes.data() + blobOffset;
 	const size_t blobSize = bytes.size() - blobOffset;
 
-	// Code Modification - Bridge Export Tool Characters: Route by request type; packages without "cmd" are props, so
+	// Bridge Export Tool Characters: Route by request type; packages without "cmd" are props, so
 	// older packages keep working.
 	const string cmd = header["cmd"].AsString("send_props");
 	if (cmd == "send_character")
 		return ProcessCharacter(header, pBlob, blobSize, packagePath, resultPath, start);
 	if (cmd != "send_props")
 		return fail("Unknown request type '" + cmd + "' (this Resource Compiler knows send_props and send_character).");
-	// End of Code Modification - Bridge Export Tool Characters
 
 	const BridgeJson::SValue& options = header["options"];
 	const string assetsRoot = options["assets_root"].AsString();
@@ -364,7 +362,7 @@ bool CBridgeExportCompiler::Process()
 	return !anyError;
 }
 
-// Code Modification - Bridge Export Tool Characters: Character export (cmd "send_character"). Same two stages as the
+// Bridge Export Tool Characters: Character export (cmd "send_character"). Same two stages as the
 // engine's own importers: write an UNCOMPILED .chr/.skin (bones, bind pose, per-vertex links), then compile that file in
 // place with the Resource Compiler's character compiler, which builds the compiled bones, internal skin vertices, bone
 // boxes and render mesh. Everything is validated, and every skin mesh is built, before the first file is written.
@@ -607,7 +605,7 @@ bool CBridgeExportCompiler::ProcessCharacter(const BridgeJson::SValue& header, c
 		SMaterialOutcome& outcome = materialOutcomes[i];
 		outcome.path = JoinPath(assetsRoot, gameFolder + "/" + skins[i].name + ".mtl");
 		const bool exists = BridgeCompile::FileExists(outcome.path);
-		// Code Modification - Bridge Export Tool Character Materials: A .mtl that names no texture file is one this tool
+		// Bridge Export Tool Character Materials: A .mtl that names no texture file is one this tool
 		// wrote before its textures were ever converted (an export whose texture job never ran). Keeping it would keep
 		// the parts on the engine's default texture and the old Illum shaders, so it is rewritten; a material that
 		// already names textures (linked or edited by hand) is still kept unless Replace is on.
@@ -618,7 +616,6 @@ bool CBridgeExportCompiler::ProcessCharacter(const BridgeJson::SValue& header, c
 			untouchedMaterial = BridgeCompile::ReadBytes(outcome.path, existing)
 			                    && string(reinterpret_cast<const char*>(existing.data()), existing.size()).find("File=") == string::npos;
 		}
-		// End of Code Modification - Bridge Export Tool Character Materials
 		if (exists && replaceMaterial)
 		{
 			const string backupFolder = folder + "/_bridge_backup";
@@ -626,9 +623,8 @@ bool CBridgeExportCompiler::ProcessCharacter(const BridgeJson::SValue& header, c
 			outcome.backup = backupFolder + "/" + skins[i].name + "_backup_" + TimeStamp() + ".mtl";
 			BridgeCompile::CopyFileOver(outcome.path, outcome.backup);
 		}
-		// Code Modification - Bridge Export Tool Character Materials: Untouched materials are rewritten (see above).
+		// Bridge Export Tool Character Materials: Untouched materials are rewritten (see above).
 		if (!exists || replaceMaterial || untouchedMaterial)
-		// End of Code Modification - Bridge Export Tool Character Materials
 		{
 			XmlNodeRef root = m_CC.pRC->CreateXml("Material");
 			if (!root)
@@ -636,9 +632,8 @@ bool CBridgeExportCompiler::ProcessCharacter(const BridgeJson::SValue& header, c
 				errors.push_back("The XML library (CryXML) could not be loaded, so materials cannot be written.");
 				return finish(false);
 			}
-			// Code Modification - Bridge Export Tool Character Materials: Shader per part and white map for untextured parts.
+			// Bridge Export Tool Character Materials: Shader per part and white map for untextured parts.
 			BridgeCompile::FillMaterialXml(root, skins[i].materials, true);
-			// End of Code Modification - Bridge Export Tool Character Materials
 			const XmlString xml = root->getXML();
 			outcome.written = BridgeCompile::WriteText(outcome.path, string(xml.c_str()));
 			if (!outcome.written)
@@ -813,5 +808,3 @@ bool CBridgeExportCompiler::ProcessCharacter(const BridgeJson::SValue& header, c
 	}
 	return finish(!anyError);
 }
-// End of Code Modification - Bridge Export Tool Characters
-// End of Code Modification - Bridge Export Tool Offline Compile

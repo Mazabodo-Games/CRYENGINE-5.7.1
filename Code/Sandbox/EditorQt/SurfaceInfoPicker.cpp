@@ -8,9 +8,8 @@
 #include "Vegetation/VegetationMap.h"
 #include "Vegetation/VegetationObject.h"
 #include "Objects/EntityObject.h"
-// Code Modification - Water Surface Material Picking: Needed to ray test water volume surfaces.
+// Water Surface Material Picking: Needed to ray test water volume surfaces.
 #include "Objects/WaterShapeObject.h"
-// End of Code Modification - Water Surface Material Picking
 #include "Viewport.h"
 #include "IEditorImpl.h"
 #include <Util/Math.h>
@@ -205,10 +204,9 @@ bool CSurfaceInfoPicker::PickImpl(const Vec3& vWorldRaySrc, const Vec3& vWorldRa
 		FindNearestInfoFromPrefabs(vWorldRaySrc, vWorldRayDir, ppOutLastMaterial, outHitInfo);
 	if ((nFlag & ePOG_Solid) || (nFlag & ePOG_DesignerObject))
 		FindNearestInfoFromSolids(nFlag, vWorldRaySrc, vWorldRayDir, ppOutLastMaterial, outHitInfo);
-	// Code Modification - Water Surface Material Picking: Run last so water only wins when it is the nearest hit.
+	// Water Surface Material Picking: Run last so water only wins when it is the nearest hit.
 	if (nFlag & ePOG_Water)
 		FindNearestInfoFromWater(vWorldRaySrc, vWorldRayDir, ppOutLastMaterial, outHitInfo);
-	// End of Code Modification - Water Surface Material Picking
 
 	if (!m_pSetObjects)
 		m_objects.clear();
@@ -459,7 +457,7 @@ void CSurfaceInfoPicker::FindNearestInfoFromVegetations(
 	}
 }
 
-// Code Modification - Water Surface Material Picking: Water volumes and the ocean do not expose a
+// Water Surface Material Picking: Water volumes and the ocean do not expose a
 // regular render mesh to the editor picker, so the picker tests the editable water volume polygon
 // and the ocean plane directly instead of relying on helper-line or physics hits.
 void CSurfaceInfoPicker::FindNearestInfoFromWater(
@@ -528,7 +526,6 @@ void CSurfaceInfoPicker::FindNearestInfoFromWater(
 		*pOutLastMaterial = pOceanMaterial;
 	m_pPickedObject = nullptr;
 }
-// End of Code Modification - Water Surface Material Picking
 
 void CSurfaceInfoPicker::FindNearestInfoFromTerrain(
 	const Vec3& vWorldRaySrc,

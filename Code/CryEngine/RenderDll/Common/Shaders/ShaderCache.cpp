@@ -1755,7 +1755,7 @@ void CShaderMan::_PrecacheShaderList(bool bStatsOnly)
 					continue;
 				m_szShaderPrecache = &c[1];
 
-				// Code Modification - Shader Cache Builder: An unresolved entry must not pass verification as a cache hit.
+				// Shader Cache Builder: An unresolved entry must not pass verification as a cache hit.
 				bool matchedStage = false;
 				for (int m = 0; m < pSH->m_HWTechniques.Num(); m++)
 				{
@@ -1804,7 +1804,6 @@ void CShaderMan::_PrecacheShaderList(bool bStatsOnly)
 				}
 				if (!matchedStage && gRenDev->IsShaderCacheGenMode())
 					CryLogAlways("Shader cache coverage failure: no matching stage for %s", cmba->CacheName.c_str());
-				// End of Code Modification - Shader Cache Builder
 				iLog->Update();
 			}
 
@@ -1834,7 +1833,7 @@ void CShaderMan::_PrecacheShaderList(bool bStatsOnly)
 	EHWShaderClass classes[] = { eHWSC_Vertex, eHWSC_Pixel, eHWSC_Geometry, eHWSC_Domain, eHWSC_Hull, eHWSC_Compute };
 	for (const auto &c : classes)
 	{
-		// Code Modification - Shader Cache Builder: Cache verification never optimizes or rewrites shader archives.
+		// Shader Cache Builder: Cache verification never optimizes or rewrites shader archives.
 		if (gRenDev->IsShaderCacheGenMode() && !CRendererCVars::CV_r_shadersAllowCompilation)
 			break;
 		CryAutoReadLock<CryRWLock> lock(CBaseResource::s_cResLock);

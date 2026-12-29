@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Texture Toolkit Core Types: Shared vocabulary of the editor-only texture conversion tool.
+// Texture Toolkit Core Types: Shared vocabulary of the editor-only texture conversion tool.
 // Core headers use only the standard library so the naming and channel rules can be tested outside the editor.
 #pragma once
 
@@ -123,10 +123,9 @@ struct SConvertOptions
 	bool            resizeMismatched = true;
 	float           defaultGloss = 128.0f;            //!< 0..255, used when neither gloss nor roughness exist.
 	bool            normalWithoutGlossAsDdn = false;  //!< Off: write _ddna with defaultGloss.
-	// Code Modification - Texture Toolkit Normal From Height: Sets that ship only a height map still get a normal map.
+	// Texture Toolkit Normal From Height: Sets that ship only a height map still get a normal map.
 	bool            normalFromHeight = true;          //!< Build _ddna from the height map when the set has no normal or bump map.
 	float           normalFromHeightStrength = 4.0f;  //!< Slope multiplier; higher gives deeper relief.
-	// End of Code Modification - Texture Toolkit Normal From Height
 	EExistingOutput existing = EExistingOutput::Skip;
 	ESourcePolicy   sourcePolicy = ESourcePolicy::MoveToSourceFolder;
 	bool            testWithResourceCompiler = true;
@@ -135,4 +134,3 @@ struct SConvertOptions
 //! Folder that receives consumed sources; scans never enter it.
 static const char* const kSourceFolderName = "_SourceTextures";
 }
-// End of Code Modification - Texture Toolkit Core Types

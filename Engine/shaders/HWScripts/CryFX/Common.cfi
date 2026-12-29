@@ -406,9 +406,8 @@ struct MaterialAttribsCommon
 	half   Smoothness;
 	half   ScatteringIndex;
 	half   SelfShadowingSun;
-	// Code Modification - Local Light Material Self Shadows: Direction-correct occlusion for the two selected Light Entities.
+	// Local Light Material Self Shadows: Direction-correct occlusion for the two selected Light Entities.
 	half2  SelfShadowingLocal;
-	// End of Code Modification - Local Light Material Self Shadows
 	int    LightingModel;
 };
 
@@ -418,7 +417,7 @@ MaterialAttribsCommon MaterialAttribsDefault()
 	return attribs;
 }
 
-// Code Modification - Local Light Material Self Shadows: Material passes receive camera-relative
+// Local Light Material Self Shadows: Material passes receive camera-relative
 // positions, while selected Light Entities are stored in absolute world space. Keeping conversion
 // and matching here guarantees deferred and forward lighting address the same G/B RT channels.
 float3 GetMaterialSelfShadowLightDirection(float3 relativeWorldPos, float4 selectedLightPosRadius)
@@ -448,7 +447,6 @@ half GetMaterialSelfShadowForLocalLight(float4 shadedLightPosRadius, half2 local
 
 	return 0.0h;
 }
-// End of Code Modification - Local Light Material Self Shadows
 half DecodeSunSelfShadowing( half4 bufferA, half4 bufferB, half4 bufferC )
 {
 	half lightingModel = floor(bufferA.w * TWO_BITS_EXTRACTION_FACTOR);
@@ -684,14 +682,13 @@ float ComputeTextureLOD(in float2 uv, in float2 texDim)
 	return lod;
 }
 
-// Code Modification - DLSS Detail Recovery: Material code that picks its LOD explicitly (POM and relief ray marches,
+// DLSS Detail Recovery: Material code that picks its LOD explicitly (POM and relief ray marches,
 // height-derived normals) bypasses the sampler mip bias. Adding the per-view bias keeps those lookups at the same
 // sharpness as the other material textures while DLSS reconstructs at display resolution (0 outside DLSS).
 float ComputeMaterialTextureLOD(in float2 uv, in float2 texDim)
 {
 	return ComputeTextureLOD(uv, texDim) + CV_DLSSParams.x;
 }
-// End of Code Modification - DLSS Detail Recovery
 
 float ComputeTextureLOD(in float2 uv, in float2 texDim, out float2 ddx_uv, out float2 ddy_uv)
 {

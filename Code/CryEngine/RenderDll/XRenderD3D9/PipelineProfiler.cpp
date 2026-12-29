@@ -136,7 +136,7 @@ void CRenderPipelineProfiler::Finish()
 
 		m_frameDataLRU = m_frameData + prevFrameIndex;
 
-		// Code Modification - Probe GI Pass Profiling: With -gipasslog on the command line, log the GPU time of every GI
+		// Probe GI Pass Profiling: With -gipasslog on the command line, log the GPU time of every GI
 		// section (TI_* and PGI_*) and of the whole frame every 30 resolved frames, so test runs can read per-pass shares
 		// from the log without the on-screen display. Without the flag nothing is formatted or written.
 		static const bool logPasses = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Pre, "gipasslog") != nullptr;
@@ -158,8 +158,7 @@ void CRenderPipelineProfiler::Finish()
 			}
 			CryLogAlways("%s", line.c_str());
 		}
-		// End of Code Modification - Probe GI Pass Profiling
-		// Code Modification - Frame Pass Profiling: With -framepasslog, log every GPU section up to the sixth nesting level and the
+		// Frame Pass Profiling: With -framepasslog, log every GPU section up to the sixth nesting level and the
 		// CPU frame summary every 30 resolved frames, so whole-frame costs can be read from a hidden test run. Without the flag
 		// nothing is formatted or written.
 		static const bool logFrame = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Pre, "framepasslog") != nullptr;
@@ -184,7 +183,6 @@ void CRenderPipelineProfiler::Finish()
 			}
 			CryLogAlways("%s", line.c_str());
 		}
-		// End of Code Modification - Frame Pass Profiling
 	}
 
 	if (m_frameDataLRU)
@@ -213,11 +211,10 @@ void CRenderPipelineProfiler::Display()
 
 bool CRenderPipelineProfiler::FilterLabel(const char* name)
 {
-	// Code Modification - Frame Cost Reduction: Measurement switch; these passes cost GPU time that otherwise shows only as
+	// Frame Cost Reduction: Measurement switch; these passes cost GPU time that otherwise shows only as
 	// unlabeled time inside their parent. Text drawing stays hidden.
 	if (CRenderer::CV_r_ProfilerShowCopyPasses)
 		return (strcmp(name, "DRAWSTRINGW") == 0) || (strcmp(name, "DRAWSTRINGU") == 0);
-	// End of Code Modification - Frame Cost Reduction
 	return
 		(strcmp(name, "UpdateTextureRegion") == 0) ||
 		(strcmp(name, "LINEARIZE_DEPTH") == 0) ||
@@ -1101,8 +1098,7 @@ void CRenderPipelineProfiler::DisplayOverviewStats(uint32 frameDataIndex) const
 
 bool CRenderPipelineProfiler::IsEnabled() const
 {
-	// Code Modification - Probe GI Pass Profiling: -gipasslog records sections without the on-screen display, so captures stay clean.
+	// Probe GI Pass Profiling: -gipasslog records sections without the on-screen display, so captures stay clean.
 	static const bool logPasses = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Pre, "gipasslog") != nullptr;
 	return (!m_paused) & (m_enabled | logPasses | (CRenderer::CV_r_profiler ? true : false) | (gcpRendD3D->m_CVDisplayInfo->GetIVal() == 3));
-	// End of Code Modification - Probe GI Pass Profiling
 }

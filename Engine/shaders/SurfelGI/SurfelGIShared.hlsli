@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Surfel GI: Shared layout of the persistent surfel cache (diffuse GI integration mode 5).
+// Surfel GI: Shared layout of the persistent surfel cache (diffuse GI integration mode 5).
 // Structure follows the published surfel GI organization (persistent surfels in camera-centred grid cells, ray
 // traced irradiance per surfel, per-pixel gather). The code is a new implementation for the engine's triangle
 // scene and native compute backend; no source was copied.
@@ -281,12 +281,11 @@ float SGVisibilityQuery(float3 offset, float3 surfelNormal, float radius, out fl
 
 // Lighting is reconstructed with a slightly wider kernel than the coverage test, so each receiver averages a few
 // more neighbours (deterministic, world space); coverage and spawning keep the nominal radius.
-// Code Modification - Surfel GI Gather Width: 1.6 instead of 1.25. Each receiver then averages about 1.6 times as many
+// Surfel GI Gather Width: 1.6 instead of 1.25. Each receiver then averages about 1.6 times as many
 // surfels, which lowers the surfel-sized mottling on flat walls left by each surfel's own sampling error; the normal,
 // plane and depth-moment terms still stop the wider kernel at corners and behind walls. The loop visits the same cell
 // list, so the cost does not change.
 #define SG_GATHER_SCALE 1.6f
-// End of Code Modification - Surfel GI Gather Width
 
 // Contribution of one surfel to a receiver, as in the reference surfel GI: (1 - d^2/r^2)^2 radial falloff, squared
 // normal agreement and a plane-distance term of 0.7 r. The falloff reaches zero with zero slope at the rim.
@@ -305,4 +304,3 @@ float SGSurfelWeight(SGSurfel surfel, float3 position, float3 normal, float radi
     return radial * radial * alignment * alignment * plane;
 }
 #endif
-// End of Code Modification - Surfel GI

@@ -1,4 +1,4 @@
-# Code Modification - SDK Bootstrap: Use the same Crytek archive for CMake and the Windows batch preflight.
+# SDK Bootstrap: Use the same Crytek archive for CMake and the Windows batch preflight.
 if (EXISTS "${CRYENGINE_DIR}/Tools/branch_bootstrap/bootstrap.exe" OR (PROJECT_BUILD AND NOT OPTION_ENGINE))
     return()
 endif()
@@ -47,4 +47,3 @@ if (sdk_extract)
         endif()
     endforeach()
 endif()
-# End of Code Modification - SDK Bootstrap

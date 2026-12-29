@@ -41,7 +41,7 @@ void CLightEntity::InitEntityShadowMapInfoStructure(int dynamicLods, int cachedL
 	m_pShadowMapInfo->cachedLodCount = cachedLods;
 }
 
-// Code Modification - Planar Reflection Shadow Isolation: Only the recursive ocean and water-volume captures that
+// Planar Reflection Shadow Isolation: Only the recursive ocean and water-volume captures that
 // asked for shadows qualify. Material mirrors never request SHADOWS, and every other pass keeps the shared set.
 bool CLightEntity::IsPlanarReflectionShadowPass(const SRenderingPassInfo& passInfo)
 {
@@ -62,7 +62,6 @@ ShadowMapInfo* CLightEntity::GetShadowMapInfoForPass(const SRenderingPassInfo& p
 
 	return m_pShadowMapInfo.get();
 }
-// End of Code Modification - Planar Reflection Shadow Isolation
 
 CLightEntity::CLightEntity()
 {
@@ -246,13 +245,12 @@ void CLightEntity::UpdateGSMLightSourceShadowFrustum(const SRenderingPassInfo& p
 {
 	FUNCTION_PROFILER_3DENGINE;
 
-	// Code Modification - Planar Reflection Shadow Isolation: Every helper below works on m_pShadowMapInfo. Swap the
+	// Planar Reflection Shadow Isolation: Every helper below works on m_pShadowMapInfo. Swap the
 	// reflected camera's set in for the duration of this call so the main view's cascades are never rebuilt from
 	// the reflected camera. Only the sun is isolated: local lights keep their existing recursive behavior.
 	const bool useIsolatedPlanarShadows = (m_light.m_Flags & DLF_SUN) && IsPlanarReflectionShadowPass(passInfo);
 	if (useIsolatedPlanarShadows)
 		std::swap(m_pShadowMapInfo, m_pPlanarReflectionShadowMapInfo);
-	// End of Code Modification - Planar Reflection Shadow Isolation
 
 	const int nMaxLodCount = min(GetCVars()->e_GsmLodsNum, MAX_GSM_LODS_NUM - 1);
 
@@ -263,10 +261,9 @@ void CLightEntity::UpdateGSMLightSourceShadowFrustum(const SRenderingPassInfo& p
 	int nCachedLodCount = 0;
 
 	// check for shadow cache
-	// Code Modification - Planar Reflection Shadow Isolation: Cached cascades write their generation into each render
+	// Planar Reflection Shadow Isolation: Cached cascades write their generation into each render
 	// node and into the shared cache frustums. The reflected camera renders its whole range dynamically instead.
 	if ((m_light.m_Flags & DLF_SUN) && !useIsolatedPlanarShadows)
-	// End of Code Modification - Planar Reflection Shadow Isolation
 	{
 		int nFirstCachedLod = Get3DEngine()->m_nGsmCache - 1;
 		if (nFirstCachedLod >= 0)
@@ -290,11 +287,10 @@ void CLightEntity::UpdateGSMLightSourceShadowFrustum(const SRenderingPassInfo& p
 	int nNextLod = 0;
 	nNextLod = UpdateGSMLightSourceDynamicShadowFrustum(nDynamicLodCount, nCachedLodCount, fDistFromView, fRadiusLastLod, nCachedLodCount == 0, passInfo);
 
-	// Code Modification - Planar Reflection Shadow Isolation: The cached path also updates the multi-GPU cache, the
+	// Planar Reflection Shadow Isolation: The cached path also updates the multi-GPU cache, the
 	// height map AO frustum and the cache update strategy, and the nearest frustum serves first-person geometry,
 	// which planar captures never draw. None of them belong to the reflected camera.
 	if ((m_light.m_Flags & DLF_SUN) && !useIsolatedPlanarShadows)
-	// End of Code Modification - Planar Reflection Shadow Isolation
 	{
 		nNextLod += UpdateGSMLightSourceCachedShadowFrustum(nDynamicLodCount, nCachedLodCount, isHeightMapAOEnabled, fDistFromView, fRadiusLastLod, passInfo);
 		nNextLod += UpdateGSMLightSourceNearestShadowFrustum(nNextLod, passInfo);
@@ -310,11 +306,10 @@ void CLightEntity::UpdateGSMLightSourceShadowFrustum(const SRenderingPassInfo& p
 		}
 	}
 
-	// Code Modification - Planar Reflection Shadow Isolation: Restore the main set. The reflected set is reached
+	// Planar Reflection Shadow Isolation: Restore the main set. The reflected set is reached
 	// afterwards only through GetShadowMapInfoForPass().
 	if (useIsolatedPlanarShadows)
 		std::swap(m_pShadowMapInfo, m_pPlanarReflectionShadowMapInfo);
-	// End of Code Modification - Planar Reflection Shadow Isolation
 }
 
 int CLightEntity::UpdateGSMLightSourceDynamicShadowFrustum(int nDynamicLodCount, int nDistanceLodCount, float& fDistanceFromViewNextDynamicLod, float& fGSMBoxSizeNextDynamicLod, bool bFadeLastCascade, const SRenderingPassInfo& passInfo)
@@ -503,10 +498,9 @@ int CLightEntity::UpdateGSMLightSourceNearestShadowFrustum(int nFrustumIndex, co
 			pFr->m_eFrustumType = ShadowMapFrustum::e_Nearest;
 			pFr->bUseShadowsPool = false;
 			pFr->fShadowFadingDist = 1.0f;
-			// Code Modification - DrawNear Shadow Bias: Allow first-person shadow acne and detachment to be tuned without rebuilding.
+			// DrawNear Shadow Bias: Allow first-person shadow acne and detachment to be tuned without rebuilding.
 			static ICVar* pDrawNearShadowsConstBiasCVar = GetConsole()->GetCVar("r_DrawNearShadowsConstBias");
 			pFr->fDepthConstBias = pDrawNearShadowsConstBiasCVar ? pDrawNearShadowsConstBiasCVar->GetFVal() : 0.0001f;
-			// End of Code Modification - DrawNear Shadow Bias
 			assert(!pFr->pOnePassShadowView);
 			return 1;
 		}
@@ -540,7 +534,7 @@ bool CLightEntity::ProcessFrustum(int nLod, float fGSMBoxSize, float fDistanceFr
 
 		InitShadowFrustum_SUN_Conserv(pFr, SMC_EXTEND_FRUSTUM | SMC_SHADOW_FRUSTUM_TEST, fGSMBoxSize, fDistanceFromView, nLod, passInfo);
 		SetupShadowFrustumCamera_SUN(pFr, SMC_EXTEND_FRUSTUM | SMC_SHADOW_FRUSTUM_TEST, renderNodeFlags, lstCastersHull, nLod, passInfo);
-		// Code Modification - Planar Reflection Shadows: InitShadowFrustum_SUN_Conserv builds the blend camera from
+		// Planar Reflection Shadows: InitShadowFrustum_SUN_Conserv builds the blend camera from
 		// FrustumPlanes[0] before SetupShadowFrustumCamera_SUN refreshes it, so the blend camera still holds the previous
 		// capture. Caster culling trusts the blend camera, so after the camera or sun moves the planar cascades could cull
 		// with stale volumes. Rebuild it from the current frustum camera for planar reflection captures only.
@@ -549,7 +543,6 @@ bool CLightEntity::ProcessFrustum(int nLod, float fGSMBoxSize, float fDistanceFr
 			CCamera& BlendCam = pFr->FrustumPlanes[1] = pFr->FrustumPlanes[0];
 			BlendCam.SetFrustum(256, 256, pFr->fBlendVal * pFr->fFOV * (gf_PI / 180.0f), pFr->fNearDist, pFr->fFarDist);
 		}
-		// End of Code Modification - Planar Reflection Shadows
 	}
 	else if (m_light.m_Flags & DLF_PROJECT)
 	{
@@ -725,11 +718,10 @@ void CLightEntity::CalculateShadowBias(ShadowMapFrustum* pFr, int nLod, float fG
 		pFr->fDepthTestBias = fVladRatio * (pFr->fFarDist - pFr->fNearDist) * (fGSMBoxSize * 0.5f * 0.5f + 0.5f) * 0.0000005f;
 		pFr->fDepthSlopeBias = fSlopeBiasRatio * (fGSMBoxSize / max(0.00001f, Get3DEngine()->m_fGsmRange)) * 0.1f;
 
-		// Code Modification - DrawNear Shadow Bias: Keep the stronger nearest slope bias independently adjustable.
+		// DrawNear Shadow Bias: Keep the stronger nearest slope bias independently adjustable.
 		static ICVar* pDrawNearShadowsSlopeBiasScaleCVar = GetConsole()->GetCVar("r_DrawNearShadowsSlopeBiasScale");
 		const float nearestSlopeBiasScale = pDrawNearShadowsSlopeBiasScaleCVar ? pDrawNearShadowsSlopeBiasScaleCVar->GetFVal() : 7.0f;
 		pFr->fDepthSlopeBias *= (pFr->m_eFrustumType == ShadowMapFrustum::e_Nearest) ? nearestSlopeBiasScale : 1.0f;
-		// End of Code Modification - DrawNear Shadow Bias
 
 		if (pFr->IsCached())
 		{
@@ -1966,7 +1958,7 @@ void CLightEntity::Render(const SRendParams& rParams, const SRenderingPassInfo& 
 		return;
 #endif
 
-	// Code Modification - Planar Reflection Lights And Probes: A generic recursive view is not a
+	// Planar Reflection Lights And Probes: A generic recursive view is not a
 	// lit world view, so it keeps skipping deferred light entities. A planar water reflection is
 	// one: the reflected objects must receive the same authored direct lighting and the same
 	// cubemap probes as the main camera, otherwise every probe-lit surface resolves to black in
@@ -2016,7 +2008,6 @@ void CLightEntity::Render(const SRendParams& rParams, const SRenderingPassInfo& 
 	if (!(m_light.m_Flags & DLF_DEFERRED_LIGHT) ||
 	    (bRecursivePass && !bPlanarReflectionSceneProbe && !bPlanarReflectionDirectLight))
 		return;
-	// End of Code Modification - Planar Reflection Lights And Probes
 
 	if (m_light.m_fRadius < 0.01f)
 	{

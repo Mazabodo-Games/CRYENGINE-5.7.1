@@ -22,10 +22,9 @@ struct SDepthBridgeClipPlane
 };
 
 SDepthBridgeClipPlane GetDepthBridgeClipPlane(const CWaterStage* pWaterStage, const CRenderView* pRenderView);
-// Code Modification - Planar Reflection GBuffer Soft Depth: The WaterVolume depth bridge
+// Planar Reflection GBuffer Soft Depth: The WaterVolume depth bridge
 // supplies the reflected terrain comparison surface while enforcing its water clip plane.
 bool ExecuteDepthBridgePlanarGBuffer(CSceneGBufferStage* pSceneGBufferStage, const CWaterStage* pWaterStage, const CRenderView* pRenderView, CTexture* pTerrainSoftDepthOverride = nullptr);
-// End of Code Modification - Planar Reflection GBuffer Soft Depth
 CTexture* PrepareDepthBridgeUnclippedDepth(CRenderView* pRenderView, CSceneGBufferStage* pSceneGBufferStage, CTexture* pDepthTex, _smart_ptr<CTexture>& pUnclippedDepth, const std::function<void()>& refreshViewConstants);
 void SetDepthBridgeVolumetricInjectionOverride(CVolumetricFogStage* pVolumetricFogStage, CTexture* pUnclippedDepth);
 void SetDepthBridgeFullscreenFogOverride(CFogStage* pFogStage, CTexture* pUnclippedDepth);

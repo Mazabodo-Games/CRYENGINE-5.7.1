@@ -6,9 +6,8 @@
 #include "DX12View.hpp"
 #include "DX12SamplerState.hpp"
 #include "DX12/GI/CCryDX12SwapChain.hpp"
-// Code Modification - DLSS Reflex and Frame Generation
+// DLSS Reflex and Frame Generation
 #include <GraphicsPipeline/DLSS/StreamlineDLSS.h>
-// End of Code Modification - DLSS Reflex and Frame Generation
 
 #define DX12_REPLACE_BACKBUFFER
 
@@ -869,13 +868,12 @@ void CCommandList::ClearUnorderedAccessView(const CView& view, const UINT rgba[4
 
 	PendingResourceBarriers();
 
-	// Code Modification - DX12 UAV Clear: The GPU descriptor must come from the bound shader-visible heap.
+	// DX12 UAV Clear: The GPU descriptor must come from the bound shader-visible heap.
 	auto& heap = GetResourceHeap();
 	m_pD3D12Device->CopyDescriptorsSimple(1, heap.GetHandleOffsetCPU(0), view.GetDescriptorHandle(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 	const auto gpuHandle = heap.GetHandleOffsetGPU(0);
 	heap.IncrementCursor();
 	m_pCmdList->ClearUnorderedAccessViewUint(gpuHandle, view.GetDescriptorHandle(), view.GetD3D12Resource(), rgba, NumRects, pRect);
-	// End of Code Modification - DX12 UAV Clear
 	m_nCommands += CLCOUNT_CLEAR;
 }
 
@@ -888,13 +886,12 @@ void CCommandList::ClearUnorderedAccessView(const CView& view, const FLOAT rgba[
 
 	PendingResourceBarriers();
 
-	// Code Modification - DX12 UAV Clear: The GPU descriptor must come from the bound shader-visible heap.
+	// DX12 UAV Clear: The GPU descriptor must come from the bound shader-visible heap.
 	auto& heap = GetResourceHeap();
 	m_pD3D12Device->CopyDescriptorsSimple(1, heap.GetHandleOffsetCPU(0), view.GetDescriptorHandle(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 	const auto gpuHandle = heap.GetHandleOffsetGPU(0);
 	heap.IncrementCursor();
 	m_pCmdList->ClearUnorderedAccessViewFloat(gpuHandle, view.GetDescriptorHandle(), view.GetD3D12Resource(), rgba, NumRects, pRect);
-	// End of Code Modification - DX12 UAV Clear
 	m_nCommands += CLCOUNT_CLEAR;
 }
 
@@ -1102,16 +1099,14 @@ void CCommandList::UpdateSubresourceRegion(CResource& rResource, UINT subResourc
 
 	// Determine temporary upload buffer size (mostly only pow2-alignment of textures)
 	UINT64 uploadBufferSize;
-	// Code Modification - DX12 Partial Texture Upload: Match the footprint used to fill the buffer.
+	// DX12 Partial Texture Upload: Match the footprint used to fill the buffer.
 	D3D12_RESOURCE_DESC uploadDesc = box ? res12->GetDesc() : desc;
 	const UINT footprintSubresource = D3D12DescribeUploadRegion(uploadDesc, subResource, box);
 	GetDevice()->GetD3D12Device()->GetCopyableFootprints(&uploadDesc, footprintSubresource, 1, 0, nullptr, nullptr, nullptr, &uploadBufferSize);
-	// End of Code Modification - DX12 Partial Texture Upload
 
-	// Code Modification - DX12 Buffer Upload: Permit valid byte ranges on the direct-queue upload path too.
+	// DX12 Buffer Upload: Permit valid byte ranges on the direct-queue upload path too.
 	DX12_ASSERT(desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER || !box ||
 	            (box->left < box->right && box->right <= desc.Width && !box->top && box->bottom == 1 && !box->front && box->back == 1), "Invalid buffer upload range");
-	// End of Code Modification - DX12 Buffer Upload
 	DX12_ASSERT((desc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER) || (slicePitch != 0), "Slice-pitch is missing for UpdateSubresourceRegion(), this is a required parameter!");
 	ID3D12Resource* uploadBuffer;
 
@@ -1186,9 +1181,8 @@ void CCommandList::UpdateSubresources(CResource& rResource, D3D12_RESOURCE_STATE
 	::UpdateSubresources(GetDevice()->GetD3D12Device(), m_pCmdList, res12, uploadBuffer, 0, 0, subResources, subResourceData, nullptr);
 	m_nCommands += CLCOUNT_COPY;
 
-	// Code Modification - DX12 Deferred Upload: First use can occur after the upload list is submitted.
+	// DX12 Deferred Upload: First use can occur after the upload list is submitted.
 	SetResourceState(rResource, eAnnouncedState);
-	// End of Code Modification - DX12 Deferred Upload
 
 	SetResourceFenceValue(rResource, CMDTYPE_WRITE);
 
@@ -1253,12 +1247,11 @@ bool CCommandListPool::Init(D3D12_COMMAND_LIST_TYPE eType, UINT nodeMask)
 		queueDesc.NodeMask = m_nodeMask = nodeMask;
 
 		ID3D12CommandQueue* pCmdQueue = NULL;
-		// Code Modification - DLSS Reflex and Frame Generation: DLSS-G hooks the creation of the graphics queue (it presents
+		// DLSS Reflex and Frame Generation: DLSS-G hooks the creation of the graphics queue (it presents
 		// the generated frames in sync with it); only with sl.dlss_g loaded is the queue created through SL's device proxy.
 		const bool bSLQueue = (eType == D3D12_COMMAND_LIST_TYPE_DIRECT) &&
 		                      CStreamlineDLSS::Get().CreateGraphicsQueue(m_pDevice->GetD3D12Device(), &queueDesc, reinterpret_cast<void**>(&pCmdQueue));
 		if (!bSLQueue && S_OK != m_pDevice->GetD3D12Device()->CreateCommandQueue(&queueDesc, IID_GFX_ARGS(&pCmdQueue)))
-		// End of Code Modification - DLSS Reflex and Frame Generation
 		{
 			DX12_ERROR("Could not create command queue");
 			return false;

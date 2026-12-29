@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Stylized Material Shader: Independent forward shader for art-directed
+// Stylized Material Shader: Independent forward shader for art-directed
 // ambient, wrapped cel diffuse, rim lighting, and isotropic or anisotropic painted specular.
 
 #include "Common.cfi"
@@ -25,15 +25,13 @@ struct CustomForwardShadingAttribs
 	float3 geometryNormalWS;
 	float3 mappedNormalWS;
 	float3 strandDirectionWS;
-	// Code Modification - Anime Local Light Shadows: Light Entity shadow visibility written per light by
+	// Anime Local Light Shadows: Light Entity shadow visibility written per light by
 	// TiledForwardShading (-1 = already inside the illuminance).
 	half localShadowVisibility;
-	// End of Code Modification - Anime Local Light Shadows
 };
 
-// Code Modification - Anime Local Light Shadows: Enables the per-light visibility hand-off in TiledShading.cfi.
+// Anime Local Light Shadows: Enables the per-light visibility hand-off in TiledShading.cfi.
 #define FORWARD_LOCAL_SHADOW_VISIBILITY 1
-// End of Code Modification - Anime Local Light Shadows
 
 #include "ShadeLib.cfi"
 #include "VertexLib.cfi"
@@ -42,7 +40,7 @@ EMITTANCEMAP
 ENVIRONMENTCUBEMAP
 DISSOLVE_NOISE_MAP
 
-// Code Modification - Stylized Diffuse: Controls for wrapped, quantized direct illumination.
+// Stylized Diffuse: Controls for wrapped, quantized direct illumination.
 float DiffuseWrap
 <
 	register = REG_PM_PARAM_0.x;
@@ -146,9 +144,8 @@ float4 DiffuseLightTint
 	string UIDescription = "Colors the brightest wrapped-diffuse band before multiplication by albedo and light color.";
 	string UIWidget = "color";
 > = { 1.0, 1.0, 1.0, 1.0 };
-// End of Code Modification - Stylized Diffuse
 
-// Code Modification - Stylized Fake Ambient: Texture-free material ambient independent from
+// Stylized Fake Ambient: Texture-free material ambient independent from
 // direct lights, cascades, scene probes, and SVOGI.
 float4 FakeAmbientColor
 <
@@ -201,9 +198,8 @@ float SceneProbeDiffuseStrength
 	float UIMax = 1.0;
 	float UIStep = 0.01;
 > = 0.0;
-// End of Code Modification - Stylized Fake Ambient
 
-// Code Modification - Stylized Rim Lighting: Per-light rim with independent color and shape.
+// Stylized Rim Lighting: Per-light rim with independent color and shape.
 float4 RimLightColor
 <
 	register = REG_PM_PARAM_6;
@@ -255,9 +251,8 @@ float RimLightDirectionality
 	float UIMax = 1.0;
 	float UIStep = 0.01;
 > = 0.65;
-// End of Code Modification - Stylized Rim Lighting
 
-// Code Modification - Stylized Painted Specular: Quantized highlight with an optional
+// Stylized Painted Specular: Quantized highlight with an optional
 // Kajiya-Kay anisotropic mode aligned to the mesh UV axes.
 float4 StylizedSpecularColor
 <
@@ -354,9 +349,8 @@ float StylizedSpecularInShadow
 	float UIMax = 1.0;
 	float UIStep = 0.01;
 > = 0.1;
-// End of Code Modification - Stylized Painted Specular
 
-// Code Modification - Stylized Surface Integration: Conventional probe and fixed-cubemap
+// Stylized Surface Integration: Conventional probe and fixed-cubemap
 // reflections use a separately controlled surface normal while direct NPR terms retain their own.
 float EnvironmentCubemapStrength
 <
@@ -379,7 +373,6 @@ float NormalMapSurfaceStrength
 	float UIMax = 1.0;
 	float UIStep = 0.01;
 > = 1.0;
-// End of Code Modification - Stylized Surface Integration
 
 vert2FragGeneral StylizedVS(app2vertGeneral IN)
 {
@@ -536,11 +529,10 @@ void Callback_ShadingDirect(
 #endif
 
 	half diffuseMask = ComputeStylizedDiffuseMask(diffuseNormalWS, light.lightVec);
-	// Code Modification - Anime Local Light Shadows: A shadowed texel takes the authored shadow tint instead of
+	// Anime Local Light Shadows: A shadowed texel takes the authored shadow tint instead of
 	// losing the light; the cut at half visibility matches the cel band of the diffuse mask.
 	if (light.type != LIGHT_TYPE_SUN && attribs.custom.localShadowVisibility >= 0.0h)
 		diffuseMask = min(diffuseMask, smoothstep(0.4h, 0.6h, saturate(attribs.custom.localShadowVisibility)));
-	// End of Code Modification - Anime Local Light Shadows
 
 	const half localLightMultiplier = light.type == LIGHT_TYPE_SUN ? 1.0h : LocalLightStrength;
 	const half3 diffuseTint = lerp(DiffuseShadowTint.rgb, DiffuseLightTint.rgb, diffuseMask);
@@ -619,7 +611,7 @@ pixout StylizedPS(vert2FragGeneral IN)
 	forwardAttribs.worldPos = IN.vView.xyz;
 	forwardAttribs.custom.geometryNormalWS = geometryNormalWS;
 	forwardAttribs.custom.mappedNormalWS = mappedNormalWS;
-	forwardAttribs.custom.localShadowVisibility = -1.0h; // Code Modification - Anime Local Light Shadows: set per light
+	forwardAttribs.custom.localShadowVisibility = -1.0h; // Anime Local Light Shadows: set per light
 	forwardAttribs.custom.strandDirectionWS = IN.vBinormal.xyz;
 	[branch]
 	if (StylizedSpecularStrength > 0.0001h
@@ -632,7 +624,7 @@ pixout StylizedPS(vert2FragGeneral IN)
 			saturate(StylizedSpecularDirection)));
 	}
 
-	// Code Modification - Stylized Forward Lighting: The engine's opaque helper has no control for
+	// Stylized Forward Lighting: The engine's opaque helper has no control for
 	// scene-probe diffuse, so the main view evaluates Sun, probes/GI and local lights separately and
 	// scales only the probe/GI diffuse by Scene Probe Diffuse Strength. The material constant is read
 	// here, outside render-flag branches, so the per-pass constant scan keeps it.
@@ -691,13 +683,12 @@ pixout StylizedPS(vert2FragGeneral IN)
 		TiledForwardShading(forwardAttribs, localDiffuse, localSpecular, ssFwdBilinearWrap, ssFwdComparison,
 			// Opaque lookup keeps the filtered screen-space local-light shadows; GI was applied by the probe call.
 			true, false, true, false, true, 1.0f, 1.5f, false, TILED_SHADING_MAX_NUM_LIGHTS, commonAttribs.SelfShadowingLocal, false, false,
-			cbPlanarReflection.Params3.y > 0.5f); // Code Modification - Anime Local Light Shadows: follows r_AnimeSharpReceivedShadows
+			cbPlanarReflection.Params3.y > 0.5f); // Anime Local Light Shadows: follows r_AnimeSharpReceivedShadows
 
 		diffuseAccumulation = (sunDiffuse + probeDiffuse * sceneProbeDiffuseStrength + localDiffuse)
 			* commonAttribs.Albedo * saturate(1.0h - GetLuminance(commonAttribs.Reflectance));
 		specularAccumulation = sunSpecular + probeSpecular + localSpecular;
 	}
-	// End of Code Modification - Stylized Forward Lighting
 
 	// Compose the fake ambient once per pixel, outside the per-light callback. This prevents the
 	// ambient term from growing with overlapping Light Entities.
@@ -716,7 +707,7 @@ pixout StylizedPS(vert2FragGeneral IN)
 
 #if %ENVIRONMENT_MAP
 	[branch]
-	if (EnvironmentCubemapStrength > 0.0001h && !bGIOwnsSpecular) // Code Modification - Stylized Forward Lighting
+	if (EnvironmentCubemapStrength > 0.0001h && !bGIOwnsSpecular) // Stylized Forward Lighting
 	{
 		const float3 viewDirectionWS = normalize(-forwardAttribs.worldPos);
 		const float3 reflectionDirectionWS = reflect(
@@ -727,13 +718,12 @@ pixout StylizedPS(vert2FragGeneral IN)
 			commonAttribs.Reflectance,
 			commonAttribs.Smoothness,
 			normalView);
-		// Code Modification - Stylized Material Shader: This engine version takes an explicit sampler.
+		// Stylized Material Shader: This engine version takes an explicit sampler.
 		const half3 environmentReflection = GetEnvironmentCMap(
 			envCubeTex,
 			ssMaterialTrilinearClamp,
 			reflectionDirectionWS,
 			commonAttribs.Smoothness).rgb;
-		// End of Code Modification - Stylized Material Shader
 		specularAccumulation += environmentReflection * fresnel * EnvironmentCubemapStrength;
 	}
 #endif
@@ -783,4 +773,3 @@ technique General
 #include "CommonShadowGenPass.cfi"
 #include "CommonDebugPass.cfi"
 
-// End of Code Modification - Stylized Material Shader

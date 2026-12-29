@@ -19,7 +19,7 @@
 #include "Vertex/VertexCommand.h"
 #include "Vertex/VertexCommandBuffer.h"
 
-// Code Modification - SVOGI Deformable Reflections: Use the same vertex offset and remap as RenderAttachment.
+// SVOGI Deformable Reflections: Use the same vertex offset and remap as RenderAttachment.
 IRenderMesh* CAttachmentSKIN::GetBindSkinningSource(uint32 lod, DynArray<uint16>& jointRemap, Vec3& meshOffset, bool& linearSkinning) const
 {
 	if (!m_pModelSkin || m_arrRemapTable.empty())
@@ -35,7 +35,6 @@ IRenderMesh* CAttachmentSKIN::GetBindSkinningSource(uint32 lod, DynArray<uint16>
 	linearSkinning = ShouldSkinLinear();
 	return pModelMesh->m_pIRenderMesh.get();
 }
-// End of Code Modification - SVOGI Deformable Reflections
 
 void CAttachmentSKIN::ReleaseSoftwareRenderMeshes()
 {

@@ -70,7 +70,7 @@ public:
 
 	void                        InsertTimestamp(NCryDX12::CCommandList* pCmdList, UINT index);
 	void                        IssueTimestampResolve(NCryDX12::CCommandList* pCmdList, UINT firstIndex, UINT numIndices);
-	// Code Modification - DX12 Timestamp Readback: A failed map leaves the group pending.
+	// DX12 Timestamp Readback: A failed map leaves the group pending.
 	bool                        QueryTimestamps(UINT firstIndex, UINT numIndices, void* mem);
 		                        
 	void                        InsertOcclusionStart(NCryDX12::CCommandList* pCmdList, UINT index, bool counter);

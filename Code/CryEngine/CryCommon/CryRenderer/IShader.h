@@ -1742,10 +1742,9 @@ enum ERenderListID : uint8
 	EFSLIST_ZPREPASS_NEAREST,        //!< Nearest z-prepass.
 	EFSLIST_CUSTOM,                  //!< Custom scene pass.
 	EFSLIST_HIGHLIGHT,               //!< Candidate for selection objects
-	// Code Modification - Anime Outline Render List: Keep marked materials in an independent
+	// Anime Outline Render List: Keep marked materials in an independent
 	// list so the outline mask never reuses editor-selection state.
 	EFSLIST_ANIME_OUTLINE,           //!< Objects explicitly marked for the anime silhouette mask.
-	// End of Code Modification - Anime Outline Render List
 
 	EFSLIST_NUM
 };
@@ -1810,10 +1809,9 @@ enum ERenderListID : uint8
 // SShader::Flags2
 // Additional Different useful flags
 
-// Code Modification - Anime Outline Material Flag: Persist the shader opt-in after FX parsing
+// Anime Outline Material Flag: Persist the shader opt-in after FX parsing
 // so rigid and skinned render items can be collected without material-name heuristics.
 #define EF2_ANIME_OUTLINE          0x1
-// End of Code Modification - Anime Outline Material Flag
 #define EF2_PREPR_SCANWATER        0x4
 #define EF2_NOCASTSHADOWS          0x8
 #define EF2_NODRAW                 0x10
@@ -2560,7 +2558,7 @@ struct SCloudBlocker
 	int32 flags;
 };
 
-// Code Modification - Ocean Wetness: A character, or an object moved after the water reached it, whose wet level the
+// Ocean Wetness: A character, or an object moved after the water reached it, whose wet level the
 // renderer tracks. The slot stays with the same entity or object, so its wetness travels with it, also through a teleport.
 struct SOceanWetnessActor
 {
@@ -2581,12 +2579,10 @@ struct SOceanWetnessActor
 	uint8 start;           //!< EStart
 	bool  bCharacter;      //!< Characters only take their own level; objects add theirs to the level of the place.
 	bool  bDisplaced;      //!< Objects: moved since they got the slot; only then their own level is drawn, so a resting object looks as before.
-	// Code Modification - Ocean Wetness Object Ground: Highest terrain under the bounds; below it the pixels are the
+	// Ocean Wetness Object Ground: Highest terrain under the bounds; below it the pixels are the
 	// ground the object rests on, which must not take the level the object carries.
 	float groundHeight = -1000.0f;
-	// End of Code Modification - Ocean Wetness Object Ground
 };
-// End of Code Modification - Ocean Wetness
 
 struct SWaterRippleInfo
 {

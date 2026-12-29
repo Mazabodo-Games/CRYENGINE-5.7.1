@@ -346,7 +346,7 @@ def save_backup(now=None):
             os.makedirs(folder)
         path = character_fix.backup_name(os.path.join(folder, "Untitled.max"), now)
     dirty = bool(rt.getSaveRequired())
-    # Code Modification - Bridge Export Tool Update On Save: the backup copy fires #filePostSave like a user save; the
+    # Bridge Export Tool Update On Save: the backup copy fires #filePostSave like a user save; the
     # flag tells "Update on scene save" to ignore it (same guard as the Blender add-on).
     global SAVING_BACKUP
     SAVING_BACKUP = True
@@ -354,16 +354,14 @@ def save_backup(now=None):
         saved = rt.saveMaxFile(path, useNewFile=False, clearNeedSaveFlag=False, quiet=True)
     finally:
         SAVING_BACKUP = False
-    # End of Code Modification - Bridge Export Tool Update On Save
     if not saved or not os.path.isfile(path):
         raise RuntimeError("The backup copy could not be saved to %s; the scene was not changed." % path)
     rt.setSaveRequired(dirty)
     return path
 
 
-# Code Modification - Bridge Export Tool Update On Save: True only while save_backup writes its copy.
+# Bridge Export Tool Update On Save: True only while save_backup writes its copy.
 SAVING_BACKUP = False
-# End of Code Modification - Bridge Export Tool Update On Save
 
 
 def _rotation_matrix3(axis, degrees):

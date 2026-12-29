@@ -1,19 +1,18 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - LOD Generator: Define the complete Qt authoring shell and its non-destructive source/preview state.
+// LOD Generator: Define the complete Qt authoring shell and its non-destructive source/preview state.
 #pragma once
 
 #include <QtViewPane.h>
 #include <CryCore/smartptr.h>
 
 #include <QString>
-// Code Modification - LOD Generator Batch: Settings snapshots and path lists for the batch queue.
+// LOD Generator Batch: Settings snapshots and path lists for the batch queue.
 #include <QStringList>
 #include <QVariantMap>
 
 #include <functional>
-// End of Code Modification - LOD Generator Batch
 
 class CLODPreviewWidget;
 class QCheckBox;
@@ -30,8 +29,8 @@ class QTabWidget;
 class QToolButton;
 class QTreeWidget;
 class QTreeWidgetItem;
-class QListWidgetItem; // Code Modification - LOD Generator Batch: queue entries.
-class QTimer; // Code Modification - LOD Generator Background Tasks: progress polling timer.
+class QListWidgetItem; // LOD Generator Batch: queue entries.
+class QTimer; // LOD Generator Background Tasks: progress polling timer.
 struct IStatObj;
 
 class CLODGeneratorWindow final : public CDockableWidget
@@ -44,7 +43,7 @@ public:
 
 	virtual const char* GetPaneTitle() const override { return "LOD Generator"; }
 
-	// Code Modification - LOD Generator Scripting: Entry points shared by the UI and the lodgen Python
+	// LOD Generator Scripting: Entry points shared by the UI and the lodgen Python
 	// commands. Each one returns when its work is finished; the editor keeps running meanwhile.
 	static CLODGeneratorWindow* GetActiveInstance();
 	bool    LoadSourceFile(const QString& sourcePath);
@@ -58,7 +57,7 @@ public:
 	void    RequestCancel();
 	bool    SelectLod(int lod);
 	bool    CaptureLod(int lod, const QString& imagePath, int width, int height);
-	void    SetPreviewStudioLighting(bool enable); // Code Modification - LOD Generator Preview Lighting: lodgen toggle.
+	void    SetPreviewStudioLighting(bool enable); // LOD Generator Preview Lighting: lodgen toggle.
 	bool    IsBusy() const { return m_jobDepth > 0; }
 	QString GetStatusJson() const;
 	int     AddBatchPaths(const QStringList& paths);
@@ -68,7 +67,6 @@ public:
 	bool    RunBatch(bool retryFailedOnly);
 	void    SetBatchPaused(bool paused);
 	bool    ExportBatchReport(const QString& reportPath);
-	// End of Code Modification - LOD Generator Scripting
 
 private slots:
 	void OnBrowseSource();
@@ -89,7 +87,7 @@ private slots:
 	void OnGenerateAllRequested();
 	void OnExportRequested();
 	void OnLodCountChanged(int count);
-	// Code Modification - LOD Generator Cancel and Batch: Button handlers.
+	// LOD Generator Cancel and Batch: Button handlers.
 	void OnCancelRequested();
 	void OnPresetChanged(int index);
 	void OnBatchAddSelected();
@@ -101,7 +99,6 @@ private slots:
 	void OnBatchPauseToggled();
 	void OnBatchRetryFailed();
 	void OnBatchExportReport();
-	// End of Code Modification - LOD Generator Cancel and Batch
 
 private:
 	void BuildInterface();
@@ -132,7 +129,7 @@ private:
 	void AddPlannedLodRow(int lod, float ratio);
 	int GetSelectedLod() const;
 	QString ResolveSourcePath() const;
-	// Code Modification - LOD Generator Background Tasks: Job scope, UI locking and progress mapping.
+	// LOD Generator Background Tasks: Job scope, UI locking and progress mapping.
 	friend struct SLODGeneratorJobScope;
 	void    BeginJob();
 	void    EndJob();
@@ -140,15 +137,13 @@ private:
 	bool    RunHeavyStep(const std::function<bool()>& step, int progressStart, int progressEnd);
 	void    OnProgressTimer();
 	void    WaitWhileBatchPaused();
-	// End of Code Modification - LOD Generator Background Tasks
-	// Code Modification - LOD Generator Batch: Settings snapshots and queue presentation.
+	// LOD Generator Batch: Settings snapshots and queue presentation.
 	QVariantMap CaptureSettings() const;
 	void        ApplySettings(const QVariantMap& settings);
 	void        RefreshBatchItem(QListWidgetItem* pItem);
 	void        UpdateBatchButtons();
 	QString     MakeAbsoluteSourcePath(const QString& sourcePath) const;
 	QString     DescribeGeneratedLods() const;
-	// End of Code Modification - LOD Generator Batch
 
 private:
 	QLineEdit* m_pSourcePathEdit;
@@ -179,7 +174,7 @@ private:
 	QCheckBox* m_pTransferLod0NormalsCheck;
 	QComboBox* m_pProcessingModeCombo;
 	QSpinBox* m_pAtlasPaddingSpin;
-	// Code Modification - LOD Generator Billboard LOD: Last-LOD representation and its plane parameters.
+	// LOD Generator Billboard LOD: Last-LOD representation and its plane parameters.
 	QComboBox*      m_pLastLodModeCombo = nullptr;
 	QSpinBox*       m_pBillboardPlaneSpin = nullptr;
 	QDoubleSpinBox* m_pBillboardFidelitySpin = nullptr;
@@ -195,7 +190,6 @@ private:
 	bool            IsLastLodRow(int row) const;
 	void            RefreshLastLodControls();
 	bool            GenerateBillboardLod(QTreeWidgetItem* pItem, int lod, bool bake);
-	// End of Code Modification - LOD Generator Billboard LOD
 	QLineEdit* m_pTextureFolderEdit;
 	QGroupBox* m_pVisualChangeGroup;
 	QGroupBox* m_pModernGroup;
@@ -212,12 +206,12 @@ private:
 	bool m_sourceValid;
 	bool m_hasGeneratedPreview;
 	bool m_updatingLodConfiguration;
-	// Code Modification - LOD Generator Cancel and Batch: Job, cancel and batch state.
+	// LOD Generator Cancel and Batch: Job, cancel and batch state.
 	QWidget*            m_pSourceBar;
 	QWidget*            m_pLodChainPanel;
 	QWidget*            m_pActionBar;
 	QPushButton*        m_pCancelButton;
-	QToolButton*        m_pStudioLightingButton = nullptr; // Code Modification - LOD Generator Preview Lighting: rig toggle.
+	QToolButton*        m_pStudioLightingButton = nullptr; // LOD Generator Preview Lighting: rig toggle.
 	QTimer*             m_pProgressTimer;
 	QListWidget*        m_pBatchQueue;
 	QPushButton*        m_pBatchPauseButton;
@@ -231,6 +225,4 @@ private:
 	bool                m_batchPaused;
 	bool                m_lastStatusIsError;
 	QString             m_lastStatus;
-	// End of Code Modification - LOD Generator Cancel and Batch
 };
-// End of Code Modification - LOD Generator

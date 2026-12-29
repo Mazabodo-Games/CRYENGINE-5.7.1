@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Ocean Shore Waves: Whole file is new, see OceanShoreField.h for the purpose.
+// Ocean Shore Waves: Whole file is new, see OceanShoreField.h for the purpose.
 #include "StdAfx.h"
 #include "OceanShoreField.h"
 #include "terrain.h"
@@ -37,23 +37,21 @@ void COceanShoreField::Release()
 	stl::free_container(m_texels);
 }
 
-// Code Modification - Ocean Shore Wave Coverage
+// Ocean Shore Wave Coverage
 bool COceanShoreField::IsPatchCoverageEnabled()
 {
 	return GetCVars()->e_WaterOceanShoreFieldCoverage == 1;
 }
-// End of Code Modification - Ocean Shore Wave Coverage
 
-// Code Modification - Ocean Tessellation Radius: Whole function is new. Values up to 500 keep the original grid; the
+// Ocean Tessellation Radius: Whole function is new. Values up to 500 keep the original grid; the
 // upper limit keeps the grid cell count and the shore field texels reasonable.
 float COceanShoreField::GetTessellationRadius()
 {
 	const float radius = GetCVars()->e_WaterOceanTessellationRadius;
 	return radius > kOriginalTessellationRadius ? min(radius, 4000.0f) : kOriginalTessellationRadius;
 }
-// End of Code Modification - Ocean Tessellation Radius
 
-// Code Modification - Ocean Plunging Breaker Controls: Both functions are new. The overrides use the same limits as the
+// Ocean Plunging Breaker Controls: Both functions are new. The overrides use the same limits as the
 // level settings; the breaker needs hardware tessellation, without which its folded sheet has no vertices to show.
 SOceanShoreWaveSettings COceanShoreField::GetEffectiveSettings(const SOceanShoreWaveSettings& level)
 {
@@ -82,12 +80,11 @@ bool COceanShoreField::IsBreakerActive(const SOceanShoreWaveSettings& effective)
 	GetRenderer()->EF_Query(EFQ_WaterTessellation, bTessellationHW);
 	return bTessellationHW;
 }
-// End of Code Modification - Ocean Plunging Breaker Controls
 
 bool COceanShoreField::Update(const Vec3& cameraPosition, float waterLevel, const SOceanShoreWaveSettings& settings)
 {
 	// Multiples of four keep the snapped window texel-aligned for every snap step below.
-	// Code Modification - Ocean Shore Wave Coverage: Mode 1 derives the resolution from the area to cover instead.
+	// Ocean Shore Wave Coverage: Mode 1 derives the resolution from the area to cover instead.
 	int resolution = (clamp_tpl(GetCVars()->e_WaterOceanShoreFieldResolution, 64, 1024) + 3) & ~3;
 	float texelSize = clamp_tpl(GetCVars()->e_WaterOceanShoreFieldTexelSize, 0.5f, 8.0f);
 	float recentreFraction = kRecentreFraction;
@@ -99,14 +96,13 @@ bool COceanShoreField::Update(const Vec3& cameraPosition, float waterLevel, cons
 		// reaches the coverage radius (a 1600 m window for the original 500 m grid). The texel size stays, so the coast keeps its detail; only
 		// when the window would need more than 1024 texels do the texels grow.
 		recentreFraction = 0.125f;
-		const float coveredWindow = GetCoverageRadius() * 16.0f / 5.0f; // Code Modification - Ocean Tessellation Radius
+		const float coveredWindow = GetCoverageRadius() * 16.0f / 5.0f; // Ocean Tessellation Radius
 		const int coveredResolution = int(ceilf(coveredWindow / texelSize));
 		// Multiples of eight keep the eighth-of-a-window snap below on whole texels.
 		resolution = (min(coveredResolution, 1024) + 7) & ~7;
 		texelSize = max(texelSize, coveredWindow / float(resolution));
 	}
 	const float windowSize = resolution * texelSize;
-	// End of Code Modification - Ocean Shore Wave Coverage
 
 	// Snap the window centre to eighths of the window: whole texels, so re-centring moves the
 	// sampling grid by an integer number of texels and the waves do not visibly jump.
@@ -124,7 +120,7 @@ bool COceanShoreField::Update(const Vec3& cameraPosition, float waterLevel, cons
 	{
 		const Vec2 currentCentre = m_origin + Vec2(m_windowSize * 0.5f, m_windowSize * 0.5f);
 		const float offset = max(fabsf(cameraPosition.x - currentCentre.x), fabsf(cameraPosition.y - currentCentre.y));
-		rebuild = offset > m_windowSize * recentreFraction; // Code Modification - Ocean Shore Wave Coverage
+		rebuild = offset > m_windowSize * recentreFraction; // Ocean Shore Wave Coverage
 	}
 
 	// Terrain is only edited in the editor; a coarse height signature catches sculpting without
@@ -148,7 +144,7 @@ bool COceanShoreField::Update(const Vec3& cameraPosition, float waterLevel, cons
 		m_waterLevel = waterLevel;
 		m_smoothing = settings.smoothing;
 
-		// Code Modification - Ocean Shore Wave Coverage: The rebuild is a CPU hitch that grows with the texel count, so
+		// Ocean Shore Wave Coverage: The rebuild is a CPU hitch that grows with the texel count, so
 		// its cost is logged to compare the window sizes.
 		const CTimeValue buildStart = gEnv->pTimer ? gEnv->pTimer->GetAsyncTime() : CTimeValue();
 		Build(waterLevel, settings);
@@ -159,7 +155,6 @@ bool COceanShoreField::Update(const Vec3& cameraPosition, float waterLevel, cons
 			CryLog("Ocean shore field rebuilt: %d x %d texels of %.2f m (%.0f m window) in %.1f ms", m_resolution, m_resolution,
 			           m_texelSize, m_windowSize, (gEnv->pTimer->GetAsyncTime() - buildStart).GetMilliSeconds());
 		}
-		// End of Code Modification - Ocean Shore Wave Coverage
 	}
 
 	return m_valid && m_textureId > 0;
@@ -405,7 +400,7 @@ void COceanShoreField::Upload()
 	m_valid = m_valid && m_textureId > 0;
 }
 
-// Code Modification - Ocean Local Simulation: Whole function is new.
+// Ocean Local Simulation: Whole function is new.
 bool COceanShoreField::Sample(const Vec2& worldXY, Vec4& texel) const
 {
 	if (!m_valid || m_texels.empty() || m_resolution <= 0)
@@ -428,7 +423,6 @@ bool COceanShoreField::Sample(const Vec2& worldXY, Vec4& texel) const
 	texel = bottom * (1.0f - ty) + top * ty;
 	return true;
 }
-// End of Code Modification - Ocean Local Simulation
 
 void COceanShoreField::DebugDraw(float waterLevel) const
 {
@@ -475,4 +469,3 @@ void COceanShoreField::GetMemoryUsage(ICrySizer* pSizer) const
 	pSizer->AddObject(this, sizeof(*this));
 	pSizer->AddContainer(m_texels);
 }
-// End of Code Modification - Ocean Shore Waves

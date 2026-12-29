@@ -41,9 +41,8 @@ protected:
 	virtual void OnCloseAsset() override;
 	virtual bool IsDockingSystemEnabled() const override { return false; }
 
-	// Code Modification - UI Menu Bar: Override to enable classic QMenuBar.
+	// UI Menu Bar: Override to enable classic QMenuBar.
 	virtual void OnInitialize() override;
-	// End of Code Modification - UI Menu Bar
 
 	// CEditor implementation.
 	virtual bool OnSave() override;

@@ -7,8 +7,7 @@
 
 namespace OceanPlanarReflections
 {
-// Code Modification - Water Reflections: Ocean captures and material-plane mirrors share this traversal
+// Water Reflections: Ocean captures and material-plane mirrors share this traversal
 // policy and the individual ocean CVars; the quality presets that split them were removed.
 uint32 BuildRenderPassFlags(int reflectionQuality);
-// End of Code Modification - Water Reflections
 }

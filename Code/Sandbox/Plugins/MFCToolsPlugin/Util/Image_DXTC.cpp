@@ -244,7 +244,7 @@ bool CImage_DXTC::Load(const char* filename, CImageEx& outImage, bool* pQualityL
 	if (pQualityLoss)
 		*pQualityLoss = false;
 
-	// Code Modification - Texture Source Recovery: Decode the same mip range for color and attached alpha.
+	// Texture Source Recovery: Decode the same mip range for color and attached alpha.
 	_smart_ptr<IImageFile> pImage = gEnv->pRenderer->EF_LoadImage(filename, imageLoadFlags);
 
 	if (!pImage)
@@ -268,12 +268,12 @@ bool CImage_DXTC::Load(const char* filename, CImageEx& outImage, bool* pQualityL
 
 	if (imageFlags & FIM_HAS_ATTACHED_ALPHA)
 	{
-		// Code Modification - Texture Source Recovery: Keep alpha at the requested resolution.
+		// Texture Source Recovery: Keep alpha at the requested resolution.
 		if (pAlphaImage = gEnv->pRenderer->EF_LoadImage(filename, FIM_ALPHA | imageLoadFlags))
 		{
 			eAttachedFormat = pAlphaImage->mfGetFormat();
 		}
-		// Code Modification - Texture Source Recovery: Avoid creating a source with silently discarded alpha.
+		// Texture Source Recovery: Avoid creating a source with silently discarded alpha.
 		else if (imageLoadFlags & FIM_SUPPRESS_DOWNSCALING)
 		{
 			return false;

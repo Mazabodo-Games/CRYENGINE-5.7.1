@@ -42,10 +42,9 @@ public:
 		ePOG_Vegetation     = BIT(4),
 		ePOG_Entity         = BIT(5),
 		ePOG_Terrain        = BIT(6),
-		// Code Modification - Water Surface Material Picking: Ocean and water volumes have no pickable
+		// Water Surface Material Picking: Ocean and water volumes have no pickable
 		// render mesh, so they get their own group; it is part of ePOG_All so the material picker sees them.
 		ePOG_Water          = BIT(7),
-		// End of Code Modification - Water Surface Material Picking
 		ePOG_GeneralObjects = ePOG_BrushObject | ePOG_Prefabs | ePOG_Solid | ePOG_DesignerObject | ePOG_Entity,
 		ePOG_All            = 0xFFFFFFFF,
 	};
@@ -162,13 +161,12 @@ private:
 	  IMaterial** ppOutLastMaterial,
 	  SRayHitInfo& outHitInfo) const;
 
-	// Code Modification - Water Surface Material Picking: Ray tests against water volume surfaces and the ocean plane.
+	// Water Surface Material Picking: Ray tests against water volume surfaces and the ocean plane.
 	void FindNearestInfoFromWater(
 	  const Vec3& vWorldRaySrc,
 	  const Vec3& vWorldRayDir,
 	  IMaterial** ppOutLastMaterial,
 	  SRayHitInfo& outHitInfo) const;
-	// End of Code Modification - Water Surface Material Picking
 
 	void FindNearestInfoFromDecals(
 	  const Vec3& vWorldRaySrc,

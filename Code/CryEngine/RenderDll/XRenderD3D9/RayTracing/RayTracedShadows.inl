@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - RT Sun Shadows: Ray traced sun visibility for the shadow mask (r_ShadowsSunMode 2). Included by
+// RT Sun Shadows: Ray traced sun visibility for the shadow mask (r_ShadowsSunMode 2). Included by
 // D3D_SVO.cpp after the AO host, whose helpers (RayTracedAO::TextureResource, ViewFormat) it uses.
 //
 // Per frame, with the passes of SvoBvhHardwareShadow.hlsl (pass slots of CSvoBvhHardwareAOPass):
@@ -258,13 +258,12 @@ CTexture* CSvoRenderer::RenderRayTracedSunShadows(const SRayTracedShadowFrame& f
 	static ICVar* s_pTerrainStep = gEnv->pConsole->GetCVar("r_RT_Reflections_TerrainStep");
 	const bool bVegetationInScene = !s_pVegetation || s_pVegetation->GetIVal() != 0;
 	const bool bCharactersInScene = !s_pDynamicGeometry || s_pDynamicGeometry->GetIVal() != 0;
-	// Code Modification - RT Sun Shadows Merged Vegetation: Only auto-merged vegetation falls back to the map shadow (soft filter):
+	// RT Sun Shadows Merged Vegetation: Only auto-merged vegetation falls back to the map shadow (soft filter):
 	// its poses are refitted in the scene every few frames, so traced shadows of swaying grass and bushes lag and look wrong.
 	// Ordinary and breakable vegetation stay ray traced. The rays skip its mask bit, and the partial coverage flag makes the
 	// composition keep the map shadow (min) wherever the map sees an occluder, so its shadow comes from the soft filter.
 	const bool bMergedVegetationFromMap = m_bBvhHardwareHasMergedVegetation;
 	const bool bPartialCoverage = !bVegetationInScene || !bCharactersInScene || bMergedVegetationFromMap;
-	// End of Code Modification - RT Sun Shadows Merged Vegetation
 	const float vegetationRadius = s_pVegetationRadius ? s_pVegetationRadius->GetFVal() : 0.0f;
 	const float completeRadius = vegetationRadius > 0.0f ? min(reach, vegetationRadius) : reach;
 	const float terrainStep = clamp_tpl(s_pTerrainStep ? s_pTerrainStep->GetFVal() : 4.0f, 0.25f, 8.0f);
@@ -276,8 +275,8 @@ CTexture* CSvoRenderer::RenderRayTracedSunShadows(const SRayTracedShadowFrame& f
 	c.cameraPos = Vec4(frame.cameraPos, frame.farClip);
 	c.sizes[0] = uint32(width); c.sizes[1] = uint32(height); c.sizes[2] = traceWidth; c.sizes[3] = traceHeight;
 	c.params0[0] = scale == 1 ? 1u : 0u;
-	c.params0[1] = 0xFFu & ~uint32(eSvoBvhHardwareMask_Terrain) & ~uint32(eSvoBvhHardwareMask_MergedVegetation);  // terrain has its own ray; auto-merged vegetation comes from the map (Code Modification - RT Sun Shadows Merged Vegetation)
-	c.params0[1] &= ~uint32(eSvoBvhHardwareMask_ReflectionOnly); // Code Modification - RT Player Body: meshes that cast no raster shadow (or are hidden in the shadow pass) cast none here
+	c.params0[1] = 0xFFu & ~uint32(eSvoBvhHardwareMask_Terrain) & ~uint32(eSvoBvhHardwareMask_MergedVegetation);  // terrain has its own ray; auto-merged vegetation comes from the map (RT Sun Shadows Merged Vegetation)
+	c.params0[1] &= ~uint32(eSvoBvhHardwareMask_ReflectionOnly); // RT Player Body: meshes that cast no raster shadow (or are hidden in the shadow pass) cast none here
 	c.params0[2] = (traceWidth + kTileSize - 1) / kTileSize;
 	c.params0[3] = (traceHeight + kTileSize - 1) / kTileSize;
 	c.params1 = Vec4(0.005f, reach, kTerrainRayStart, frame.tanHalfSunAngle);
@@ -416,4 +415,3 @@ CTexture* CSvoRenderer::RenderRayTracedSunShadows(const SRayTracedShadowFrame&)
 void CSvoRenderer::ReleaseRayTracedSunShadows() {}
 void CSvoRenderer::UpdateRayTracedSunShadowRelease() {}
 #endif
-// End of Code Modification - RT Sun Shadows

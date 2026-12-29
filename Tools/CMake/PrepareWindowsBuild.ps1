@@ -9,7 +9,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# Code Modification - Windows Build Setup: Share the same dependency checks across all three batch entry points.
+# Windows Build Setup: Share the same dependency checks across all three batch entry points.
 function Test-FbxSdk([string]$Directory) {
     $required = @('include/fbxsdk.h')
     foreach ($configuration in 'debug', 'release') {
@@ -118,4 +118,3 @@ try {
     [Console]::Error.WriteLine("[ERROR] $($_.Exception.Message)")
     exit 2
 }
-# End of Code Modification - Windows Build Setup

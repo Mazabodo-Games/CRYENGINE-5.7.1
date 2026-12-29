@@ -251,9 +251,8 @@ public:
 	virtual void         ClearCloneSources();
 	virtual void         ChangeOceanMaterial(IMaterial* pMat);
 	virtual void         OnTerrainPaintActionComplete() {}
-	// Code Modification - Ocean Surface Material Picking: Exposes the ocean material to the editor picker.
+	// Ocean Surface Material Picking: Exposes the ocean material to the editor picker.
 	virtual IMaterial*   GetOceanMaterial(Vec3* pHitPos = nullptr) const;
-	// End of Code Modification - Ocean Surface Material Picking
 	//////////////////////////////////////////////////////////////////////////
 
 	void          RemoveAllStaticObjects();
@@ -352,7 +351,7 @@ public:
 	CTerrainNode*                 FindMinNodeContainingBox(const AABB& someBox);
 	int                           GetTerrainLightmapTexId(Vec4& vTexGenInfo);
 	void                          GetAtlasTexId(int& nTex0, int& nTex1, int& nTex2);
-	// Code Modification - SVOGI Distant Terrain: Expose the root height patch without assuming an atlas slot.
+	// SVOGI Distant Terrain: Expose the root height patch without assuming an atlas slot.
 	Vec4                          GetReflectionHeightAtlasParams();
 
 	_smart_ptr<IRenderMesh>       MakeAreaRenderMesh(const Vec3& vPos, float fRadius, IMaterial* pMat, const char* szLSourceName, Plane* planes);
@@ -580,7 +579,7 @@ public:
 		m_checkVisSectorsCount = 0;
 	}
 
-	// Code Modification - Terrain Surface Precache Batching: CMatInfo::PrecacheTextures only sends a streaming request on the
+	// Terrain Surface Precache Batching: CMatInfo::PrecacheTextures only sends a streaming request on the
 	// first report of a round; later reports of the same round only lower the stored minimum mip factor. The first visible
 	// sector of each streaming zone (near/far) therefore still reports at once, and the other sectors of the pass are merged
 	// into one report at their minimum distance, which leaves the same request and the same stored minimum.
@@ -595,7 +594,6 @@ public:
 		float fMinPendingDistance = 0.f;
 	};
 	SSurfacePrecacheBatch m_surfacePrecacheBatch[2]; // [0] = far zone, [1] = near zone (bFullUpdate)
-	// End of Code Modification - Terrain Surface Precache Batching
 
 #if defined(FEATURE_SVO_GI)
 	const PodArray<ColorB>* GetTerrainRgbLowResSystemCopy(int** ppUserData = nullptr) { if (ppUserData) *ppUserData = &m_terrainRgbLowResSystemCopyUserData; return m_pTerrainRgbLowResSystemCopy; }

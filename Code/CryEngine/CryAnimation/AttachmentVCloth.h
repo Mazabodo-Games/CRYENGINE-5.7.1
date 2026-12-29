@@ -625,7 +625,7 @@ private:
 
 	// for easing in and out
 	bool m_lastVisible;
-	bool m_reflectionOnly = false; // Code Modification - BVH Offscreen Cloth: Read by the active simulation job.
+	bool m_reflectionOnly = false; // BVH Offscreen Cloth: Read by the active simulation job.
 
 	// flags that the cloth is always simulated
 	bool m_bAlwaysVisible;
@@ -767,19 +767,17 @@ public:
 	virtual void              GetRandomPoints(Array<PosNorm> points, CRndGen& seed, EGeomForm eForm) const override;
 	virtual SMeshLodInfo      ComputeGeometricMean() const override;
 
-	// Code Modification - SVOGI Deformable Reflections: Read completed cloth without waiting for a skinning job.
+	// SVOGI Deformable Reflections: Read completed cloth without waiting for a skinning job.
 	IRenderMesh* GetCompletedSimulationMesh(IRenderMesh*& pTopology, uint32& lod, int& frameId) const override;
-	// Code Modification - BVH Cloth Fallback: Expose the render skin used when cloth simulation is unavailable.
+	// BVH Cloth Fallback: Expose the render skin used when cloth simulation is unavailable.
 	IRenderMesh* GetBindSkinningSource(uint32 lod, DynArray<uint16>& jointRemap, Vec3& meshOffset, bool& linearSkinning) const override;
-	// End of Code Modification - SVOGI Deformable Reflections
 
-	// Code Modification - BVH Offscreen Cloth: Share the per-frame preparation and software mesh with raster.
+	// BVH Offscreen Cloth: Share the per-frame preparation and software mesh with raster.
 	void RequestReflectionCloth(const Matrix34& worldTM, const SRenderingPassInfo& passInfo) override;
 private:
 	bool PrepareClothFrame(const Matrix34& worldTM, int nRenderLOD, bool bNeedSWskinning, bool reflectionOnly);
 	bool QueueSoftwareMesh(int nRenderLOD, uint iCurrentRenderMeshID, SSkinningData* pSkinningData, bool& hasMotion);
 public:
-	// End of Code Modification - BVH Offscreen Cloth
 
 	int                       GetGuid() const;
 
@@ -788,7 +786,7 @@ public:
 	_smart_ptr<CSkin>       m_pRenderSkin;
 	_smart_ptr<CSkin>       m_pSimSkin;
 	_smart_ptr<IRenderMesh> m_pRenderMeshsSW[2];
-	// Code Modification - SVOGI Deformable Reflections: Each transient mesh owns the completion counter it exposes.
+	// SVOGI Deformable Reflections: Each transient mesh owns the completion counter it exposes.
 	struct SSimulationMesh
 	{
 		volatile int* pPendingUpdates = nullptr;
@@ -796,7 +794,6 @@ public:
 		uint32 lod = 0;
 	};
 	SSimulationMesh m_simulationMeshes[2];
-	// End of Code Modification - SVOGI Deformable Reflections
 	string                  m_sSoftwareMeshName;
 	CVertexData             m_vertexData;
 	CVertexAnimation        m_vertexAnimation;

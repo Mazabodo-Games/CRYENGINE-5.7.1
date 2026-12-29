@@ -14,7 +14,7 @@ namespace ProbeGI
 constexpr uint32_t InvalidProbe = 0xffffffffu;
 constexpr uint32_t MaxClipmaps = 6;
 enum ProbeFlags : uint32_t { Allocated = 1u, Valid = 2u, Dirty = 4u, GeometryDirty = 8u, InvalidLocation = 16u, Relocated = 32u,
-    Inactive = 64u }; // Code Modification - Probe GI Classification: Host-only; no surface within sampling reach.
+    Inactive = 64u }; // Probe GI Classification: Host-only; no surface within sampling reach.
 
 // This layout is shared verbatim with the GPU. Do not use engine Vec3 types.
 struct alignas(16) ProbeDesc
@@ -28,19 +28,18 @@ static_assert(sizeof(ProbeDesc) == 48, "ProbeDesc GPU layout changed");
 struct alignas(16) ClipmapDesc
 {
     int32_t minCell[3]; uint32_t resolution;
-    float cellSize; uint32_t indirectionOffset; uint32_t scrollMargin; uint32_t pad1; // Code Modification - Probe Clipmap Anchoring
+    float cellSize; uint32_t indirectionOffset; uint32_t scrollMargin; uint32_t pad1; // Probe Clipmap Anchoring
 };
 static_assert(sizeof(ClipmapDesc) == 32, "ClipmapDesc GPU layout changed");
 
-enum class VisiblePriority : uint8_t { Disabled, Continuous, Initial }; // Code Modification - Probe Surface Priority
+enum class VisiblePriority : uint8_t { Disabled, Continuous, Initial }; // Probe Surface Priority
 
-// Code Modification - Probe Surface Priority: Report whether another screen mask can affect the next selection.
+// Probe Surface Priority: Report whether another screen mask can affect the next selection.
 struct UpdateSelectionStats
 {
     uint32_t visiblePrioritized = 0;
     bool needsInitialMarks = false;
 };
-// End of Code Modification - Probe Surface Priority
 
 struct Config
 {
@@ -53,13 +52,13 @@ struct Config
     uint32_t irradianceResolution = 6;
     uint32_t occlusionResolution = 8;
     uint32_t maxPhysicalProbes = 16384;
-    uint32_t sparseSlots = 0; // Code Modification - Probe Sparse Allocation: Separate logical coverage from physical atlas size.
-    uint32_t sparseKeepFrames = 0; // Code Modification - Probe Sparse Residency
+    uint32_t sparseSlots = 0; // Probe Sparse Allocation: Separate logical coverage from physical atlas size.
+    uint32_t sparseKeepFrames = 0; // Probe Sparse Residency
     float maxRayDistance = 32.0f;
     float historyWeight = 0.9f;
-    uint32_t localHistoryGroups = 0; // Code Modification - Probe Local Lighting Groups: Zero uses the original unified cache.
-    VisiblePriority visiblePriority = VisiblePriority::Disabled; // Code Modification - Probe Surface Priority
-    uint32_t clipmapScrollMargin = 2; // Code Modification - Probe Clipmap Anchoring: Zero makes the layout depend only on position.
+    uint32_t localHistoryGroups = 0; // Probe Local Lighting Groups: Zero uses the original unified cache.
+    VisiblePriority visiblePriority = VisiblePriority::Disabled; // Probe Surface Priority
+    uint32_t clipmapScrollMargin = 2; // Probe Clipmap Anchoring: Zero makes the layout depend only on position.
 };
 
 struct Bounds
@@ -94,8 +93,8 @@ struct Snapshot
     std::vector<uint32_t> indirection;
     uint32_t lightingEpoch = 1;
     uint64_t frame = 0;
-    uint64_t layoutRevision = 0; // Code Modification - Probe Layout Upload: Version the two GPU lookup buffers.
-    uint64_t sparseAllocations = 0, sparseRecycles = 0; // Code Modification - Probe Sparse Residency
+    uint64_t layoutRevision = 0; // Probe Layout Upload: Version the two GPU lookup buffers.
+    uint64_t sparseAllocations = 0, sparseRecycles = 0; // Probe Sparse Residency
 };
 
 struct Corners
@@ -119,14 +118,13 @@ public:
     bool Configure(const Config& config, std::string* error = nullptr);
     bool BeginFrame(Vec3 cameraPosition, uint64_t frame, std::string* error = nullptr);
     std::vector<UpdateToken> BuildUpdateList(uint32_t budget = 0, Vec3 viewDirection = {},
-        const std::vector<uint32_t>* visibleMask = nullptr, UpdateSelectionStats* stats = nullptr); // Code Modification - Probe Surface Priority
-    // Code Modification - Probe Sparse Allocation: Convert logical requests to physical slots before scheduling traces.
+        const std::vector<uint32_t>* visibleMask = nullptr, UpdateSelectionStats* stats = nullptr); // Probe Surface Priority
+    // Probe Sparse Allocation: Convert logical requests to physical slots before scheduling traces.
     void AllocateDemand(const std::vector<uint32_t>& logicalMask,
         const std::array<ClipmapDesc, MaxClipmaps>& markedClipmaps, std::vector<uint32_t>& physicalMask);
-    // End of Code Modification - Probe Sparse Allocation
     bool Commit(const UpdateToken& token, TraceStatus status, Vec3 cellOffset = {}, bool inactive = false,
-        uint8_t backfaceRatio = 255); // Code Modification - Probe GI Classification; Probe GI Sphere Debug: backfaceRatio.
-    // Code Modification - Probe GI Sphere Debug: Per-slot values the probe debug view shows and the GPU descriptor lacks.
+        uint8_t backfaceRatio = 255); // Probe GI Classification; Probe GI Sphere Debug: backfaceRatio.
+    // Probe GI Sphere Debug: Per-slot values the probe debug view shows and the GPU descriptor lacks.
     // lastCompletion is the frame of the last published trace (0 never); backfaceRatio is 0-254, 255 when unknown.
     bool GetProbeDebugInfo(uint32_t index, uint64_t& lastCompletion, uint8_t& backfaceRatio) const
     {
@@ -135,7 +133,6 @@ public:
         backfaceRatio = m_schedule[index].backfaceRatio;
         return true;
     }
-    // End of Code Modification - Probe GI Sphere Debug
     void Cancel(const UpdateToken& token);
     void MarkLightingDirty();
     void InvalidateLighting();
@@ -149,14 +146,12 @@ public:
     const Config& Settings() const { return m_config; }
     Statistics GetStatistics() const;
     bool IsConfigured() const { return m_configured; }
-    // Code Modification - Probe GI Relocation: How many times one probe may move before its geometry changes. 1 keeps the
+    // Probe GI Relocation: How many times one probe may move before its geometry changes. 1 keeps the
     // single move of the surface placement; the ray relocation converges over a few re-traces.
     void SetRelocationSteps(uint32_t steps) { m_relocationSteps = steps < 1u ? 1u : steps; }
-    // Code Modification - Probe GI Classification: Probes stuck in geometry or far from every surface leave the priority
+    // Probe GI Classification: Probes stuck in geometry or far from every surface leave the priority
     // queue and are refreshed only by the age-only quarter of the budget, so they stop starving useful probes.
     void SetClassification(bool enabled) { m_classification = enabled; }
-    // End of Code Modification - Probe GI Classification
-    // End of Code Modification - Probe GI Relocation
     bool IsInitialized() const { return m_initialized; }
 private:
     struct Schedule
@@ -165,8 +160,8 @@ private:
         uint64_t lastCompletion = 0;
         uint64_t pendingSequence = 0;
         uint64_t geometryRevision = 0;
-        uint64_t lastRequest = 0; // Code Modification - Probe Sparse Allocation
-        uint8_t backfaceRatio = 255; // Code Modification - Probe GI Sphere Debug: 0-254 share of back-face hits; 255 not traced yet.
+        uint64_t lastRequest = 0; // Probe Sparse Allocation
+        uint8_t backfaceRatio = 255; // Probe GI Sphere Debug: 0-254 share of back-face hits; 255 not traced yet.
         bool inFlight = false;
     };
     void InvalidateProbe(uint32_t index, bool changeGeneration);
@@ -177,9 +172,9 @@ private:
     std::vector<Schedule> m_schedule;
     Vec3 m_camera;
     bool m_configured = false, m_initialized = false;
-    uint32_t m_relocationSteps = 1; // Code Modification - Probe GI Relocation
-    bool m_classification = false; // Code Modification - Probe GI Classification
-    uint64_t m_layoutRevision = 0; // Code Modification - Probe Layout Upload: Keep revisions unique across resets.
+    uint32_t m_relocationSteps = 1; // Probe GI Relocation
+    bool m_classification = false; // Probe GI Classification
+    uint64_t m_layoutRevision = 0; // Probe Layout Upload: Keep revisions unique across resets.
     uint64_t m_selectionSerial = 0;
     uint64_t m_lightingRevision = 1;
     Statistics m_counters;

@@ -709,7 +709,7 @@ technique CompositeDof
   }
 }
 
-// Code Modification - DOF Composite Blend: Variant of CompositeDof for r_DofCompositeBlend. The original lerp chain
+// DOF Composite Blend: Variant of CompositeDof for r_DofCompositeBlend. The original lerp chain
 //   lerp(lerp(scene, far, aFar), near, aNear)
 // expands to scene * (1 - aFar) * (1 - aNear) + far * aFar * (1 - aNear) + near * aNear, so the layers are output
 // premultiplied and the hardware blend (ONE, INV_SRC1_ALPHA) supplies the scene term from the HDR target itself.
@@ -762,4 +762,3 @@ technique CompositeDofBlend
     CullMode = None;        
   }
 }
-// End of Code Modification - DOF Composite Blend

@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Surfel GI: Reconstruct diffuse lighting at the gather resolution from the surfels around
+// Surfel GI: Reconstruct diffuse lighting at the gather resolution from the surfels around
 // each receiver, mark the surfels in use, and spawn one surfel in each tile whose coverage is too low.
 // Surfels live in world space, so the reconstruction does not depend on where a surface lands on screen.
 RWStructuredBuffer<float2> SGMomentsOutput : register(u6);
@@ -247,7 +247,7 @@ void ApplySurfelsCS(uint3 pixel : SV_DispatchThreadID, uint3 group : SV_GroupID,
     SGLastSeen[slot] = SGFrame;
     InterlockedAdd(SGCounters[SG_COUNTER_SPAWNED], 1u);
 }
-// Code Modification - Surfel GI Ray Spawn: place a surfel at an unsupported hit offered by the trace pass. The
+// Surfel GI Ray Spawn: place a surfel at an unsupported hit offered by the trace pass. The
 // candidate is checked again against this frame's cell lists, and only front-face hits inside the grid qualify. It
 // starts unlit (trust 0), so it changes nothing until its own updates have lit it; marked as seen, the young-surfel
 // rule refines it every frame until it has a few samples.
@@ -305,5 +305,3 @@ void SpawnFromRaysCS(uint3 thread : SV_DispatchThreadID)
     SGLastSeen[slot] = SGFrame;
     InterlockedAdd(SGCounters[SG_COUNTER_SPAWNED], 1u);
 }
-// End of Code Modification - Surfel GI Ray Spawn
-// End of Code Modification - Surfel GI

@@ -43,9 +43,8 @@
 #include <QT/Widgets/QWaitProgress.h>
 #include <Commands/ICommandManager.h>
 #include <RenderViewport.h>
-// Code Modification - UI Menu Bar: Propagate the latched startup mode to editor panes.
+// UI Menu Bar: Propagate the latched startup mode to editor panes.
 #include <QtViewPane.h>
-// End of Code Modification - UI Menu Bar
 #include <UIEnumsDatabase.h>
 
 #include <Cry3DEngine/I3DEngine.h>
@@ -193,7 +192,7 @@ static void GameSystemAuthCheckFunction(void* data)
 	TEA_ENCODE((unsigned int*)data, (unsigned int*)data, 32, (unsigned int*)key2);
 }
 
-// Code Modification - Editor Startup: Guard the keep-editor-active callback so it is safe before the editor application exists.
+// Editor Startup: Guard the keep-editor-active callback so it is safe before the editor application exists.
 static void ApplyKeepEditorActiveCVar(ICVar* pKeepEditorActive)
 {
 	CCryEditApp* const pEditorApp = CCryEditApp::GetInstance();
@@ -209,7 +208,6 @@ static void KeepEditorActiveChanged(ICVar* pKeepEditorActive)
 {
 	ApplyKeepEditorActiveCVar(pKeepEditorActive);
 }
-// End of Code Modification - Editor Startup
 
 // This class implements calls from the game to the editor
 class CGameToEditorInterface : public IGameToEditorInterface
@@ -449,7 +447,7 @@ bool CGameEngine::Init(bool bTestMode, bool bShaderCacheGen, const char* sInCmdL
 	REGISTER_CVAR(ed_killmemory_size, -1, VF_DUMPTODISK, "Sets the testing allocation size. -1 for random");
 	REGISTER_CVAR(ed_indexfiles, 1, VF_DUMPTODISK, "Index game resource files, 0 - inactive, 1 - active");
 	REGISTER_CVAR2_CB("ed_keepEditorActive", &m_keepEditorActive, 0, VF_NULL, "Keep the editor active, even if no focus is set", KeepEditorActiveChanged);
-	// Code Modification - UI Menu Bar: Select the pane menu style before restoring docking layouts. Startup console commands are normally deferred.
+	// UI Menu Bar: Select the pane menu style before restoring docking layouts. Startup console commands are normally deferred.
 	const char* const hideHamburgerMenusCVar = "ed_HideHamburgerMenus";
 	ICVar* const pHideHamburgerMenus = REGISTER_INT(hideHamburgerMenusCVar, 1, VF_REQUIRE_APP_RESTART,
 		"Controls Sandbox pane menus (restart required):\n"
@@ -462,9 +460,8 @@ bool CGameEngine::Init(bool bTestMode, bool bShaderCacheGen, const char* sInCmdL
 		pHideHamburgerMenus->Set(pHideHamburgerMenusArg->GetValue());
 	}
 	SetSandboxClassicUiEnabled(pHideHamburgerMenus->GetIVal() != 0);
-	// End of Code Modification - UI Menu Bar
 	REGISTER_INT("ed_useDevManager", 1, VF_INVISIBLE, "Use DevManager with sandbox editor");
-	// Code Modification - Sandbox Session Restore: Persist the preference where the next launch can read it before CrySystem exists.
+	// Sandbox Session Restore: Persist the preference where the next launch can read it before CrySystem exists.
 	const auto rememberStartupOption = +[](ICVar* variable)
 	{
 		SetSandboxStartupSetting(QString::fromLatin1(variable->GetName()), variable->GetIVal() != 0 ? 1 : 0);
@@ -476,15 +473,13 @@ bool CGameEngine::Init(bool bTestMode, bool bShaderCacheGen, const char* sInCmdL
 	REGISTER_INT_CB("ed_autoLoadLevel", GetSandboxStartupCVar("ed_autoLoadLevel"), VF_NULL,
 		"Open the last successfully loaded level of this project\n"
 		"at startup (default 1).", rememberStartupOption);
-	// End of Code Modification - Sandbox Session Restore
-	// Code Modification - Sandbox Startup Options: Persist the next launch's fade and activation policies independently.
+	// Sandbox Startup Options: Persist the next launch's fade and activation policies independently.
 	REGISTER_INT_CB("ed_startupFade", GetSandboxStartupCVar("ed_startupFade"), VF_REQUIRE_APP_RESTART,
 		"Fade in the Sandbox window when startup is ready (default 1).", rememberStartupOption);
 	REGISTER_INT_CB("ed_startupPreventFocusSteal", GetSandboxStartupCVar("ed_startupPreventFocusSteal"), VF_REQUIRE_APP_RESTART,
 		"Keep other applications in the foreground\n"
 		"during Sandbox startup (default 1).", rememberStartupOption);
-	// End of Code Modification - Sandbox Startup Options
-	// Code Modification - Texture Conversion Confirmation: Use the default verified DDS removal policy when the prompt is disabled.
+	// Texture Conversion Confirmation: Use the default verified DDS removal policy when the prompt is disabled.
 	REGISTER_INT("ed_ConfirmTextureConversion", 1, VF_NULL,
 		"Confirm Convert to TIFF in the Asset Browser.\n"
 		"1 = ask before starting\n"
@@ -1631,13 +1626,12 @@ void CGameEngine::OnEditorNotifyEvent(EEditorNotifyEvent event)
 {
 	switch (event)
 	{
-	// Code Modification - Editor Startup: The value loaded from the cfg file is set before the editor application exists, so the change callback never reached it. Re-apply the current value once Sandbox has finished initializing, so no manual console toggle is needed.
+	// Editor Startup: The value loaded from the cfg file is set before the editor application exists, so the change callback never reached it. Re-apply the current value once Sandbox has finished initializing, so no manual console toggle is needed.
 	case eNotify_OnInit:
 		{
 			ApplyKeepEditorActiveCVar(gEnv->pConsole ? gEnv->pConsole->GetCVar("ed_keepEditorActive") : nullptr);
 		}
 		break;
-	// End of Code Modification - Editor Startup
 	case eNotify_OnBeginNewScene:
 	case eNotify_OnBeginSceneOpen:
 		{

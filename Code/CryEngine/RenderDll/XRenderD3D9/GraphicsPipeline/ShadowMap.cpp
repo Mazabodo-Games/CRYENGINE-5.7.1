@@ -331,12 +331,11 @@ void CShadowMapStage::OnCVarsChanged(const CCVarUpdateRecorder& cvarUpdater)
 
 				if (isRuntimeResizableSunFrustum && cachedPass.m_pDepthTarget && CTexture::IsTextureExist(cachedPass.m_pDepthTarget))
 				{
-					// Code Modification - Runtime Sun Shadow Resolution: The cascade-debug pass depends on
+					// Runtime Sun Shadow Resolution: The cascade-debug pass depends on
 					// the same frustum texture metadata as normal sun sampling. Releasing the old directional
 					// targets here prevents stale 1024-sized resources from surviving the frame where
 					// e_ShadowsMaxTexRes changes, while leaving local-light pool allocations untouched.
 					cachedPass.m_pDepthTarget->ReleaseDeviceTexture(false);
-					// End of Code Modification - Runtime Sun Shadow Resolution
 				}
 			}
 		}
@@ -519,7 +518,7 @@ bool CShadowMapStage::CreatePipelineState(const SGraphicsPipelineStateDescriptio
 	if (!(objectFlags & FOB_TRANS_MASK))  //&& gRenDev->m_RP.m_RIs[0].Num() <= 1
 		psoDesc.m_ShaderFlags_RT |= g_HWSR_MaskBit[HWSR_OBJ_IDENTITY];
 
-	// Code Modification - Near Shadows: Nearest object transforms are camera-relative, while
+	// Near Shadows: Nearest object transforms are camera-relative, while
 	// the shadow-generation view-projection matrix is world-space. The nearest permutation and
 	// non-identity object path let the vertex shader restore world-space translation with the main camera.
 	if (objectFlags & FOB_NEAREST)
@@ -527,7 +526,6 @@ bool CShadowMapStage::CreatePipelineState(const SGraphicsPipelineStateDescriptio
 		psoDesc.m_ShaderFlags_RT |= g_HWSR_MaskBit[HWSR_NEAREST];
 		psoDesc.m_ShaderFlags_RT &= ~g_HWSR_MaskBit[HWSR_OBJ_IDENTITY];
 	}
-	// End of Code Modification - Near Shadows
 	if (objectFlags & FOB_DISSOLVE)
 		psoDesc.m_ShaderFlags_RT |= g_HWSR_MaskBit[HWSR_DISSOLVE];
 	if (psoDesc.m_RenderState & GS_ALPHATEST)
@@ -680,15 +678,13 @@ void CShadowMapStage::PreparePassIDForFrustum(const SShadowFrustumToRender& frus
 	const ShadowMapFrustum& frustum = *frustumToRender.pFrustum;
 
 #if defined(FEATURE_SVO_GI)
-	// Code Modification - DrawNear Local Light Shadows: The isolated first-person depth map is never an RSM and must not inherit that route from its cloned local frustum.
+	// DrawNear Local Light Shadows: The isolated first-person depth map is never an RSM and must not inherit that route from its cloned local frustum.
 	if (frustum.m_eFrustumType != ShadowMapFrustum::e_NearestLocal &&
-	    // Code Modification - Planar Reflection Shadows: The RSM targets are engine-wide and feed the main view's GI
+	    // Planar Reflection Shadows: The RSM targets are engine-wide and feed the main view's GI
 	    // injection. A planar capture's cascade at the RSM LOD would overwrite them with the reflected camera's color
 	    // and normals, which a cached main cascade never repairs, so recursive views render depth only.
 	    !RenderView()->IsRecursive() &&
-	    // End of Code Modification - Planar Reflection Shadows
 	    CSvoRenderer::GetRsmColorMap(m_graphicsPipeline, frustum, true) && CSvoRenderer::GetRsmNormlMap(m_graphicsPipeline, frustum, true))
-	// End of Code Modification - DrawNear Local Light Shadows
 	{
 		if (frustumRenderType == CRenderView::eShadowFrustumRenderType_SunDynamic)
 		{
@@ -745,7 +741,7 @@ void CShadowMapStage::PreparePassIDForFrustum(const SShadowFrustumToRender& frus
 				cry_sprintf(profileLabel, "LOCAL LIGHT %s", frustumToRender.pLight->m_sName);
 			}
 			break;
-		// Code Modification - DrawNear Local Light Shadows: Route the opt-in frustum through the local-light pipeline states
+		// DrawNear Local Light Shadows: Route the opt-in frustum through the local-light pipeline states
 		// so the map stores the same linear local depth that the local shadow-mask path expects.
 		case CRenderView::eShadowFrustumRenderType_LocalNearest:
 			{
@@ -753,7 +749,6 @@ void CShadowMapStage::PreparePassIDForFrustum(const SShadowFrustumToRender& frus
 				cry_sprintf(profileLabel, "LOCAL LIGHT NEAREST %s", frustumToRender.pLight->m_sName);
 			}
 			break;
-		// End of Code Modification - DrawNear Local Light Shadows
 		}
 	}
 }
@@ -781,28 +776,26 @@ bool CShadowMapStage::PrepareOutputsForPass(const SShadowFrustumToRender& frustu
 	{
 		char pName[256];
 		cry_sprintf(pName, "$%s", targetPass.m_ProfileLabel);
-		// Code Modification - Planar Reflection Shadow Targets: A planar capture's sun cascades get their own depth targets.
+		// Planar Reflection Shadow Targets: A planar capture's sun cascades get their own depth targets.
 		// Sharing the main camera's names let the main view sample the reflected camera's depth on frames where it skips
 		// re-rendering a cascade, which drew misplaced black shadow patches across the scene.
 		if (RenderView()->IsRecursive())
 		{
-			// Code Modification - Planar Reflection Shadows: Ocean and water-volume captures can both run in one frame and
+			// Planar Reflection Shadows: Ocean and water-volume captures can both run in one frame and
 			// forward shading samples these targets directly with each capture's own matrices, so each capture type keeps
 			// its own set; otherwise a cascade one capture skipped would hold the other capture's depth.
 			const char* pCapturePrefix = RenderView()->IsViewFlag(SRenderViewInfo::eFlags_WaterVolumePlanarReflection) ? "$PLANAR_WATERVOL" : "$PLANAR_OCEAN";
 			cry_sprintf(pName, "%s %s", pCapturePrefix, targetPass.m_ProfileLabel);
-			// End of Code Modification - Planar Reflection Shadows
 		}
-		// End of Code Modification - Planar Reflection Shadow Targets
 
 		if (frustum.m_eFrustumType == ShadowMapFrustum::e_GsmDynamic ||
 		    frustum.m_eFrustumType == ShadowMapFrustum::e_PerObject ||
 		    frustum.m_eFrustumType == ShadowMapFrustum::e_Nearest)
 		{
-			// Code Modification - Runtime Sun Shadow Resolution: Dynamic sun cascades receive the current
+			// Runtime Sun Shadow Resolution: Dynamic sun cascades receive the current
 			// e_ShadowsMaxTexRes through nTexSize every frame. Use it instead of the previous device texture
 			// dimensions so normal sampling and e_ShadowsCascadesDebug agree after runtime resolution changes.
-			// Code Modification - DrawNear Shadow Resolution: The 5.5 renderer used a dedicated nearest-shadow
+			// DrawNear Shadow Resolution: The 5.5 renderer used a dedicated nearest-shadow
 			// texture sized from r_ShadowsNearestMapResolution. Preserve that behavior while retaining the 5.7
 			// temporary-target system, because the nearest frustum otherwise inherits the first GSM cascade size.
 			const bool isDynamicSunCascade = frustum.m_eFrustumType == ShadowMapFrustum::e_GsmDynamic && frustum.IsDynamicGsmCascade();
@@ -831,10 +824,8 @@ bool CShadowMapStage::PrepareOutputsForPass(const SShadowFrustumToRender& frustu
 			// Check if the embedded device-resource exists, and only create a new one when this is the first request or its size changed.
 			if (!CTexture::IsTextureExist(pDepthTarget))
 				pDepthTarget->CreateDepthStencil(targetFormat, frustum.clearValue);
-			// End of Code Modification - DrawNear Shadow Resolution
-			// End of Code Modification - Runtime Sun Shadow Resolution
 		}
-		// Code Modification - DrawNear Local Light Shadows: Give each selected light its own depth target so later shadow
+		// DrawNear Local Light Shadows: Give each selected light its own depth target so later shadow
 		// passes cannot overwrite earlier depth. Targets are created only after mode 1 or 2 selects a light.
 		else if (frustum.m_eFrustumType == ShadowMapFrustum::e_NearestLocal)
 		{
@@ -853,7 +844,6 @@ bool CShadowMapStage::PrepareOutputsForPass(const SShadowFrustumToRender& frustu
 			if (!CTexture::IsTextureExist(pDepthTarget))
 				pDepthTarget->CreateDepthStencil(targetFormat, Clr_FarPlane);
 		}
-		// End of Code Modification - DrawNear Local Light Shadows
 		else
 		{
 			pDepthTarget = PrepareOutputsForFrustumWithCaching(pName, frustum, pClearDepthMapProvider, clearMode);
@@ -865,15 +855,13 @@ bool CShadowMapStage::PrepareOutputsForPass(const SShadowFrustumToRender& frustu
 	}
 
 #if defined(FEATURE_SVO_GI)
-	// Code Modification - DrawNear Local Light Shadows: The first-person-only pass writes depth alone even if the source Light Entity also participates in SVO RSM generation.
-	// Code Modification - Planar Reflection Shadows: Keep the engine-wide RSM targets out of recursive views (see PreparePassIDForFrustum).
+	// DrawNear Local Light Shadows: The first-person-only pass writes depth alone even if the source Light Entity also participates in SVO RSM generation.
+	// Planar Reflection Shadows: Keep the engine-wide RSM targets out of recursive views (see PreparePassIDForFrustum).
 	if (frustum.m_eFrustumType != ShadowMapFrustum::e_NearestLocal && !RenderView()->IsRecursive())
-	// End of Code Modification - Planar Reflection Shadows
 	{
 		colorTargets[0] = CSvoRenderer::GetInstance()->GetRsmColorMap(m_graphicsPipeline, frustum);
 		colorTargets[1] = CSvoRenderer::GetInstance()->GetRsmNormlMap(m_graphicsPipeline, frustum);
 	}
-	// End of Code Modification - DrawNear Local Light Shadows
 #endif
 
 	targetPass.m_pDepthTarget = pDepthTarget;
@@ -963,7 +951,7 @@ _smart_ptr<CTexture> CShadowMapStage::PrepareOutputsForFrustumWithCaching(const 
 				pClearDepthMapProvider = &cachedPass;
 				clearMode = CShadowMapPass::eClearMode_CopyDepthMap;
 
-				// Code Modification - Runtime Sun Shadow Resolution: The distance cascade reuses a named
+				// Runtime Sun Shadow Resolution: The distance cascade reuses a named
 				// temporary target. Recreate it from the current nTexSize so shadowCascade crop data and
 				// e_ShadowsCascadesDebug do not keep the previous 1024-sized target alive.
 				const int targetSize = frustum.nTexSize > 0 ? frustum.nTexSize : frustum.nTextureWidth;
@@ -974,7 +962,6 @@ _smart_ptr<CTexture> CShadowMapStage::PrepareOutputsForFrustumWithCaching(const 
 				// Check if the embedded device-resource exists, and only create a new one when this is the first request or its size changed.
 				if (!CTexture::IsTextureExist(pDepthTarget))
 					pDepthTarget->CreateDepthStencil(frustum.m_eReqTF, frustum.clearValue);
-				// End of Code Modification - Runtime Sun Shadow Resolution
 
 				break;
 			}
@@ -1006,12 +993,11 @@ void CShadowMapStage::PrepareShadowPassForFrustum(const SShadowFrustumToRender& 
 			const Vec3 camPos = pMainView->GetCamera(CCamera::eEye_Left).GetPosition();
 			AABB aabb = frustum.aabbCasters;
 
-			// Code Modification - DrawNear Shadow Coverage: Reserve stable space around the aggregate first-person bounds.
+			// DrawNear Shadow Coverage: Reserve stable space around the aggregate first-person bounds.
 			// The nearest mask rejects samples outside its map to prevent scene leakage and intensity pulsing. Expanding the
 			// aggregate volume keeps long weapons and arms away from that hard border as their light-space orientation changes.
 			const float boundsScale = max(CRendererCVars::CV_r_DrawNearShadowsBoundsScale, 0.0f);
 			aabb.Expand(aabb.GetSize() * boundsScale);
-			// End of Code Modification - DrawNear Shadow Coverage
 
 			aabb.Move(camPos);
 
@@ -1178,30 +1164,27 @@ bool CShadowMapStage::CShadowMapPass::PrepareResources(const CRenderView* pMainV
 		viewInfo.downscaleFactor = Vec4(1);
 		viewInfo.pFrustumPlanes = frustum.FrustumPlanes[0].GetFrustumPlane(0);
 
-		// Code Modification - Planar Reflection Shadows: The owner frustum belongs to the 3D engine, which rebuilds it
+		// Planar Reflection Shadows: The owner frustum belongs to the 3D engine, which rebuilds it
 		// for the next frame while this pass executes. A planar reflection capture reads its own copy, so the camera
 		// constants of its shadow pass match the matrix its depth is rendered with after the camera or sun moves.
 		// pMainView is the stage's render view; this nested pass class has no RenderView() accessor of its own.
 		const CCamera& shadowCam = pMainView->IsRecursive()
 			? frustum.FrustumPlanes[m_nShadowFrustumSide]
 			: frustum.pFrustumOwner->FrustumPlanes[m_nShadowFrustumSide];
-		// End of Code Modification - Planar Reflection Shadows
 
-		// Code Modification - Near Shadows: The nearest-object vertex shader restores world-space
+		// Near Shadows: The nearest-object vertex shader restores world-space
 		// translation from camera-relative matrices using the per-view camera position. The nearest
 		// shadow pass therefore needs the main camera, while regular shadow passes keep the frustum camera.
-		// Code Modification - DrawNear Local Light Shadows: The local nearest pass draws the same camera-relative
+		// DrawNear Local Light Shadows: The local nearest pass draws the same camera-relative
 		// first-person objects, so it also needs the main camera to restore their world-space translation.
 		const CCamera& constantBufferCamera = (frustum.m_eFrustumType == ShadowMapFrustum::e_Nearest ||
 		                                       frustum.m_eFrustumType == ShadowMapFrustum::e_NearestLocal)
 			? *viewInfo.pCamera
 			: shadowCam;
-		// End of Code Modification - DrawNear Local Light Shadows
 		viewInfo.cameraOrigin = constantBufferCamera.GetPosition();
 		viewInfo.cameraVX = constantBufferCamera.GetRenderVectorX();
 		viewInfo.cameraVY = constantBufferCamera.GetRenderVectorY();
 		viewInfo.cameraVZ = constantBufferCamera.GetRenderVectorZ();
-		// End of Code Modification - Near Shadows
 
 		m_pShadowMapStage->m_graphicsPipeline.GeneratePerViewConstantBuffer(&viewInfo, 1, m_pPerViewConstantBuffer);
 
@@ -1330,12 +1313,11 @@ void CShadowMapStage::ClearShadowMaps(PassGroupList& shadowMapPasses)
 				if (localLightPass.m_clearMode == CShadowMapPass::eClearMode_None)
 					continue;
 
-				// Code Modification - DrawNear Local Light Shadows: The opt-in nearest map shares local-light pipeline states but owns a
+				// DrawNear Local Light Shadows: The opt-in nearest map shares local-light pipeline states but owns a
 				// standalone target, so the generic full-clear path below clears it instead of the shadow-pool rectangle clear.
 				const SShadowFrustumToRender* pFrustumToRender = localLightPass.m_pFrustumToRender;
 				if (pFrustumToRender && pFrustumToRender->pFrustum->m_eFrustumType == ShadowMapFrustum::e_NearestLocal)
 					continue;
-				// End of Code Modification - DrawNear Local Light Shadows
 
 				CRY_ASSERT(localLightPass.GetPassDesc().GetDepthTarget().pTexture == m_pTexRT_ShadowPool);
 				CRY_ASSERT(localLightPass.m_clearMode == CShadowMapPass::eClearMode_FillRect);
@@ -1401,13 +1383,12 @@ void CShadowMapStage::Execute()
 	PROFILE_LABEL_SCOPE("SHADOWMAPS");
 
 	CRenderItemDrawer& rendItemDrawer = RenderView()->GetDrawer();
-	// Code Modification - DX12 Shadow Draw Recording: Small shadow batches can avoid the worker command list handoff.
+	// DX12 Shadow Draw Recording: Small shadow batches can avoid the worker command list handoff.
 #if (CRY_RENDERER_DIRECT3D >= 120)
 	const bool recordShadowsOnCoreList = CRenderer::CV_r_D3D12ShadowDrawJobs == 0;
 #else
 	const bool recordShadowsOnCoreList = false;
 #endif
-	// End of Code Modification - DX12 Shadow Draw Recording
 
 	// Cached shadow maps cannot run concurrent due to CopyShadowMap pass
 	for (auto& curPass : m_ShadowMapPasses[ePass_DirectionalLightCached])
@@ -1424,7 +1405,7 @@ void CShadowMapStage::Execute()
 			curPass.DrawRenderItems(pShadowsView, (ERenderListID)curPass.m_nShadowFrustumSide);
 			curPass.EndExecution();
 
-			// Code Modification - DX12 Shadow Draw Recording: Use the same recording policy for cached cascades.
+			// DX12 Shadow Draw Recording: Use the same recording policy for cached cascades.
 			rendItemDrawer.JobifyDrawSubmission(recordShadowsOnCoreList);
 			rendItemDrawer.WaitForDrawSubmission();
 		}
@@ -1452,6 +1433,6 @@ void CShadowMapStage::Execute()
 		}
 	}
 
-	// Code Modification - DX12 Shadow Draw Recording: Scope immediate recording to shadow draws.
+	// DX12 Shadow Draw Recording: Scope immediate recording to shadow draws.
 	rendItemDrawer.JobifyDrawSubmission(recordShadowsOnCoreList);
 }

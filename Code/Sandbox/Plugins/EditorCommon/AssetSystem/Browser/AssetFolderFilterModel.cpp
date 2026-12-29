@@ -125,7 +125,7 @@ public:
 		if (m_parent->m_showFolders)
 		{
 			QVector<QPersistentModelIndex> mapping;
-			// Code Modification - Asset Browser Search: Include descendants in recursive search, once even if selected roots overlap.
+			// Asset Browser Search: Include descendants in recursive search, once even if selected roots overlap.
 			const auto* model = CAssetFoldersModel::GetInstance();
 			QSet<QModelIndex> visited;
 			const auto appendChildren = [&](const auto& append, const QModelIndex& parent) -> void
@@ -148,7 +148,6 @@ public:
 				if (root.isValid())
 					appendChildren(appendChildren, root);
 			}
-			// End of Code Modification - Asset Browser Search
 
 			const int rowCount = mapping.count();
 			if(rowCount > 0)
@@ -208,7 +207,7 @@ public:
 
 			switch (index.column())
 			{
-			// Code Modification - Asset Browser Search: Include the relative path in the common search column.
+			// Asset Browser Search: Include the relative path in the common search column.
 			case EAssetColumns::eAssetColumns_FilterString:
 				return role == Qt::DisplayRole
 					? m_folders[index.row()].data(Qt::DisplayRole).toString() + " " +
@@ -354,7 +353,7 @@ void CAssetFolderFilterModel::SetRecursive(bool recursive)
 	if(recursive != m_isRecursive)
 	{
 		m_isRecursive = recursive;
-		// Code Modification - Asset Browser Search: Rebuild folder results when their traversal depth changes.
+		// Asset Browser Search: Rebuild folder results when their traversal depth changes.
 		if (m_showFolders)
 			m_foldersModel->UpdateFolders();
 		m_assetsModel->invalidate();

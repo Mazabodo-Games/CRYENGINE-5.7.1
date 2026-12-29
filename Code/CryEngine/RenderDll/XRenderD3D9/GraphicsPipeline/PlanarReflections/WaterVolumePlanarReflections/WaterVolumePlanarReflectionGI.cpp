@@ -14,7 +14,7 @@ bool IsReflectionLocalSVOGIEnabled(const CRenderView* pRenderView)
 	// Water-volume planar reflections own dedicated recursive resources. Keeping the
 	// opt-in test here prevents ocean rt_env_2d reflections from entering the
 	// WaterVolume-only screen-space GI path just because both systems are visible.
-	return IsRenderView(pRenderView) && !CRenderer::IsWaterVolumePlanarSkyOnly() && // // Code Modification - Water Reflections: Planar geometry 0 is sky, fog and clouds only.
+	return IsRenderView(pRenderView) && !CRenderer::IsWaterVolumePlanarSkyOnly() && // // Water Reflections: Planar geometry 0 is sky, fog and clouds only.
 	       RequiresRealReflectionSVOGI(clamp_tpl(CRenderer::CV_r_watervolumeplanarreflection_svogi, 0, 5));
 #else
 	return false;
@@ -25,7 +25,7 @@ int GetReflectionSVOGIMode(bool bSVOGIActive)
 {
 	// Keep the CVar range clamp with the water-volume GI policy so callers only
 	// write the selected mode into their shader constant layout.
-	return bSVOGIActive && !CRenderer::IsWaterVolumePlanarSkyOnly() ? clamp_tpl(CRenderer::CV_r_watervolumeplanarreflection_svogi, 0, 5) : 0; // // Code Modification - Water Reflections: Planar geometry 0 is sky, fog and clouds only.
+	return bSVOGIActive && !CRenderer::IsWaterVolumePlanarSkyOnly() ? clamp_tpl(CRenderer::CV_r_watervolumeplanarreflection_svogi, 0, 5) : 0; // // Water Reflections: Planar geometry 0 is sky, fog and clouds only.
 }
 
 bool RequiresRealReflectionSVOGI(int reflectionSVOGIMode)

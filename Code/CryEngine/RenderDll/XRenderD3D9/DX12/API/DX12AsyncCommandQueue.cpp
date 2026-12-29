@@ -3,9 +3,8 @@
 #include "StdAfx.h"
 #include "DX12AsyncCommandQueue.hpp"
 #include "DX12CommandList.hpp"
-// Code Modification - DLSS Reflex and Frame Generation
+// DLSS Reflex and Frame Generation
 #include <GraphicsPipeline/DLSS/StreamlineDLSS.h>
-// End of Code Modification - DLSS Reflex and Frame Generation
 
 #ifdef DX12_LINKEDADAPTER
 	#include "Redirections/D3D12Device.inl"
@@ -71,17 +70,16 @@ void CAsyncCommandQueue::SPresentBackbuffer::Process(const STaskArgs& args)
 
 	if (result == S_OK)
 	{
-		// Code Modification - DLSS Reflex and Frame Generation: The present markers bracket the real Present on this thread;
+		// DLSS Reflex and Frame Generation: The present markers bracket the real Present on this thread;
 		// DLSS-G uses them to match the presented frame with its constants. No-op while Reflex markers are off.
 		CStreamlineDLSS::Get().OnPresent(true, FrameIndex);
-		// End of Code Modification - DLSS Reflex and Frame Generation
-		// Code Modification - DX12 Swap Chain Present: Report the last result without racing the render thread.
+		// DX12 Swap Chain Present: Report the last result without racing the render thread.
 		pPresentResult->store(pSwapChain->Present(SyncInterval, Flags), std::memory_order_relaxed);
-		CStreamlineDLSS::Get().OnPresent(false, FrameIndex); // Code Modification - DLSS Reflex and Frame Generation
+		CStreamlineDLSS::Get().OnPresent(false, FrameIndex); // DLSS Reflex and Frame Generation
 	}
 
 	CryInterlockedDecrement(args.QueueFramesCounter);
-	// Code Modification - DX12 Swap Chain Present: Publish completion after the task stops accessing the chain.
+	// DX12 Swap Chain Present: Publish completion after the task stops accessing the chain.
 	pPresentPending->store(false, std::memory_order_release);
 }
 
@@ -106,20 +104,18 @@ void CAsyncCommandQueue::Init(CCommandListPool* pCommandListPool)
 {
 	m_pCmdListPool = pCommandListPool;
 	m_QueuedFramesCounter = 0;
-	// Code Modification - DX12 Submission Drain: Every new worker starts with an empty queue.
+	// DX12 Submission Drain: Every new worker starts with an empty queue.
 	m_stopRequested.store(false, std::memory_order_relaxed);
 	m_pendingTasks.store(0, std::memory_order_relaxed);
-	// End of Code Modification - DX12 Submission Drain
 
 	GetISystem()->GetIThreadManager()->SpawnThread(this, "DX12 AsyncCommandQueue");
 }
 
 void CAsyncCommandQueue::Clear()
 {
-	// Code Modification - DX12 Submission Drain: A stopped worker cannot retire any remaining queued tasks.
+	// DX12 Submission Drain: A stopped worker cannot retire any remaining queued tasks.
 	Flush();
 	m_stopRequested.store(true, std::memory_order_release);
-	// End of Code Modification - DX12 Submission Drain
 	m_TaskEvent.Release();
 
 	GetISystem()->GetIThreadManager()->JoinThread(this, eJM_Join);
@@ -208,7 +204,7 @@ void CAsyncCommandQueue::Present(IDXGISwapChain3ToCall* pSwapChain, std::atomic<
 {
 	CryInterlockedIncrement(&m_QueuedFramesCounter);
 
-	// Code Modification - DX12 Swap Chain Present: Set the chain's flag before either submission path can process the task.
+	// DX12 Swap Chain Present: Set the chain's flag before either submission path can process the task.
 	presentPending.store(true, std::memory_order_relaxed);
 
 	SSubmissionTask task;
@@ -221,7 +217,7 @@ void CAsyncCommandQueue::Present(IDXGISwapChain3ToCall* pSwapChain, std::atomic<
 	task.Data.PresentBackbuffer.Desc = &Desc;
 	task.Data.PresentBackbuffer.SyncInterval = SyncInterval;
 	task.Data.PresentBackbuffer.pPresentPending = &presentPending;
-	task.Data.PresentBackbuffer.FrameIndex = uint32(gRenDev->GetRenderFrameID()); // Code Modification - DLSS Reflex and Frame Generation
+	task.Data.PresentBackbuffer.FrameIndex = uint32(gRenDev->GetRenderFrameID()); // DLSS Reflex and Frame Generation
 
 	AddTask<SPresentBackbuffer>(task);
 
@@ -244,7 +240,7 @@ void CAsyncCommandQueue::Flush(UINT64 lowerBoundFenceValue)
 	}
 	else
 	{
-		// Code Modification - DX12 Submission Drain: Wait for the worker to finish issuing queued commands.
+		// DX12 Submission Drain: Wait for the worker to finish issuing queued commands.
 		while (m_pendingTasks.load(std::memory_order_acquire) != 0)
 		{
 			CryMT::CryYieldThread();
@@ -257,7 +253,7 @@ void CAsyncCommandQueue::ThreadEntry()
 	const STaskArgs taskArgs = { m_pCmdListPool, &m_QueuedFramesCounter };
 	SSubmissionTask task;
 
-	// Code Modification - DX12 Submission Drain: Observe shutdown after the producer has drained the queue.
+	// DX12 Submission Drain: Observe shutdown after the producer has drained the queue.
 	while (!m_stopRequested.load(std::memory_order_acquire))
 	{
 		m_TaskEvent.Acquire();
@@ -290,7 +286,7 @@ void CAsyncCommandQueue::ThreadEntry()
 				task.Process<SPresentBackbuffer>(taskArgs);
 				break;
 			}
-			// Code Modification - DX12 Submission Drain: A dequeued task can still be issuing native calls.
+			// DX12 Submission Drain: A dequeued task can still be issuing native calls.
 			m_pendingTasks.fetch_sub(1, std::memory_order_release);
 		}
 	}

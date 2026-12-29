@@ -10,13 +10,13 @@ namespace OceanPlanarReflections
 {
 bool IsReflectionLocalSVOGIEnabled(const CRenderView* pRenderView)
 {
-	return IsRenderView(pRenderView) && !CRenderer::IsOceanPlanarSkyOnly() && // // Code Modification - Water Reflections: Planar geometry 0 is sky, fog and clouds only.
+	return IsRenderView(pRenderView) && !CRenderer::IsOceanPlanarSkyOnly() && // // Water Reflections: Planar geometry 0 is sky, fog and clouds only.
 	       RequiresRealReflectionSVOGI(clamp_tpl(CRenderer::CV_r_oceanplanarreflection_svogi, 0, 5));
 }
 
 int GetReflectionSVOGIMode(const bool bSVOGIActive)
 {
-	return bSVOGIActive && !CRenderer::IsOceanPlanarSkyOnly() ? clamp_tpl(CRenderer::CV_r_oceanplanarreflection_svogi, 0, 5) : 0; // // Code Modification - Water Reflections: Planar geometry 0 is sky, fog and clouds only.
+	return bSVOGIActive && !CRenderer::IsOceanPlanarSkyOnly() ? clamp_tpl(CRenderer::CV_r_oceanplanarreflection_svogi, 0, 5) : 0; // // Water Reflections: Planar geometry 0 is sky, fog and clouds only.
 }
 
 bool RequiresRealReflectionSVOGI(int reflectionSVOGIMode)

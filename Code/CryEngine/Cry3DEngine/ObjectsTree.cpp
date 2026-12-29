@@ -18,7 +18,7 @@
 #include "MergedMeshGeometry.h"
 #include "ShadowCache.h"
 #include <CryThreading/IJobManager_JobDelegator.h>
-#include <atomic> // Code Modification - Cull Mask Direct CVar Read: cached CVar pointers shared by culling jobs.
+#include <atomic> // Cull Mask Direct CVar Read: cached CVar pointers shared by culling jobs.
 
 const float COctreeNode::fMinShadowCasterViewDist = 8.f;
 PodArray<COctreeNode*> COctreeNode::m_arrEmptyNodes;
@@ -34,14 +34,14 @@ DECLARE_JOB("OctreeNodeRenderLights" , TRenderLightsJob , COctreeNode::RenderLig
 
 #define CHECK_OBJECTS_BOX_WARNING_SIZE (1.0e+10f)
 
-// Code Modification - Ocean Planar Reflection Object Distance: Resolve renderer-owned ocean controls through the console so Cry3DEngine remains independent from renderer implementation headers.
+// Ocean Planar Reflection Object Distance: Resolve renderer-owned ocean controls through the console so Cry3DEngine remains independent from renderer implementation headers.
 static bool IsOceanPlanarReflectionObjectPass(const SRenderingPassInfo& passInfo)
 {
 	return passInfo.IsRecursivePass() && gEnv && gEnv->pConsole && passInfo.GetIRenderView() &&
 	       (passInfo.GetIRenderView()->GetShaderRenderingFlags() & SHDF_PLANAR_REFLECTION) != 0;
 }
 
-// Code Modification - Cull Mask Direct CVar Read: These helpers run per octree node and per object in planar reflection
+// Cull Mask Direct CVar Read: These helpers run per octree node and per object in planar reflection
 // passes, and an uncached GetCVar allocates, hashes and compares a string each time. A found console variable stays the
 // same object for the session, so the cached pointer reads the same value. A missing one is looked up again because the
 // renderer registers its CVars after the 3D engine. The atomic keeps the concurrent culling jobs well defined.
@@ -56,16 +56,15 @@ static ICVar* GetCullMaskCachedCVar(std::atomic<ICVar*>& cache, const char* szNa
 	}
 	return pCVar;
 }
-// End of Code Modification - Cull Mask Direct CVar Read
 
 static float GetOceanPlanarReflectionObjectsMaxDistance(const SRenderingPassInfo& passInfo)
 {
 	if (!IsOceanPlanarReflectionObjectPass(passInfo))
 		return 0.0f;
 
-	// Code Modification - Water Volume Planar Policy: Resolve the distance control for the current reflection family.
+	// Water Volume Planar Policy: Resolve the distance control for the current reflection family.
 	const bool waterVolume = (passInfo.GetIRenderView()->GetShaderRenderingFlags() & SHDF_WATER_VOLUME_PLANAR_REFLECTION) != 0;
-	// Code Modification - Cull Mask Direct CVar Read: Same CVar through a cached pointer when enabled.
+	// Cull Mask Direct CVar Read: Same CVar through a cached pointer when enabled.
 	ICVar* pCVar = nullptr;
 	if (Cry3DEngineBase::GetCVars()->e_CullMaskDirectCVarRead)
 	{
@@ -79,8 +78,6 @@ static float GetOceanPlanarReflectionObjectsMaxDistance(const SRenderingPassInfo
 	{
 		pCVar = gEnv->pConsole->GetCVar(waterVolume ? "r_WaterVolumeReflections_ObjectsMaxDistance" : "r_OceanReflections_ObjectsMaxDistance");
 	}
-	// End of Code Modification - Cull Mask Direct CVar Read
-	// End of Code Modification - Water Volume Planar Policy
 	return pCVar ? max(0.0f, pCVar->GetFVal()) : 0.0f;
 }
 
@@ -100,7 +97,7 @@ static bool ShouldCullOceanPlanarReflectionObject(const SRenderingPassInfo& pass
 	       Distance::Point_AABBSq(cameraPosition, objectBox) > sqr(maxDistance);
 }
 
-// Code Modification - Planar Reflection Independent Distance: Per-family distance controls. The
+// Planar Reflection Independent Distance: Per-family distance controls. The
 // renderer registers these CVars after the 3D engine starts, so a missing CVar is looked up again
 // instead of being cached as null. Every fallback reproduces the behavior before these controls.
 static bool IsWaterVolumePlanarReflectionObjectPass(const SRenderingPassInfo& passInfo)
@@ -141,7 +138,6 @@ static bool ShouldPlanarReflectionObjectsRespectViewDistance(const SRenderingPas
 		? GetPlanarReflectionFamilyFloat(pWaterVolumeRespect, "r_WaterVolumeReflections_ObjectsRespectViewDist", 0.0f) > 0.0f
 		: GetPlanarReflectionFamilyFloat(pOceanRespect, "r_OceanReflections_ObjectsRespectViewDist", 0.0f) > 0.0f;
 }
-// End of Code Modification - Planar Reflection Independent Distance
 
 static float GetOceanPlanarReflectionEffectiveMaxViewDistance(const SRenderingPassInfo& passInfo, const IRenderNode* pRenderNode, const float zoomFactor, const float originalMaxViewDistance)
 {
@@ -149,10 +145,9 @@ static float GetOceanPlanarReflectionEffectiveMaxViewDistance(const SRenderingPa
 	if (maxDistance <= 0.0f || IsOceanPlanarReflectionDistanceExemptRenderNode(pRenderNode))
 		return originalMaxViewDistance;
 
-	// Code Modification - Planar Reflection Independent Distance: Keep the limit as a cull only.
+	// Planar Reflection Independent Distance: Keep the limit as a cull only.
 	if (ShouldPlanarReflectionObjectsRespectViewDistance(passInfo))
 		return originalMaxViewDistance;
-	// End of Code Modification - Planar Reflection Independent Distance
 
 	return max(originalMaxViewDistance, maxDistance * max(zoomFactor, 0.001f));
 }
@@ -162,33 +157,28 @@ static float GetOceanPlanarReflectionVegetationZoomFactor(const SRenderingPassIn
 	if (!IsOceanPlanarReflectionObjectPass(passInfo))
 		return passInfo.GetZoomFactor();
 
-	// Code Modification - Planar Reflection Independent Distance: Water volumes now read their own
+	// Planar Reflection Independent Distance: Water volumes now read their own
 	// vegetation ratio instead of the ocean one, which still must not leak into volumes. Its default
 	// of 0 returns the recursive zoom, the water-volume behavior before this control existed.
 	static ICVar* pWaterVolumeVegetationRatio = nullptr;
-	// Code Modification - Cull Mask Direct CVar Read: Cache slot for the ocean vegetation ratio.
+	// Cull Mask Direct CVar Read: Cache slot for the ocean vegetation ratio.
 	static std::atomic<ICVar*> s_pOceanVegetationRatio(nullptr);
-	// End of Code Modification - Cull Mask Direct CVar Read
 	ICVar* pVegetationRatio = IsWaterVolumePlanarReflectionObjectPass(passInfo)
 		? (pWaterVolumeVegetationRatio ? pWaterVolumeVegetationRatio
 			: (pWaterVolumeVegetationRatio = gEnv->pConsole->GetCVar("r_WaterVolumeReflections_VegetationViewDistRatio")))
-		// Code Modification - Cull Mask Direct CVar Read: The ocean ratio was looked up by name on every call.
+		// Cull Mask Direct CVar Read: The ocean ratio was looked up by name on every call.
 		: (Cry3DEngineBase::GetCVars()->e_CullMaskDirectCVarRead
 			? GetCullMaskCachedCVar(s_pOceanVegetationRatio, "r_OceanReflections_VegetationViewDistRatio")
 			: gEnv->pConsole->GetCVar("r_OceanReflections_VegetationViewDistRatio"));
-		// End of Code Modification - Cull Mask Direct CVar Read
-	// End of Code Modification - Planar Reflection Independent Distance
 	const float vegetationRatio = pVegetationRatio ? clamp_tpl(pVegetationRatio->GetFVal(), 0.0f, 4.0f) : 0.0f;
 	if (vegetationRatio <= 0.0f)
 		return passInfo.GetZoomFactor();
 
-	// Code Modification - Planar Reflection Independent Distance: Undo the ratio the recursive zoom
+	// Planar Reflection Independent Distance: Undo the ratio the recursive zoom
 	// was actually built with, which is the family ratio when one is set.
 	const float recursiveRatio = GetPlanarReflectionRecursionViewDistRatio(passInfo);
-	// End of Code Modification - Planar Reflection Independent Distance
 	return max(0.001f, passInfo.GetZoomFactor() * recursiveRatio / vegetationRatio);
 }
-// End of Code Modification - Ocean Planar Reflection Object Distance
 
 COctreeNode::~COctreeNode()
 {
@@ -341,18 +331,16 @@ void COctreeNode::Render_Object_Nodes(bool bNodeCompletelyInFrustum, int nRender
 
 	const Vec3& vCamPos = passInfo.GetCamera().GetPosition();
 
-	// Code Modification - Ocean Planar Reflection Object Distance: Keep mixed octree nodes alive for the requested object/vegetation ranges before applying per-object rejection.
+	// Ocean Planar Reflection Object Distance: Keep mixed octree nodes alive for the requested object/vegetation ranges before applying per-object rejection.
 	float nodeZoomFactor = passInfo.GetZoomFactor();
 	if (m_arrObjects[eRNListType_Vegetation].m_pFirstNode && passInfo.RenderVegetation())
 		nodeZoomFactor = min(nodeZoomFactor, GetOceanPlanarReflectionVegetationZoomFactor(passInfo));
 	const float oceanObjectsMaxDistance = GetOceanPlanarReflectionObjectsMaxDistance(passInfo);
-	// Code Modification - Planar Reflection Independent Distance: A cull-only limit must not extend nodes either.
+	// Planar Reflection Independent Distance: A cull-only limit must not extend nodes either.
 	const float nodeMaxViewDistance = oceanObjectsMaxDistance > 0.0f && !ShouldPlanarReflectionObjectsRespectViewDistance(passInfo)
 		? max(m_fObjectsMaxViewDist, oceanObjectsMaxDistance * max(nodeZoomFactor, 0.001f))
 		: m_fObjectsMaxViewDist;
-	// End of Code Modification - Planar Reflection Independent Distance
 	float nodeDistance = sqrt_tpl(Distance::Point_AABBSq(vCamPos, m_objectsBox) * sqr(nodeZoomFactor));
-	// End of Code Modification - Ocean Planar Reflection Object Distance
 
 	const bool bPushIntoOcclusionCuller = Get3DEngine()->IsStatObjBufferRenderTasksAllowed() && passInfo.IsGeneralPass();
 
@@ -787,15 +775,13 @@ FrustumMaskType COctreeNode::UpdateCullMask(uint32 onePassTraversalFrameId, uint
 
 	if ((passCullMask & kPassCullMainMask) != 0)
 	{
-		// Code Modification - Planar Reflection Occlusion Stability: The coverage buffer belongs to the main camera, where the ocean itself can occlude every object that the mirrored camera must see.
-		// Code Modification - Cull Mask Direct CVar Read: GetCVar by name builds a temporary string (heap allocation shared by all
+		// Planar Reflection Occlusion Stability: The coverage buffer belongs to the main camera, where the ocean itself can occlude every object that the mirrored camera must see.
+		// Cull Mask Direct CVar Read: GetCVar by name builds a temporary string (heap allocation shared by all
 		// culling job threads), hashes and compares it on every node and object. e_CoverageBuffer is registered on this very member,
 		// so reading the member returns exactly the value GetIVal() returned.
 		const bool bAllowCoverageBuffer =
 			!passInfo.IsRecursivePass() &&
 			(GetCVars()->e_CullMaskDirectCVarRead ? GetCVars()->e_CoverageBuffer != 0 : !!gEnv->pConsole->GetCVar("e_CoverageBuffer")->GetIVal());
-		// End of Code Modification - Cull Mask Direct CVar Read
-		// End of Code Modification - Planar Reflection Occlusion Stability
 
 		// check frustum culling of main view
 		if (!bCompletelyInMainFrustum && !passInfo.GetCamera().IsAABBVisible_EH(nodeBox, &bCompletelyInMainFrustum))
@@ -2789,9 +2775,8 @@ void COctreeNode::RenderVegetations(TDoublyLinkedList<IRenderNode>* lstObjects, 
 	CryMT::CThreadSafePushContainer<SVegetationSpriteInfo>& arrSpriteInfo = GetObjManager()->m_arrVegetationSprites[passInfo.GetRecursiveLevel()][passInfo.ThreadID()];
 
 	const bool bOcclusionCullerInUse = Get3DEngine()->IsStatObjBufferRenderTasksAllowed() && passInfo.IsGeneralPass();
-	// Code Modification - Ocean Planar Reflection Vegetation Distance: Apply the dedicated ratio only to reflected vegetation.
+	// Ocean Planar Reflection Vegetation Distance: Apply the dedicated ratio only to reflected vegetation.
 	const float vegetationZoomFactor = GetOceanPlanarReflectionVegetationZoomFactor(passInfo);
-	// End of Code Modification - Ocean Planar Reflection Vegetation Distance
 
 	for (CVegetation* pObj = (CVegetation*)lstObjects->m_pFirstNode, * pNext; pObj && pObj->IsRenderable(); pObj = pNext)
 	{

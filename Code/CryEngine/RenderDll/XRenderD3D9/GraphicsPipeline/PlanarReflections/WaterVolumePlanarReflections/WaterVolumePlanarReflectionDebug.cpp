@@ -58,7 +58,7 @@ const char* GetVisibilityStatusName(int32 status)
 	}
 }
 
-// Code Modification - Water Volume Planar Reflections Debug: Keep all HUD drawing for
+// Water Volume Planar Reflections Debug: Keep all HUD drawing for
 // water-volume planar selection in the debug module so Water.cpp only decides when debug
 // information should be shown, not how every label and screen sample is rendered.
 void DrawDebugOverlay(CRenderView* pRenderView, const SFrameData& debugFrameData, const SFrameData* pPlanarFrameData)
@@ -165,6 +165,5 @@ void DrawDebugOverlay(CRenderView* pRenderView, const SFrameData& debugFrameData
 
 	pAuxGeom->SetRenderFlags(previousFlags);
 }
-// End of Code Modification - Water Volume Planar Reflections Debug
 }
 

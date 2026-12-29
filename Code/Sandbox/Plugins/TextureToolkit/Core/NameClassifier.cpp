@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Texture Toolkit Name Rules: Decide the map type from a file name and group files into sets.
+// Texture Toolkit Name Rules: Decide the map type from a file name and group files into sets.
 #include "NameClassifier.h"
 
 #include <algorithm>
@@ -706,4 +706,3 @@ EMapType FindMapType(const std::string& name)
 	return EMapType::Unknown;
 }
 }
-// End of Code Modification - Texture Toolkit Name Rules

@@ -7,25 +7,23 @@ setlocal EnableExtensions EnableDelayedExpansion
 set "DST_DIR=E:\"
 set "SCRIPT=%TEMP%\_zip_engine.ps1"
 
-:: Code Modification - Archive Name Selector: Use a stable custom name by default while preserving folder-based naming as an option.
+:: Archive Name Selector: Use a stable custom name by default while preserving folder-based naming as an option.
 set "USE_FOLDER_NAME=0"
 set "CUSTOM_ARCHIVE_NAME=Code 5.7.1"
-:: End of Code Modification - Archive Name Selector
 
 echo === Engine Project Zip ===
 echo Destination directory: %DST_DIR%
 echo.
 
-:: Code Modification - Engine Export Menu: Present every available operation as a clear numbered option.
+:: Engine Export Menu: Present every available operation as a clear numbered option.
 echo Option 1 - Create only the engine ZIP without Code\SDKs.
 echo Option 2 - Sync E:\CRYENGINE-5.7.1-Custom with Code\SDKs and the original GameSDK.
 echo Option 3 - Create the engine ZIP and a separate Code\SDKs ZIP.
 echo Option 4 - Create only the Code\SDKs ZIP.
 echo.
 choice /C 1234 /N /M "Choose an option [1-4]: "
-:: End of Code Modification - Engine Export Menu
 
-:: Code Modification - SDK Archive Selector: Keep SDKs in a separate optional timestamped archive.
+:: SDK Archive Selector: Keep SDKs in a separate optional timestamped archive.
 set "SELECTED_OPTION=%errorlevel%"
 if "%SELECTED_OPTION%"=="2" goto CREATE_CUSTOM_ENGINE
 set "CREATE_MAIN_ZIP=false"
@@ -37,16 +35,14 @@ if "%SELECTED_OPTION%"=="3" (
 )
 if "%SELECTED_OPTION%"=="4" set "CREATE_SDK_ZIP=true"
 echo.
-:: End of Code Modification - SDK Archive Selector
 
 :: Write PowerShell helper to temp file
 echo Add-Type -Assembly System.IO.Compression.FileSystem                                               > "%SCRIPT%"
-echo # Code Modification - Portable Engine Archive: Resolve the engine root from this batch file and exclude bundled SDK files. >> "%SCRIPT%"
+echo # Portable Engine Archive: Resolve the engine root from this batch file and exclude bundled SDK files. >> "%SCRIPT%"
 echo $base = [System.IO.Path]::GetFullPath('%~dp0').TrimEnd([System.IO.Path]::DirectorySeparatorChar)  >> "%SCRIPT%"
-echo # Code Modification - Archive Name Selector: Select the folder name only when explicitly enabled. >> "%SCRIPT%"
+echo # Archive Name Selector: Select the folder name only when explicitly enabled. >> "%SCRIPT%"
 echo $useFolderName = ('%USE_FOLDER_NAME%' -eq '1')                                                   >> "%SCRIPT%"
 echo $engineName = if ($useFolderName) { Split-Path $base -Leaf } else { '%CUSTOM_ARCHIVE_NAME%' }    >> "%SCRIPT%"
-echo # End of Code Modification - Archive Name Selector                                               >> "%SCRIPT%"
 echo $archiveStamp = Get-Date -Format 'dd-MM-yyyy_HH-mm'                                              >> "%SCRIPT%"
 echo $archiveTag = $archiveStamp                                                                       >> "%SCRIPT%"
 echo $archiveIndex = 1                                                                                 >> "%SCRIPT%"
@@ -87,7 +83,6 @@ echo         } else {                                                           
 echo             $allFiles += Get-Item $item                                                           >> "%SCRIPT%"
 echo         }                                                                                         >> "%SCRIPT%"
 echo     }                                                                                             >> "%SCRIPT%"
-echo     # End of Code Modification - Portable Engine Archive                                         >> "%SCRIPT%"
 echo     $total = $allFiles.Count                                                                      >> "%SCRIPT%"
 echo     Write-Host "Found $total files. Creating engine ZIP..."                                       >> "%SCRIPT%"
 echo     $zip = [System.IO.Compression.ZipFile]::Open($dst, 'Create')                                 >> "%SCRIPT%"
@@ -107,7 +102,7 @@ echo     $sz = [math]::Round((Get-Item $dst).Length / 1MB, 1)                   
 echo     Write-Host "Done: $dst  ($sz MB)"                                                            >> "%SCRIPT%"
 echo }                                                                                                 >> "%SCRIPT%"
 echo if ($createSdkZip) {                                                                              >> "%SCRIPT%"
-echo     # Code Modification - Separate SDK Archive: Give every SDK archive an engine-folder name and unique timestamp. >> "%SCRIPT%"
+echo     # Separate SDK Archive: Give every SDK archive an engine-folder name and unique timestamp. >> "%SCRIPT%"
 echo     $sdkDst = $sdkDstCandidate                                                                    >> "%SCRIPT%"
 echo     Write-Host 'Scanning Code\SDKs files...'                                                     >> "%SCRIPT%"
 echo     $sdkFiles = @(Get-ChildItem -Path $excludedRoot -Recurse -File)                               >> "%SCRIPT%"
@@ -120,7 +115,6 @@ echo     }                                                                      
 echo     $sdkZip.Dispose()                                                                             >> "%SCRIPT%"
 echo     $sdkSize = [math]::Round((Get-Item $sdkDst).Length / 1MB, 1)                                 >> "%SCRIPT%"
 echo     Write-Host "Done: $sdkDst  ($sdkSize MB)"                                                     >> "%SCRIPT%"
-echo     # End of Code Modification - Separate SDK Archive                                            >> "%SCRIPT%"
 echo }                                                                                                 >> "%SCRIPT%"
 
 powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT%"
@@ -137,7 +131,7 @@ if %ERR%==0 (
 
 endlocal & exit /b %ERR%
 
-:: Code Modification - Custom Engine Export: Mirror the custom runtime while sourcing Code\GameSDK only from the original engine.
+:: Custom Engine Export: Mirror the custom runtime while sourcing Code\GameSDK only from the original engine.
 :CREATE_CUSTOM_ENGINE
 set "BASE_DIR=%~dp0"
 set "CUSTOM_DIR=E:\CRYENGINE-5.7.1-Custom"
@@ -216,4 +210,3 @@ exit /b 0
 echo.
 echo FAILED -- custom engine synchronization stopped. Check the ROBOCOPY error above.
 endlocal & exit /b 1
-:: End of Code Modification - Custom Engine Export

@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Ocean Wetness: Whole file is new.
+// Ocean Wetness: Whole file is new.
 // Tracks how high the ocean has reached, for the wetness pass (OceanWetness.cfx). The surface is rebuilt here from
 // the same data the ocean draws with: open-ocean chop, shoreline waves and breakers, and the simulated box.
 //
@@ -33,7 +33,7 @@ cbuffer CBOceanWetness : register(b8)
 	float4 wetOcean0;    // w = FFT tiling (waves amount)
 	float4 wetOcean1;    // x = FFT waves size, w = water level
 	float4 wetShoreField;
-	float4 wetShoreWave[5]; // Code Modification - Ocean Shore Swash: [4] = swash and wave sets, see SShoreWaveParams.
+	float4 wetShoreWave[5]; // Ocean Shore Swash: [4] = swash and wave sets, see SShoreWaveParams.
 	float4 wetLocalSim0;
 	float4 wetLocalSim1;
 	float4 wetCamera;    // xy = camera position, z = animation time (s), w = 1 when the FFT displacement is bound
@@ -55,7 +55,7 @@ SShoreWaveParams GetWetShoreParams()
 	params.shape2 = float4(0.0f, 0.1f, wetShoreWave[2].zw);
 	params.breaker = wetShoreWave[2];
 	params.coverage = float4(wetCamera.xy, wetShoreWave[3].zw);
-	params.swash = wetShoreWave[4]; // Code Modification - Ocean Shore Swash: The sand the sheet ran over gets wet.
+	params.swash = wetShoreWave[4]; // Ocean Shore Swash: The sand the sheet ran over gets wet.
 	return params;
 }
 
@@ -224,4 +224,3 @@ technique OceanWetnessActors
 		ComputeShader = OceanWetnessActorsCS();
 	}
 }
-// End of Code Modification - Ocean Wetness

@@ -44,7 +44,7 @@ public:
 
 	// CDockableEditor interface
 	virtual const char* GetEditorName() const override { return "Project Packager"; }
-	// Code Modification - UI Menu Bar: Honor the Sandbox classic-menu setting for this pane.
+	// UI Menu Bar: Honor the Sandbox classic-menu setting for this pane.
 	QMenu* GetPaneMenu() const override;
 	virtual IViewPaneClass::EDockingDirection GetDockingDirection() const override
 	{
@@ -74,10 +74,9 @@ private:
 	// ---- UI setup ----
 	void BuildUI();
 	void ApplyLogStyle();
-	// Code Modification - Project Packager: Reflect checklist state in the tab bar.
+	// Project Packager: Reflect checklist state in the tab bar.
 	void UpdateSelectionCounts();
 	QTabWidget* m_settingsTabs = nullptr;
-	// End of Code Modification - Project Packager
 
 	// ---- Settings ----
 	void SaveSettings();
@@ -114,19 +113,17 @@ private:
 	QCheckBox*     m_chkBuild        = nullptr;
 
 	QComboBox*     m_cmbTexReduce = nullptr;
-	// Code Modification - Project Packager Binary Configuration: Keep the chosen Profile or
+	// Project Packager Binary Configuration: Keep the chosen Profile or
 	// Release output explicit so packaging copies binaries from the configuration it actually built.
 	QComboBox*     m_cmbBinaryConfiguration = nullptr;
-	// End of Code Modification - Project Packager Binary Configuration
 
-	// Code Modification - Project Packager Compression: Keep each row associated with its runtime flag.
+	// Project Packager Compression: Keep each row associated with its runtime flag.
 	struct SCompressionOption
 	{
 		QCheckBox* checkBox;
 		bool SPackagingParams::*flag;
 	};
 	QList<SCompressionOption> m_compressionOptions;
-	// End of Code Modification - Project Packager Compression
 
 	// Detected levels (checkable)
 	QListWidget*   m_lstLevels    = nullptr;

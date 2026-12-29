@@ -6,10 +6,9 @@
 
 #pragma once
 
-// Code Modification - Ray Tracing File Layout: These renderer-side CVars are defined and registered in D3D_SVO.cpp and
+// Ray Tracing File Layout: These renderer-side CVars are defined and registered in D3D_SVO.cpp and
 // read by the reflection and denoiser passes, which now live in other translation units.
 // r_RT_Reflections_RRGuides: 1 = the reflections publish their hit distance guide to Ray Reconstruction (default).
 extern int s_rtReflectionsRRGuides;
 // r_RT_Reflections_ShaderPrewarm: 1 = reflection permutations are compiled ahead of use (default).
 extern int s_rtReflectionsShaderPrewarm;
-// End of Code Modification - Ray Tracing File Layout

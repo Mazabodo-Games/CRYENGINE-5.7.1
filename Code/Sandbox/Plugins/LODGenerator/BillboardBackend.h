@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - LOD Generator Billboard LOD: Plane-based geometry for the last LOD of a chain.
+// LOD Generator Billboard LOD: Plane-based geometry for the last LOD of a chain.
 // The planes are ordinary indexed geometry with one packed UV atlas, so the result is baked by the
 // material backend (ray projection along each plane normal) and exported as a plain _lodN.cgf: the
 // runtime needs no engine change.
@@ -59,4 +59,3 @@ class CBillboardBackend
 public:
 	bool Generate(IStatObj* pLod0, const SBillboardSettings& settings, SBillboardResult& result) const;
 };
-// End of Code Modification - LOD Generator Billboard LOD

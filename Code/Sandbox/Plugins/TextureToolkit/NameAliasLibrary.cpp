@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Texture Toolkit Alias Files: Load the editable name lists from Editor/TextureToolkit/NameAliases.
+// Texture Toolkit Alias Files: Load the editable name lists from Editor/TextureToolkit/NameAliases.
 #include "StdAfx.h"
 #include "NameAliasLibrary.h"
 
@@ -124,4 +124,3 @@ bool LoadAliasTable(SAliasTable& table, QString& error)
 	return true;
 }
 }
-// End of Code Modification - Texture Toolkit Alias Files

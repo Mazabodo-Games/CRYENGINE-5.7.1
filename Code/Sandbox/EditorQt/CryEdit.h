@@ -92,7 +92,7 @@ private:
 	bool   m_bConsoleMode { false };
 	// Level load test mode
 	bool   m_bLevelLoadTestMode { false };
-	// Code Modification - Sandbox Session Restore: Exclude explicit startup operations from automatic map loading.
+	// Sandbox Session Restore: Exclude explicit startup operations from automatic map loading.
 	bool   m_restoreStartupLevel = false;
 	//! True if "/runpython" was passed as a flag.
 	bool   m_bRunPythonScript { false };

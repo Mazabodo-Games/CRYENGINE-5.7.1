@@ -14,16 +14,14 @@ public:
 		: CGraphicsPipelineStage(graphicsPipeline)
 		, m_passToneMapping(&graphicsPipeline)
 		, m_passFixedExposureToneMapping(&graphicsPipeline)
-		, m_passToneMappingOutput(&graphicsPipeline) // Code Modification - DLSS HDR Evaluate
-		, m_passToneMappingWithHistory(&graphicsPipeline) {} // Code Modification - HDR History From Tone Map
+		, m_passToneMappingOutput(&graphicsPipeline) // DLSS HDR Evaluate
+		, m_passToneMappingWithHistory(&graphicsPipeline) {} // HDR History From Tone Map
 
 	void Execute();
-	// Code Modification - HDR History From Tone Map: Execute() that also writes pHistory (the HDR copy for next frame).
+	// HDR History From Tone Map: Execute() that also writes pHistory (the HDR copy for next frame).
 	void ExecuteWithHistory(CTexture* pHistory);
-	// End of Code Modification - HDR History From Tone Map
-	// Code Modification - DLSS HDR Evaluate: Tone maps the display-size DLSS HDR output (r_DLSS_HDR 1) into pOutput.
+	// DLSS HDR Evaluate: Tone maps the display-size DLSS HDR output (r_DLSS_HDR 1) into pOutput.
 	void ExecuteOutputResolution(CTexture* pHDRInput, CTexture* pOutput);
-	// End of Code Modification - DLSS HDR Evaluate
 	void ExecuteDebug();
 	void ExecuteFixedExposure(CTexture* pColorTex, CTexture* pDepthTex);
 
@@ -33,11 +31,11 @@ public:
 	bool IsDebugDrawEnabled() const { return CRendererCVars::CV_r_HDRDebug > 1 && !RenderView()->IsRecursive(); }
 
 private:
-	void ExecutePass(CFullscreenPass& passToneMapping, CTexture* pHDRInput, CTexture* pOutput, CTexture* pHistory = nullptr); // Code Modification - DLSS HDR Evaluate, HDR History From Tone Map
+	void ExecutePass(CFullscreenPass& passToneMapping, CTexture* pHDRInput, CTexture* pOutput, CTexture* pHistory = nullptr); // DLSS HDR Evaluate, HDR History From Tone Map
 
 	_smart_ptr<CTexture> m_pColorChartTex;
 	CFullscreenPass      m_passToneMapping;
-	CFullscreenPass      m_passToneMappingOutput; // Code Modification - DLSS HDR Evaluate: output-size pass of the DLSS HDR path
+	CFullscreenPass      m_passToneMappingOutput; // DLSS HDR Evaluate: output-size pass of the DLSS HDR path
 	CFullscreenPass      m_passFixedExposureToneMapping;
-	CFullscreenPass      m_passToneMappingWithHistory; // Code Modification - HDR History From Tone Map
+	CFullscreenPass      m_passToneMappingWithHistory; // HDR History From Tone Map
 };

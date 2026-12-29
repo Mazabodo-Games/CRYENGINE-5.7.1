@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - LOD Generator Background Tasks: Worker thread, main-thread dispatch and cooperative cancel.
+// LOD Generator Background Tasks: Worker thread, main-thread dispatch and cooperative cancel.
 #include "StdAfx.h"
 #include "LODGeneratorTasks.h"
 
@@ -152,4 +152,3 @@ float GetStepProgress()
 	return permille < 0 ? -1.0f : static_cast<float>(permille) / 1000.0f;
 }
 } // namespace LODGeneratorTasks
-// End of Code Modification - LOD Generator Background Tasks

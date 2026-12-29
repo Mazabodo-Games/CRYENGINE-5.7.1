@@ -979,7 +979,7 @@ IEntity* CBreakableManager::CreateObjectAsEntity(IStatObj* pStatObj, IPhysicalEn
 		pPhysEnt->SetParams(&pfd);
 	}
 
-	// Code Modification - Broken Vegetation Origin: A piece keeps the mark of the vegetation it came from, directly or through
+	// Broken Vegetation Origin: A piece keeps the mark of the vegetation it came from, directly or through
 	// an earlier piece, so vegetation settings (reflections) also apply to it. Set before the geometry creates the render node.
 	if (pSrcPhysEnt)
 	{
@@ -1001,7 +1001,6 @@ IEntity* CBreakableManager::CreateObjectAsEntity(IStatObj* pStatObj, IPhysicalEn
 		if (bFromVegetation)
 			pIEntityRender->GetRenderNodeParams().additionalRenderNodeFlags |= ERF_FROM_VEGETATION;
 	}
-	// End of Code Modification - Broken Vegetation Origin
 
 	//pCreateEvent->partidNew
 	pIEntityRender->SetSlotGeometry(createParams.nSlotIndex, pStatObj);

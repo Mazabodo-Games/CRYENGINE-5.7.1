@@ -1373,7 +1373,7 @@ void C3DEngine::LoadEnvironmentSettingsFromXML(XmlNodeRef pInputNode)
 	m_oceanWavesSize = (float) atof(GetXMLAttribText(pInputNode, "OceanAnimation", "WavesSize", "0.75"));
 	m_oceanWavesSize = clamp_tpl<float>(m_oceanWavesSize, 0.0f, 3.0f);
 
-	// Code Modification - Ocean Shore Waves: Mode 0 (default for every existing level) keeps the original ocean;
+	// Ocean Shore Waves: Mode 0 (default for every existing level) keeps the original ocean;
 	// Mode 1 adds waves that form, curl and break along the coastline. The shape values are clamped to ranges
 	// where the wave profile stays stable on the projected ocean grid.
 	{
@@ -1396,7 +1396,6 @@ void C3DEngine::LoadEnvironmentSettingsFromXML(XmlNodeRef pInputNode)
 		shore.runup = readFloat("Runup", defaults.runup, 0.0f, 20.0f);
 		shore.smoothing = readFloat("Smoothing", defaults.smoothing, 0.0f, 64.0f);
 	}
-	// End of Code Modification - Ocean Shore Waves
 
 	// disabled temporarily - we'll use fixed height instead with tweaked attenuation function
 	m_oceanCausticHeight = 0.0f;

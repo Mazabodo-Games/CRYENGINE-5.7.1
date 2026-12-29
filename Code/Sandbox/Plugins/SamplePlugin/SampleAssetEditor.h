@@ -18,9 +18,8 @@ public:
 
 	virtual const char* GetEditorName() const override { return "Sample Asset Editor"; }
 
-	// Code Modification - UI Menu Bar: Override to enable classic QMenuBar.
+	// UI Menu Bar: Override to enable classic QMenuBar.
 	virtual void OnInitialize() override;
-	// End of Code Modification - UI Menu Bar
 
 	virtual bool OnOpenAsset(CAsset* pAsset) override;
 	virtual bool OnSaveAsset(CEditableAsset& editAsset) override;

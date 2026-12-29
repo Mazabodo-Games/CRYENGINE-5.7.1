@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Surfel GI: Surfel lifetime and update selection.
+// Surfel GI: Surfel lifetime and update selection.
 // Every entry point here is dispatched by SurfelGIDX11.inl; slot numbers must match its bindings.
 StructuredBuffer<float2> SGMoments : register(t8);
 #define SG_READ_MOMENTS(index) SGMoments[index]
@@ -196,10 +196,9 @@ void UpdateSurfelsCS(uint3 thread : SV_DispatchThreadID)
     // the rest of the cache from going stale. Visible surfels are few (hundreds to a few thousand), so this is
     // where the ray budget does the most good.
     bool inView = unseen <= 1u;
-    // Code Modification - Surfel GI Ray Cost: visible surfels are refreshed every SGInViewInterval frames, staggered
+    // Surfel GI Ray Cost: visible surfels are refreshed every SGInViewInterval frames, staggered
     // by slot so each frame traces the same share; young surfels keep their every-frame warm-up above.
     inView = inView && ((slot + SGFrame) % max(SGInViewInterval, 1u)) == 0u;
-    // End of Code Modification - Surfel GI Ray Cost
     if (scheduled || inView || (young && recentlySeen))
     {
         uint index;
@@ -208,4 +207,3 @@ void UpdateSurfelsCS(uint3 thread : SV_DispatchThreadID)
             SGUpdateList[index] = slot;
     }
 }
-// End of Code Modification - Surfel GI

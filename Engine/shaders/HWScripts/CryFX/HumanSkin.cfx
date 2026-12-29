@@ -26,7 +26,7 @@ float Script : STANDARDSGLOBAL
 
 struct CustomForwardShadingAttribs
 {
-	// Code Modification - HumanSkin Forward SSS: Preserve the material transmittance for the direct light callback.
+	// HumanSkin Forward SSS: Preserve the material transmittance for the direct light callback.
 	half3 transmittanceColor;
 };
 
@@ -138,7 +138,7 @@ vert2FragGeneral SkinVS(app2vertGeneral IN)
 	
 	streamPos vertPassPos = (streamPos)0;
   vs_shared_output( IN, OUT, vertPassPos, false );               
-  // Code Modification - HumanSkin Tangent Frame: Pass the smooth normal across mirrored UV seams.
+  // HumanSkin Tangent Frame: Pass the smooth normal across mirrored UV seams.
   OUT.vBinormal.xyz = normalize(mul((const float3x3)vertPassPos.InstMatrix, vertPassPos.ObjToTangentSpace[2]));
   
   return OUT;
@@ -317,7 +317,7 @@ void Callback_ShadingDirect(in ForwardShadingAttribs attribs, in ForwardLightPar
     }
     else
     {
-        // Code Modification - HumanSkin Forward SSS: The area-light LTC path already integrates its emitter shape.
+        // HumanSkin Forward SSS: The area-light LTC path already integrates its emitter shape.
         diffuseAcc = ThinTranslucencyBRDF(attribs.normal, light.lightVec, attribs.custom.transmittanceColor);
         specularAcc  = SpecularBRDF(attribs.normal, viewVec, light.lightVec, attribs.smoothness, attribs.reflectance) * NdotL;
     }
@@ -328,14 +328,13 @@ void Callback_ShadingDirect(in ForwardShadingAttribs attribs, in ForwardLightPar
 
 #include "ForwardShading.cfi"
 
-// Code Modification - HumanSkin Tangent Frame: Reconstruct an orthogonal frame from the interpolated normal.
+// HumanSkin Tangent Frame: Reconstruct an orthogonal frame from the interpolated normal.
 half3x3 BuildHumanSkinTangentFrame(float4 tangent, float3 smoothNormal)
 {
 	const float3 n = normalize(smoothNormal);
 	const float3 t = normalize(tangent.xyz - n * dot(n, tangent.xyz));
 	return half3x3(t, cross(n, t) * tangent.w, n);
 }
-// End of Code Modification - HumanSkin Tangent Frame
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -358,14 +357,13 @@ pixout SkinPS(vert2FragGeneral IN)
 	pixout OUT = (pixout)0;
 	OUT.Color.rgb = diffuseAcc + specularAcc;
 
-	// Code Modification - Water Volume Planar Volumetric Fog: Skin is shaded in the
+	// Water Volume Planar Volumetric Fog: Skin is shaded in the
 	// forward path, so recursive water reflections need in-shader fog without changing
 	// the main camera path.
 #if %_RT_SECONDARY_VIEW
 	const float3 worldPos = IN.vView.xyz + GetWorldViewPos();
 	Fwd_ApplyFog(worldPos.xyz, IN.vView.xyz, IN.WPos, OUT.Color.rgb);
 #endif
-	// End of Code Modification - Water Volume Planar Volumetric Fog
 	
 	return OUT;
 }
@@ -441,7 +439,7 @@ vert2fragZ_C SkinZPassVS(app2vertGBuffer IN)
   float3 worldTangentS = normalize( mul((const float3x3)vertPassPos.InstMatrix, vertPassPos.ObjToTangentSpace[0]) );
 
   OUT.vTangent = float4(worldTangentS, vertPassPos.Tangent.w); 
-  // Code Modification - HumanSkin Tangent Frame: Share the same smooth normal in the G-buffer pass.
+  // HumanSkin Tangent Frame: Share the same smooth normal in the G-buffer pass.
   OUT.vBinormal.xyz = normalize(mul((const float3x3)vertPassPos.InstMatrix, vertPassPos.ObjToTangentSpace[2]));
 
 	////////////////////////////////////////////////////////////////////////////////////////////////

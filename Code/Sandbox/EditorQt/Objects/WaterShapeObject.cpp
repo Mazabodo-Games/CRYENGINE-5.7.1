@@ -13,7 +13,7 @@ REGISTER_CLASS_DESC(CWaterShapeObjectClassDesc);
 
 IMPLEMENT_DYNCREATE(CWaterShapeObject, CShapeObject)
 
-// Code Modification - Water Volume Surface Picking: Helpers for ray testing the water volume polygon.
+// Water Volume Surface Picking: Helpers for ray testing the water volume polygon.
 namespace
 {
 // HitContext carries a unit direction; scale it so the surface test accepts any visible distance.
@@ -42,7 +42,6 @@ bool IsPointInsidePolygon2D(const Vec2& point, const CShapeObject& shape)
 	return inside;
 }
 }
-// End of Code Modification - Water Volume Surface Picking
 
 CWaterShapeObject::CWaterShapeObject()
 {
@@ -186,7 +185,7 @@ bool CWaterShapeObject::CreateGameObject()
 	return true;
 }
 
-// Code Modification - Water Volume Surface Picking: Artists need to pick a visible water plane
+// Water Volume Surface Picking: Artists need to pick a visible water plane
 // directly, even when editor helper lines are hidden or too far from the cursor. rayDir is the
 // full segment, so hits beyond its length are rejected like the other picker ray tests.
 bool CWaterShapeObject::RayHitWaterSurface(const Vec3& raySrc, const Vec3& rayDir, Vec3& hitPos, Vec3& hitNormal, float& hitDistance) const
@@ -237,7 +236,6 @@ bool CWaterShapeObject::HitTest(HitContext& hc)
 	hc.object = this;
 	return true;
 }
-// End of Code Modification - Water Volume Surface Picking
 
 void CWaterShapeObject::PostLoad(CObjectArchive& ar)
 {

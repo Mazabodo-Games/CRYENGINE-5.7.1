@@ -10,9 +10,8 @@ namespace OceanPlanarReflections
 {
 bool IsEnabled()
 {
-	// Code Modification - Water Reflections: Planar runs only while the reflection mode selects it.
+	// Water Reflections: Planar runs only while the reflection mode selects it.
 	return CRenderer::GetOceanPlanarReflectionLevel() > 0;
-	// End of Code Modification - Water Reflections
 }
 
 bool IsDebugEnabled()
@@ -25,13 +24,12 @@ float GetRippleDistortionScale()
 	return clamp_tpl(CRenderer::CV_r_oceanplanarreflection_ripple_distortion, 0.0f, 4.0f);
 }
 
-// Code Modification - Planar Reflection Clip Plane Depth: Keep the public setting
+// Planar Reflection Clip Plane Depth: Keep the public setting
 // in meters and clamp invalid configuration before it reaches projection math.
 float GetClipPlaneDepth()
 {
 	return clamp_tpl(CRenderer::CV_r_oceanplanarreflection_clip_plane_depth, 0.0f, 10.0f);
 }
-// End of Code Modification - Planar Reflection Clip Plane Depth
 
 int GetUpdateRate()
 {

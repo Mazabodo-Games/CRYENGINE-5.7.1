@@ -69,7 +69,7 @@ REGISTER_VIEWPANE_FACTORY(CAssetBrowser, "Asset Browser", "Tools", false);
 
 CCrySignal<void(CAbstractMenu&, const std::shared_ptr<IUIContext>&)> CAssetBrowser::s_signalMenuCreated;
 CCrySignal<void(CAbstractMenu&, const std::vector<CAsset*>&, const std::vector<string>& folders, const std::shared_ptr<IUIContext>&)> CAssetBrowser::s_signalContextMenuRequested;
-// Code Modification - Texture Source Recovery: Share folder operations between the File and context menus.
+// Texture Source Recovery: Share folder operations between the File and context menus.
 CCrySignal<void(CAbstractMenu&, const std::vector<string>&)> CAssetBrowser::s_signalFolderRecoveryMenu;
 
 namespace Private_AssetBrowser
@@ -568,13 +568,12 @@ CAssetBrowser::CAssetBrowser(const std::vector<CAssetType*>& assetTypes, bool bH
 	WaitUntilAssetsAreReady();
 }
 
-// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic visible QMenuBar at the top of the Asset Browser, matching 5.5.2 style.
+// UI Menu Bar: Replace the hamburger pane menu with a classic visible QMenuBar at the top of the Asset Browser, matching 5.5.2 style.
 void CAssetBrowser::Initialize()
 {
 	CDockableEditor::Initialize();
 	EnableMenuBar();
 }
-// End of Code Modification - UI Menu Bar
 
 void CAssetBrowser::SetModel(CAssetFolderFilterModel* pModel)
 {
@@ -609,7 +608,7 @@ void CAssetBrowser::WaitUntilAssetsAreReady()
 
 	//swap layout for a loading layout
 	//swapping layout using the temporary widget trick
-	// Code Modification - Asset Scan Layout: Tie the parked layout to the browser if the pane closes during scanning.
+	// Asset Scan Layout: Tie the parked layout to the browser if the pane closes during scanning.
 	auto tempWidget = new QWidget(this);
 	tempWidget->hide();
 	tempWidget->setLayout(layout());
@@ -628,7 +627,7 @@ void CAssetBrowser::WaitUntilAssetsAreReady()
 
 	CAssetManager::GetInstance()->signalScanningCompleted.Connect([loadingLayout, tempWidget, this]()
 	{
-		// Code Modification - Asset Scan Layout: Do not erase the active callback while it is still using its captures.
+		// Asset Scan Layout: Do not erase the active callback while it is still using its captures.
 		QTimer::singleShot(0, this, [loadingLayout, tempWidget, this]()
 		{
 			CAssetManager::GetInstance()->signalScanningCompleted.DisconnectById(reinterpret_cast<uintptr_t>(this));
@@ -636,18 +635,16 @@ void CAssetBrowser::WaitUntilAssetsAreReady()
 			parkedLoading->hide();
 			parkedLoading->setLayout(layout());
 			setLayout(tempWidget->layout());
-			// Code Modification - UI Menu Bar: Keep the classic menu from the temporary loading layout.
+			// UI Menu Bar: Keep the classic menu from the temporary loading layout.
 			if (QWidget* const pMenuBar = loadingLayout->menuBar())
 			{
 				loadingLayout->setMenuBar(nullptr);
 				layout()->setMenuBar(pMenuBar);
 			}
-			// End of Code Modification - UI Menu Bar
 			tempWidget->deleteLater();
 			parkedLoading->deleteLater();
 			UpdateNonEmptyFolderList();
 		});
-		// End of Code Modification - Asset Scan Layout
 	}, (uintptr_t)this);
 }
 
@@ -716,7 +713,7 @@ void CAssetBrowser::InitViews(bool bHideEngineFolder)
 
 	//folders view
 	m_pFoldersView = new CAssetFoldersView(bHideEngineFolder);
-	// Code Modification - Asset Browser Search: One field searches asset and folder results.
+	// Asset Browser Search: One field searches asset and folder results.
 	m_pFoldersView->m_pSearchBoxContainer->hide();
 	m_pFoldersView->SetFilteredFolders(m_pFilteredFolders.get());
 	m_pFoldersView->signalSelectionChanged.Connect(this, &CAssetBrowser::OnFolderSelectionChanged);
@@ -739,7 +736,7 @@ void CAssetBrowser::InitViews(bool bHideEngineFolder)
 
 	m_pFoldersSplitter = new QSplitter();
 	m_pFoldersSplitter->setOrientation(Qt::Horizontal);
-	// Code Modification - Asset Browser Layout: Preserve a usable tree width when a saved splitter is narrow.
+	// Asset Browser Layout: Preserve a usable tree width when a saved splitter is narrow.
 	m_pFoldersView->setMinimumWidth(170);
 	m_pFoldersSplitter->addWidget(m_pFoldersView);
 	m_pFoldersSplitter->addWidget(m_pFilterPanel);
@@ -925,7 +922,7 @@ void CAssetBrowser::InitMenus()
 		pMenuFile->AddCommandAction(m_pActionGenerateRepairMetaData, section);
 		m_pActionGenerateRepairMetaData->setEnabled(!CAssetManager::GetInstance()->IsScanning());
 
-		// Code Modification - Texture Source Recovery: Use the same per-type recovery actions for textures selected in the browser.
+		// Texture Source Recovery: Use the same per-type recovery actions for textures selected in the browser.
 		if (!property("assetPicker").toBool())
 		{
 			s_signalFolderRecoveryMenu(*pMenuFile, GetSelectedFolders());
@@ -941,7 +938,6 @@ void CAssetBrowser::InitMenus()
 				textureType->AppendContextMenuActions(textures, pMenuFile);
 			}
 		}
-		// End of Code Modification - Texture Source Recovery
 	});
 
 	// Edit menu
@@ -1566,7 +1562,7 @@ void CAssetBrowser::OnSearch(bool isNewSearch)
 		SetRecursiveView(false);
 	}
 
-	// Code Modification - Asset Browser Search: Include matching folder rows while searching and restore the normal view when cleared.
+	// Asset Browser Search: Include matching folder rows while searching and restore the normal view when cleared.
 	m_pFolderFilterModel->SetShowFolders(searching || !IsRecursiveView());
 	UpdateNonEmptyFolderList();
 }
@@ -1734,12 +1730,11 @@ void CAssetBrowser::CreateContextMenu(bool isFolderView /*= false*/)
 
 	std::vector<CAsset*> assets;
 	std::vector<string> folders;
-	// Code Modification - Asset Browser Folder Actions: The tree menu uses its own selection even when asset tiles are still selected.
+	// Asset Browser Folder Actions: The tree menu uses its own selection even when asset tiles are still selected.
 	if (isFolderView)
 		folders = GetSelectedFolders();
 	else
 		GetSelection(assets, folders);
-	// End of Code Modification - Asset Browser Folder Actions
 
 	if (!assets.empty())
 	{
@@ -1766,12 +1761,11 @@ void CAssetBrowser::CreateContextMenu(bool isFolderView /*= false*/)
 void CAssetBrowser::BuildContextMenuForEmptiness(CAbstractMenu& abstractMenu)
 {
 	const std::vector<string> selectedFolders = GetSelectedFolders();
-	// Code Modification - Texture Source Recovery: Make the current folder available from empty asset-view space.
+	// Texture Source Recovery: Make the current folder available from empty asset-view space.
 	if (selectedFolders.empty())
 		return;
 	if (!property("assetPicker").toBool())
 		s_signalFolderRecoveryMenu(abstractMenu, selectedFolders);
-	// End of Code Modification - Texture Source Recovery
 	CAssetFoldersModel* const pModel = CAssetFoldersModel::GetInstance();
 
 	int foldersSection = abstractMenu.GetNextEmptySection();
@@ -1805,12 +1799,11 @@ void CAssetBrowser::BuildContextMenuForEmptiness(CAbstractMenu& abstractMenu)
 
 void CAssetBrowser::BuildContextMenuForFolders(const std::vector<string>& folders, CAbstractMenu& abstractMenu)
 {
-	// Code Modification - Texture Source Recovery: Allow batch recovery over multiple folders, including tree selections.
+	// Texture Source Recovery: Allow batch recovery over multiple folders, including tree selections.
 	if (folders.empty())
 		return;
 	if (!property("assetPicker").toBool())
 		s_signalFolderRecoveryMenu(abstractMenu, folders);
-	// End of Code Modification - Texture Source Recovery
 	if (folders.size() > 1)
 	{
 		return;
@@ -1850,7 +1843,7 @@ void CAssetBrowser::BuildContextMenuForAssets(const std::vector<CAsset*>& assets
 	int section = abstractMenu.GetNextEmptySection();
 	abstractMenu.AddCommandAction(m_pActionSaveAll, section);
 
-	// Code Modification - Texture Source Recovery: Only editing browsers offer recovery actions.
+	// Texture Source Recovery: Only editing browsers offer recovery actions.
 	if (!property("assetPicker").toBool())
 		abstractMenu.SetSectionName(abstractMenu.GetNextEmptySection(), "Texture Source Recovery");
 
@@ -2018,7 +2011,7 @@ void CAssetBrowser::OnCurrentChanged(const QModelIndex& current, const QModelInd
 		m_pDetailsView->scrollTo(current);
 		UpdatePreview(current);
 
-		// Code Modification - Asset Browser Navigation: Reveal the result's folder without changing the selected search roots.
+		// Asset Browser Navigation: Reveal the result's folder without changing the selected search roots.
 		if (m_pFilterPanel && !m_pFilterPanel->GetSearchBox()->IsEmpty())
 		{
 			if (const auto* asset = CAssetModel::ToAsset(current))
@@ -2033,7 +2026,6 @@ void CAssetBrowser::OnCurrentChanged(const QModelIndex& current, const QModelInd
 				}
 			}
 		}
-		// End of Code Modification - Asset Browser Navigation
 	}
 }
 

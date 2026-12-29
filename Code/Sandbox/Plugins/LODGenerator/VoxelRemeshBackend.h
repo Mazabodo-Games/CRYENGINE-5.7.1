@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - LOD Generator Voxel Remesh: Define the editor-only topology reconstruction backend used before LOD decimation.
+// LOD Generator Voxel Remesh: Define the editor-only topology reconstruction backend used before LOD decimation.
 #pragma once
 
 #include <CryCore/smartptr.h>
@@ -55,4 +55,3 @@ class CVoxelRemeshBackend
 public:
 	bool Generate(IStatObj* pSource, const SVoxelRemeshSettings& settings, SVoxelRemeshResult& result) const;
 };
-// End of Code Modification - LOD Generator Voxel Remesh

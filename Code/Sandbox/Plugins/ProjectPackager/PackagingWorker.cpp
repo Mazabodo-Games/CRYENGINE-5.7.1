@@ -24,14 +24,14 @@
 #include <QTemporaryDir>
 #include <QLockFile>
 #include <winioctl.h>
-// Code Modification - Packaged Pak Encryption: The tool stores the public key length as little-endian.
+// Packaged Pak Encryption: The tool stores the public key length as little-endian.
 #include <QtEndian>
 #include <stdexcept>
 
-// Code Modification - Pak Encryption Tool Discovery: Keep the executable and key.dat working directory paired.
+// Pak Encryption Tool Discovery: Keep the executable and key.dat working directory paired.
 namespace
 {
-// Code Modification - Project Packager: Legacy RC converters need an ASCII working path even when the editor and CryPak support Unicode.
+// Project Packager: Legacy RC converters need an ASCII working path even when the editor and CryPak support Unicode.
 class CResourceCompilerPath
 {
 public:
@@ -132,9 +132,8 @@ private:
 	QString m_alias;
 	QString m_temporaryDirectory;
 };
-// End of Code Modification - Project Packager
 
-// Code Modification - Project Packager: Report filesystem errors before marking a stage complete.
+// Project Packager: Report filesystem errors before marking a stage complete.
 void RemoveOutputDirectory(const QString& path)
 {
 	QDir directory(path);
@@ -166,7 +165,6 @@ void WriteFile(const QString& path, const QByteArray& data)
 	if (!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.commit())
 		throw std::runtime_error(QString("Could not write %1").arg(path).toStdString());
 }
-// End of Code Modification - Project Packager
 
 
 QString ResolvePakEncryptDirectory(const QString& engineDir)
@@ -181,7 +179,7 @@ QString ResolvePakEncryptDirectory(const QString& engineDir)
 	return QString();
 }
 
-// Code Modification - Packaged Pak Encryption: Reject an incompatible runtime before Clean Dir can discard a working package.
+// Packaged Pak Encryption: Reject an incompatible runtime before Clean Dir can discard a working package.
 void ValidatePakEncryptionRuntime(const SPackagingParams& params)
 {
 	const QString toolDirectory = ResolvePakEncryptDirectory(params.engineDir);
@@ -213,9 +211,7 @@ void ValidatePakEncryptionRuntime(const SPackagingParams& params)
 		throw std::runtime_error(QString("CrySystem.dll in %1 does not have the active PakEncrypt public key. Build CrySystem in the selected configuration with the matching key.h, and enable Copy Binaries.")
 			.arg(runtimeDir).toStdString());
 }
-// End of Code Modification - Packaged Pak Encryption
 }
-// End of Code Modification - Pak Encryption Tool Discovery
 
 // -------------------------------------------------------------------------
 QString ResolveProjectPackagerEncryptionDirectory(const QString& engineDir)
@@ -260,7 +256,7 @@ void CPackagingWorker::Progress(int pct, const QString& status)
 	ProgressChanged(pct, status);
 }
 
-// Code Modification - Project Packager: Resolve assets from the descriptor and keep output paths inside the project.
+// Project Packager: Resolve assets from the descriptor and keep output paths inside the project.
 QString CPackagingWorker::GetGameFolderName() const
 {
 	const QDir project(m_params.projectDir);
@@ -283,7 +279,6 @@ QString CPackagingWorker::GetGameFolderName() const
 	}
 	return folder;
 }
-// End of Code Modification - Project Packager
 
 int CPackagingWorker::EstimateTotalFiles() const
 {
@@ -304,7 +299,7 @@ void CPackagingWorker::Run()
 	m_prepareXmlPath.clear();
 	try
 	{
-		// Code Modification - Project Packager: Validate inputs and serialize jobs that share the same output.
+		// Project Packager: Validate inputs and serialize jobs that share the same output.
 		if (!QDir(m_params.projectDir).exists() || !QDir(m_params.engineDir + "/Engine").exists())
 			throw std::runtime_error("Select an existing CRYENGINE installation and project directory.");
 		QLockFile lock(m_params.projectDir + "/.project-packager.lock");
@@ -322,7 +317,6 @@ void CPackagingWorker::Run()
 			if (QFileInfo(m_params.projectDir + "/" + folder).isSymLink())
 				throw std::runtime_error(QString("Packaging output cannot be a directory link: %1").arg(folder).toStdString());
 		}
-		// End of Code Modification - Project Packager
 		m_totalWeight = 0;
 		if (m_params.doClean)       m_totalWeight += 5;
 		if (m_params.doPrepare)     m_totalWeight += 35;
@@ -338,10 +332,9 @@ void CPackagingWorker::Run()
 			return;
 		}
 
-		// Code Modification - Packaged Pak Encryption: Validate the key and deployed runtime before modifying output files.
+		// Packaged Pak Encryption: Validate the key and deployed runtime before modifying output files.
 		if (m_params.doEncrypt)
 			ValidatePakEncryptionRuntime(m_params);
-		// End of Code Modification - Packaged Pak Encryption
 
 		m_currentPct = 0.f;
 		int estimatedFiles = EstimateTotalFiles();
@@ -357,7 +350,7 @@ void CPackagingWorker::Run()
 		if (m_params.doPrepare)
 		{
 			CheckCancel();
-			// Code Modification - Project Packager: A new RC run must start without stale converted assets.
+			// Project Packager: A new RC run must start without stale converted assets.
 			RemoveOutputDirectory(m_params.projectDir + "/rc_out_PC_pure");
 			RemoveOutputDirectory(m_params.projectDir + "/rc_temp_textures");
 			
@@ -366,12 +359,11 @@ void CPackagingWorker::Run()
 			Progress((int)m_currentPct, "Preparing Assets (RC.exe)...");
 			
 			const CResourceCompilerPath rcProject(m_params.projectDir);
-			// Code Modification - Project Packager Log: Reserve progress for texture reduction so status never jumps backward.
+			// Project Packager Log: Reserve progress for texture reduction so status never jumps backward.
 			const float prepareWeight = m_params.textureReduceLevel > 0 ? stepWeight * 0.5f : stepWeight;
 			RunRC({ "/p=PC", "/job=" + QDir(rcProject.GetPath()).filePath("rc_out_PC_pure/run_job_asset_preparing.xml") },
 				rcProject.GetPath(), rcProject.GetPath() + "/rc_out_PC_pure/prepare_", "Asset preparation",
 				m_currentPct, prepareWeight, estimatedFiles);
-			// End of Code Modification - Project Packager Log
 
 			// Cleanup the temporary XML immediately after use
 			if (!m_prepareXmlPath.isEmpty() && QFile::exists(m_prepareXmlPath))
@@ -383,7 +375,7 @@ void CPackagingWorker::Run()
 			
 			if (m_params.textureReduceLevel > 0)
 			{
-				// Code Modification - Project Packager Log: Start the texture status at the end of preparation.
+				// Project Packager Log: Start the texture status at the end of preparation.
 				StageTextureQuarantine(m_currentPct + prepareWeight, stepWeight - prepareWeight);
 			}
 
@@ -441,7 +433,7 @@ void CPackagingWorker::Run()
 }
 
 // -------------------------------------------------------------------------
-// Code Modification - Project Packager: Stop if the previous package is still in use.
+// Project Packager: Stop if the previous package is still in use.
 void CPackagingWorker::StageClean()
 {
 	for (const QString& name : { QString("_RELEASE_"), QString("pak_PC"), QString("rc_out_PC_pure"), QString("rc_temp_textures") })
@@ -452,7 +444,6 @@ void CPackagingWorker::StageClean()
 		Log("Cleaned output: " + path);
 	}
 }
-// End of Code Modification - Project Packager
 
 QString CPackagingWorker::GeneratePrepareXML()
 {
@@ -479,9 +470,8 @@ R"(<?xml version="1.0" encoding="UTF-8"?>
 	<DefaultProperties CreateStartupCache="0" />
 	<DefaultProperties CreateIntroMovies="0" />
 	<Properties XmlFilterFile="${_rc_exe_folder}xmlfilter.txt" />
-	<!-- Code Modification - ENV Packaging: The suffix also identifies binary animation envelopes, so preserve ENV files verbatim. -->
+	<!-- ENV Packaging: The suffix also identifies binary animation envelopes, so preserve ENV files verbatim. -->
 	<Properties XmlExtensions="*.animevents;*.adb;*.bspace;*.cdf;*.chrparams;*.comb;*.dlg;*.ent;*.fsq;*.fxl;*.ik;*.lmg;*.mtl;*.setup;*.xml;*.node;*.veg;*.lyr" />
-	<!-- End of Code Modification - ENV Packaging -->
 	<Properties CryassetType="*.cryasset" />
 	<Properties CaxCryassetType="*.cax.cryasset" />
 	<DefaultProperties TargetHasEditor="0" />
@@ -571,9 +561,8 @@ R"(<?xml version="1.0" encoding="UTF-8"?>
 		<Run Job="XmlJob" />
 		<Run Job="LuaJob" />
 		<Run Job="CharactersJob" />
-		<!-- Code Modification - ENV Packaging: Retain both XML presets and binary animation envelopes in their original format. -->
+		<!-- ENV Packaging: Retain both XML presets and binary animation envelopes in their original format. -->
 		<Job Input="*.env" CopyOnly="1" />
-		<!-- End of Code Modification - ENV Packaging -->
 		<Job Input="${AllExtensions}" CopyOnly="1" />
 	</GameAssetsConversion>
 	<Run Job="GameAssetsConversion" />
@@ -594,7 +583,7 @@ R"(<?xml version="1.0" encoding="UTF-8"?>
 }
 
 // -------------------------------------------------------------------------
-// Code Modification - Project Packager Log: Keep per-file RC traces on disk and give the panel one consistent format.
+// Project Packager Log: Keep per-file RC traces on disk and give the panel one consistent format.
 void CPackagingWorker::RunRC(const QStringList& arguments, const QString& workingDir,
 	const QString& logPrefix, const QString& stage, float baseProgress, float maxStepProgress, int estimatedFiles)
 {
@@ -676,7 +665,6 @@ void CPackagingWorker::RunRC(const QStringList& arguments, const QString& workin
 		throw std::runtime_error(QString("%1 failed (RC exit code %2). See %3.")
 			.arg(stage).arg(process.exitCode()).arg(detailedLog).toStdString());
 }
-// End of Code Modification - Project Packager Log
 
 void CPackagingWorker::StageTextureQuarantine(float baseProgress, float stepWeight)
 {
@@ -729,7 +717,7 @@ void CPackagingWorker::StageTextureQuarantine(float baseProgress, float stepWeig
 			CopyFileReplacing(tif + ".cryasset", target + ".cryasset");
 	}
 
-	// Code Modification - Project Packager Log: Apply the same filtering to texture reduction, including the final output batch.
+	// Project Packager Log: Apply the same filtering to texture reduction, including the final output batch.
 	if (!allTifs.isEmpty())
 	{
 		const CResourceCompilerPath rcProject(m_params.projectDir);
@@ -738,7 +726,6 @@ void CPackagingWorker::StageTextureQuarantine(float baseProgress, float stepWeig
 			rcProject.GetPath() + "/rc_out_PC_pure/textures_", "Texture reduction",
 			baseProgress + stepWeight * 0.2f, stepWeight * 0.4f, allTifs.size());
 	}
-	// End of Code Modification - Project Packager Log
 
 	Progress((int)(baseProgress + stepWeight * 0.6f), "Texture Quarantine: Merging orphan DDS...");
 
@@ -785,7 +772,7 @@ void CPackagingWorker::StageTextureQuarantine(float baseProgress, float stepWeig
 }
 
 // -------------------------------------------------------------------------
-// Code Modification - Project Packager: Carry loose runtime files and existing PAKs alongside generated ones.
+// Project Packager: Carry loose runtime files and existing PAKs alongside generated ones.
 void CPackagingWorker::StagePack()
 {
 	Log("======================================");
@@ -817,13 +804,13 @@ void CPackagingWorker::StagePack()
 
 	QList<CPakCreator::SPakJob> pakJobs = {
 		{ outputGameDir + "/Animations.pak", &allFiles, 
-		  // Code Modification - ENV Packaging: GameData excludes the Animations tree, so keep its envelopes here.
+		  // ENV Packaging: GameData excludes the Animations tree, so keep its envelopes here.
 		  {"*.animevents","*.animsettings","*.anm","*.fxl","*.comb","*.bspace","*.dba","*.caf","*.img","Animations/*.xml","Animations/*.json","Animations/*.env","*.chr","*.adb","*.chrparams","*.cdf"},
 		  {"*.cgf","Levels/*","*.cryasset","*.png"}, compAnim, "Animations.pak" },
 		{ outputGameDir + "/Audio.pak", &allFiles, 
 		  {"audio/*"}, {"*.cryasset","*.png","audio/wwise_project/*"}, compAud, "Audio.pak" },
 		{ outputGameDir + "/GameData.pak", &allFiles, 
-		  // Code Modification - ENV Packaging: Include envelopes outside the usual game data folders.
+		  // ENV Packaging: Include envelopes outside the usual game data folders.
 		  {"Difficulty/*","Entities/*","Libs/*","Materials/*","Prefabs/*","Scripts/*","config/*","Fonts/*","Particles/*","*.mtl","*.cfg","*.xml","*.env"},
 		  {"*.cryasset","Localization/*","localization/*","animations/*","audio/wwise_project/*"}, compData, "GameData.pak" },
 		{ outputGameDir + "/GeomCaches.pak", &allFiles, 
@@ -986,7 +973,6 @@ void CPackagingWorker::StagePack()
 }
 
 // -------------------------------------------------------------------------
-// End of Code Modification - Project Packager
 void CPackagingWorker::StageCopyPaksUnencrypted()
 {
 	Log("======================================");
@@ -1065,11 +1051,10 @@ void CPackagingWorker::StageEncrypt()
 	Log("[Encryption] Starting Dynamic Encryption...");
 	Log("======================================");
 
-	// Code Modification - Pak Encryption Tool Discovery: Resolve the same supported layout used by key detection.
+	// Pak Encryption Tool Discovery: Resolve the same supported layout used by key detection.
 	const QString encryptWorkingDir = ResolvePakEncryptDirectory(m_params.engineDir);
 	if (encryptWorkingDir.isEmpty())
 		throw std::runtime_error("PakEncrypt.exe and key.dat were not found in Tools\\PakEncrypt or Tools\\PakEncrypt\\win_x86.");
-	// End of Code Modification - Pak Encryption Tool Discovery
 
 	QString releaseDir = m_params.projectDir + "/_RELEASE_";
 	if (m_params.doPack)
@@ -1150,12 +1135,11 @@ void CPackagingWorker::StageEncrypt()
 // -------------------------------------------------------------------------
 void CPackagingWorker::RunPakEncrypt(const QString& srcPak, const QString& dstPak)
 {
-	// Code Modification - Pak Encryption Tool Discovery: PakEncrypt loads key.dat from its working directory.
+	// Pak Encryption Tool Discovery: PakEncrypt loads key.dat from its working directory.
 	const QString encryptWorkingDir = ResolvePakEncryptDirectory(m_params.engineDir);
 	if (encryptWorkingDir.isEmpty())
 		throw std::runtime_error("PakEncrypt.exe and key.dat were not found in a supported tools directory.");
 	const QString encryptTool = encryptWorkingDir + "/PakEncrypt.exe";
-	// End of Code Modification - Pak Encryption Tool Discovery
 
 	QTemporaryDir output(QFileInfo(dstPak).absolutePath() + "/.encrypt-XXXXXX");
 	if (!output.isValid())
@@ -1190,7 +1174,7 @@ void CPackagingWorker::RunPakEncrypt(const QString& srcPak, const QString& dstPa
 	const QByteArray rem = process.readAll();
 	if (!rem.isEmpty()) Log("  [PakEncrypt] " + QString::fromLocal8Bit(rem).trimmed());
 
-	// Code Modification - Pak Encryption Validation: Never report a successful package when the encryption tool failed.
+	// Pak Encryption Validation: Never report a successful package when the encryption tool failed.
 	if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0 || QFileInfo(encrypted).size() <= 0)
 	{
 		throw std::runtime_error(QString("PakEncrypt.exe failed for %1 (exit code %2).")
@@ -1199,11 +1183,10 @@ void CPackagingWorker::RunPakEncrypt(const QString& srcPak, const QString& dstPa
 		                         .toStdString());
 	}
 	CopyFileReplacing(encrypted, dstPak);
-	// End of Code Modification - Pak Encryption Validation
 }
 
 // -------------------------------------------------------------------------
-// Code Modification - Project Packager: Deploy the selected Win64 runtime and keep the project metadata in config.pak.
+// Project Packager: Deploy the selected Win64 runtime and keep the project metadata in config.pak.
 void CPackagingWorker::StageCopyBinaries()
 {
 	const bool release = m_params.binaryConfiguration == EPackagingBinaryConfiguration::Release;
@@ -1269,10 +1252,10 @@ void CPackagingWorker::StageCopyBinaries()
 			throw std::runtime_error(QString("Missing %1 runtime file: %2").arg(binName, name).toStdString());
 	}
 
-	// Code Modification - Packaged Module Preflight: Leave an existing Bin intact when a required module cannot be resolved.
+	// Packaged Module Preflight: Leave an existing Bin intact when a required module cannot be resolved.
 	const auto resolveBinary = [&](const QString& path)
 	{
-		// Code Modification - Packaged Module Paths: Keep manifest subdirectories and
+		// Packaged Module Paths: Keep manifest subdirectories and
 		// remap project build folders to the selected configuration before deploying.
 		QString binaryPath = QDir::cleanPath(QDir::fromNativeSeparators(path));
 		if (!binaryPath.endsWith(".dll", Qt::CaseInsensitive))
@@ -1309,7 +1292,6 @@ void CPackagingWorker::StageCopyBinaries()
 			if (binaryPath.compare("Bin/" + name, Qt::CaseInsensitive) != 0)
 				throw std::runtime_error(QString("Project module path does not exist: %1").arg(projectPath).toStdString());
 		}
-		// End of Code Modification - Packaged Module Paths
 
 		for (const QString& directory : projectBins)
 		{
@@ -1326,10 +1308,9 @@ void CPackagingWorker::StageCopyBinaries()
 
 	QJsonObject requirements = descriptor.value("require").toObject();
 	QJsonArray plugins;
-	// Code Modification - Packaged Module Names: Detect manifest entries that would overwrite each other.
+	// Packaged Module Names: Detect manifest entries that would overwrite each other.
 	QHash<QString, QString> pluginSources;
 	QList<QPair<QString, QString>> manifestBinaries;
-	// End of Code Modification - Packaged Module Names
 	bool usesMono = false;
 	for (const QJsonValue& value : requirements.value("plugins").toArray())
 	{
@@ -1343,14 +1324,13 @@ void CPackagingWorker::StageCopyBinaries()
 			throw std::runtime_error("A project plugin requires a resolved binary path in the .cryproject.");
 		const QString source = resolveBinary(path);
 		const QString name = QFileInfo(source).fileName();
-		// Code Modification - Packaged Module Names: The launcher resolves deployed DLLs by filename in Bin.
+		// Packaged Module Names: The launcher resolves deployed DLLs by filename in Bin.
 		const QString key = name.toCaseFolded();
 		const QString canonicalSource = QFileInfo(source).canonicalFilePath();
 		const auto previous = pluginSources.constFind(key);
 		if (previous != pluginSources.constEnd() && previous.value().compare(canonicalSource, Qt::CaseInsensitive) != 0)
 			throw std::runtime_error(QString("Two project plugins would deploy to Bin/%1: %2 and %3").arg(name, previous.value(), source).toStdString());
 		pluginSources.insert(key, canonicalSource);
-		// End of Code Modification - Packaged Module Names
 		manifestBinaries.append(qMakePair(source, "Bin/" + name));
 		usesMono |= plugin.value("type").toString().contains("Managed", Qt::CaseInsensitive);
 		plugin.remove("guid");
@@ -1383,9 +1363,8 @@ void CPackagingWorker::StageCopyBinaries()
 	content["code"] = QJsonArray{};
 	content["libs"] = libraries;
 	descriptor["content"] = content;
-	// End of Code Modification - Packaged Module Preflight
 
-	// Code Modification - Project Shader Cache Deployment: A packaged project loads its own User folder next to the launcher.
+	// Project Shader Cache Deployment: A packaged project loads its own User folder next to the launcher.
 	QJsonObject consoleVariables = descriptor.value("console_variables").toObject();
 	for (const QString& name : consoleVariables.keys())
 	{
@@ -1445,10 +1424,9 @@ void CPackagingWorker::StageCopyBinaries()
 		}
 	}
 
-	// Code Modification - Packaged Module Preflight: Deploy the manifest entries resolved before clearing Bin.
+	// Packaged Module Preflight: Deploy the manifest entries resolved before clearing Bin.
 	for (const auto& module : manifestBinaries)
 		deploy(module.first, module.second);
-	// End of Code Modification - Packaged Module Preflight
 
 	if (usesMono)
 	{
@@ -1463,7 +1441,7 @@ void CPackagingWorker::StageCopyBinaries()
 		}
 	}
 
-	// Code Modification - Project Shader Cache Deployment: Keep the writable cache and deploy the verified cache in the read-only engine location.
+	// Project Shader Cache Deployment: Keep the writable cache and deploy the verified cache in the read-only engine location.
 	const QString userRoot = m_params.shaderUserRoot.isEmpty() ? m_params.projectDir + "/user" : m_params.shaderUserRoot;
 	const QString shaderRoot = userRoot + "/shaders";
 	const QString shaderOutput = root + "/user/shaders";
@@ -1496,7 +1474,6 @@ void CPackagingWorker::StageCopyBinaries()
 		// A failed copy must not leave the completion marker for a partial cache.
 		deploy(globalCache.filePath(manifestName), relativeCache + "/" + manifestName);
 	}
-	// End of Code Modification - Project Shader Cache Deployment
 
 	// The stock runtime reads game.cryproject from config.pak before it mounts the game PAKs.
 	QTemporaryDir configSource;
@@ -1515,4 +1492,3 @@ void CPackagingWorker::StageCopyBinaries()
 	configText += "\nsys_project=game.cryproject\n";
 	WriteFile(root + "/system.cfg", configText.toUtf8());
 }
-// End of Code Modification - Project Packager

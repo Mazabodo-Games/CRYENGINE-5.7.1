@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Probe Surface Placement: Reposition a grid slot toward a visible surface within its original cell.
+// Probe Surface Placement: Reposition a grid slot toward a visible surface within its original cell.
 Texture2D<float4> PGPlacementPosition : register(t10);
 Texture2D<float4> PGPlacementNormal : register(t11);
 
@@ -17,7 +17,7 @@ uint PGFindSurfaceOffset(PGProbe probe)
 
     const int2 dimensions = int2(PGOutputWidth, PGOutputHeight);
     const int2 center = int2(uv * float2(dimensions));
-    // Code Modification - Probe Placement Footprint: Match the lookup spacing to the projected cell size.
+    // Probe Placement Footprint: Match the lookup spacing to the projected cell size.
     const float2 ndc = projected.xy / projected.w;
     const float2 screenFootprint =
         abs(PGWorldToClip[0].xy - ndc * PGWorldToClip[0].w) +
@@ -25,7 +25,6 @@ uint PGFindSurfaceOffset(PGProbe probe)
         abs(PGWorldToClip[2].xy - ndc * PGWorldToClip[2].w);
     const float2 pixelFootprint = screenFootprint * (0.125f * probe.cellSize / projected.w) * float2(dimensions);
     const int2 pixelStride = int2(round(clamp(pixelFootprint, 4.0f, 48.0f)));
-    // End of Code Modification - Probe Placement Footprint
     float bestDistance = 3.0f;
     float3 best = 0.0f;
     [unroll]
@@ -60,4 +59,3 @@ uint PGFindSurfaceOffset(PGProbe probe)
     const uint3 packed = (uint3)round((best + 0.5f) * 255.0f);
     return ((packed.x | (packed.y << 8u) | (packed.z << 16u)) << 2u) | 3u;
 }
-// End of Code Modification - Probe Surface Placement

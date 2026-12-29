@@ -502,9 +502,9 @@ public:
 
 	bool CheckSSAAChange();
 
-	// Code Modification - Water Volume Planar Reflections: Submit the mirrored view before its parent draws water.
+	// Water Volume Planar Reflections: Submit the mirrored view before its parent draws water.
 	void SubmitWaterVolumePlanarReflection(const SRenderingPassInfo& passInfo);
-	// Code Modification - Water Reflections: The Ray Trace mode needs only the plane of the dominant water volume, not a reflected view.
+	// Water Reflections: The Ray Trace mode needs only the plane of the dominant water volume, not a reflected view.
 	void SelectWaterVolumeRayTracePlane(const SRenderingPassInfo& passInfo);
 	struct SWaterVolumeRayTraceSelection
 	{
@@ -513,7 +513,6 @@ public:
 		bool  valid = false;
 	};
 	SWaterVolumeRayTraceSelection m_waterVolumeRayTraceSelection;
-	// End of Code Modification - Water Reflections
 	SGraphicsPipelineKey m_waterVolumePlanarPipelineKey = SGraphicsPipelineKey::InvalidGraphicsPipelineKey;
 	SGraphicsPipelineKey m_materialPlanarReflectionPipelineKey = SGraphicsPipelineKey::InvalidGraphicsPipelineKey;
 	struct SWaterVolumePlanarCapture
@@ -542,7 +541,6 @@ public:
 	std::map<SGraphicsPipelineKey, SWaterVolumePlanarSchedule> m_waterVolumePlanarSchedules;
 	SWaterUpdateInfo m_oceanPlanarUpdateInfo = {};
 	bool m_oceanPlanarUpdateRequired = true;
-	// End of Code Modification - Water Volume Planar Reflections
 	bool FX_DrawToRenderTarget(CShader* pShader, CShaderResources* pRes, CRenderObject* pObj, SShaderTechnique* pTech, SHRenderTarget* pTarg, int nPreprType, CRenderElement* pRE, const SRenderingPassInfo& passInfo);
 
 #if CRY_PLATFORM_ORBIS
@@ -699,9 +697,8 @@ private:
 
 	void         ResolveSupersampledRendering(std::shared_ptr<CGraphicsPipeline> pActiveGraphicsPipeline);
 	void         ResolveSubsampledOutput(std::shared_ptr<CGraphicsPipeline> pActiveGraphicsPipeline);
-	// Code Modification - DLSS Streamline: Replaces the subsampled/native resolve while DLSS is active.
+	// DLSS Streamline: Replaces the subsampled/native resolve while DLSS is active.
 	bool         ResolveDLSS(std::shared_ptr<CGraphicsPipeline> pActiveGraphicsPipeline);
-	// End of Code Modification - DLSS Streamline
 	void         ResolveHighDynamicRangeDisplay(std::shared_ptr<CGraphicsPipeline> pActiveGraphicsPipeline);
 	virtual void EnablePipelineProfiler(bool bEnable) override;
 
@@ -824,9 +821,8 @@ private:
 	SDebugRenderTargetInfo           m_debugRenderTargetInfo;
 
 	SGraphicsPipelineKey             m_renderToTexturePipelineKey;
-	// Code Modification - Ocean Planar Reflections: A dedicated key prevents generic render-to-texture views from inheriting ocean-only shader flags.
+	// Ocean Planar Reflections: A dedicated key prevents generic render-to-texture views from inheriting ocean-only shader flags.
 	SGraphicsPipelineKey             m_oceanPlanarReflectionPipelineKey;
-	// End of Code Modification - Ocean Planar Reflections
 
 	CD3DStereoRenderer*              m_pStereoRenderer;
 

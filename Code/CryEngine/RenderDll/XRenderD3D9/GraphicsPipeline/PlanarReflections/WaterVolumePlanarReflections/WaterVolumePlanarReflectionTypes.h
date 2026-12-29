@@ -14,7 +14,7 @@ enum ETransitionPhase
 	eTransitionPhase_FadingIn,
 };
 
-// Code Modification - Water Volume Planar Reflection Surface Visibility: Debug states
+// Water Volume Planar Reflection Surface Visibility: Debug states
 // explain why the dedicated planar RT is active or why the material is using fallback.
 enum EVisibilityStatus
 {
@@ -26,7 +26,6 @@ enum EVisibilityStatus
 	eVisibilityStatus_FadingToFallback,
 	eVisibilityStatus_PendingConfirmation,
 };
-// End of Code Modification - Water Volume Planar Reflection Surface Visibility
 
 static constexpr int32 MaxDebugScreenSamples = 25;
 static constexpr int32 FrameDataCount = 8;
@@ -37,10 +36,9 @@ struct SFrameData
 
 	Matrix44A texgen;
 	Vec4      plane;
-	// Code Modification - Planar Reflection Clip Plane Depth: Keep the physical
+	// Planar Reflection Clip Plane Depth: Keep the physical
 	// reflection surface separate from the offset plane consumed by clipping passes.
 	Vec4      clipPlane;
-	// End of Code Modification - Planar Reflection Clip Plane Depth
 	Vec4      params;
 	Vec4      transitionParams;
 	Vec4      debugMetrics;

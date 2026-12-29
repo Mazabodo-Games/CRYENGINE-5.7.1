@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Code Modification - Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
+<!-- Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
 <!--
   Height / displacement maps (the value is written to the alpha of _displ).
 
@@ -38,4 +38,3 @@
 		<Alias name="h"/>
 	</Type>
 </NameAliases>
-<!-- End of Code Modification - Texture Toolkit Alias Files -->

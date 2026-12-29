@@ -13,9 +13,8 @@
 #include <CrySystem/IProjectManager.h>
 
 #include <QDateTime>
-// Code Modification - Engine Project List: Creates the engine-owned list folder on first save.
+// Engine Project List: Creates the engine-owned list folder on first save.
 #include <QDir>
-// End of Code Modification - Engine Project List
 #include <QDirIterator>
 
 namespace Private_ProjectManager
@@ -159,7 +158,7 @@ bool SProjectDescription::FindAndUpdateCryProjPath()
 }
 
 //////////////////////////////////////////////////////////////////////////
-// Code Modification - Engine Project List: Each engine copy keeps its own project list, so adding or removing a
+// Engine Project List: Each engine copy keeps its own project list, so adding or removing a
 // project here never changes the list of another engine folder, even one built from the same source and version.
 CProjectManager::CProjectManager()
 	: m_pathToProjectList(GetEngineProjectListFolder() + "projects.json")
@@ -392,4 +391,3 @@ void CProjectManager::SaveProjectDescriptions()
 	QDir().mkpath(QString::fromUtf8(PathUtil::GetPathWithoutFilename(m_pathToProjectList).c_str()));
 	oa.save(m_pathToProjectList.c_str());
 }
-// End of Code Modification - Engine Project List

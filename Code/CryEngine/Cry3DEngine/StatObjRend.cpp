@@ -1186,7 +1186,7 @@ void CStatObj::RenderInternal(CRenderObject* pRenderObject, hidemask nSubObjectH
 				pRenderObject->m_ObjFlags &= ~(FOB_DISSOLVE | FOB_DISSOLVE_OUT);
 			}
 
-			// Code Modification - Compound-to-Merged LODs: External LODs can replace
+			// Compound-to-Merged LODs: External LODs can replace
 			// the compound with a root mesh. Keep subobject rendering as the fallback
 			// for streaming and instance masks the consolidated mesh cannot represent.
 			bool renderMergedA = false;
@@ -1208,7 +1208,6 @@ void CStatObj::RenderInternal(CRenderObject* pRenderObject, hidemask nSubObjectH
 				if (renderMergedB)
 					RenderObjectInternal(pRenderObjectB, lodValue.LodB(), pRenderObjectB->m_DissolveRef, false, passInfo);
 			}
-			// End of Code Modification - Compound-to-Merged LODs
 
 			hidemaskOneBit nBitIndex = hidemask1;
 			Matrix34A renderTM = pRenderObject->GetMatrix();
@@ -1227,7 +1226,7 @@ void CStatObj::RenderInternal(CRenderObject* pRenderObject, hidemask nSubObjectH
 					{
 						PrefetchLine(pRenderObject, 0);
 						
-						// Code Modification - Compound-to-Merged LODs: Each side of the fade draws one representation.
+						// Compound-to-Merged LODs: Each side of the fade draws one representation.
 						if (!renderMergedA && lodValue.LodA() >= 0)
 						{
 							RenderSubObject(pRenderObject, lodValue.LodA(), i, renderTM, passInfo);
@@ -1238,7 +1237,6 @@ void CStatObj::RenderInternal(CRenderObject* pRenderObject, hidemask nSubObjectH
 							PrefetchLine(pRenderObjectB, 0);
 							RenderSubObject(pRenderObjectB, lodValue.LodB(), i, renderTM, passInfo);
 						}
-						// End of Code Modification - Compound-to-Merged LODs
 					}
 				}
 				else
@@ -1512,13 +1510,13 @@ void CStatObj::RenderRenderMesh(CRenderObject* pRenderObject, SInstancingInfo* p
 	if (m_pRenderMesh)
 	{
 		CRenderObject* pObj = pRenderObject;
-		// Code Modification - Per-LOD Materials: Use the actual companion's atlas
+		// Per-LOD Materials: Use the actual companion's atlas
 		// without changing the shared render object or replacing an instance override.
 		if (m_pLod0 && m_pMaterial && m_pMaterial != pRenderObject->m_pCurrMaterial &&
 		    m_pMaterial != m_pLod0->GetMaterial())
 		{
 			const IRenderNode* pRenderNode = static_cast<const IRenderNode*>(pRenderObject->m_pRenderNode);
-			// Code Modification - Bridge Export Tool LODs: A brush whose material is the model's own .mtl (the Bridge Export
+			// Bridge Export Tool LODs: A brush whose material is the model's own .mtl (the Bridge Export
 			// Tool and the Material property both assign it) is not a real override; treating it as one drew baked LODs with
 			// the LOD0 material on their atlas UVs.
 			const IMaterial* pNodeOverride = pRenderNode ? pRenderNode->GetMaterialOverride() : nullptr;
@@ -1528,18 +1526,16 @@ void CStatObj::RenderRenderMesh(CRenderObject* pRenderObject, SInstancingInfo* p
 			const bool hasOverride = pRenderNode
 				? pNodeOverride != nullptr && !overrideIsOwnMaterial
 				: pRenderObject->m_pCurrMaterial && pRenderObject->m_pCurrMaterial != m_pLod0->GetMaterial();
-			// End of Code Modification - Bridge Export Tool LODs
 			if (!hasOverride)
 			{
 				pObj = GetRenderer()->EF_DuplicateRO(pRenderObject, passInfo);
 				pObj->m_pCurrMaterial = m_pMaterial;
 			}
 		}
-		// End of Code Modification - Per-LOD Materials
 #if !defined(_RELEASE)
 		if (m_isProxyTooBig)
 		{
-			// Code Modification - Per-LOD Materials: Reuse the private render object when already duplicated.
+			// Per-LOD Materials: Reuse the private render object when already duplicated.
 			if (pObj == pRenderObject)
 				pObj = GetRenderer()->EF_DuplicateRO(pRenderObject, passInfo);
 			pObj->m_pCurrMaterial = m_pMaterial;

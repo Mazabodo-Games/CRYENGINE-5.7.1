@@ -41,7 +41,7 @@ namespace
 const char renderViewportTitleName[] = "Perspective";
 const float g_renderMeshTestDistance = 0.2f;
 
-// Code Modification - Shader Cache Builder: Use real minimum pipelines for the cook's forward and reflection stages.
+// Shader Cache Builder: Use real minimum pipelines for the cook's forward and reflection stages.
 const uint32 g_shaderCookPipelineFlags[] = {
 	SHDF_ALLOWHDR | SHDF_FORWARD_MINIMAL | SHDF_ALLOW_SKY,
 	SHDF_ALLOWHDR | SHDF_FORWARD_MINIMAL | SHDF_ALLOW_SKY | SHDF_SECONDARY_VIEWPORT,
@@ -63,7 +63,6 @@ void ReleaseShaderCookPipelines(IRenderer& renderer)
 	}
 	g_shaderCookPipelinesCreated = false;
 }
-// End of Code Modification - Shader Cache Builder
 }
 
 SCameraPreferences CRenderViewport::s_cameraPreferences;
@@ -576,7 +575,7 @@ void CRenderViewport::Update()
 		// Configures Aux to draw to the current display-context
 		SDisplayContext displayContext = InitDisplayContext(m_displayContextKey);
 
-		// Code Modification - Shader Cache Builder: Select the matching pipeline before BeginFrame so its resources and render view agree.
+		// Shader Cache Builder: Select the matching pipeline before BeginFrame so its resources and render view agree.
 		const SGraphicsPipelineKey normalPipelineKey = m_graphicsPipelineKey;
 		const auto normalPipelineDesc = m_graphicsPipelineDesc;
 		if (normalPipelineKey == SGraphicsPipelineKey::BaseGraphicsPipelineKey)
@@ -606,7 +605,6 @@ void CRenderViewport::Update()
 				ReleaseShaderCookPipelines(*m_renderer);
 			}
 		}
-		// End of Code Modification - Shader Cache Builder
 
 		// 3D engine stats
 		GetIEditor()->GetSystem()->RenderBegin(m_displayContextKey, m_graphicsPipelineKey);
@@ -645,7 +643,7 @@ void CRenderViewport::Update()
 		}
 
 		GetIEditor()->GetSystem()->RenderEnd(bRenderStats);
-		// Code Modification - Shader Cache Builder: Subsequent editor frames and viewport lifecycle calls use the original pipeline.
+		// Shader Cache Builder: Subsequent editor frames and viewport lifecycle calls use the original pipeline.
 		m_graphicsPipelineKey = normalPipelineKey;
 		m_graphicsPipelineDesc = normalPipelineDesc;
 		gEnv->pSystem->SetViewCamera(CurCamera);
@@ -1748,7 +1746,7 @@ void CRenderViewport::DestroyRenderContext()
 			m_renderer->DeleteContext(m_displayContextKey);
 
 		m_renderer->ResetActiveGraphicsPipeline();
-		// Code Modification - Shader Cache Builder: Closing the Perspective viewport also releases any temporary cook pipelines.
+		// Shader Cache Builder: Closing the Perspective viewport also releases any temporary cook pipelines.
 		if (m_graphicsPipelineKey == SGraphicsPipelineKey::BaseGraphicsPipelineKey && g_shaderCookPipelinesCreated)
 			ReleaseShaderCookPipelines(*m_renderer);
 		m_renderer->DeleteGraphicsPipeline(m_graphicsPipelineKey);

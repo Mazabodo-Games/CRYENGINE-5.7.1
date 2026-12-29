@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Code Modification - Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
+<!-- Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
 <!--
   Opacity maps (written to the alpha of the colour map).
 
@@ -34,4 +34,3 @@
 		<Alias name="a"/>
 	</Type>
 </NameAliases>
-<!-- End of Code Modification - Texture Toolkit Alias Files -->

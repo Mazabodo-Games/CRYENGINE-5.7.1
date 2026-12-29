@@ -798,12 +798,11 @@ DECLARE_JOB(
   , TPVRNUpdateRenderMeshDeform
   , SMMRMUpdateContext::MergeInstanceMeshesDeform);
 
-// Code Modification - Merged Mesh Rebuild Skip: Spine time bookkeeping of a skipped dynamic merge.
+// Merged Mesh Rebuild Skip: Spine time bookkeeping of a skipped dynamic merge.
 DECLARE_JOB(
   "PVRNAdvanceSkippedSpines"
   , TPVRNAdvanceSkippedSpines
   , SMMRMGroupHeader::AdvanceSkippedSpineTime);
-// End of Code Modification - Merged Mesh Rebuild Skip
 
 DECLARE_JOB(
   "MMRM_SortActiveInstances"
@@ -2010,14 +2009,13 @@ CMergedMeshRenderNode::CMergedMeshRenderNode()
 	, m_renderMeshes()
 	, m_pReadStream()
 	, m_SpinesActive()
-	, m_VelocityWritten() // Code Modification - DLSS Velocity Distance
-	// Code Modification - Merged Mesh Rebuild Skip
+	, m_VelocityWritten() // DLSS Velocity Distance
+	// Merged Mesh Rebuild Skip
 	, m_DynamicMeshReusable()
 	, m_DynamicDeletePending()
 	, m_DynamicMergeUsedSpines()
 	, m_DynamicCullUsedSpines()
-	, m_DynamicCullTracked() // Code Modification - Merged Mesh Rebuild Check Ordering
-	// End of Code Modification - Merged Mesh Rebuild Skip
+	, m_DynamicCullTracked() // Merged Mesh Rebuild Check Ordering
 {
 	GetInstCount(GetRenderNodeType())++;
 
@@ -2453,13 +2451,12 @@ bool CMergedMeshRenderNode::DeleteRenderMesh(RENDERMESH_UPDATE_TYPE type, bool b
 		InvalidatePermanentRenderObject();
 	}		
 
-	// Code Modification - Merged Mesh Rebuild Skip: Nothing is left to reuse once the dynamic meshes are gone.
+	// Merged Mesh Rebuild Skip: Nothing is left to reuse once the dynamic meshes are gone.
 	if (type == RUT_DYNAMIC)
 	{
 		m_DynamicMeshReusable = false;
 		m_DynamicDeletePending = false;
 	}
-	// End of Code Modification - Merged Mesh Rebuild Skip
 
 	return true;
 }
@@ -2487,10 +2484,9 @@ void CMergedMeshRenderNode::CreateRenderMesh(RENDERMESH_UPDATE_TYPE type, const 
 	memset(groups_mesh, 0x0, sizeof(size_t) * m_nGroups);
 	memset(num_vi, 0x0, sizeof(size_t) * m_nGroups);
 
-	// Code Modification - Merged Mesh Rebuild Skip: A merge that dropped a group or a mesh must never be reused, because the
+	// Merged Mesh Rebuild Skip: A merge that dropped a group or a mesh must never be reused, because the
 	// skipped frame would not reproduce that failure the same way.
 	bool mergeComplete = true;
-	// End of Code Modification - Merged Mesh Rebuild Skip
 
 	// For all registered groups, build the update contexts
 	// and grab required vertex and index counts
@@ -2530,10 +2526,9 @@ void CMergedMeshRenderNode::CreateRenderMesh(RENDERMESH_UPDATE_TYPE type, const 
 			++num_updates[j];
 			groups_mesh[i] = j;
 		}
-		// Code Modification - Merged Mesh Rebuild Skip
+		// Merged Mesh Rebuild Skip
 		else
 			mergeComplete = false;
-		// End of Code Modification - Merged Mesh Rebuild Skip
 	}
 
 	// Pre-allocate the number of concurrent updates each mesh will receive
@@ -2567,15 +2562,13 @@ void CMergedMeshRenderNode::CreateRenderMesh(RENDERMESH_UPDATE_TYPE type, const 
 	if (GetCVars()->e_MergedMeshesDebug) VisualizeWindField(m_wind, m_internalAABB, true, true);
 #endif
 
-	// Code Modification - DLSS Detail Recovery: Simulated grass writes a per-vertex velocity stream only while the renderer
+	// DLSS Detail Recovery: Simulated grass writes a per-vertex velocity stream only while the renderer
 	// asks for vegetation motion vectors (DLSS active, r_DLSS_VegetationVelocity 1). Static updates are not simulated.
-	// Code Modification - DLSS Velocity Distance: r_DLSS_VegetationVelocity 2 limits the second CPU skinning pass to nodes
+	// DLSS Velocity Distance: r_DLSS_VegetationVelocity 2 limits the second CPU skinning pass to nodes
 	// near the camera. The render path reads m_VelocityWritten, so the draw flag always matches the stream just written.
 	const bool bWriteVelocity = type == RUT_DYNAMIC && use_spines && m_SpinesActive && WantsVegetationVelocity(passInfo);
 	if (type == RUT_DYNAMIC)
 		m_VelocityWritten = bWriteVelocity;
-	// End of Code Modification - DLSS Velocity Distance
-	// End of Code Modification - DLSS Detail Recovery
 
 	// Loop over the rendermeshes and dispatch the update passes
 	for (size_t i = 0, nrm = renderMeshes.size(); i < nrm; ++i)
@@ -2646,7 +2639,7 @@ done:
 				tgtBuf.data = (SPipTangents*)rm->GetTangentPtr(tgtBuf.iStride, FSL_CREATE_MODE);
 			idxBuf = rm->GetIndexPtr(FSL_CREATE_MODE);
 
-			// Code Modification - DLSS Detail Recovery: Velocity stream, cleared here so rigid and non-simulated chunks
+			// DLSS Detail Recovery: Velocity stream, cleared here so rigid and non-simulated chunks
 			// report no motion; the spine jobs fill the simulated blades. The stream is unlocked with the others by
 			// CRenderMesh::SyncAsyncUpdate.
 			Vec3* velBuf = NULL;
@@ -2666,7 +2659,6 @@ done:
 					velBuf = NULL;
 				}
 			}
-			// End of Code Modification - DLSS Detail Recovery
 
 			if (!rm->CanUpdate() || !vtxBuf || !idxBuf ||
 			    (mesh->hasNormals && !nrmBuf) ||
@@ -2674,10 +2666,10 @@ done:
 			{
 				rm->UnlockStream(VSF_GENERAL);
 				rm->UnlockStream(VSF_TANGENTS);
-				rm->UnlockStream(VSF_VERTEX_VELOCITY); // Code Modification - DLSS Detail Recovery
+				rm->UnlockStream(VSF_VERTEX_VELOCITY); // DLSS Detail Recovery
 				rm->UnlockIndexStream();
 				rm->UnLockForThreadAccess();
-				mergeComplete = false; // Code Modification - Merged Mesh Rebuild Skip: this part was not baked.
+				mergeComplete = false; // Merged Mesh Rebuild Skip: this part was not baked.
 				continue;
 			}
 			for (size_t j = beg; j < k; ++j)
@@ -2702,7 +2694,7 @@ done:
 				update->wind = m_wind;
 				update->use_spines = use_spines && m_SpinesActive;
 				update->frame_count = passInfo.GetMainFrameID();
-				update->velocity = velBuf; // Code Modification - DLSS Detail Recovery
+				update->velocity = velBuf; // DLSS Detail Recovery
 #if MMRM_USE_BOUNDS_CHECK
 				for (size_t u = 0; u < update->chunks.size(); ++u)
 				{
@@ -2753,16 +2745,15 @@ done:
 		InvalidatePermanentRenderObject();
 	}	
 
-	// Code Modification - Merged Mesh Rebuild Skip: These dynamic meshes may be kept by a later frame only if every group
+	// Merged Mesh Rebuild Skip: These dynamic meshes may be kept by a later frame only if every group
 	// was culled with tracking (so mergedLod holds the LODs baked here) and nothing was dropped.
 	if (type == RUT_DYNAMIC)
 	{
-		// Code Modification - Merged Mesh Rebuild Check Ordering: rebuildCheckDone can be left over from an older tracked cull
+		// Merged Mesh Rebuild Check Ordering: rebuildCheckDone can be left over from an older tracked cull
 		// (e.g. a reused frame followed by an untracked cull after the CVar changed), so it only counts when the cull this
 		// merge consumes was armed by PrepareDynamicRebuildCheck. The flag is consumed here.
 		bool tracked = GetCVars()->e_MergedMeshesReuseUnchanged != 0 && m_DynamicCullTracked;
 		m_DynamicCullTracked = false;
-		// End of Code Modification - Merged Mesh Rebuild Check Ordering
 		for (size_t i = 0; tracked && i < m_nGroups; ++i)
 		{
 			const SMMRMGroupHeader& group = m_groups[i];
@@ -2773,7 +2764,6 @@ done:
 		m_DynamicMeshReusable = tracked && mergeComplete;
 		m_DynamicMergeUsedSpines = use_spines && m_SpinesActive;
 	}
-	// End of Code Modification - Merged Mesh Rebuild Skip
 }
 
 void CMergedMeshRenderNode::Render(const struct SRendParams& EntDrawParams, const SRenderingPassInfo& passInfo)
@@ -2787,14 +2777,13 @@ void CMergedMeshRenderNode::Render(const struct SRendParams& EntDrawParams, cons
 	if (!passInfo.RenderVegetation() || GetCVars()->e_MergedMeshes == 0)
 		return;
 
-	// Code Modification - Auto Merge Shadows: Shadow views are prepared before the main view builds the merged mesh.
+	// Auto Merge Shadows: Shadow views are prepared before the main view builds the merged mesh.
 	if (passInfo.IsShadowPass())
 	{
 		if (GroupsCastShadows(RUT_STATIC) || GroupsCastShadows(RUT_DYNAMIC))
 			Cry3DEngineBase::m_pMergedMeshesManager->RegisterShadowCaster(this, passInfo);
 		return;
 	}
-	// End of Code Modification - Auto Merge Shadows
 
 	size_t i = 0;
 	extents = (m_visibleAABB.max - m_visibleAABB.min) * 0.5f;
@@ -2826,10 +2815,9 @@ void CMergedMeshRenderNode::Render(const struct SRendParams& EntDrawParams, cons
 		{
 			float len = (passInfo.GetCamera().GetPosition() - m_pos).len();
 			if (GroupsCastShadows(RUT_STATIC)) RenderRenderMesh(RUT_STATIC, len, passInfo);
-			// Code Modification - Merged Mesh Rebuild Skip: Kept meshes awaiting the PostRender decision count as deleted, as
+			// Merged Mesh Rebuild Skip: Kept meshes awaiting the PostRender decision count as deleted, as
 			// in the original path (m_DynamicDeletePending is always false with e_MergedMeshesReuseUnchanged 0).
 			if (!m_DynamicDeletePending && GroupsCastShadows(RUT_DYNAMIC)) RenderRenderMesh(RUT_DYNAMIC, len, passInfo);
-			// End of Code Modification - Merged Mesh Rebuild Skip
 		}
 		return;
 	}
@@ -2899,10 +2887,9 @@ void CMergedMeshRenderNode::Render(const struct SRendParams& EntDrawParams, cons
 				else
 				{
 					bool dispatched = false;
-					// Code Modification - Merged Mesh Rebuild Skip: Keep the current dynamic meshes until PostRender knows
+					// Merged Mesh Rebuild Skip: Keep the current dynamic meshes until PostRender knows
 					// whether the new merge would bake the same bytes. The job sync DeleteRenderMesh does is kept.
 					if (GetCVars()->e_MergedMeshesReuseUnchanged == 0 || !PrepareDynamicRebuildCheck())
-					// End of Code Modification - Merged Mesh Rebuild Skip
 					DeleteRenderMesh(RUT_DYNAMIC);
 					for (i = 0; i < m_nGroups; ++i)
 					{
@@ -2931,11 +2918,10 @@ void CMergedMeshRenderNode::Render(const struct SRendParams& EntDrawParams, cons
 						m_needsPostRenderDynamic = true;
 						requiresPostRender = true;
 					}
-					// Code Modification - Merged Mesh Rebuild Skip: Without a cull there is no PostRender to resolve the kept
+					// Merged Mesh Rebuild Skip: Without a cull there is no PostRender to resolve the kept
 					// meshes, so delete them here as the original path did (no cull job is running, so this does not wait).
 					else if (m_DynamicDeletePending)
 						DeleteRenderMesh(RUT_DYNAMIC);
-					// End of Code Modification - Merged Mesh Rebuild Skip
 				}
 				break;
 static_fallthrough:
@@ -2944,10 +2930,9 @@ static_fallthrough:
 				if ((nLod != m_nLod || (pass == RUT_DYNAMIC && (frameId - m_LastUpdateFrame) > (uint32)(lodFrequency[nLod & 3]))) && s_mmrm_globals.dt > 0.f)
 				{
 					bool dispatched = false;
-					// Code Modification - Merged Mesh Rebuild Skip: Same deferral as the DYNAMIC mode, for the periodic
+					// Merged Mesh Rebuild Skip: Same deferral as the DYNAMIC mode, for the periodic
 					// rebuild of the simulated groups of an instanced patch. The static pass keeps the original path.
 					if (pass != RUT_DYNAMIC || GetCVars()->e_MergedMeshesReuseUnchanged == 0 || !PrepareDynamicRebuildCheck())
-					// End of Code Modification - Merged Mesh Rebuild Skip
 					DeleteRenderMesh((RENDERMESH_UPDATE_TYPE)pass);
 					for (i = 0; i < m_nGroups; ++i)
 					{
@@ -2981,10 +2966,9 @@ static_fallthrough:
 						}
 						requiresPostRender = true;
 					}
-					// Code Modification - Merged Mesh Rebuild Skip: No cull, so no PostRender to resolve the kept meshes.
+					// Merged Mesh Rebuild Skip: No cull, so no PostRender to resolve the kept meshes.
 					else if (pass == RUT_DYNAMIC && m_DynamicDeletePending)
 						DeleteRenderMesh(RUT_DYNAMIC);
-					// End of Code Modification - Merged Mesh Rebuild Skip
 					break;
 				}
 				RenderRenderMesh(
@@ -3021,7 +3005,7 @@ bool CMergedMeshRenderNode::GroupsCastShadows(RENDERMESH_UPDATE_TYPE type)
 	return false;
 }
 
-// Code Modification - DLSS Detail Recovery: Effective vegetation motion vector state published by the renderer
+// DLSS Detail Recovery: Effective vegetation motion vector state published by the renderer
 // (r_DLSS_VegetationVelocityActive: DLSS requested, r_MotionVectors and r_DLSS_VegetationVelocity on).
 bool CMergedMeshRenderNode::IsVegetationVelocityRequested()
 {
@@ -3030,9 +3014,8 @@ bool CMergedMeshRenderNode::IsVegetationVelocityRequested()
 		s_pVegetationVelocity = gEnv->pConsole->GetCVar("r_DLSS_VegetationVelocityActive");
 	return s_pVegetationVelocity && s_pVegetationVelocity->GetIVal() != 0;
 }
-// End of Code Modification - DLSS Detail Recovery
 
-// Code Modification - DLSS Velocity Distance: The merged grass velocity costs a second dual-quaternion skinning of every
+// DLSS Velocity Distance: The merged grass velocity costs a second dual-quaternion skinning of every
 // simulated vertex on the job threads (measured +6.5 ms of worker time per frame in dense woodland). Blades far away move
 // by a fraction of a pixel, so mode 2 (r_DLSS_VegetationVelocityActive carries the mode) only writes velocity for nodes whose
 // bounds are within r_DLSS_VegetationVelocityDistance of the camera; the others keep the original camera-only motion.
@@ -3053,7 +3036,6 @@ bool CMergedMeshRenderNode::WantsVegetationVelocity(const SRenderingPassInfo& pa
 	const float maxDistance = max(s_pVelocityDistance->GetFVal(), 0.0f);
 	return Distance::Point_AABBSq(passInfo.GetCamera().GetPosition(), m_visibleAABB) <= maxDistance * maxDistance;
 }
-// End of Code Modification - DLSS Velocity Distance
 
 void CMergedMeshRenderNode::RenderRenderMesh(
   RENDERMESH_UPDATE_TYPE type
@@ -3103,11 +3085,10 @@ void CMergedMeshRenderNode::RenderRenderMesh(
 	ro->m_fAlpha = m_rendParams.fAlpha;
 	ro->m_ObjFlags = FOB_TRANS_MASK | FOB_INSHADOW | FOB_DYNAMIC_OBJECT;
 	ro->m_ObjFlags |= (m_dwRndFlags & ERF_FOB_ALLOW_TERRAIN_LAYER_BLEND) ? FOB_ALLOW_TERRAIN_LAYER_BLEND : FOB_NONE;
-	// Code Modification - DLSS Detail Recovery: Marks the simulated meshes as carrying vertex motion; the renderer only
+	// DLSS Detail Recovery: Marks the simulated meshes as carrying vertex motion; the renderer only
 	// routes them into the velocity pass when the mesh really has the velocity stream written this frame.
-	if (type == RUT_DYNAMIC && passInfo.IsGeneralPass() && m_VelocityWritten && IsVegetationVelocityRequested()) // Code Modification - DLSS Velocity Distance: only nodes whose last update wrote velocity
+	if (type == RUT_DYNAMIC && passInfo.IsGeneralPass() && m_VelocityWritten && IsVegetationVelocityRequested()) // DLSS Velocity Distance: only nodes whose last update wrote velocity
 		ro->m_ObjFlags |= FOB_MOTION_BLUR;
-	// End of Code Modification - DLSS Detail Recovery
 
 	if (pTerrainTexInfo)
 	{
@@ -3171,7 +3152,7 @@ bool CMergedMeshRenderNode::PostRender(const SRenderingPassInfo& passInfo)
 
 	const float distance = (s_mmrm_globals.camera.GetPosition() - m_pos).len();
 
-	// Code Modification - Merged Mesh Rebuild Skip: Resolve the kept dynamic meshes before any update job of this node is
+	// Merged Mesh Rebuild Skip: Resolve the kept dynamic meshes before any update job of this node is
 	// started, so the delete below never waits for the static merge.
 	if (m_DynamicDeletePending)
 	{
@@ -3179,7 +3160,7 @@ bool CMergedMeshRenderNode::PostRender(const SRenderingPassInfo& passInfo)
 		{
 			CRY_PROFILE_SECTION(PROFILE_3DENGINE, "MMRM PR reuse dynamic");
 			m_DynamicDeletePending = false;
-			m_DynamicCullTracked = false; // Code Modification - Merged Mesh Rebuild Check Ordering: this cull is resolved.
+			m_DynamicCullTracked = false; // Merged Mesh Rebuild Check Ordering: this cull is resolved.
 			AdvanceSkippedDynamicMerge();
 			m_needsDynamicMeshUpdate = false;
 			m_LastUpdateFrame = passInfo.GetMainFrameID();
@@ -3187,7 +3168,6 @@ bool CMergedMeshRenderNode::PostRender(const SRenderingPassInfo& passInfo)
 		else
 			DeleteRenderMesh(RUT_DYNAMIC);
 	}
-	// End of Code Modification - Merged Mesh Rebuild Skip
 
 	if (m_needsStaticMeshUpdate)
 	{
@@ -3220,7 +3200,7 @@ bool CMergedMeshRenderNode::PostRender(const SRenderingPassInfo& passInfo)
 	return false;
 }
 
-// Code Modification - Merged Mesh Rebuild Skip: The dynamic (simulated) merged mesh is deleted and rebuilt every frame
+// Merged Mesh Rebuild Skip: The dynamic (simulated) merged mesh is deleted and rebuilt every frame
 // near the camera, and every few frames for instanced patches. With the default 60 Hz simulation step and a frame rate
 // above 60 FPS most of those rebuilds do not advance any spine, so the skinning job bakes the same bytes into a new mesh
 // (new buffers, upload, update jobs). These helpers keep the previous mesh in that case. Only called with
@@ -3231,7 +3211,7 @@ bool CMergedMeshRenderNode::PrepareDynamicRebuildCheck()
 	// DeleteRenderMesh call this replaces.
 	while (!SyncAllJobs())
 		;
-	// Code Modification - Merged Mesh Rebuild Check Ordering: A tracked cull that was never resolved by PostRender (a second
+	// Merged Mesh Rebuild Check Ordering: A tracked cull that was never resolved by PostRender (a second
 	// general Render of this node before PostRender) already overwrote mergedLod with LODs that were not baked, so the
 	// comparison the new cull makes would no longer be against the kept mesh. Fall back to the original delete in that case.
 	if (m_DynamicDeletePending)
@@ -3240,7 +3220,6 @@ bool CMergedMeshRenderNode::PrepareDynamicRebuildCheck()
 		m_DynamicMeshReusable = false;
 	}
 	m_DynamicCullTracked = true;
-	// End of Code Modification - Merged Mesh Rebuild Check Ordering
 	const bool useSpines = GetCVars()->e_MergedMeshesUseSpines && m_SpinesActive;
 	for (size_t i = 0; i < m_nGroups; ++i)
 	{
@@ -3295,14 +3274,13 @@ void CMergedMeshRenderNode::AdvanceSkippedDynamicMerge()
 			continue;
 		if (!group.spines || group.deform_vertices || !group.procGeom || !group.procGeom->numSpines)
 			continue;
-		// Code Modification - Merged Mesh Rebuild Check Ordering: CreateRenderMesh only dispatches a merge for a group whose
+		// Merged Mesh Rebuild Check Ordering: CreateRenderMesh only dispatches a merge for a group whose
 		// visible chunks have geometry (num_vi != 0); advance exactly the groups the skipped merge would have run.
 		size_t visibleGeometry = 0;
 		for (size_t c = 0; c < group.numVisbleChunks; ++c)
 			visibleGeometry += group.visibleChunks[c].indices + group.visibleChunks[c].vertices;
 		if (visibleGeometry == 0)
 			continue;
-		// End of Code Modification - Merged Mesh Rebuild Check Ordering
 	#if MMRM_USE_JOB_SYSTEM
 		TPVRNAdvanceSkippedSpines job(dt);
 		job.RegisterJobState(&m_updateState);
@@ -3314,7 +3292,6 @@ void CMergedMeshRenderNode::AdvanceSkippedDynamicMerge()
 	#endif
 	}
 }
-// End of Code Modification - Merged Mesh Rebuild Skip
 
 bool CMergedMeshRenderNode::Compile(byte* pData, int& nSize, string* pName, std::vector<struct IStatInstGroup*>* pVegGroupTable, const Vec3& segmentOffset)
 {
@@ -3405,12 +3382,11 @@ void CMergedMeshRenderNode::ActivateSpines()
 		return;
 	if (m_State != STREAMED_IN || m_SpinesActive)
 		return;
-	// Code Modification - Merged Mesh Rebuild Skip: Same guard as RemoveSpines (the spine lists are reallocated below), and
+	// Merged Mesh Rebuild Skip: Same guard as RemoveSpines (the spine lists are reallocated below), and
 	// the rest pose written by the initialization job invalidates the kept mesh.
 	if (GetCVars()->e_MergedMeshesReuseUnchanged && m_cullState.IsRunning())
 		return;
 	m_DynamicMeshReusable = false;
-	// End of Code Modification - Merged Mesh Rebuild Skip
 	for (size_t i = 0; i < NumGroups(); ++i)
 		CryPrefetch(m_groups[i].procGeom);
 	for (size_t i = 0; i < NumGroups(); ++i)
@@ -3440,12 +3416,11 @@ void CMergedMeshRenderNode::RemoveSpines()
 		return;
 	if (m_State != STREAMED_IN || !m_SpinesActive)
 		return;
-	// Code Modification - Merged Mesh Rebuild Skip: With the reuse check on, cull jobs read the spine time remainders, so the
+	// Merged Mesh Rebuild Skip: With the reuse check on, cull jobs read the spine time remainders, so the
 	// spines must not be freed under them; the kept mesh is also no longer valid once the spines are gone.
 	if (GetCVars()->e_MergedMeshesReuseUnchanged && m_cullState.IsRunning())
 		return;
 	m_DynamicMeshReusable = false;
-	// End of Code Modification - Merged Mesh Rebuild Skip
 	for (size_t i = 0; i < NumGroups(); ++i)
 	{
 		SMMRMGroupHeader* header = &m_groups[i];
@@ -3996,7 +3971,7 @@ Vec3 CMergedMeshRenderNode::GetSamplePos(size_t group, size_t sample) const
 	return Vec3(-1, -1, -1);
 }
 
-// Code Modification - BVH Auto-Merged Vegetation: Decode authored instances without depending on the raster view's culling.
+// BVH Auto-Merged Vegetation: Decode authored instances without depending on the raster view's culling.
 bool CMergedMeshRenderNode::GetSampleTransform(size_t group, size_t sample, Matrix34& transform) const
 {
 	if (group >= m_nGroups)
@@ -4013,9 +3988,8 @@ bool CMergedMeshRenderNode::GetSampleTransform(size_t group, size_t sample, Matr
 	transform = CreateRotationQ(rotation, GetSamplePos(group, sample)) * Matrix34::CreateScale(Vec3(scale));
 	return true;
 }
-// End of Code Modification - BVH Auto-Merged Vegetation
 
-// Code Modification - BVH Auto Merge Physics: Reconstruct the local skin palette from the same joints used by the raster mesh.
+// BVH Auto Merge Physics: Reconstruct the local skin palette from the same joints used by the raster mesh.
 bool CMergedMeshRenderNode::GetSampleSpinePose(size_t group, size_t sample, const Matrix34& transform, std::vector<DualQuat>& pose) const
 {
 	if (!GetCVars()->e_MergedMeshesUseSpines || !m_SpinesActive || m_updateState.IsRunning() || group >= m_nGroups)
@@ -4036,31 +4010,28 @@ bool CMergedMeshRenderNode::GetSampleSpinePose(size_t group, size_t sample, cons
 	for (size_t spine = 0, first = 0; spine < geometry->numSpines; ++spine)
 	{
 		const size_t count = geometry->pSpineInfo[spine].nSpineVtx;
-		// Code Modification - BVH Auto Merge Pose Updates: Adjacent segments share the decoded joint position.
+		// BVH Auto Merge Pose Updates: Adjacent segments share the decoded joint position.
 		if (count < 2)
 		{
 			first += count;
 			continue;
 		}
 		Vec3 position = readPoint(first);
-		// End of Code Modification - BVH Auto Merge Pose Updates
 		for (size_t point = first; point + 1 < first + count; ++point)
 		{
 			const Vec3 bind = geometry->pSpineVtx[point].pt;
 			const Vec3 direction = (geometry->pSpineVtx[point + 1].pt - bind).GetNormalizedSafe(Vec3(0, 0, 1));
-			// Code Modification - BVH Auto Merge Pose Updates: Decode each endpoint once per spine.
+			// BVH Auto Merge Pose Updates: Decode each endpoint once per spine.
 			const Vec3 nextPosition = readPoint(point + 1);
 			const Vec3 bent = (nextPosition - position).GetNormalizedSafe(direction);
 			const Quat rotation = Quat::CreateRotationV0V1(direction, bent);
 			pose.emplace_back(rotation, position - rotation * bind);
 			position = nextPosition;
-			// End of Code Modification - BVH Auto Merge Pose Updates
 		}
 		first += count;
 	}
 	return pose.size() > 1;
 }
-// End of Code Modification - BVH Auto Merge Physics
 
 AABB CMergedMeshRenderNode::GetSampleAABB(size_t group, size_t sample) const
 {
@@ -4207,7 +4178,7 @@ void CMergedMeshesManager::Shutdown()
 	stl::free_container(m_VisibleNodes);
 	stl::free_container(m_Projectiles);
 	stl::free_container(m_PostRenderNodes);
-	// Code Modification - Auto Merge Shadows: Release deferred views on manager shutdown.
+	// Auto Merge Shadows: Release deferred views on manager shutdown.
 	stl::free_container(m_DeferredShadowCasters);
 
 	if (s_MergedMeshPool)
@@ -4954,20 +4925,18 @@ skip:
 	return 1;
 }
 
-// Code Modification - Auto Merge Physics: Preserve the original 35 ms step as a fallback.
+// Auto Merge Physics: Preserve the original 35 ms step as a fallback.
 float CMergedMeshesManager::GetFixedSimulationStep()
 {
 	static constexpr float steps[] = { 0.035f, 1.0f / 60.0f, 1.0f / 90.0f, 1.0f / 120.0f };
 	return steps[clamp_tpl(GetCVars()->e_MergedMeshesSimulationFPS, 0, 3)];
 }
-// End of Code Modification - Auto Merge Physics
 
-// Code Modification - Auto Merge Shadows: Retain the specific cascade or light view until meshes are ready.
+// Auto Merge Shadows: Retain the specific cascade or light view until meshes are ready.
 void CMergedMeshesManager::RegisterShadowCaster(CMergedMeshRenderNode* node, const SRenderingPassInfo& passInfo)
 {
 	m_DeferredShadowCasters.emplace_back(node, passInfo);
 }
-// End of Code Modification - Auto Merge Shadows
 
 void CMergedMeshesManager::RegisterForPostRender(CMergedMeshRenderNode* node)
 {
@@ -5010,7 +4979,7 @@ void CMergedMeshesManager::PostRenderMeshes(const SRenderingPassInfo& passInfo)
 	}
 	while (true);
 
-	// Code Modification - Auto Merge Shadows: Submit casters before the renderer closes the shadow views.
+	// Auto Merge Shadows: Submit casters before the renderer closes the shadow views.
 	for (const auto& caster : m_DeferredShadowCasters)
 	{
 		CMergedMeshRenderNode* node = caster.first;
@@ -5026,7 +4995,6 @@ void CMergedMeshesManager::PostRenderMeshes(const SRenderingPassInfo& passInfo)
 		}
 	}
 	m_DeferredShadowCasters.clear();
-	// End of Code Modification - Auto Merge Shadows
 }
 
 void CMergedMeshesManager::ResetActiveNodes()
@@ -5476,7 +5444,7 @@ void CMergedMeshRenderNode::OffsetPosition(const Vec3& delta)
 	m_internalAABB.Move(delta);
 	m_visibleAABB.Move(delta);
 	m_pos += delta;
-	m_DynamicMeshReusable = false; // Code Modification - Merged Mesh Rebuild Skip: the merge inputs (origin, centre) moved.
+	m_DynamicMeshReusable = false; // Merged Mesh Rebuild Skip: the merge inputs (origin, centre) moved.
 }
 
 float CMergedMeshRenderNode::GetMaxViewDist() const

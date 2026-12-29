@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Split Radiance Cascades CVars: Settings of Probe GI method 3 ("mode 4").
+// Split Radiance Cascades CVars: Settings of Probe GI method 3 ("mode 4").
 // Included at the end of SceneTreeCVars.inl, so the same macros declare the members and register the variables.
 // None of these variables does any work unless the level's Integration Mode or r_GI selects Split Radiance Cascades (r_GI 5). Their registered defaults are
 // the values the Environment Editor shows for that mode: the panel edits these console values directly.
@@ -36,11 +36,10 @@ REGISTER_CVAR_AUTO(int, e_ti_SRC_RayStride, 2, VF_NULL,
                    "Split Radiance Cascades: one ray per N x N block of the\n"
                    "half-resolution G-buffer per frame, 1 to 4.\n"
                    "2 (default) = one ray per 2 x 2 pixels, about 130k rays at 1080p.");
-// Code Modification - Split Radiance Cascades Probe Budget Default: 16384 overflowed on dense foliage (woodland), so probes
+// Split Radiance Cascades Probe Budget Default: 16384 overflowed on dense foliage (woodland), so probes
 // that lost storage lost their history and flashed black; 28672 is the lowest value that stopped it in the user's test.
 // The user then chose 65536, the top of the debug menu range, as the default.
 REGISTER_CVAR_AUTO(int, e_ti_SRC_ProbeBudget, 65536, VF_NULL,
-// End of Code Modification - Split Radiance Cascades Probe Budget Default
                    "Split Radiance Cascades: cascade 0 probe capacity\n"
                    "(higher cascades scale from it).\n"
                    "Check e_ti_SRC_Stats 1 for overflow.");
@@ -104,9 +103,9 @@ REGISTER_CVAR_AUTO(int, e_ti_SRC_Stats, 0, VF_NULL,
                    "1 = logs probe counts, capacity overflow and rays every 60 frames.\n"
                    "2 = also adds one GPU profiler section per pass\n"
                    "    (SRC_INSERT, SRC_TRACE, ...) under TI_PROBE_GI in r_profiler.");
-// Code Modification - Split Radiance Cascades Performance: one quality/cost level instead of many experimental toggles.
+// Split Radiance Cascades Performance: one quality/cost level instead of many experimental toggles.
 // Each level sets every internal parameter it needs; 0 compiles and runs exactly the original shaders.
-// Code Modification - GI Performance Defaults: Start one level below the cheapest, a good cost/look balance at 4K.
+// GI Performance Defaults: Start one level below the cheapest, a good cost/look balance at 4K.
 REGISTER_CVAR_AUTO(int, e_ti_SRC_Performance, 3, VF_NULL,
                    "Split Radiance Cascades GPU cost level:\n"
                    "0 = original path, the reference look\n"
@@ -121,10 +120,7 @@ REGISTER_CVAR_AUTO(int, e_ti_SRC_Performance, 3, VF_NULL,
                    "3 = 2 with a lower ray budget: one ray per 3 x 3 pixels,\n"
                    "    converged bins one ray in eight.\n"
                    "    Slightly slower convergence of new areas (default).\n"
-                   "4 = 3 on a coarser host grid at high resolutions\n" // Code Modification - Split Radiance Cascades Performance Level 4
+                   "4 = 3 on a coarser host grid at high resolutions\n" // Split Radiance Cascades Performance Level 4
                    "    (at most 540 lines, 1/4 per axis at 4K)\n"
                    "    and converged bins one ray in sixteen.\n"
                    "    Softer indirect detail and slower convergence; meant for 4K.");
-// End of Code Modification - GI Performance Defaults
-// End of Code Modification - Split Radiance Cascades Performance
-// End of Code Modification - Split Radiance Cascades CVars

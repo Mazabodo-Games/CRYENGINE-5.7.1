@@ -19,15 +19,14 @@
 #include "ObjMan.h"
 #include "MatMan.h"
 #include "VisAreas.h"
-// Code Modification - Ocean Clipmap Mesh: Vertex de-duplication while building the ring mesh.
+// Ocean Clipmap Mesh: Vertex de-duplication while building the ring mesh.
 #include <unordered_map>
-// End of Code Modification - Ocean Clipmap Mesh
 
 namespace
 {
 static const float OCEAN_FOG_DENSITY_MINIMUM = 0.0001f;
 
-// Code Modification - Ocean Underwater Fog Darkness: The underwater fog is rendered by
+// Ocean Underwater Fog Darkness: The underwater fog is rendered by
 // WaterFogVolume.cfx rather than Water.cfx, so the ocean material parameter cannot reach that
 // pass through the regular surface-material constants. This helper bridges the
 // OceanUnderwaterFogDarkness material value to m_wvoParams.m_underwaterFogDarkness; the render
@@ -72,7 +71,6 @@ float GetOceanMaterialFloatParam(IMaterial* pMaterial, const char* szParamName, 
 
 	return defaultValue;
 }
-// End of Code Modification - Ocean Underwater Fog Darkness
 
 std::tuple<uint32, uint32> GenerateOceanSurfaceVertices(
   SVF_P3F_C4B_T2F* pDestVertices,
@@ -262,7 +260,7 @@ std::tuple<uint32, uint32> GenerateOceanSurfaceVertices(
 	return std::make_tuple(verticesCount, indicesCount);
 }
 
-// Code Modification - Ocean Clipmap Mesh: Builds the world-space ring mesh of e_WaterOceanMesh 1. Positions are
+// Ocean Clipmap Mesh: Builds the world-space ring mesh of e_WaterOceanMesh 1. Positions are
 // offsets in meters from the ring centre; Water.cfx adds the centre (the camera snapped to the coarsest vertex
 // spacing) and morphs every level towards the next coarser one with the distance to the camera, so the density
 // falls off continuously and the snapping never shows. Level 0 is a full square with n cells per half side; every
@@ -415,7 +413,6 @@ void GenerateOceanRingMesh(SOceanRingMesh& mesh, const SOceanRingLayout& layout)
 		}
 	}
 }
-// End of Code Modification - Ocean Clipmap Mesh
 }
 
 ITimer* COcean::m_pOceanTimer = 0;
@@ -455,10 +452,9 @@ COcean::COcean(IMaterial* pMat)
 				m_pWVRE[i]->m_drawWaterSurface = false;
 				m_pWVRE[i]->m_pParams = &m_wvParams[i];
 				m_pWVRE[i]->m_pOceanParams = &m_wvoParams[i];
-				// Code Modification - Water Fog Shadows: Lets the render element pick the ocean fog switches,
+				// Water Fog Shadows: Lets the render element pick the ocean fog switches,
 				// also on low spec where m_pOceanParams is cleared.
 				m_pWVRE[i]->m_isOcean = true;
-				// End of Code Modification - Water Fog Shadows
 			}
 		}
 		else
@@ -490,12 +486,10 @@ COcean::~COcean()
 	for (int i = 0; i < RT_COMMAND_BUF_COUNT; i++)
 		SAFE_RELEASE(m_pWVRE[i]);
 
-	// Code Modification - Ocean Shore Waves: Free the shoreline field texture with the ocean.
+	// Ocean Shore Waves: Free the shoreline field texture with the ocean.
 	m_shoreField.Release();
-	// End of Code Modification - Ocean Shore Waves
-	// Code Modification - Ocean Local Simulation: Free the simulation and its texture with the ocean.
+	// Ocean Local Simulation: Free the simulation and its texture with the ocean.
 	m_localSim.Release();
-	// End of Code Modification - Ocean Local Simulation
 }
 
 int32 COcean::GetMemoryUsage()
@@ -600,12 +594,11 @@ void COcean::Update(const SRenderingPassInfo& passInfo)
 		bWaterVisible = true;
 	}
 
-	// Code Modification - Ocean Local Simulation River: A river or pool box is drawn by the ocean's render element, but
+	// Ocean Local Simulation River: A river or pool box is drawn by the ocean's render element, but
 	// it may stand inland where no sea is visible and the occlusion test above would skip the ocean altogether. The
 	// sea itself then still draws hidden behind the terrain, the price of drawing the box.
 	if (m_localSim.HasActiveIndependentWater())
 		bWaterVisible = true;
-	// End of Code Modification - Ocean Local Simulation River
 
 	if (bWaterVisible || vCamPos.z < fWaterLevel)
 	{
@@ -621,7 +614,7 @@ void COcean::Update(const SRenderingPassInfo& passInfo)
 
 void COcean::Create(const SRenderingPassInfo& passInfo)
 {
-	// Code Modification - Ocean Clipmap Mesh: Mode 1 builds the world-space rings once (and again when their CVars
+	// Ocean Clipmap Mesh: Mode 1 builds the world-space rings once (and again when their CVars
 	// change) instead of the screen-space grid. Switching back forces the original grid to be rebuilt.
 	{
 		SOceanRingLayout layout;
@@ -642,15 +635,14 @@ void COcean::Create(const SRenderingPassInfo& passInfo)
 		while (layout.levels > 1 && layout.FinestHalfSize() < 4.0f * layout.SnapStep())
 			--layout.levels;
 
-		// Code Modification - Ocean Plunging Breaker Mesh: The folded sheet needs the dense rings around the camera, so
+		// Ocean Plunging Breaker Mesh: The folded sheet needs the dense rings around the camera, so
 		// the breaker uses them without changing the user's e_WaterOceanMesh.
 		const bool bBreakerMesh = COceanShoreField::IsBreakerActive(
 			COceanShoreField::GetEffectiveSettings(static_cast<C3DEngine*>(Get3DEngine())->m_oceanShoreWaves));
-		// End of Code Modification - Ocean Plunging Breaker Mesh
-		const int ringMeshKey = (GetCVars()->e_WaterOceanMesh > 0 || bBreakerMesh) // Code Modification - Ocean Plunging Breaker Mesh
+		const int ringMeshKey = (GetCVars()->e_WaterOceanMesh > 0 || bBreakerMesh) // Ocean Plunging Breaker Mesh
 		                        ? (1 + layout.tileQuads * 16 + layout.levels + 65536 * (int)(layout.tileSize * 16.0f))
 		                        : 0;
-		// Code Modification - Ocean Clipmap Mesh: The key lives in the ocean object, which is recreated with every level.
+		// Ocean Clipmap Mesh: The key lives in the ocean object, which is recreated with every level.
 		if (ringMeshKey != m_ringMeshKey)
 		{
 			m_ringMeshKey = ringMeshKey;
@@ -687,7 +679,6 @@ void COcean::Create(const SRenderingPassInfo& passInfo)
 		if (ringMeshKey)
 			return;
 	}
-	// End of Code Modification - Ocean Clipmap Mesh
 
 	// Calculate water geometry and update vertex buffers
 	int32 nScrGridSizeX = 20 * GetCVars()->e_WaterTessellationAmount;
@@ -705,7 +696,7 @@ void COcean::Create(const SRenderingPassInfo& passInfo)
 	if (!bUseWaterTessHW && m_bOceanFFT)
 		nScrGridSizeX = nScrGridSizeY = 20 * 10; // for hi/very specs - use maximum tessellation
 
-	// Code Modification - Ocean Tessellation Radius: A wider hardware-tessellated grid gets proportionally more cells, so
+	// Ocean Tessellation Radius: A wider hardware-tessellated grid gets proportionally more cells, so
 	// the cells near the camera keep their size and the tessellation factors (edge length / distance) stay the same.
 	if (bUseWaterTessHW)
 	{
@@ -716,7 +707,6 @@ void COcean::Create(const SRenderingPassInfo& passInfo)
 			nScrGridSizeY = min(int32(ceilf(nScrGridSizeY * gridScale)), 1024);
 		}
 	}
-	// End of Code Modification - Ocean Tessellation Radius
 
 	// swath width must be equal or shorter than nScrGridSizeX, otherwise it causes corrupted indices.
 	const int32 currentSwathWidth = min(nScrGridSizeX, GetCVars()->e_WaterTessellationSwathWidth);
@@ -838,14 +828,13 @@ void COcean::Render(const SRenderingPassInfo& passInfo)
 		m_pOceanRE->m_oceanParam[fillThreadID].bWaterOceanFFT = m_bOceanFFT;
 	}
 
-	// Code Modification - Ocean Shore Waves: The Simulated mode needs the shoreline field around the
+	// Ocean Shore Waves: The Simulated mode needs the shoreline field around the
 	// camera. Everything stays off (no field build, original shader permutation) unless the level asks
 	// for it and e_WaterOceanShoreWaves allows it; the field is only refreshed from the main view.
 	{
 		CREWaterOcean::SWaterOceanParam& oceanParam = m_pOceanRE->m_oceanParam[fillThreadID];
-		// Code Modification - Ocean Plunging Breaker Controls: Console overrides on top of the level values.
+		// Ocean Plunging Breaker Controls: Console overrides on top of the level values.
 		const SOceanShoreWaveSettings shore = COceanShoreField::GetEffectiveSettings(p3DEngine->m_oceanShoreWaves);
-		// End of Code Modification - Ocean Plunging Breaker Controls
 		bool bShoreWaves = false;
 		const int shoreWavesCVar = GetCVars()->e_WaterOceanShoreWaves;
 		const bool bShoreWavesRequested = shoreWavesCVar == 2 || (shoreWavesCVar == 1 && shore.IsSimulated());
@@ -868,11 +857,10 @@ void COcean::Render(const SRenderingPassInfo& passInfo)
 			oceanParam.shoreFieldParams.w = 2.0f;
 		oceanParam.shoreWaveParams0 = Vec4(shore.height, shore.wavelength, shore.speed, shore.range);
 		oceanParam.shoreWaveParams1 = Vec4(shore.breaking, shore.foam, shore.variation, shore.runup);
-		// Code Modification - Ocean Breaking Curl Controls: The barrel shape now comes from the ocean material sliders
+		// Ocean Breaking Curl Controls: The barrel shape now comes from the ocean material sliders
 		// (Breaking curl, Curl lip size); the constant stays allocated but unused.
 		oceanParam.shoreWaveParams2 = Vec4(ZERO);
-		// End of Code Modification - Ocean Breaking Curl Controls
-		// Code Modification - Ocean Plunging Breaker Controls: x = break distance (0 = from depth), y = break length,
+		// Ocean Plunging Breaker Controls: x = break distance (0 = from depth), y = break length,
 		// z = lip throw, w = 1 + peel. All zero keeps the previous wave shape; w also selects the breaker permutation.
 		if (bShoreWaves && COceanShoreField::IsBreakerActive(shore))
 		{
@@ -882,29 +870,24 @@ void COcean::Render(const SRenderingPassInfo& passInfo)
 				clamp_tpl(GetCVars()->e_WaterOceanShoreBreakerLipThrow, 0.5f, 1.2f),
 				1.0f + clamp_tpl(GetCVars()->e_WaterOceanShoreBreakerPeel, 0.0f, 1.0f));
 		}
-		// End of Code Modification - Ocean Plunging Breaker Controls
-		// Code Modification - Ocean Shore Wave Time: A fixed time lets comparisons capture the same wave with different settings.
+		// Ocean Shore Wave Time: A fixed time lets comparisons capture the same wave with different settings.
 		const float fixedShoreTime = GetCVars()->e_WaterOceanShoreWavesFixedTime;
 		oceanParam.shoreWaveParams3 = Vec4(fixedShoreTime >= 0.0f ? 1.0f : 0.0f, max(fixedShoreTime, 0.0f), 0.0f, 0.0f);
-		// End of Code Modification - Ocean Shore Wave Time
-		// Code Modification - Ocean Shore Wave Coverage: z = distance from the camera where the waves end, w = width of
+		// Ocean Shore Wave Coverage: z = distance from the camera where the waves end, w = width of
 		// their fade; 0 keeps the original shader path, where only the field window limits them.
 		if (COceanShoreField::IsPatchCoverageEnabled())
 		{
-			oceanParam.shoreWaveParams3.z = COceanShoreField::GetCoverageRadius(); // Code Modification - Ocean Tessellation Radius
+			oceanParam.shoreWaveParams3.z = COceanShoreField::GetCoverageRadius(); // Ocean Tessellation Radius
 			oceanParam.shoreWaveParams3.w = COceanShoreField::kCoverageFadeWidth;
 		}
-		// End of Code Modification - Ocean Shore Wave Coverage
-		// Code Modification - Ocean Shore Swash: Sheet running up the beach and wave sets; zero keeps the previous waves.
+		// Ocean Shore Swash: Sheet running up the beach and wave sets; zero keeps the previous waves.
 		oceanParam.shoreWaveParams4 = bShoreWaves ? Vec4(GetCVars()->e_WaterOceanShoreSwash > 0 ? 1.0f : 0.0f, GetCVars()->e_WaterOceanShoreWaveSets > 0 ? 1.0f : 0.0f, 0.0f, 0.0f) : Vec4(ZERO);
-		// End of Code Modification - Ocean Shore Swash
 
 		if (bShoreWaves && GetCVars()->e_WaterOceanShoreFieldDebug == 1 && passInfo.IsGeneralPass())
 			m_shoreField.DebugDraw(fWaterLevel);
 	}
-	// End of Code Modification - Ocean Shore Waves
 
-	// Code Modification - Ocean Local Simulation: The active WaterInteractionArea box with SimulateWater replaces the
+	// Ocean Local Simulation: The active WaterInteractionArea box with SimulateWater replaces the
 	// ocean inside it with a shallow-water simulation. It needs no shoreline waves (the border then holds the calm
 	// ocean) and costs nothing without such a box near the camera; it is drawn by the shoreline-wave permutation.
 	{
@@ -913,24 +896,21 @@ void COcean::Render(const SRenderingPassInfo& passInfo)
 		const float fixedShoreTime = GetCVars()->e_WaterOceanShoreWavesFixedTime;
 		const float shoreTime = fixedShoreTime >= 0.0f ? fixedShoreTime : gEnv->pTimer->GetFrameStartTime(ITimer::ETIMER_UI).GetSeconds();
 		const COceanShoreField* pShoreField = (oceanParam.bShoreWaves && oceanParam.shoreFieldTextureId > 0) ? &m_shoreField : nullptr;
-		// Code Modification - Ocean Plunging Breaker Controls: The simulated box follows the same overridden swell.
+		// Ocean Plunging Breaker Controls: The simulated box follows the same overridden swell.
 		const bool bLocalSim = m_localSim.Update(passInfo, fWaterLevel, COceanShoreField::GetEffectiveSettings(p3DEngine->m_oceanShoreWaves), pShoreField, shoreTime);
-		// End of Code Modification - Ocean Plunging Breaker Controls
-		// Code Modification - Ocean Local Simulation GPU: The GPU solver needs its inputs even while the box is not drawn.
+		// Ocean Local Simulation GPU: The GPU solver needs its inputs even while the box is not drawn.
 		m_localSim.FillOceanParam(oceanParam);
-		// End of Code Modification - Ocean Local Simulation GPU
 		oceanParam.bShoreWaves = oceanParam.bShoreWaves || bLocalSim;
 	}
-	// End of Code Modification - Ocean Local Simulation
 
-	// Code Modification - Ocean Clipmap Mesh: Layout of the ring mesh for Water.cfx, which snaps the rings to the
+	// Ocean Clipmap Mesh: Layout of the ring mesh for Water.cfx, which snaps the rings to the
 	// camera itself. x stays 0 here: Create() raises it only while submitting ring buffers (it selects their
 	// topology) and the render element sets the shader flag from the buffers it actually holds.
 	{
 		CREWaterOcean::SWaterOceanParam& oceanParam = m_pOceanRE->m_oceanParam[fillThreadID];
 		oceanParam.oceanMeshParams = Vec4(ZERO);
 		oceanParam.oceanMeshParams1 = Vec4(ZERO);
-		// Code Modification - Ocean Plunging Breaker Mesh: m_oceanRingParams is only set while the rings are built, which
+		// Ocean Plunging Breaker Mesh: m_oceanRingParams is only set while the rings are built, which
 		// includes the breaker mode; the breaker raises the near-shore tessellation.
 		const bool bBreaker = oceanParam.shoreWaveParams2.w > 0.0f;
 		if (m_oceanRingParams.x > 0.0f) // Ring parameters are only non-zero while ring buffers are built.
@@ -939,7 +919,6 @@ void COcean::Render(const SRenderingPassInfo& passInfo)
 				? max(GetCVars()->e_WaterOceanMeshShoreTessellation, GetCVars()->e_WaterOceanShoreBreakerTessellation)
 				: GetCVars()->e_WaterOceanMeshShoreTessellation;
 			oceanParam.oceanMeshParams.y = clamp_tpl(shoreTessellation, 1.0f, 8.0f);
-		// End of Code Modification - Ocean Plunging Breaker Mesh
 			oceanParam.oceanMeshParams.z = m_oceanRingParams.x;
 			oceanParam.oceanMeshParams.w = m_oceanRingParams.y;
 			// A band width of 0 follows the wave range of the level, so the whole shoaling zone gets the detail.
@@ -948,15 +927,13 @@ void COcean::Render(const SRenderingPassInfo& passInfo)
 			                        : p3DEngine->m_oceanShoreWaves.range;
 			oceanParam.oceanMeshParams1 = Vec4(bandWidth, max(GetCVars()->e_WaterOceanMeshShoreBandFalloff, 1.0f), m_oceanRingParams.z, m_oceanRingParams.w);
 		}
-		// Code Modification - Ocean Tessellation Radius: On the screen grid w carries the grid half size; 0 keeps the
+		// Ocean Tessellation Radius: On the screen grid w carries the grid half size; 0 keeps the
 		// original constant in Water.cfx (GetGridVertexPos).
 		else if (COceanShoreField::GetTessellationRadius() > COceanShoreField::kOriginalTessellationRadius)
 		{
 			oceanParam.oceanMeshParams.w = COceanShoreField::GetTessellationRadius();
 		}
-		// End of Code Modification - Ocean Tessellation Radius
 	}
-	// End of Code Modification - Ocean Clipmap Mesh
 
 	pObject->m_pCurrMaterial = m_pMaterial;
 	SShaderItem& shaderItem(m_pMaterial->GetShaderItem(0));
@@ -1082,7 +1059,7 @@ void COcean::RenderFog(const SRenderingPassInfo& passInfo)
 		m_wvParams[fillThreadID].m_viewerCloseToWaterPlane = (distCamToFogPlane) < 0.5f;
 		m_wvParams[fillThreadID].m_viewerInsideVolume = distCamToFogPlane < 0.00f;
 		m_wvParams[fillThreadID].m_viewerCloseToWaterVolume = true;
-		// Code Modification - Water Fog Shadows: The ocean has no entity Fog Shadowing, so the ocean material slider
+		// Water Fog Shadows: The ocean has no entity Fog Shadowing, so the ocean material slider
 		// drives the fog shadow strength on both the high and low spec paths. With r_OceanFogShadows 0 the ocean keeps
 		// the original 0.5 default, so the stock low spec single tap is unchanged.
 		static ICVar* const pOceanFogShadows = gEnv->pConsole->GetCVar("r_OceanFogShadows");
@@ -1090,7 +1067,6 @@ void COcean::RenderFog(const SRenderingPassInfo& passInfo)
 		m_wvParams[fillThreadID].m_fogShadowing = bOceanFogShadowMarch
 			? clamp_tpl(GetOceanMaterialFloatParam(m_pMaterial, "OceanUnderwaterFogShadowing", 0.5f), 0.0f, 1.0f)
 			: 0.5f;
-		// End of Code Modification - Water Fog Shadows
 
 		if (!isFastpath || (distCamToFogPlane < p3DEngine->m_oceanWavesSize))
 		{
@@ -1113,12 +1089,11 @@ void COcean::RenderFog(const SRenderingPassInfo& passInfo)
 				m_wvoParams[fillThreadID].m_fogColor = m_p3DEngine->m_oceanFogColor;
 				m_wvoParams[fillThreadID].m_fogColorShallow = m_p3DEngine->m_oceanFogColorShallow;
 				m_wvoParams[fillThreadID].m_fogDensity = max(OCEAN_FOG_DENSITY_MINIMUM, m_p3DEngine->m_oceanFogDensity);
-				// Code Modification - Ocean Underwater Fog Darkness: Forward the ocean material
+				// Ocean Underwater Fog Darkness: Forward the ocean material
 				// slider through the ocean-specific fog parameters, since the underwater pass is
 				// rendered by WaterFogVolume.cfx instead of the surface shader.
 				m_wvoParams[fillThreadID].m_underwaterFogDarkness =
 					clamp_tpl(GetOceanMaterialFloatParam(m_pMaterial, "OceanUnderwaterFogDarkness", 0.0f), 0.0f, 1.0f);
-				// End of Code Modification - Ocean Underwater Fog Darkness
 
 				m_pWVRE[fillThreadID]->m_pOceanParams = &m_wvoParams[fillThreadID];
 			}

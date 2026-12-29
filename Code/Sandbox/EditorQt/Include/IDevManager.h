@@ -22,7 +22,7 @@ public:
 			ICVar* pCVar = gEnv->pConsole->GetCVar("ed_useDevManager");
 			if (pCVar && pCVar->GetIVal())
 			{
-				// Code Modification - Sandbox Startup Focus: Keep the silent launcher hidden and launch it once per editor session.
+				// Sandbox Startup Focus: Keep the silent launcher hidden and launch it once per editor session.
 				if (m_silentLauncherStarted)
 					return true;
 				if ((INT_PTR)ShellExecute(nullptr, "open", GetLauncherAppPath(), "--silent", nullptr, SW_HIDE) <= 32)
@@ -39,14 +39,13 @@ public:
 					return false;
 				}
 				m_silentLauncherStarted = true;
-				// End of Code Modification - Sandbox Startup Focus
 			}
 		}
 		return true;
 	}
 
 private:
-	// Code Modification - Sandbox Startup Focus: Remember the successful launch across both startup license checks.
+	// Sandbox Startup Focus: Remember the successful launch across both startup license checks.
 	mutable bool m_silentLauncherStarted = false;
 
 	string GetLauncherAppPath() const

@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - LOD Generator: Define the permissive attribute-aware simplification backend used for generated preview meshes.
+// LOD Generator: Define the permissive attribute-aware simplification backend used for generated preview meshes.
 #pragma once
 
 #include <CryCore/smartptr.h>
@@ -54,4 +54,3 @@ class CMeshoptimizerBackend
 public:
 	bool Generate(IStatObj* pSource, const SMeshoptimizerSettings& settings, SMeshoptimizerResult& result) const;
 };
-// End of Code Modification - LOD Generator

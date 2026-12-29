@@ -20,9 +20,8 @@ from pymxs import runtime as rt
 import bridge_export_core
 from bridge_export_core import delivery, write_debug_package
 from bridge_export_core import organize
-# Code Modification - Bridge Export Tool LODs: LOD labels, presets and the sent block come from the shared core.
+# Bridge Export Tool LODs: LOD labels, presets and the sent block come from the shared core.
 from bridge_export_core import lods
-# End of Code Modification - Bridge Export Tool LODs
 
 from . import reader_max
 
@@ -54,7 +53,7 @@ def log(message):
 _listeners = []
 
 
-# Code Modification - Bridge Export Tool Live Link: the tool's own exports and the Character Scene Fix change or read
+# Bridge Export Tool Live Link: the tool's own exports and the Character Scene Fix change or read
 # the scene; Live Link and Update on scene save must not react to that. While an operation runs, change events are
 # ignored, and when the outermost one ends the listeners (Live Link) drop the changes it queued.
 _busy = [0]
@@ -105,15 +104,13 @@ def sent_tops_for(handles):
 def sent_top_nodes():
     """Every sent asset that still exists, for Update on scene save."""
     return sent_tops_for(sorted(set(_sent_tops.values())))
-# End of Code Modification - Bridge Export Tool Live Link
 
 
 def export_nodes(nodes, options=None):
     """Exports mesh nodes to the running Sandbox. Returns the server reply (dict)."""
-    # Code Modification - Bridge Export Tool Live Link: the export reads the scene; its events must not re-send.
+    # Bridge Export Tool Live Link: the export reads the scene; its events must not re-send.
     with tool_operation():
         return _export_nodes(nodes, options)
-    # End of Code Modification - Bridge Export Tool Live Link
 
 
 def _export_nodes(nodes, options=None):
@@ -129,7 +126,7 @@ def _export_nodes(nodes, options=None):
     scene_file = os.path.join(rt.maxFilePath, rt.maxFileName) if rt.maxFileName else ""
     send_options.update(organize.layer_options(scene_file, os.path.splitext(rt.maxFileName)[0] or "Untitled"))
     send_options.update(organize.collision_options(stored))
-    # Code Modification - Bridge Export Tool LODs: the "lods" block is added only when Generate LODs is on, so a send
+    # Bridge Export Tool LODs: the "lods" block is added only when Generate LODs is on, so a send
     # with LODs off carries exactly the options it carried before LODs existed.
     lod_options = lods.to_options(stored)
     if lod_options["lods"]["enabled"]:
@@ -137,7 +134,6 @@ def _export_nodes(nodes, options=None):
         if errors:
             raise RuntimeError("LODs: %s" % errors[0])
         send_options.update(lod_options)
-    # End of Code Modification - Bridge Export Tool LODs
     if options["write_debug_package"]:
         folder = rt.maxFilePath or os.environ.get("TEMP", ".")
         package = os.path.join(folder, (props[0].name if len(props) == 1 else "export") + ".bridgeexport")
@@ -150,16 +146,14 @@ def _export_nodes(nodes, options=None):
     for result in reply.get("results", []):
         for warning in result.get("warnings", []):
             log("%s: %s" % (result.get("name"), warning))
-    # Code Modification - Bridge Export Tool LODs: remember where each model was written, for "Add LODs to sent model".
+    # Bridge Export Tool LODs: remember where each model was written, for "Add LODs to sent model".
     _remember_sent(props, reply)
     for result in reply.get("results", []):
         if result.get("lods"):
             log("%s: %s" % (result.get("name"), lods.reply_summary(result["lods"])))
-    # End of Code Modification - Bridge Export Tool LODs
     if reply.get("ok"):
-        # Code Modification - Bridge Export Tool Live Link: only what was sent is watched by Live Link and re-sent on save.
+        # Bridge Export Tool Live Link: only what was sent is watched by Live Link and re-sent on save.
         _remember_sent_nodes(nodes, stored["include_children"])
-        # End of Code Modification - Bridge Export Tool Live Link
         if reply.get("route") == "resource_compiler":
             # No Sandbox open for this engine and project: the files are in the project, ready when it opens.
             log("Saved %d object(s) to %s in %.0f ms (no Sandbox open; they are there when Sandbox opens the project)." % (
@@ -190,14 +184,13 @@ def character_name(root, typed=""):
     """Name of the .chr / .cdf and of their folder: the Character name typed in the Characters tab, else the scene
     file name, else the skeleton root's name. Only ASCII letters, digits and underscores (shared rule with Blender,
     organize.character_file_name), so the engine paths need no quoting."""
-    # Code Modification - Bridge Export Tool Character Name: the typed name wins, like the Blender Character name field.
+    # Bridge Export Tool Character Name: the typed name wins, like the Blender Character name field.
     for base in (typed, os.path.splitext(rt.maxFileName)[0] if rt.maxFileName else "",
                  str(root.name) if root is not None else ""):
         name = organize.character_file_name(base)
         if name:
             return name
     return "Character"
-    # End of Code Modification - Bridge Export Tool Character Name
 
 
 def export_character(root, nodes=None, kind="character", options=None, package_path=None, deliver=True):
@@ -205,10 +198,9 @@ def export_character(root, nodes=None, kind="character", options=None, package_p
     with the bone report) or "character" (.chr + .skin + .cdf). nodes: the selection (its skinned meshes are used when
     it has some). package_path: also write the request there as a .bridgeexport package. deliver=False stops after
     the package (tests). Returns the reply dict, or the package summary when not delivered."""
-    # Code Modification - Bridge Export Tool Live Link: reading the skin data must not count as an edit.
+    # Bridge Export Tool Live Link: reading the skin data must not count as an edit.
     with tool_operation():
         return _export_character(root, nodes, kind, options, package_path, deliver)
-    # End of Code Modification - Bridge Export Tool Live Link
 
 
 def _export_character(root, nodes=None, kind="character", options=None, package_path=None, deliver=True):
@@ -267,7 +259,7 @@ def _export_character(root, nodes=None, kind="character", options=None, package_
     return reply
 
 
-# Code Modification - Bridge Export Tool LODs: "Add LODs to sent model" builds LODs for a model that was already sent,
+# Bridge Export Tool LODs: "Add LODs to sent model" builds LODs for a model that was already sent,
 # so the tool keeps, for this Max session, the .cgf each sent object produced. Keyed by the object's guid user property
 # (survives renames) and by its asset name; nothing is written to the scene.
 _sent_models = {}
@@ -344,7 +336,6 @@ def lod_status():
         return None
     with BridgeClient(target["server"]["pipe"]) as client:
         return client.lod_status()
-# End of Code Modification - Bridge Export Tool LODs
 
 
 def find_textures(nodes, folder):

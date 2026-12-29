@@ -8,10 +8,9 @@
 #include "GraphicsPipeline/VolumetricFog.h"
 #include "GraphicsPipeline/Fog.h"
 #include "Common/TypedConstantBuffer.h"
-// Code Modification - SVOGI Dynamic Sky Environment: The reflected sky reads the inputs of the sky stage.
+// SVOGI Dynamic Sky Environment: The reflected sky reads the inputs of the sky stage.
 #include "Sky.h"
-#include <Cry3DEngine/ITimeOfDay.h> // Code Modification - Independent Indirect Lighting
-// End of Code Modification - SVOGI Dynamic Sky Environment
+#include <Cry3DEngine/ITimeOfDay.h> // Independent Indirect Lighting
 
 //////////////////////////////////////////////////////////////////////////
 //#define ENABLE_DETAILED_PROFILING
@@ -77,7 +76,7 @@ struct SCloudShadowShaderParam
 	Vec4 cloudBlockerParam[4]; // x: reciprocal of length between decay start and end, y: decay start, z: decay influence, w: one minus decay influence
 };
 
-// Code Modification - SVOGI Dynamic Sky Environment: Mirrors CBSvoSkyEnvironment in Clouds.cfx.
+// SVOGI Dynamic Sky Environment: Mirrors CBSvoSkyEnvironment in Clouds.cfx.
 struct SSvoSkyEnvironmentShaderParam
 {
 	Vec4 partialMie;
@@ -96,9 +95,8 @@ struct SSvoSkyEnvironmentShaderParam
 	Vec4 starParams;
 	Vec4 outputParams;     // x = face size, y = cloud samples, z = clouds on, w = cloud self shadow samples
 	Vec4 fallbackSkyColor; // xyz = below the horizon, w = cloud brightness
-	Vec4 faceParams;       // x = first face written by this dispatch (Code Modification - RT Reflections Sky Cube Sliced)
+	Vec4 faceParams;       // x = first face written by this dispatch (RT Reflections Sky Cube Sliced)
 };
-// End of Code Modification - SVOGI Dynamic Sky Environment
 
 struct SReprojectionParam
 {
@@ -287,10 +285,9 @@ uint64 GetRTMask(const VCCloudRenderContext& context)
 	rtMask |= context.bCloudVolTex ? g_HWSR_MaskBit[HWSR_SAMPLE3] : 0;
 	rtMask |= context.bCloudBlocker ? g_HWSR_MaskBit[HWSR_SAMPLE4] : 0;
 	rtMask |= context.bFastPath ? g_HWSR_MaskBit[HWSR_SAMPLE5] : 0;
-	// Code Modification - Volumetric Clouds Skip Empty Erode: SAMPLE6 is referenced nowhere else in Clouds.cfx and no
+	// Volumetric Clouds Skip Empty Erode: SAMPLE6 is referenced nowhere else in Clouds.cfx and no
 	// Clouds pass sets it, so without the CVar every cloud permutation is the original one.
 	rtMask |= (CRenderer::CV_r_VolumetricCloudsSkipEmptyErode != 0) ? g_HWSR_MaskBit[HWSR_SAMPLE6] : 0;
-	// End of Code Modification - Volumetric Clouds Skip Empty Erode
 
 	// TODO: remove after old graphics pipeline is removed.
 	rtMask |= g_HWSR_MaskBit[HWSR_SAMPLE2]; // enables explicit constant buffer.
@@ -419,7 +416,7 @@ CVolumetricCloudsStage::CVolumetricCloudsStage(CGraphicsPipeline& graphicsPipeli
 			pass1.SetGraphicsPipeline(&graphicsPipeline);
 		}
 	}
-	// Code Modification - Volumetric Clouds Merged Reprojection: Same pipeline binding as the two passes it replaces.
+	// Volumetric Clouds Merged Reprojection: Same pipeline binding as the two passes it replaces.
 	for (auto& pass0 : m_passTemporalReprojectionMerged)
 	{
 		for (auto& pass1 : pass0)
@@ -427,7 +424,6 @@ CVolumetricCloudsStage::CVolumetricCloudsStage(CGraphicsPipeline& graphicsPipeli
 			pass1.SetGraphicsPipeline(&graphicsPipeline);
 		}
 	}
-	// End of Code Modification - Volumetric Clouds Merged Reprojection
 	for (auto& pass0 : m_passUpscale)
 	{
 		for (auto& pass1 : pass0)
@@ -491,7 +487,7 @@ void CVolumetricCloudsStage::Init()
 
 	const uint32 rtFlags = FT_NOMIPS | FT_USAGE_UNORDERED_ACCESS | FT_USAGE_RENDERTARGET;
 
-	// Code Modification - Volumetric Cloud Reflection Resources: Main and reflected views resize independently and must retain separate temporal histories and UAVs.
+	// Volumetric Cloud Reflection Resources: Main and reflected views resize independently and must retain separate temporal histories and UAVs.
 	const auto createCloudTarget = [this](const char* baseName, ETEX_Type type, uint32 flags)
 	{
 		const std::string name = baseName + m_graphicsPipeline.GetUniqueIdentifierName();
@@ -531,7 +527,6 @@ void CVolumetricCloudsStage::Init()
 	CRY_ASSERT(m_pCloudShadowTex == nullptr);
 	m_pCloudShadowTex = createCloudTarget("$VolCloudShadowTmp", eTT_3D, rtFlags);
 
-	// End of Code Modification - Volumetric Cloud Reflection Resources
 
 	CRY_ASSERT(m_pCloudShadowConstantBuffer.get() == nullptr);
 	m_pCloudShadowConstantBuffer = gcpRendD3D->m_DevBufMan.CreateConstantBuffer(sizeof(SCloudShadowShaderParam));
@@ -735,7 +730,7 @@ void CVolumetricCloudsStage::ExecuteShadowGen()
 	m_nUpdateFrameID[currEye] = nCurrentFrameID;
 }
 
-// Code Modification - RT Reflections Sky Cube Skip Unchanged: Everything SvoSkyEnvironmentCS reads, laid out for a
+// RT Reflections Sky Cube Skip Unchanged: Everything SvoSkyEnvironmentCS reads, laid out for a
 // byte compare. The constant blocks are copied whole; only fields the compute shader never reads and that change every
 // frame on their own (camera rotation, projection, frame counter, time, fog jitter) are cleared, so a static sky keeps
 // the same key. Each texture contributes its ID, device texture and loaded mip, so a reload, recreation or streamed mip
@@ -765,9 +760,8 @@ static SSvoSkyEnvironmentInputTexture GetSvoSkyEnvironmentInputTexture(const CTe
 	input.loadedMip = pTexture ? (int32)pTexture->StreamGetLoadedMip() : -1;
 	return input;
 }
-// End of Code Modification - RT Reflections Sky Cube Skip Unchanged
 
-// Code Modification - SVOGI Dynamic Sky Environment: Evaluate the procedural sky and the live cloud density into a small
+// SVOGI Dynamic Sky Environment: Evaluate the procedural sky and the live cloud density into a small
 // cube.
 //
 // How it works: every frame, between the SVOGI update and the specular trace (StandardGraphicsPipeline), one compute
@@ -784,50 +778,43 @@ void CVolumetricCloudsStage::ExecuteSvoSkyEnvironment(CSkyStage* pSkyStage, CTex
 	static ICVar* s_pEnable = gEnv->pConsole->GetCVar("e_svoTI_ReflectSkyClouds");
 	static ICVar* s_pQuality = gEnv->pConsole->GetCVar("e_svoTI_ReflectSkyCloudsQuality");
 	static ICVar* s_pBrightness = gEnv->pConsole->GetCVar("e_svoTI_ReflectSkyCloudsBrightness");
-	// Code Modification - SVOGI Sky Environment Cadence
+	// SVOGI Sky Environment Cadence
 	static ICVar* s_pUpdateInterval = gEnv->pConsole->GetCVar("e_svoTI_ReflectSkyCloudsUpdateInterval");
-	// End of Code Modification - SVOGI Sky Environment Cadence
 	static ICVar* s_pMode = gEnv->pConsole->GetCVar("e_svoTI_IntegrationMode");
-	static ICVar* s_pReflections = gEnv->pConsole->GetCVar("e_svoTI_ReflectionMethod"); // Code Modification - Independent Indirect Lighting
+	static ICVar* s_pReflections = gEnv->pConsole->GetCVar("e_svoTI_ReflectionMethod"); // Independent Indirect Lighting
 	static ICVar* s_pActive = gEnv->pConsole->GetCVar("e_svoTI_Active");
 	static ICVar* s_pApply = gEnv->pConsole->GetCVar("e_svoTI_Apply");
 
-	// Code Modification - Independent Indirect Lighting: Generate the live sky only for methods that sample it.
+	// Independent Indirect Lighting: Generate the live sky only for methods that sample it.
 	const int integrationMode = s_pMode ? s_pMode->GetIVal() : 0;
 	const int reflectionOverride = s_pReflections ? s_pReflections->GetIVal() : -1;
 	const auto method = ITimeOfDay::ResolveReflectionMethod(reflectionOverride, integrationMode);
 	const bool skyConsumer = method == ITimeOfDay::EReflectionMethod::RayTracing
 		|| method == ITimeOfDay::EReflectionMethod::Voxel;
-	// Code Modification - RT Hit Environment: The second-hit fallback also needs a sky when reflected clouds are off.
+	// RT Hit Environment: The second-hit fallback also needs a sky when reflected clouds are off.
 	static const ICVar* pHitEnvironment = gEnv->pConsole->GetCVar("r_RT_Reflections_HitEnvironmentFallback");
 	const bool reflectClouds = s_pEnable && s_pEnable->GetIVal() != 0;
 	const bool useHitSky = method == ITimeOfDay::EReflectionMethod::RayTracing && pHitEnvironment && pHitEnvironment->GetIVal() != 0;
-	// Code Modification - Probe GI Live Sky: Diffuse sky demand is independent of the reflection method.
-	// Code Modification - Live Sky Global Probe: The probe sky also needs the cube.
+	// Probe GI Live Sky: Diffuse sky demand is independent of the reflection method.
+	// Live Sky Global Probe: The probe sky also needs the cube.
 	static ICVar* s_pLiveProbe = gEnv->pConsole->GetCVar("e_svoTI_LiveSkyGlobalProbe");
 	const bool liveSkyProbe = s_pLiveProbe && s_pLiveProbe->GetIVal() != 0;
 	const bool bEnabled = ((reflectClouds && skyConsumer) || useHitSky || probeGISky || liveSkyProbe)
-	// End of Code Modification - Live Sky Global Probe
 	                      && s_pActive && s_pActive->GetIVal() != 0
 	                      && s_pApply && s_pApply->GetIVal() != 0;
-	// End of Code Modification - RT Hit Environment
-	// End of Code Modification - Independent Indirect Lighting
-	// Code Modification - SVOGI Dynamic Sky Environment Release: Passes keep the cube in their resource sets until they
+	// SVOGI Dynamic Sky Environment Release: Passes keep the cube in their resource sets until they
 	// are rebuilt, which happens on their next execution. Freeing it right away left them pointing at a released
 	// texture; a few frames later every one of them has been rebound to the probe.
-	// Code Modification - SVOGI Sky Environment Cadence: Refresh on re-enable even during the release grace period.
+	// SVOGI Sky Environment Cadence: Refresh on re-enable even during the release grace period.
 	if (!bEnabled)
 	{
 		m_svoSkyEnvironmentUpdatedFrame = -1;
-		// Code Modification - RT Reflections Sky Cube Skip Unchanged: Re-enabling always writes the cube again.
+		// RT Reflections Sky Cube Skip Unchanged: Re-enabling always writes the cube again.
 		m_svoSkyEnvironmentInputKey.clear();
-		// End of Code Modification - RT Reflections Sky Cube Skip Unchanged
 	}
-	// End of Code Modification - SVOGI Sky Environment Cadence
 	if (!bEnabled && m_pSvoSkyEnvironmentTexture && ++m_svoSkyEnvironmentDisabledFrames < 8)
 		return;
 	m_svoSkyEnvironmentDisabledFrames = 0;
-	// End of Code Modification - SVOGI Dynamic Sky Environment Release
 	if (!bEnabled)
 	{
 		if (m_pSvoSkyEnvironmentTexture)
@@ -861,12 +848,10 @@ void CVolumetricCloudsStage::ExecuteSvoSkyEnvironment(CSkyStage* pSkyStage, CTex
 		m_pSvoSkyEnvironmentTexture = CTexture::GetOrCreateTextureCube("$SvoDynamicSkyEnvironment", faceSize, 1,
 		                                                               FT_DONT_STREAM | FT_NOMIPS | FT_USAGE_UNORDERED_ACCESS, eTF_R16G16B16A16F);
 		m_svoSkyEnvironmentQuality = quality;
-		// Code Modification - SVOGI Sky Environment Cadence: A new texture has no rendered faces yet.
+		// SVOGI Sky Environment Cadence: A new texture has no rendered faces yet.
 		m_svoSkyEnvironmentUpdatedFrame = -1;
-		// End of Code Modification - SVOGI Sky Environment Cadence
-		// Code Modification - RT Reflections Sky Cube Skip Unchanged: A new texture has no rendered faces yet.
+		// RT Reflections Sky Cube Skip Unchanged: A new texture has no rendered faces yet.
 		m_svoSkyEnvironmentInputKey.clear();
-		// End of Code Modification - RT Reflections Sky Cube Skip Unchanged
 	}
 	if (!m_pSvoSkyEnvironmentTexture || !CTexture::IsTextureExist(m_pSvoSkyEnvironmentTexture))
 		return;
@@ -879,19 +864,18 @@ void CVolumetricCloudsStage::ExecuteSvoSkyEnvironment(CSkyStage* pSkyStage, CTex
 		m_pPassSvoSkyEnvironment.reset(new CComputeRenderPass());
 
 	// The cloud constants this frame; the visible cloud pass fills the same buffer again later with the same values.
-	// Code Modification - RT Hit Environment: A sky-only request respects the reflected clouds toggle.
+	// RT Hit Environment: A sky-only request respects the reflected clouds toggle.
 	const bool bCloudsEnabled = reflectClouds && gcpRendD3D->m_bVolumetricCloudsEnabled && AreTexturesValid();
-	// Code Modification - SVOGI Sky Environment Cadence: Refresh all six faces together and reuse the previous cube in between.
+	// SVOGI Sky Environment Cadence: Refresh all six faces together and reuse the previous cube in between.
 	const int interval = clamp_tpl(s_pUpdateInterval ? s_pUpdateInterval->GetIVal() : 1, 1, 8);
 	const int frame = RenderView()->GetFrameId();
 	if (interval > 1 && m_svoSkyEnvironmentUpdatedFrame >= 0 && frame >= m_svoSkyEnvironmentUpdatedFrame
 	    && frame - m_svoSkyEnvironmentUpdatedFrame < interval
 	    && m_svoSkyEnvironmentBrightness == cloudBrightness && m_svoSkyEnvironmentClouds == bCloudsEnabled)
 		return;
-	// End of Code Modification - SVOGI Sky Environment Cadence
 	VCCloudRenderContext cloudContext;
 	ZeroStruct(cloudContext);
-	// Code Modification - RT Reflections Sky Cube Skip Unchanged: Multi-GPU frames alternate between device copies of
+	// RT Reflections Sky Cube Skip Unchanged: Multi-GPU frames alternate between device copies of
 	// the cube, so only a single GPU can keep the last one. 0 keeps the original path with no key work at all.
 	static ICVar* s_pSkipUnchanged = gEnv->pConsole->GetCVar("r_RT_Reflections_SkyCubeSkipUnchanged");
 	const bool bSkipUnchanged = s_pSkipUnchanged && s_pSkipUnchanged->GetIVal() != 0 && gcpRendD3D->GetActiveGPUCount() == 1;
@@ -902,7 +886,6 @@ void CVolumetricCloudsStage::ExecuteSvoSkyEnvironment(CSkyStage* pSkyStage, CTex
 		memset(&inputKey, 0, sizeof(inputKey)); // padding bytes take part in the compare
 	if (bCloudsEnabled)
 		GenerateCloudShaderParam(cloudContext, bSkipUnchanged ? &inputKey.clouds : nullptr);
-	// End of Code Modification - RT Reflections Sky Cube Skip Unchanged
 
 	CTexture* pCloudVolumeTexture = CRendererResources::s_ptexBlack;
 	CTexture* pCloudNoiseTexture = m_pNoiseTex;
@@ -923,13 +906,12 @@ void CVolumetricCloudsStage::ExecuteSvoSkyEnvironment(CSkyStage* pSkyStage, CTex
 	  ((bCloudsEnabled && cloudContext.bCloudBlocker) ? g_HWSR_MaskBit[HWSR_SAMPLE4] : 0);
 
 	CComputeRenderPass& pass = *m_pPassSvoSkyEnvironment;
-	// Code Modification - RT Reflections Sky Cube Skip Unchanged: A pass that changed its bindings, its shader or one of
+	// RT Reflections Sky Cube Skip Unchanged: A pass that changed its bindings, its shader or one of
 	// its resources this frame always dispatches.
 	const bool bPassDirty = pass.IsDirty(rtMask, faceSize, skyData.pMieTexture->GetID(), skyData.pRayleighTexture->GetID(),
 	                 skyData.pMoonTexture->GetID(), pFallbackCube->GetID(), pCloudVolumeTexture->GetID(),
 	                 pCloudNoiseTexture->GetID(), pCloudEdgeNoiseTexture->GetID(), m_pCloudMiePhaseFuncTex->GetID());
 	if (bPassDirty)
-	// End of Code Modification - RT Reflections Sky Cube Skip Unchanged
 	{
 		static CCryNameTSCRC techniqueName("SvoSkyEnvironment");
 		pass.SetTechnique(CShaderMan::s_ShaderClouds, techniqueName, rtMask);
@@ -964,7 +946,7 @@ void CVolumetricCloudsStage::ExecuteSvoSkyEnvironment(CSkyStage* pSkyStage, CTex
 	cb->starParams = skyData.starParams;
 	cb->outputParams = Vec4((float)faceSize, (float)cloudSampleCount, bCloudsEnabled ? 1.0f : 0.0f, (float)sunShadowSampleCount);
 	cb->fallbackSkyColor = Vec4(skyData.nightColorBase.x, skyData.nightColorBase.y, skyData.nightColorBase.z, cloudBrightness);
-	// Code Modification - RT Reflections Sky Cube Sliced: Two faces per frame once the cube is complete; a cube without
+	// RT Reflections Sky Cube Sliced: Two faces per frame once the cube is complete; a cube without
 	// rendered faces (new texture, re-enabled, shader compiling) is written whole. 0 keeps the six face dispatch.
 	static ICVar* s_pSliced = gEnv->pConsole->GetCVar("r_RT_Reflections_SkyCubeSliced");
 	const bool bSliced = s_pSliced && s_pSliced->GetIVal() != 0 && m_svoSkyEnvironmentUpdatedFrame >= 0
@@ -973,15 +955,14 @@ void CVolumetricCloudsStage::ExecuteSvoSkyEnvironment(CSkyStage* pSkyStage, CTex
 		m_svoSkyEnvironmentSliceStableCount = 0;
 	const int firstFace = bSliced ? 2 * (m_svoSkyEnvironmentNextSlice % 3) : 0;
 	cb->faceParams = Vec4((float)firstFace, 0.0f, 0.0f, 0.0f);
-	// End of Code Modification - RT Reflections Sky Cube Sliced
 
-	// Code Modification - RT Reflections Sky Cube Skip Unchanged: Same inputs write the same texels, so the cube from the
+	// RT Reflections Sky Cube Skip Unchanged: Same inputs write the same texels, so the cube from the
 	// last dispatch is already this frame's result. Any change, even one the eye cannot see, dispatches this frame.
 	if (bSkipUnchanged)
 	{
 		inputKey.sky = *cb.operator->();
 		inputKey.sky.starParams.y = 0.0f; // animation time; the shader reads only the star intensity (x)
-		inputKey.sky.faceParams = Vec4(0.0f); // Code Modification - RT Reflections Sky Cube Sliced: which faces, not what they show
+		inputKey.sky.faceParams = Vec4(0.0f); // RT Reflections Sky Cube Sliced: which faces, not what they show
 		if (bCloudsEnabled)
 		{
 			// Not read by SvoSkyEnvironmentCS (see Clouds.cfx); these follow the camera rotation, the projection, the
@@ -1001,7 +982,7 @@ void CVolumetricCloudsStage::ExecuteSvoSkyEnvironment(CSkyStage* pSkyStage, CTex
 			clouds.projRatio1 = 0.0f;
 			clouds.frameCount = 0.0f;
 			clouds.jitteredSamplingPosition = 0.0f;
-			clouds.padding1 = 0.0f; // Code Modification - Volumetric Clouds Interleaved Trace: per-frame trace pixel, unused by the sky cube
+			clouds.padding1 = 0.0f; // Volumetric Clouds Interleaved Trace: per-frame trace pixel, unused by the sky cube
 			clouds.leftToRightReprojMatrix.SetIdentity();
 			clouds.volFogShadowDarkening = Vec4(0.0f);
 			clouds.volFogShadowDarkeningSunAmb = Vec4(0.0f);
@@ -1041,7 +1022,7 @@ void CVolumetricCloudsStage::ExecuteSvoSkyEnvironment(CSkyStage* pSkyStage, CTex
 		inputKey.textures[7] = GetSvoSkyEnvironmentInputTexture(m_pCloudMiePhaseFuncTex);
 		inputKey.textures[8] = GetSvoSkyEnvironmentInputTexture(m_pSvoSkyEnvironmentTexture);
 
-		// Code Modification - RT Reflections Sky Cube Sliced: Sliced, every face must have been written with these inputs
+		// RT Reflections Sky Cube Sliced: Sliced, every face must have been written with these inputs
 		// (three dispatches in a row with the same key) before the cube can be kept.
 		const bool bKeyUnchanged = m_svoSkyEnvironmentInputKey.size() == sizeof(inputKey)
 		    && memcmp(m_svoSkyEnvironmentInputKey.data(), &inputKey, sizeof(inputKey)) == 0;
@@ -1049,17 +1030,15 @@ void CVolumetricCloudsStage::ExecuteSvoSkyEnvironment(CSkyStage* pSkyStage, CTex
 			m_svoSkyEnvironmentSliceStableCount = bKeyUnchanged ? m_svoSkyEnvironmentSliceStableCount : 0;
 		if (!bPassDirty && m_svoSkyEnvironmentUpdatedFrame >= 0 && bKeyUnchanged
 		    && (!bSliced || m_svoSkyEnvironmentSliceStableCount >= 3))
-		// End of Code Modification - RT Reflections Sky Cube Sliced
 		{
 			// Counts as this interval's update, so e_svoTI_ReflectSkyCloudsUpdateInterval keeps its original schedule.
 			m_svoSkyEnvironmentUpdatedFrame = frame;
 			return;
 		}
 	}
-	// End of Code Modification - RT Reflections Sky Cube Skip Unchanged
 	cb.CopyToDevice();
 
-	// Code Modification - SVOGI Sky Environment Cloud Constants: The buffer gets device memory on its first upload, and
+	// SVOGI Sky Environment Cloud Constants: The buffer gets device memory on its first upload, and
 	// only the cloud passes upload it. With clouds never rendered (r_VolumetricClouds 0) binding it here crashed.
 	// The shader does not march clouds in that case, so zeros are enough.
 	if (!bCloudsEnabled && !m_pRenderCloudConstantBuffer->GetCode())
@@ -1068,23 +1047,22 @@ void CVolumetricCloudsStage::ExecuteSvoSkyEnvironment(CSkyStage* pSkyStage, CTex
 		if (!m_pRenderCloudConstantBuffer->UpdateBuffer(zeros.data(), sizeof(SVolumetricCloudsShaderParam)))
 			return;
 	}
-	// End of Code Modification - SVOGI Sky Environment Cloud Constants
 
 	pass.SetInlineConstantBuffer(3, m_pRenderCloudConstantBuffer);
 	pass.SetInlineConstantBuffer(4, m_pSvoSkyEnvironmentConstantBuffer);
-	pass.SetDispatchSize((faceSize + 7) / 8, (faceSize + 7) / 8, bSliced ? 2 : 6); // Code Modification - RT Reflections Sky Cube Sliced
-	// Code Modification - SVOGI Sky Environment Profiling: Measure the shared cube separately from the screen cloud pass.
+	pass.SetDispatchSize((faceSize + 7) / 8, (faceSize + 7) / 8, bSliced ? 2 : 6); // RT Reflections Sky Cube Sliced
+	// SVOGI Sky Environment Profiling: Measure the shared cube separately from the screen cloud pass.
 	PROFILE_LABEL_SCOPE("TI_SKY_ENVIRONMENT");
 	pass.PrepareResourcesForUse(GetDeviceObjectFactory().GetCoreCommandList());
 	pass.Execute(GetDeviceObjectFactory().GetCoreCommandList(), EShaderStage_Compute);
-	// Code Modification - SVOGI Sky Environment Cadence: Compilation may leave a dispatch pending for the next frame.
+	// SVOGI Sky Environment Cadence: Compilation may leave a dispatch pending for the next frame.
 	if (!pass.IsDirty())
 	{
-		++m_svoSkyEnvironmentDispatchCount; // Code Modification - Live Sky Global Probe: new faces to filter
+		++m_svoSkyEnvironmentDispatchCount; // Live Sky Global Probe: new faces to filter
 		m_svoSkyEnvironmentUpdatedFrame = frame;
 		m_svoSkyEnvironmentBrightness = cloudBrightness;
 		m_svoSkyEnvironmentClouds = bCloudsEnabled;
-		// Code Modification - RT Reflections Sky Cube Sliced: The next dispatch writes the next pair of faces; a whole cube
+		// RT Reflections Sky Cube Sliced: The next dispatch writes the next pair of faces; a whole cube
 		// counts as all three slices written with these inputs.
 		if (bSliced)
 		{
@@ -1093,21 +1071,16 @@ void CVolumetricCloudsStage::ExecuteSvoSkyEnvironment(CSkyStage* pSkyStage, CTex
 		}
 		else
 			m_svoSkyEnvironmentSliceStableCount = 3;
-		// End of Code Modification - RT Reflections Sky Cube Sliced
-		// Code Modification - RT Reflections Sky Cube Skip Unchanged: The cube now holds the result of these inputs.
+		// RT Reflections Sky Cube Skip Unchanged: The cube now holds the result of these inputs.
 		if (bSkipUnchanged)
 			m_svoSkyEnvironmentInputKey.assign((const uint8*)&inputKey, (const uint8*)&inputKey + sizeof(inputKey));
-		// End of Code Modification - RT Reflections Sky Cube Skip Unchanged
 	}
-	// Code Modification - RT Reflections Sky Cube Skip Unchanged: Nothing was written; the next frame must dispatch.
+	// RT Reflections Sky Cube Skip Unchanged: Nothing was written; the next frame must dispatch.
 	else
 		m_svoSkyEnvironmentInputKey.clear();
-	// End of Code Modification - RT Reflections Sky Cube Skip Unchanged
-	// End of Code Modification - SVOGI Sky Environment Cadence
 }
-// End of Code Modification - SVOGI Dynamic Sky Environment
 
-// Code Modification - Live Sky Global Probe: Runs after the sky cube; refilters only when the sky cube was written since
+// Live Sky Global Probe: Runs after the sky cube; refilters only when the sky cube was written since
 // the last filter. With e_svoTI_LiveSkyGlobalProbe 0 it releases its passes and texture and does nothing else.
 void CVolumetricCloudsStage::ExecuteSvoLiveSkyProbe()
 {
@@ -1186,7 +1159,6 @@ void CVolumetricCloudsStage::ExecuteSvoLiveSkyProbe()
 	if (bAllExecuted)
 		m_svoLiveSkyProbeFilteredCount = m_svoSkyEnvironmentDispatchCount;
 }
-// End of Code Modification - Live Sky Global Probe
 
 void CVolumetricCloudsStage::Execute(CTexture* pColorTargetOverride)
 {
@@ -1197,15 +1169,14 @@ void CVolumetricCloudsStage::Execute(CTexture* pColorTargetOverride)
 	if (!AreTexturesValid())
 		return;
 
-	// Code Modification - Planar Reflection Cloud Target: The dedicated recursive capture owns its final color texture while all raymarch intermediates remain pipeline-local.
+	// Planar Reflection Cloud Target: The dedicated recursive capture owns its final color texture while all raymarch intermediates remain pipeline-local.
 	CTexture* pCompositeTarget = pColorTargetOverride ? pColorTargetOverride : m_graphicsPipelineResources.m_pTexHDRTarget;
 	if (!pCompositeTarget)
 		return;
-	// End of Code Modification - Planar Reflection Cloud Target
 
 	PROFILE_LABEL_SCOPE("VOLUMETRIC_CLOUDS");
 
-	// Code Modification - Volumetric Clouds Interleaved Trace: Trace one pixel of each 2x2 quad only when last frame's
+	// Volumetric Clouds Interleaved Trace: Trace one pixel of each 2x2 quad only when last frame's
 	// history matches this view. The first frame after enabling, a skipped frame, a texture reset (resolution change, which
 	// also copies the trace into the history), a camera cut and the modes the shader does not cover trace every pixel.
 	m_interleavedTraceCode = -1;
@@ -1235,7 +1206,6 @@ void CVolumetricCloudsStage::Execute(CTexture* pColorTargetOverride)
 	{
 		m_interleavedTraceLastFrame = -1;
 	}
-	// End of Code Modification - Volumetric Clouds Interleaved Trace
 
 	VCCloudRenderContext context;
 	GenerateCloudShaderParam(context);
@@ -1282,11 +1252,10 @@ void CVolumetricCloudsStage::Execute(CTexture* pColorTargetOverride)
 			m_cleared -= 1;
 		}
 
-		// Code Modification - Volumetric Clouds Interleaved Trace: The reprojection reads only this frame's traced pixels.
+		// Volumetric Clouds Interleaved Trace: The reprojection reads only this frame's traced pixels.
 		const uint64 interleavedReprojectionMask = (m_interleavedTraceCode >= 0) ? g_HWSR_MaskBit[HWSR_DEBUG0] : 0;
-		// End of Code Modification - Volumetric Clouds Interleaved Trace
 
-		// Code Modification - Volumetric Clouds Merged Reprojection: Both histories read the same depths, cloud depth and
+		// Volumetric Clouds Merged Reprojection: Both histories read the same depths, cloud depth and
 		// reprojected position, so one draw with two targets replaces the two full-screen passes. Same inputs per target.
 		if (CRenderer::CV_r_VolumetricCloudsMergeReprojection != 0)
 		{
@@ -1335,7 +1304,6 @@ void CVolumetricCloudsStage::Execute(CTexture* pColorTargetOverride)
 		}
 		else
 		{
-		// End of Code Modification - Volumetric Clouds Merged Reprojection
 
 		// apply temporal re-projection to clouds texture for max-depth.
 		{
@@ -1353,7 +1321,7 @@ void CVolumetricCloudsStage::Execute(CTexture* pColorTargetOverride)
 			rtMask |= bNewTemporalFilter ? g_HWSR_MaskBit[HWSR_SAMPLE1] : 0;
 			// TODO: remove after old graphics pipeline is removed.
 			rtMask |= g_HWSR_MaskBit[HWSR_SAMPLE2]; // enables explicit constant buffer.
-			rtMask |= interleavedReprojectionMask; // Code Modification - Volumetric Clouds Interleaved Trace
+			rtMask |= interleavedReprojectionMask; // Volumetric Clouds Interleaved Trace
 
 			if (pass.IsDirty(rtMask, bNewTemporalFilter, currMaxTex->GetID(), prevMaxTex->GetID()))
 			{
@@ -1398,7 +1366,7 @@ void CVolumetricCloudsStage::Execute(CTexture* pColorTargetOverride)
 			uint64 rtMask = bNewTemporalFilter ? g_HWSR_MaskBit[HWSR_SAMPLE1] : 0;
 			// TODO: remove after old graphics pipeline is removed.
 			rtMask |= g_HWSR_MaskBit[HWSR_SAMPLE2]; // enables explicit constant buffer.
-			rtMask |= interleavedReprojectionMask; // Code Modification - Volumetric Clouds Interleaved Trace
+			rtMask |= interleavedReprojectionMask; // Volumetric Clouds Interleaved Trace
 
 			if (pass.IsDirty(rtMask, bNewTemporalFilter, currMinTex->GetID(), prevMinTex->GetID()))
 			{
@@ -1429,9 +1397,8 @@ void CVolumetricCloudsStage::Execute(CTexture* pColorTargetOverride)
 			pass.Execute();
 		}
 
-		// Code Modification - Volumetric Clouds Merged Reprojection: Closes the original two-pass path.
+		// Volumetric Clouds Merged Reprojection: Closes the original two-pass path.
 		}
-		// End of Code Modification - Volumetric Clouds Merged Reprojection
 
 		// copy current downscaled depth for next frame's temporal re-projection
 		GetDeviceObjectFactory().GetCoreCommandList().GetCopyInterface()->Copy(context.scaledZTarget->GetDevTexture(), prevScaledDepth->GetDevTexture(), mapping);
@@ -1828,10 +1795,9 @@ void CVolumetricCloudsStage::ExecuteRenderClouds(const VCCloudRenderContext& con
 	// each eyes are rendered with specific shader and shader resources.
 	auto& pass = m_passRenderClouds[currentRenderEye];
 
-	// Code Modification - Volumetric Clouds Interleaved Trace: DEBUG0 is referenced nowhere else in Clouds.cfx and no Clouds
+	// Volumetric Clouds Interleaved Trace: DEBUG0 is referenced nowhere else in Clouds.cfx and no Clouds
 	// pass sets it; it is only set on frames Execute chose to interleave (monolithic pipeline only).
 	const uint64 rtMask = GetRTMask(context) | ((m_interleavedTraceCode >= 0) ? g_HWSR_MaskBit[HWSR_DEBUG0] : 0);
-	// End of Code Modification - Volumetric Clouds Interleaved Trace
 
 	int32 inputFlag = 0;
 	inputFlag |= CRenderer::CV_r_VolumetricClouds & 0xF;
@@ -1936,7 +1902,7 @@ void CVolumetricCloudsStage::ExecuteRenderClouds(const VCCloudRenderContext& con
 	const uint32 dispatchSizeY = gridHeight / nTileSizeY + (gridHeight % nTileSizeY > 0 ? 1 : 0);
 	const uint32 dispatchSizeZ = 1;
 
-	// Code Modification - Volumetric Clouds Interleaved Trace: Each 2x2 block of 8x8 groups covers 16x16 pixels (one group
+	// Volumetric Clouds Interleaved Trace: Each 2x2 block of 8x8 groups covers 16x16 pixels (one group
 	// per pixel of the 2x2 quads), so the grid is rounded up to 16 and doubled; pixels past the edge write nowhere.
 	if (m_interleavedTraceCode >= 0)
 	{
@@ -1944,7 +1910,6 @@ void CVolumetricCloudsStage::ExecuteRenderClouds(const VCCloudRenderContext& con
 		pass.SetDispatchSize(2 * ((gridWidth + blockSize - 1) / blockSize), 2 * ((gridHeight + blockSize - 1) / blockSize), dispatchSizeZ);
 	}
 	else
-	// End of Code Modification - Volumetric Clouds Interleaved Trace
 	pass.SetDispatchSize(dispatchSizeX, dispatchSizeY, dispatchSizeZ);
 
 	{
@@ -1966,9 +1931,8 @@ void CVolumetricCloudsStage::ExecuteRenderClouds(const VCCloudRenderContext& con
 	m_pVolCloudEdgeNoiseTex = cloudEdgeNoiseTex;
 }
 
-// Code Modification - RT Reflections Sky Cube Skip Unchanged: Optional copy of the view 0 constants.
+// RT Reflections Sky Cube Skip Unchanged: Optional copy of the view 0 constants.
 void CVolumetricCloudsStage::GenerateCloudShaderParam(::VCCloudRenderContext& context, void* pOutViewParams)
-// End of Code Modification - RT Reflections Sky Cube Skip Unchanged
 {
 	CD3D9Renderer* const __restrict rd = gcpRendD3D;
 
@@ -2157,11 +2121,10 @@ void CVolumetricCloudsStage::GenerateCloudShaderParam(::VCCloudRenderContext& co
 
 			cb.cloudOffset = Vec3(PF.pVolCloudTilingOffset.x, PF.pVolCloudTilingOffset.y, PF.pVolCloudTilingOffset.z - altitude);
 			cb.padding1 = 0.0f;
-			// Code Modification - Volumetric Clouds Interleaved Trace: cloudBaseOffsetParams.w carries the traced pixel of each
+			// Volumetric Clouds Interleaved Trace: cloudBaseOffsetParams.w carries the traced pixel of each
 			// 2x2 quad; only the interleaved permutation reads it, and it stays 0 while the CVar is off.
 			if (m_interleavedTraceCode >= 0)
 				cb.padding1 = static_cast<f32>(m_interleavedTraceCode);
-			// End of Code Modification - Volumetric Clouds Interleaved Trace
 
 			cb.maxGlobalCloudDensity = cloudDensityParams.x;
 			cb.minRescaleCloudTexDensity = cloudDensityParams.y;
@@ -2253,10 +2216,9 @@ void CVolumetricCloudsStage::GenerateCloudShaderParam(::VCCloudRenderContext& co
 		const auto size = sizeof(SVolumetricCloudsShaderParam);
 		CRY_ASSERT(m_pRenderCloudConstantBuffer->m_size >= size);
 		m_pRenderCloudConstantBuffer->UpdateBuffer(&bufferData[0], size, 0, viewInfoCount);
-		// Code Modification - RT Reflections Sky Cube Skip Unchanged: The sky cube reads view 0 of this upload.
+		// RT Reflections Sky Cube Skip Unchanged: The sky cube reads view 0 of this upload.
 		if (pOutViewParams)
 			memcpy(pOutViewParams, &bufferData[0], size);
-		// End of Code Modification - RT Reflections Sky Cube Skip Unchanged
 	}
 
 	// update constant buffer for temporal reprojection.
@@ -2286,10 +2248,9 @@ void CVolumetricCloudsStage::GenerateCloudShaderParam(::VCCloudRenderContext& co
 
 			cb.screenSize = Vec4(fScreenWidth, fScreenHeight, 1.0f / fScreenWidth, 1.0f / fScreenHeight);
 			cb.reprojectionParams = Vec4(projRatio0, projRatio1, 0.0f, 0.0f);
-			// Code Modification - Volumetric Clouds Interleaved Trace: z tells the reprojection which pixel of each quad is fresh.
+			// Volumetric Clouds Interleaved Trace: z tells the reprojection which pixel of each quad is fresh.
 			if (m_interleavedTraceCode >= 0)
 				cb.reprojectionParams.z = static_cast<f32>(m_interleavedTraceCode);
-			// End of Code Modification - Volumetric Clouds Interleaved Trace
 			cb.reprojectionMatrix = matReproj;
 		}
 

@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - SRC Reflection Field: split radiance cascades (r_GI 4) have no probe field, so their triangle-only
+// SRC Reflection Field: split radiance cascades (r_GI 4) have no probe field, so their triangle-only
 // reflection hits read the SRC bounce cache when flag 32 of SVO_BvhHitEnvironment.w is set. The cache holds cascade 0
 // probe irradiance (E / pi, the diffuse irradiance convention of the hit) keyed by world-space probe cell; SRC ray hits read
 // it for multiple bounces. The lookup below is a port of SRCFindCachedIrradiance and SRCCachedIrradiance
@@ -85,10 +85,9 @@ bool SRCReflectionFindCachedIrradiance(uint3 key, uint mask, out float3 irradian
 // SRCCachedIrradiance: bilinear over the four cascade 0 probes of the hit LOD, then the coarser and the finer LOD when
 // less than a quarter of the footprint is cached. Read like SRCShadeHit does, a ray bias off the surface; the hit has
 // only its shading normal, which also selects the class.
-// Code Modification - SRC Reflection Environment Fallback: w = cached share of the accepted footprint (0 = no entry), so
+// SRC Reflection Environment Fallback: w = cached share of the accepted footprint (0 = no entry), so
 // the caller can blend in the environment probes where the cache holds nothing (surfaces SRC never saw on screen).
 float4 SRCReflectionIrradiance(float3 position, float3 normal, float4 placement, float4 lod)
-// End of Code Modification - SRC Reflection Environment Fallback
 {
 	uint entries, stride;
 	SRCReflectionBounceCache.GetDimensions(entries, stride);
@@ -127,9 +126,8 @@ float4 SRCReflectionIrradiance(float3 position, float3 normal, float4 placement,
 			}
 		}
 		if (weightSum >= 0.25f)
-			return float4(sum / weightSum, saturate(weightSum)); // Code Modification - SRC Reflection Environment Fallback
+			return float4(sum / weightSum, saturate(weightSum)); // SRC Reflection Environment Fallback
 	}
-	return 0; // Code Modification - SRC Reflection Environment Fallback: no entry, coverage 0
+	return 0; // SRC Reflection Environment Fallback: no entry, coverage 0
 }
 #endif
-// End of Code Modification - SRC Reflection Field

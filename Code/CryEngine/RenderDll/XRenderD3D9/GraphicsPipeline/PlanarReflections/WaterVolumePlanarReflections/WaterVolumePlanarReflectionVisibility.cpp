@@ -35,7 +35,7 @@ bool IsMaterialTransparentForVisibility(IMaterial* pMaterial, const int material
 	if (!pMaterial)
 		return false;
 
-	// Code Modification - Water Volume Planar Reflection Surface Visibility: Screen-space
+	// Water Volume Planar Reflection Surface Visibility: Screen-space
 	// water visibility must follow what the player can see. Transparent/refractive render
 	// materials should not behave like opaque physical blockers, otherwise glass panes
 	// incorrectly disable planar reflection.

@@ -456,7 +456,7 @@ technique TextureToTexture
   }
 }
 
-// Code Modification - BVH Hit Materials: Preserve signed XY when a normal map is stored in the UNORM atlas.
+// BVH Hit Materials: Preserve signed XY when a normal map is stored in the UNORM atlas.
 pixout TextureSignedXYToUnormPS(vtxOutTexToTex IN)
 {
 	pixout OUT = (pixout)0;
@@ -473,7 +473,6 @@ technique TextureSignedXYToUnorm
 		PixelShader = TextureSignedXYToUnormPS() ResolvePS;
 	}
 }
-// End of Code Modification - BVH Hit Materials
 
 technique TextureToTextureReg
 {
@@ -1188,7 +1187,7 @@ technique AnisotropicVertical
 	}
 }
 
-// Code Modification - Planar Reflection Safe Blur: Planar water needs a directional
+// Planar Reflection Safe Blur: Planar water needs a directional
 // reflection smear without allowing the oblique clip boundary to pull sky through solid
 // reflected geometry. The center retains most of the energy as an unshifted sharp layer;
 // the remaining taps sample only from behind the requested screen-space direction, making
@@ -1254,7 +1253,7 @@ pixout PlanarReflectionSafeBlurPS(vtxOut IN)
 	half accumulatedWeight = 0.40h;
 	// Render-target UV increases downward, so sampling in the positive source direction makes
 	// the resulting reflected copies extend upward in the inspected planar-reflection target.
-	// Code Modification - Planar Reflection Blur Step Density: Sixteen taps cover the same
+	// Planar Reflection Blur Step Density: Sixteen taps cover the same
 	// one-sided radius formerly covered by eight. The denser spacing removes visible layer steps
 	// at high slider values; weights still total 0.60, so density does not change energy or the
 	// undiluted-base composition. This extra sampling exists only inside the enabled blur pass.
@@ -1274,12 +1273,11 @@ pixout PlanarReflectionSafeBlurPS(vtxOut IN)
 	AccumulatePlanarReflectionBlurTap(centerUV + planarReflectionBlurParams0.xy * 0.8750f, 0.0200h, centerDepthClass, centerLuminance, accumulatedColor, accumulatedWeight);
 	AccumulatePlanarReflectionBlurTap(centerUV + planarReflectionBlurParams0.xy * 0.9375f, 0.0100h, centerDepthClass, centerLuminance, accumulatedColor, accumulatedWeight);
 	AccumulatePlanarReflectionBlurTap(centerUV + planarReflectionBlurParams0.xy,           0.0050h, centerDepthClass, centerLuminance, accumulatedColor, accumulatedWeight);
-	// End of Code Modification - Planar Reflection Blur Step Density
 
 	const half4 normalizedBlur = accumulatedColor / max(accumulatedWeight, 0.40h);
 	OUT.Color = normalizedBlur;
 
-	// Code Modification - Planar Water Reflection Opacity: Ocean and WaterVolume enable this mode
+	// Planar Water Reflection Opacity: Ocean and WaterVolume enable this mode
 	// through packed bit 1. Do not average the sharp reflection base away. Build a coverage-weighted tail, then
 	// composite only tails that are no brighter than the center. This preserves the original
 	// reflection exactly and blocks bright clipped sky from washing it out. Use the sampled tail
@@ -1300,7 +1298,6 @@ pixout PlanarReflectionSafeBlurPS(vtxOut IN)
 		OUT.Color.rgb = lerp(centerColor.rgb, tailColor.rgb, tailCoverage * safeDarkTail);
 		OUT.Color.a = centerColor.a;
 	}
-	// End of Code Modification - Planar Water Reflection Opacity
 	return OUT;
 }
 
@@ -1312,7 +1309,6 @@ technique PlanarReflectionSafeBlur
 		PixelShader = PlanarReflectionSafeBlurPS();
 	}
 }
-// End of Code Modification - Planar Reflection Safe Blur
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 /// Dilate technique for sprites ///////////////////////////////////////////////////////////////////
@@ -2326,7 +2322,7 @@ technique OverdrawComplexity
 	}
 }
 
-// Code Modification - Anime Outline Resolve: This pass is independent from editor selection and
+// Anime Outline Resolve: This pass is independent from editor selection and
 // custom vision. It combines an exterior dilation with selective depth/normal contours, allowing
 // readable internal character detail without treating material IDs themselves as visible seams.
 Texture2D<float4> AnimeOutlineMask : register(t0);
@@ -2352,7 +2348,7 @@ float DecodeAnimeOutlineDepth(float3 maskSample)
 	return dot(encodedDepth, float2(1.0f, 1.0f / 255.0f)) * 64.0f;
 }
 
-// Code Modification - Anime Edge Highlight: Decode two four-bit material controls carried by the
+// Anime Edge Highlight: Decode two four-bit material controls carried by the
 // existing R8 alpha channel. Quantization is intentional: it avoids a second full-resolution target
 // while still providing sixteen stable artistic steps for width and opacity.
 float2 DecodeAnimeEdgeHighlight(float packedMaterialData)
@@ -2363,7 +2359,7 @@ float2 DecodeAnimeEdgeHighlight(float packedMaterialData)
 	return float2(width, opacity);
 }
 
-// Code Modification - Anime Edge Highlight Depth Isolation: Coverage alone cannot identify the
+// Anime Edge Highlight Depth Isolation: Coverage alone cannot identify the
 // visible character boundary when another Anime object occupies the pixels behind it. Treat a
 // sufficiently deeper mask sample as open background so props behind a character cannot erase the
 // inward highlight. The conservative world-space/relative tolerance keeps nearby layers belonging
@@ -2383,7 +2379,6 @@ float GetAnimeEdgeHighlightSurfaceCoverage(float2 sampleTC, float centerDepth)
 		backgroundSeparation, sampleDepth - centerDepth);
 	return coverage * (1.0f - isSeparatedBackground);
 }
-// End of Code Modification - Anime Edge Highlight Depth Isolation
 
 // A minimum-coverage ring measures how far a covered pixel is from the silhouette. Three rings
 // provide a useful inward gradient without allocating a distance-field target or affecting pixels
@@ -2402,9 +2397,8 @@ float SampleAnimeEdgeHighlightRing(float2 baseTC, float2 ringOffset, float cente
 	minimumCoverage = min(minimumCoverage, GetAnimeEdgeHighlightSurfaceCoverage(baseTC + float2( ringOffset.x,  ringOffset.y) * diagonalScale, centerDepth));
 	return minimumCoverage;
 }
-// End of Code Modification - Anime Edge Highlight
 
-// Code Modification - Anime Smooth Seams: The GBuffer already carries the rendered surface
+// Anime Smooth Seams: The GBuffer already carries the rendered surface
 // normal at full precision, so seam filtering can remain independent from the proven mask layout.
 float3 GetAnimeOutlineNormal(float2 screenTC)
 {
@@ -2412,7 +2406,7 @@ float3 GetAnimeOutlineNormal(float2 screenTC)
 		GetTexture2D(AnimeOutlineSceneNormals, AnimeOutlineSceneNormalsSampler, screenTC)));
 }
 
-// Code Modification - Anime Outline Model Color and Distance Stability: Remember both the covered
+// Anime Outline Model Color and Distance Stability: Remember both the covered
 // neighbor and its premultiplied linear depth. The depth is recovered from the same filtered sample
 // that generated the edge, avoiding an unstable second lookup on either side of the silhouette.
 void AccumulateAnimeOutlineExterior(float2 sampleTC, inout float expanded,
@@ -2444,9 +2438,7 @@ void SampleAnimeOutlineExteriorRing(float2 baseTC, float2 ringOffset,
 	AccumulateAnimeOutlineExterior(baseTC + float2(-ringOffset.x,  ringOffset.y) * diagonalScale, expanded, modelColorTC, nearestModelDepth);
 	AccumulateAnimeOutlineExterior(baseTC + float2( ringOffset.x,  ringOffset.y) * diagonalScale, expanded, modelColorTC, nearestModelDepth);
 }
-// End of Code Modification - Anime Outline Model Color and Distance Stability
 
-// End of Code Modification - Anime Smooth Seams
 
 pixout AnimeOutlineResolvePS(vtxOutTexToTex IN)
 {
@@ -2463,14 +2455,13 @@ pixout AnimeOutlineResolvePS(vtxOutTexToTex IN)
 	float expanded = 0.0f;
 	float2 exteriorModelColorTC = IN.baseTC;
 	float nearestExteriorDepth = 65504.0f;
-	// Code Modification - Anime Outline Reconstruction: Normalized diagonal vectors prevent the
+	// Anime Outline Reconstruction: Normalized diagonal vectors prevent the
 	// corner samples from becoming sqrt(2) thicker than cardinal samples. Linear coverage provides
 	// stable fractional widths when the 4K-authored thickness is scaled to a smaller resolution.
 	SampleAnimeOutlineExteriorRing(IN.baseTC, texelOffset,
 		expanded, exteriorModelColorTC, nearestExteriorDepth);
-	// End of Code Modification - Anime Outline Reconstruction
 
-	// Code Modification - Anime Outline Distance Stability: A fixed screen-space width becomes a
+	// Anime Outline Distance Stability: A fixed screen-space width becomes a
 	// black blob when the projected character is only a few pixels tall. Beyond eight world units,
 	// reconstruct one ring at the distance-adjusted radius instead of blending two independently
 	// dilated masks. Blending the masks left low-alpha coverage outside the sharp line, which looked
@@ -2495,17 +2486,15 @@ pixout AnimeOutlineResolvePS(vtxOutTexToTex IN)
 				expanded, exteriorModelColorTC, unusedMinimumDepth);
 		}
 	}
-	// End of Code Modification - Anime Outline Distance Stability
 
 	float exteriorEdge = saturate(expanded - center);
-	// Code Modification - Anime Outline Distant Coverage: Linear mask reconstruction is useful for
+	// Anime Outline Distant Coverage: Linear mask reconstruction is useful for
 	// subpixel antialiasing, but its weakest samples become a visible glow when the inherited outline
 	// color is bright. Gradually contract only that low-alpha tail as distance increases; close-up
 	// coverage and the independently resolved internal contours retain their established response.
 	const float distantCoverage = smoothstep(0.15f, 0.85f, exteriorEdge);
 	exteriorEdge = lerp(distantCoverage, exteriorEdge, exteriorDistanceThickness);
-	// End of Code Modification - Anime Outline Distant Coverage
-	// Code Modification - Anime Smooth Seams: Only an uncovered pixel bracketed by nearly equal
+	// Anime Smooth Seams: Only an uncovered pixel bracketed by nearly equal
 	// depth and merged tangent normals is treated as a false unwelded crack. With the CVar disabled,
 	// this branch is skipped and exteriorEdge remains the established result exactly.
 	[branch]
@@ -2537,7 +2526,6 @@ pixout AnimeOutlineResolvePS(vtxOutTexToTex IN)
 		}
 		exteriorEdge *= 1.0f - smoothGap * saturate(animeOutlineSmoothParams.x);
 	}
-	// End of Code Modification - Anime Smooth Seams
 
 	float internalEdge = 0.0f;
 	float2 internalModelColorTC = IN.baseTC;
@@ -2546,19 +2534,18 @@ pixout AnimeOutlineResolvePS(vtxOutTexToTex IN)
 		max(animeOutlineEdgeParams.z, animeOutlineEdgeParams.w) > 0.0f)
 	{
 		const float centerDepth = DecodeAnimeOutlineDepth(centerSample.rgb);
-		// Code Modification - Anime Internal Outline Distance Stability: Internal details are sampled
+		// Anime Internal Outline Distance Stability: Internal details are sampled
 		// from a covered pixel, so their own packed depth provides a stable distance before any neighbor
 		// lookup. Reduce the authored radius toward half a pixel and progressively attenuate sub-pixel
 		// creases as the model shrinks; otherwise many valid hair and clothing edges merge into a black
 		// mass. The independent exterior silhouette remains unaffected by this internal-detail LOD.
 		const float internalDistanceThickness = saturate(8.0f / max(centerDepth, 8.0f));
-		// Code Modification - Anime Internal Outline Viewport Independence: Point sampling cannot
+		// Anime Internal Outline Viewport Independence: Point sampling cannot
 		// reliably detect a discontinuity with a half-texel step because both lookups may resolve to
 		// the same mask pixel in small or freely-sized Sandbox viewports. Keep the artistic radius,
 		// but never reduce its distance LOD below one physical mask texel.
 		const float2 minimumInternalOffset = min(
 			animeOutlineEdgeParams.zw, animeOutlineInternalParams.zw);
-		// End of Code Modification - Anime Internal Outline Viewport Independence
 		const float2 pixelOffset = lerp(
 			minimumInternalOffset, animeOutlineEdgeParams.zw, internalDistanceThickness);
 		// Internal contours are secondary details, not part of the character silhouette. Fade them
@@ -2569,17 +2556,15 @@ pixout AnimeOutlineResolvePS(vtxOutTexToTex IN)
 			animeOutlineDistanceParams.x, animeOutlineDistanceParams.y, centerDepth);
 		const float internalDistanceVisibility = lerp(
 			saturate(animeOutlineDistanceParams.z), 1.0f, internalDistanceFade);
-		// End of Code Modification - Anime Internal Outline Distance Stability
 		const float3 centerNormal = GetAnimeOutlineNormal(IN.baseTC);
-		// Code Modification - Anime Outline View-Angle Compensation: Perspective makes ordinary
+		// Anime Outline View-Angle Compensation: Perspective makes ordinary
 		// surface slopes look like depth discontinuities near grazing angles. Reconstruct the camera
 		// ray from the packed linear depth and raise only the depth threshold there; real normal edges
 		// remain independently detectable.
-		// Code Modification - Anime Internal Outline Viewport Coordinates: SV_POSITION contains the
+		// Anime Internal Outline Viewport Coordinates: SV_POSITION contains the
 		// actual resolve viewport pixel. Deriving it from normalized mask UV fails when Sandbox uses
 		// Window Resolution because its viewport and backing render-target dimensions can differ.
 		const int2 pixelPosition = int2(IN.HPosition.xy);
-		// End of Code Modification - Anime Internal Outline Viewport Coordinates
 		const float3 relativeWorldPosition = ReconstructWorldPos(pixelPosition, centerDepth, true);
 		const float3 worldViewDirection = normalize(-relativeWorldPosition);
 		const float grazingAngle = 1.0f - abs(dot(centerNormal, worldViewDirection));
@@ -2587,7 +2572,6 @@ pixout AnimeOutlineResolvePS(vtxOutTexToTex IN)
 			1.0f, 1.0f + 4.0f * grazingAngle * grazingAngle,
 			saturate(animeOutlineEdgeParams.y));
 		const float threshold = max(animeOutlineInternalParams.y * viewThresholdScale, 0.0001f);
-		// End of Code Modification - Anime Outline View-Angle Compensation
 		static const float2 internalDirections[8] =
 		{
 			float2(-1.0f, 0.0f), float2(1.0f, 0.0f),
@@ -2600,7 +2584,7 @@ pixout AnimeOutlineResolvePS(vtxOutTexToTex IN)
 		float neighborDepth[8];
 		float3 neighborNormal[8];
 
-		// Code Modification - Anime Internal Occlusion: Cache the complete neighborhood so a depth
+		// Anime Internal Occlusion: Cache the complete neighborhood so a depth
 		// discontinuity can be distinguished from the ordinary slope of a curved foreground surface.
 		[unroll]
 		for (int sampleDirection = 0; sampleDirection < 8; ++sampleDirection)
@@ -2623,7 +2607,7 @@ pixout AnimeOutlineResolvePS(vtxOutTexToTex IN)
 				const float foregroundSlope = abs(centerDepth - neighborDepth[opposite]);
 				const float correctedJump = forwardJump - foregroundSlope * 1.5f;
 				const float depthEdge = smoothstep(threshold, threshold * 2.0f, correctedJump);
-				// Code Modification - Anime Outline Normal Edges: Depth alone misses creases and authored
+				// Anime Outline Normal Edges: Depth alone misses creases and authored
 				// hard-normal transitions on a continuous surface. A half-angle normal metric maps the full
 				// range to 0..1 and gives artists a practical threshold independent from scene scale.
 				const float normalDifference = saturate(
@@ -2632,14 +2616,13 @@ pixout AnimeOutlineResolvePS(vtxOutTexToTex IN)
 				const float normalEdge = smoothstep(
 					normalThreshold, min(normalThreshold + 0.1f, 1.0f), normalDifference);
 				float edgeCandidate = max(depthEdge, normalEdge);
-				// End of Code Modification - Anime Outline Normal Edges
-				// Code Modification - Anime Smooth Seams: Disconnected vertices intentionally retain
+				// Anime Smooth Seams: Disconnected vertices intentionally retain
 				// identical merged normals even though their positions are not welded. A very narrow
 				// full-precision normal comparison removes that false cut without matching ordinary layers.
 				if (animeOutlineSmoothParams.x > 0.0001f)
 				{
 					const float normalSimilarity = dot(centerNormal, neighborNormal[edgeDirection]);
-					// Code Modification - Anime Smooth Seams Occlusion Preservation: Similar merged
+					// Anime Smooth Seams Occlusion Preservation: Similar merged
 					// normals alone cannot identify an unwelded seam because legitimate layered geometry,
 					// such as hair over a face or cloth over a body, can share the same normal direction.
 					// Suppress only shallow depth gaps near the configured threshold; deeper occlusion
@@ -2649,9 +2632,7 @@ pixout AnimeOutlineResolvePS(vtxOutTexToTex IN)
 					const float smoothJoin = smoothstep(
 						animeOutlineSmoothParams.y, 0.99995f, normalSimilarity) * shallowGap;
 					edgeCandidate *= 1.0f - smoothJoin * saturate(animeOutlineSmoothParams.x);
-					// End of Code Modification - Anime Smooth Seams Occlusion Preservation
 				}
-				// End of Code Modification - Anime Smooth Seams
 				if (edgeCandidate > internalEdge)
 				{
 					internalEdge = edgeCandidate;
@@ -2661,14 +2642,13 @@ pixout AnimeOutlineResolvePS(vtxOutTexToTex IN)
 				}
 			}
 		}
-		// End of Code Modification - Anime Internal Occlusion
 		internalEdge *= internalDistanceVisibility;
 	}
 
 	const float finalEdge = max(exteriorEdge, internalEdge);
 	// Keep the nearest covered silhouette pixel before model-color sampling deliberately moves farther
 	// inside the object; material controls must remain associated with the edge that created the line.
-	// Code Modification - Anime Outline Model Color: Internal contours use the visible surface at
+	// Anime Outline Model Color: Internal contours use the visible surface at
 	// their own pixel, while exterior contours inherit the closest covered model sample. The piecewise
 	// mapping makes 0.5 color-neutral and permits both darker and lighter variants from one slider.
 	float3 outlineColor = 0.0f;
@@ -2698,7 +2678,7 @@ pixout AnimeOutlineResolvePS(vtxOutTexToTex IN)
 		outlineColor = lerp(outlineLuminance.xxx, outlineColor,
 			clamp(animeOutlineColorParams.y, 0.0f, 2.0f));
 	}
-	// Code Modification - Anime Edge Highlight: Unlike the dark outline, this highlight contracts
+	// Anime Edge Highlight: Unlike the dark outline, this highlight contracts
 	// into the visible surface. Three concentric rings turn the binary mask into a controllable band:
 	// the material supplies only width/opacity, while one global softness control blends a solid graphic
 	// edge with a stepped inward gradient. Disabled mode and disabled materials skip all 24 ring samples.
@@ -2732,7 +2712,7 @@ pixout AnimeOutlineResolvePS(vtxOutTexToTex IN)
 	const float combinedOpacity = saturate(max(outlineOpacity, edgeHighlightOpacity));
 	const float highlightMix = combinedOpacity > 0.0001f
 		? saturate(edgeHighlightOpacity / combinedOpacity) : 0.0f;
-	// Code Modification - Anime Outline Highlight Contribution: Keep the inward edge highlight at its
+	// Anime Outline Highlight Contribution: Keep the inward edge highlight at its
 	// authored global color (white by default). Only exterior silhouette pixels receive this additive
 	// color: internal depth/normal contours represent overlapping hair, clothing, and rear geometry and
 	// must retain the ordinary adaptive outline color. This prevents hidden layers from glowing white.
@@ -2749,10 +2729,7 @@ pixout AnimeOutlineResolvePS(vtxOutTexToTex IN)
 	const float3 highlightedOutlineColor = saturate(
 		outlineColor + edgeHighlightColor * outlineHighlightAmount);
 	const float3 combinedColor = lerp(highlightedOutlineColor, edgeHighlightColor, highlightMix);
-	// End of Code Modification - Anime Outline Highlight Contribution
 	OUT.Color = float4(combinedColor, combinedOpacity);
-	// End of Code Modification - Anime Edge Highlight
-	// End of Code Modification - Anime Outline Model Color
 	return OUT;
 }
 
@@ -2764,6 +2741,5 @@ technique AnimeOutlineResolve
 		PixelShader = AnimeOutlineResolvePS();
 	}
 }
-// End of Code Modification - Anime Outline Resolve
 
 /////////////////////// eof ///

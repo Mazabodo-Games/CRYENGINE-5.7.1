@@ -4,10 +4,9 @@
 
 #if defined(FEATURE_SVO_GI)
 
-// Code Modification - SVOGI Triangle Reflections Scene: Included before the pack pragma below, so the class has the
+// SVOGI Triangle Reflections Scene: Included before the pack pragma below, so the class has the
 // same member alignment here as in its own translation unit.
 #include "../RayTracing/BvhScene.h"
-// End of Code Modification - SVOGI Triangle Reflections Scene
 #pragma pack(push,4)
 
 typedef std::unordered_map<uint64, std::pair<byte, byte>> PvsMap;
@@ -98,7 +97,7 @@ public:
 	void                 RegisterMovement(const AABB& objBox);
 	Vec3i                GetStatGeomCheckSumm();
 	CSvoNode*            FindNodeByPoolAffset(int allocatedAtlasOffset);
-	static bool          IsStreamingActive(bool bUseRequestedLayout = false); // Code Modification - Independent Indirect Lighting
+	static bool          IsStreamingActive(bool bUseRequestedLayout = false); // Independent Indirect Lighting
 
 	AABB                       m_nodeBox;
 	CSvoNode**                 m_ppChilds;
@@ -137,13 +136,12 @@ class CSvoEnv : public Cry3DEngineBase
 public:
 
 	CSvoEnv(const AABB& worldBox);
-	// Code Modification - RT Scene Ownership: The triangle scene moved to CSvoManager (GetRTScene) so a voxel tree rebuild
+	// RT Scene Ownership: The triangle scene moved to CSvoManager (GetRTScene) so a voxel tree rebuild
 	// no longer destroys it.
-	// End of Code Modification - RT Scene Ownership
 	~CSvoEnv();
 	bool GetSvoStaticTextures(I3DEngine::SSvoStaticTexInfo& svoInfo, PodArray<I3DEngine::SLightTI>* pLightsTI_S, PodArray<I3DEngine::SLightTI>* pLightsTI_D);
 	void GetSvoBricksForUpdate(PodArray<I3DEngine::SSvoNodeInfo>& arrNodeInfo, float nodeSize, PodArray<SVF_P3F_C4B_T2F>* pVertsOut);
-	// Code Modification - BVH Offscreen Cloth: A render view is available only during normal frame updates.
+	// BVH Offscreen Cloth: A render view is available only during normal frame updates.
 	bool Render(const SRenderingPassInfo* pPassInfo = nullptr);
 	void ProcessSvoRootTeleport();
 	void CheckUpdateMeshPools();
@@ -159,9 +157,9 @@ public:
 	void DetectMovement_StatLights();
 	void CollectLights();
 	void CollectProbeGILights(bool requested);
-	static bool IsProbeGIRequested(); // Code Modification - Probe GI
-	static bool IsRayTracedAORequested(); // Code Modification - RTAO: r_ssdoMethod 4 needs the triangle scene on its own
-	static bool IsRayTracedSunShadowRequested(); // Code Modification - RT Sun Shadows: r_ShadowsSunMode 2 needs the triangle scene on its own
+	static bool IsProbeGIRequested(); // Probe GI
+	static bool IsRayTracedAORequested(); // RTAO: r_ssdoMethod 4 needs the triangle scene on its own
+	static bool IsRayTracedSunShadowRequested(); // RT Sun Shadows: r_ShadowsSunMode 2 needs the triangle scene on its own
 	bool m_probeOnlyMode = false;
 	void CollectAnalyticalOccluders();
 	void AddAnalyticalOccluder(IRenderNode* pRN, Vec3 camPos);
@@ -207,11 +205,10 @@ public:
 	int                       m_texAldiPoolId;
 	int                       m_texTrisPoolId;
 
-	// Code Modification - Independent Indirect Lighting: Voxel worker jobs keep a fixed brick layout for this tree.
+	// Independent Indirect Lighting: Voxel worker jobs keep a fixed brick layout for this tree.
 	const bool                                        m_specularOnlyRadiance;
 	const int                                         m_voxelSubSetsNum;
-	// End of Code Modification - Independent Indirect Lighting
-	// Code Modification - Independent Indirect Lighting: Retain only the read-only inputs of Basic diffuse tracing.
+	// Independent Indirect Lighting: Retain only the read-only inputs of Basic diffuse tracing.
 	struct SBasicDiffuseFallback
 	{
 		_smart_ptr<ITexture> pTree;
@@ -219,7 +216,6 @@ public:
 		Vec4 originAndSize = Vec4(ZERO);
 	};
 	SBasicDiffuseFallback m_basicDiffuseFallback;
-	// End of Code Modification - Independent Indirect Lighting
 	ETEX_Format                                       m_voxTexFormat;
 	TDoublyLinkedList<CVoxelSegment>                  m_arrSegForUnload;
 	CCustomSVOPoolAllocator<struct SBrickSubSet, 128> m_brickSubSetAllocator;

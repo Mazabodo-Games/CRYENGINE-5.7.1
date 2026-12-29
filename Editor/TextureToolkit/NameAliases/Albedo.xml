@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Code Modification - Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
+<!-- Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
 <!--
   Colour maps (albedo, base colour, diffuse). Alpha, when present, is used as opacity.
 
@@ -78,4 +78,3 @@
 		<Alias name="ob"/>
 	</Type>
 </NameAliases>
-<!-- End of Code Modification - Texture Toolkit Alias Files -->

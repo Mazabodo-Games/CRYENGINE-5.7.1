@@ -747,7 +747,7 @@ void CBrushObject::CreateInspectorWidgets(CInspectorWidgetCreator& creator)
 
 		pObject->m_pVarObject->SerializeVariable(&pObject->mv_geometryFile, ar);
 
-		// Code Modification - Brush Material Navigation: Use the effective material, including one inherited from the mesh.
+		// Brush Material Navigation: Use the effective material, including one inherited from the mesh.
 		if (ar.isEdit() && !bMultiEdit)
 		{
 			auto* material = static_cast<CMaterial*>(pObject->GetRenderMaterial());
@@ -802,7 +802,6 @@ void CBrushObject::CreateInspectorWidgets(CInspectorWidgetCreator& creator)
 				ar.closeBlock();
 			}
 		}
-		// End of Code Modification - Brush Material Navigation
 
 		// If a new geometry file is assigned it can set new default values. Do not overwrite them with old values from the UI.
 		if (ar.isOutput() || geometryFile == (string)pObject->mv_geometryFile)

@@ -2,7 +2,7 @@
 // Anyone interested is welcome to use and improve it.
 
 #include "ProbeGIShared.hlsli"
-#include "ProbeGISurfacePlacement.hlsli" // Code Modification - Probe Surface Placement
+#include "ProbeGISurfacePlacement.hlsli" // Probe Surface Placement
 
 RWStructuredBuffer<float4> PGIrradianceOutput : register(u0);
 RWStructuredBuffer<float2> PGMomentsOutput : register(u1);
@@ -11,17 +11,17 @@ RWStructuredBuffer<uint4> PGCompletionOutput : register(u3);
 
 // The host validates that the ray count is a square in [16, 256].
 groupshared float4 PGSharedRays[256];
-groupshared float3 PGSharedLocalRays[256]; // Code Modification - Probe Local Lighting History
-groupshared float3 PGSharedSecondaryRays[256]; // Code Modification - Probe Local Lighting Groups
+groupshared float3 PGSharedLocalRays[256]; // Probe Local Lighting History
+groupshared float3 PGSharedSecondaryRays[256]; // Probe Local Lighting Groups
 groupshared float3 PGSharedDirections[256];
 groupshared uint PGUnknownCount;
 groupshared uint PGBackfaceCount;
 groupshared uint PGClosestFront;
 groupshared uint PGNearSurfaceCount;
-groupshared uint PGSurfaceOffset; // Code Modification - Probe Surface Placement
-groupshared uint PGSharedRayFlags[256]; // Code Modification - Probe GI Relocation: Hit classification of each ray, read only when relocating.
+groupshared uint PGSurfaceOffset; // Probe Surface Placement
+groupshared uint PGSharedRayFlags[256]; // Probe GI Relocation: Hit classification of each ray, read only when relocating.
 
-// Code Modification - Probe GI Relocation: A probe inside geometry or against a surface sees backfaces or a very close
+// Probe GI Relocation: A probe inside geometry or against a surface sees backfaces or a very close
 // wall, so its irradiance would leak or darken the surfaces around it. The rays it already traced say where the free
 // space is: move through the closest backface when too many rays hit backfaces, otherwise away from the closest
 // frontface. No extra rays are traced; the host re-traces the probe at the new position. Returns the packed
@@ -62,14 +62,13 @@ uint PGFindRayRelocation(PGProbe probe, uint backfaceCount)
     const uint3 packed = (uint3)round((target + 0.5f) * 255.0f);
     return ((packed.x | (packed.y << 8u) | (packed.z << 16u)) << 2u) | 3u;
 }
-// End of Code Modification - Probe GI Relocation
 
 float PGLuminance(float3 value)
 {
     return dot(value, float3(0.2126f, 0.7152f, 0.0722f));
 }
 
-// Code Modification - Probe Local Lighting Groups: Apply the same validity and temporal policy to each local atlas.
+// Probe Local Lighting Groups: Apply the same validity and temporal policy to each local atlas.
 void PGWriteLocalHistory(uint address, uint epoch, float3 estimate, bool publish, bool reuseHistory)
 {
     if (reuseHistory)
@@ -88,7 +87,6 @@ void PGWriteLocalHistory(uint address, uint epoch, float3 estimate, bool publish
     }
     PGIrradianceOutput[address] = float4(estimate, publish ? float(epoch) : 0);
 }
-// End of Code Modification - Probe Local Lighting Groups
 
 [numthreads(64, 1, 1)]
 void IntegrateProbesCS(uint3 groupId : SV_GroupID, uint threadId : SV_GroupIndex)
@@ -110,18 +108,17 @@ void IntegrateProbesCS(uint3 groupId : SV_GroupID, uint threadId : SV_GroupIndex
     for (uint r = threadId; r < PGRaysPerProbe; r += 64)
     {
         PGRayResult ray = PGRays[update * PGRaysPerProbe + r];
-        // Code Modification - Probe Local Lighting History: Bound the combined energy without changing its attribution.
-        // Code Modification - Probe Local Lighting Groups: Clamp total energy before distributing it across histories.
+        // Probe Local Lighting History: Bound the combined energy without changing its attribution.
+        // Probe Local Lighting Groups: Clamp total energy before distributing it across histories.
         float3 secondary = 0;
         if (PGSecondaryLocalEpoch != 0)
             secondary = PGRays[(PGUpdateCount + update) * PGRaysPerProbe + r].directLocalRadiance;
         const float3 total = max(ray.radianceWithoutDirectLocal + ray.directLocalRadiance + secondary, 0);
-        // End of Code Modification - Probe Local Lighting Groups
         const float3 radiance = min(total, PGRadianceClamp);
         if (PGLocalEpoch != 0)
         {
             const float3 local = min(radiance, max(ray.directLocalRadiance, 0) * (radiance / max(total, 1.0e-8f)));
-            // Code Modification - Probe Local Lighting Groups: Carry separate local estimates into the quadrature.
+            // Probe Local Lighting Groups: Carry separate local estimates into the quadrature.
             float3 secondaryLocal = 0;
             if (PGSecondaryLocalEpoch != 0)
             {
@@ -129,15 +126,13 @@ void IntegrateProbesCS(uint3 groupId : SV_GroupID, uint threadId : SV_GroupIndex
                 PGSharedSecondaryRays[r] = secondaryLocal;
             }
             PGSharedRays[r] = float4(radiance - local - secondaryLocal, ray.distance);
-            // End of Code Modification - Probe Local Lighting Groups
             PGSharedLocalRays[r] = local;
         }
         else
             PGSharedRays[r] = float4(radiance, ray.distance);
-        // End of Code Modification - Probe Local Lighting History
         // Exactly the direction used by Trace, computed only once per ray.
         PGSharedDirections[r] = PGRayDirection(r, slot, probe.generation);
-        if ((PGSurfacePlacement & 2u) != 0) PGSharedRayFlags[r] = ray.flags; // Code Modification - Probe GI Relocation
+        if ((PGSurfacePlacement & 2u) != 0) PGSharedRayFlags[r] = ray.flags; // Probe GI Relocation
         if ((ray.flags & PG_RAY_VALID) == 0 || !all(isfinite(radiance)) || !isfinite(ray.distance))
             InterlockedAdd(PGUnknownCount, 1);
         if ((ray.flags & PG_RAY_BACKFACE) != 0) InterlockedAdd(PGBackfaceCount, 1);
@@ -152,22 +147,20 @@ void IntegrateProbesCS(uint3 groupId : SV_GroupID, uint threadId : SV_GroupIndex
         && asfloat(PGClosestFront) > PGMinFrontfaceDistance * probe.cellSize;
     bool publish = known && placementValid;
     bool oldValid = PGSlotValid(slot);
-    // Code Modification - Probe Surface Placement: Re-trace a moved sample before publishing its irradiance.
+    // Probe Surface Placement: Re-trace a moved sample before publishing its irradiance.
     [branch]
-    if (PGSurfacePlacement != 0) // Code Modification - Probe GI Relocation: bit 0 screen placement, bit 1 ray relocation.
+    if (PGSurfacePlacement != 0) // Probe GI Relocation: bit 0 screen placement, bit 1 ray relocation.
     {
-        // Code Modification - Probe Surface Placement: Publish a usable first trace without introducing a coverage gap.
+        // Probe Surface Placement: Publish a usable first trace without introducing a coverage gap.
         if (threadId == 0)
         {
             PGSurfaceOffset = (PGSurfacePlacement & 1u) != 0 && known && !placementValid && !oldValid && (probe.flags & PG_RELOCATED) == 0
                 ? PGFindSurfaceOffset(probe) : 0u;
-            // Code Modification - Probe GI Relocation: An unpublishable placement moves using its own rays; the host
+            // Probe GI Relocation: An unpublishable placement moves using its own rays; the host
             // limits how many times one probe may move before its geometry changes.
             if (PGSurfaceOffset == 0u && (PGSurfacePlacement & 2u) != 0 && known && !placementValid)
                 PGSurfaceOffset = PGFindRayRelocation(probe, PGBackfaceCount);
-            // End of Code Modification - Probe GI Relocation
         }
-        // End of Code Modification - Probe Surface Placement
         GroupMemoryBarrierWithGroupSync();
         if (PGSurfaceOffset != 0)
         {
@@ -176,7 +169,6 @@ void IntegrateProbesCS(uint3 groupId : SV_GroupID, uint threadId : SV_GroupIndex
             return;
         }
     }
-    // End of Code Modification - Probe Surface Placement
     const bool changedOcclusion = (probe.flags & PG_GEOMETRY_DIRTY) != 0;
     // A moved occluder can invalidate old visibility even while a new trace is incomplete.
     // A transient unknown result cannot replace a known current-generation
@@ -195,8 +187,8 @@ void IntegrateProbesCS(uint3 groupId : SV_GroupID, uint threadId : SV_GroupIndex
     for (uint texel = threadId; texel < irradianceTexels; texel += 64)
     {
         float3 estimate = 0;
-        float3 localEstimate = 0; // Code Modification - Probe Local Lighting History
-        float3 secondaryEstimate = 0; // Code Modification - Probe Local Lighting Groups
+        float3 localEstimate = 0; // Probe Local Lighting History
+        float3 secondaryEstimate = 0; // Probe Local Lighting Groups
         float weight = 0;
         if (publish)
         {
@@ -208,8 +200,8 @@ void IntegrateProbesCS(uint3 groupId : SV_GroupID, uint threadId : SV_GroupIndex
             {
                 float cosine = saturate(dot(normal, PGSharedDirections[rayIndex]));
                 estimate += PGSharedRays[rayIndex].rgb * cosine;
-                if (PGLocalEpoch != 0) localEstimate += PGSharedLocalRays[rayIndex] * cosine; // Code Modification - Probe Local Lighting History
-                if (PGSecondaryLocalEpoch != 0) secondaryEstimate += PGSharedSecondaryRays[rayIndex] * cosine; // Code Modification - Probe Local Lighting Groups
+                if (PGLocalEpoch != 0) localEstimate += PGSharedLocalRays[rayIndex] * cosine; // Probe Local Lighting History
+                if (PGSecondaryLocalEpoch != 0) secondaryEstimate += PGSharedSecondaryRays[rayIndex] * cosine; // Probe Local Lighting Groups
                 weight += cosine;
             }
             // Normalized cosine quadrature stores E/pi; do not multiply by pi
@@ -220,7 +212,7 @@ void IntegrateProbesCS(uint3 groupId : SV_GroupID, uint threadId : SV_GroupIndex
                 float3 previous = PGIrradiance[slot * irradianceTexels + texel].rgb;
                 float oldLuma = PGLuminance(previous);
                 float newLuma = PGLuminance(estimate);
-                // Code Modification - Probe GI Firefly Clamp: Within one lighting epoch a jump above twice the history is
+                // Probe GI Firefly Clamp: Within one lighting epoch a jump above twice the history is
                 // a few rays hitting a small bright spot, not new light (a light change starts a new epoch and skips this
                 // blend). Limiting it keeps such spikes from flashing through the fast-response path below.
                 if ((PGSurfacePlacement & 16u) != 0 && newLuma > 2.0f * oldLuma + 1.0e-3f)
@@ -228,7 +220,6 @@ void IntegrateProbesCS(uint3 groupId : SV_GroupID, uint threadId : SV_GroupIndex
                     estimate *= (2.0f * oldLuma + 1.0e-3f) / newLuma;
                     newLuma = 2.0f * oldLuma + 1.0e-3f;
                 }
-                // End of Code Modification - Probe GI Firefly Clamp
                 float relativeChange = abs(oldLuma - newLuma) / max(max(oldLuma, newLuma), 1.0e-4f);
                 float history = clamp(PGHistoryWeight, 0, 0.98f);
                 if (relativeChange > 0.25f) history *= 0.2f;
@@ -237,7 +228,7 @@ void IntegrateProbesCS(uint3 groupId : SV_GroupID, uint threadId : SV_GroupIndex
             }
         }
         PGIrradianceOutput[slot * irradianceTexels + texel] = float4(estimate, publish ? 1 : 0);
-        // Code Modification - Probe Local Lighting Groups: A group can reset without invalidating the other atlases.
+        // Probe Local Lighting Groups: A group can reset without invalidating the other atlases.
         const bool reuseHistory = publish && oldValid && !changedOcclusion;
         if (PGLocalEpoch != 0)
             PGWriteLocalHistory((slot + PGCapacity) * irradianceTexels + texel, PGLocalEpoch,
@@ -245,8 +236,6 @@ void IntegrateProbesCS(uint3 groupId : SV_GroupID, uint threadId : SV_GroupIndex
         if (PGSecondaryLocalEpoch != 0)
             PGWriteLocalHistory((slot + 2 * PGCapacity) * irradianceTexels + texel, PGSecondaryLocalEpoch,
                 secondaryEstimate / max(weight, 1.0e-8f), publish, reuseHistory);
-        // End of Code Modification - Probe Local Lighting Groups
-        // End of Code Modification - Probe Local Lighting History
     }
 
     uint occlusionTexels = PGOcclusionResolution * PGOcclusionResolution;
@@ -257,12 +246,12 @@ void IntegrateProbesCS(uint3 groupId : SV_GroupID, uint threadId : SV_GroupIndex
         if (publish)
         {
             [branch]
-            if (occlusionTexels == PGRaysPerProbe && PGFilterMatchedVisibility != 1u) // Code Modification - Probe Visibility Outliers
+            if (occlusionTexels == PGRaysPerProbe && PGFilterMatchedVisibility != 1u) // Probe Visibility Outliers
             {
                 // Stratification stays inside this bin. Arbitrary rotation
                 // would make this direct-index path invalid.
                 float distance = PGSharedRays[texel].w;
-                // Code Modification - Probe Visibility Outliers: Clamp isolated long rays only when neighboring depths agree.
+                // Probe Visibility Outliers: Clamp isolated long rays only when neighboring depths agree.
                 [branch]
                 if (PGFilterMatchedVisibility == 2u)
                 {
@@ -277,7 +266,6 @@ void IntegrateProbesCS(uint3 groupId : SV_GroupID, uint threadId : SV_GroupIndex
                     const float agreement = 1.0f - smoothstep(tolerance, 2.0f * tolerance, thirdDepth - nearDepth);
                     distance = lerp(distance, min(distance, thirdDepth + 2.0f * tolerance), 0.5f * agreement);
                 }
-                // End of Code Modification - Probe Visibility Outliers
                 moments = float2(distance, distance * distance);
             }
             else
@@ -286,7 +274,7 @@ void IntegrateProbesCS(uint3 groupId : SV_GroupID, uint threadId : SV_GroupIndex
                     / PGOcclusionResolution;
                 float3 direction = PGDirectionFromUV(uv);
                 float totalWeight = 0;
-                // Code Modification - Probe Angular Visibility: Matched bins let a local octahedral footprint approximate the cone.
+                // Probe Angular Visibility: Matched bins let a local octahedral footprint approximate the cone.
                 const bool localKernel = occlusionTexels == PGRaysPerProbe && PGOcclusionResolution >= 8u
                     && PGOcclusionResolution <= 16u && PGOcclusionExponent >= 32.0f;
                 const float exponent = max(PGOcclusionExponent, 1);
@@ -307,7 +295,6 @@ void IntegrateProbesCS(uint3 groupId : SV_GroupID, uint threadId : SV_GroupIndex
                     }
                 }
                 else
-                // End of Code Modification - Probe Angular Visibility
                 {
                     [loop]
                     for (uint r = 0; r < PGRaysPerProbe; ++r)
@@ -328,22 +315,19 @@ void IntegrateProbesCS(uint3 groupId : SV_GroupID, uint threadId : SV_GroupIndex
     }
     if (threadId == 0)
     {
-        // Code Modification - Probe Publication Fade: Preserve the first valid frame through ordinary refreshes.
+        // Probe Publication Fade: Preserve the first valid frame through ordinary refreshes.
         const uint validSince = oldValid ? PGMetadata[slot].z : ((PGFrameIndex << 1u) | 1u);
         PGMetadataOutput[slot] = uint4(probe.generation, probe.epoch, publish ? validSince : 0u, PGFrameIndex);
-        // End of Code Modification - Probe Publication Fade
         uint status = nearSurface ? 2u : (!known ? 0u : (placementValid ? 1u : 2u));
-        // Code Modification - Probe GI Classification: A probe whose rays find no surface within the reach of trilinear
+        // Probe GI Classification: A probe whose rays find no surface within the reach of trilinear
         // sampling (one cell per axis) lights nothing; bit 2 lets the host refresh it only on the slow age-only turns.
         if (status == 1u && (PGSurfacePlacement & 4u) != 0 && PGBackfaceCount == 0
             && asfloat(PGClosestFront) > 1.75f * probe.cellSize)
             status |= 4u;
-        // End of Code Modification - Probe GI Classification
-        // Code Modification - Probe GI Sphere Debug: Bits 8-15 carry the share of rays that hit back faces (0-255) so the probe
+        // Probe GI Sphere Debug: Bits 8-15 carry the share of rays that hit back faces (0-255) so the probe
         // debug view can show it. The relocation record (status 3) packs its offset in these bits instead.
         if ((status & 3u) != 3u)
             status |= min(255u, (PGBackfaceCount * 255u) / max(PGRaysPerProbe, 1u)) << 8u;
-        // End of Code Modification - Probe GI Sphere Debug
         PGCompletionOutput[update] = uint4(slot, probe.generation, probe.epoch, status);
     }
 }

@@ -717,7 +717,7 @@ void CShaderMan::mfCreateCommonGlobalFlags(const char* szName)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Code Modification - Shader Common Global Flags: Gives flags that are in the .ext files but not in the loaded
+// Shader Common Global Flags: Gives flags that are in the .ext files but not in the loaded
 // globals.txt the lowest unused bits. Existing bits never move, so shaders already in the user cache stay valid.
 bool CShaderMan::mfAddMissingCommonGlobalFlags(void)
 {
@@ -793,7 +793,6 @@ bool CShaderMan::mfAddMissingCommonGlobalFlags(void)
 	gEnv->pCryPak->FindClose(handle);
 	return bAdded;
 }
-// End of Code Modification - Shader Common Global Flags
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -976,12 +975,11 @@ void CShaderMan::mfInitCommonGlobalFlags(void)
 
 		gEnv->pCryPak->FClose(fp);
 
-		// Code Modification - Shader Common Global Flags: A cached globals.txt predates any flag added to an .ext
+		// Shader Common Global Flags: A cached globals.txt predates any flag added to an .ext
 		// file later; without a bit of its own the material's flag is dropped and the shader is built without it.
 		const bool bAddedFlags = mfAddMissingCommonGlobalFlags();
 		if (mfRemapCommonGlobalFlagsWithLegacy() || bAddedFlags)
 			mfSaveCommonGlobalFlagsToDisk(pszGlobalsPath.c_str(), m_pShaderCommonGlobalFlag.size());
-		// End of Code Modification - Shader Common Global Flags
 
 		return;
 	}
@@ -1031,7 +1029,7 @@ void CShaderMan::mfInitLookups()
 
 	dirdatafilename = m_szUserPath + string(m_ShadersCache);
 
-	// Code Modification - Shader Cache Builder: Preserve the cache contents and version stamp during offline verification.
+	// Shader Cache Builder: Preserve the cache contents and version stamp during offline verification.
 	if (!gRenDev->IsShaderCacheGenMode() || CRendererCVars::CV_r_shadersAllowCompilation)
 		mfUpdateBuildVersion(dirdatafilename.c_str());
 

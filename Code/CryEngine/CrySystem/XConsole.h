@@ -193,9 +193,8 @@ public:
 protected: // ----------------------------------------------------------------------------------------
 	
 	void RegisterVar(const string& name, ICVar* pCVar, ConsoleVarFunc pChangeFunc = 0);
-	// Code Modification - Engine Default Values: Variables the console creates itself record their registered value first.
+	// Engine Default Values: Variables the console creates itself record their registered value first.
 	void RegisterOwnedVar(const string& name, class CXConsoleVariableBase* pCVar, ConsoleVarFunc pChangeFunc = 0);
-	// End of Code Modification - Engine Default Values
 
 	bool ProcessInput(const SInputEvent& event);
 	void DrawBuffer(int nScrollPos, const char* szEffect);

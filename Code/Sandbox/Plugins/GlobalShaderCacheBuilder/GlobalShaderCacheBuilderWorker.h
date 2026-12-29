@@ -35,7 +35,7 @@ struct SGlobalShaderCacheBuildParams
 	int     finalCombinationCount = 0;
 };
 
-// Code Modification - Global Shader Cache Builder: File promotion and child-process work run off the UI thread because a full shader list may take hours.
+// Global Shader Cache Builder: File promotion and child-process work run off the UI thread because a full shader list may take hours.
 class CGlobalShaderCacheBuilderWorker final : public QObject
 {
 	Q_OBJECT
@@ -59,7 +59,7 @@ private:
 	bool CopyDirectory(const QString& sourcePath, const QString& destinationPath);
 	bool ValidateCache(const QString& cachePath, QStringList& errors, int& fileCount, qint64& byteCount) const;
 	void AnalyzeShaderList(const QString& path, int& totalCount, int& uniqueCount, int& duplicateCount, int& invalidCount, QStringList& invalidEntries) const;
-	// Code Modification - Shader Cache Builder: Verification checks the promoted cache against its own recorded permutations.
+	// Shader Cache Builder: Verification checks the promoted cache against its own recorded permutations.
 	bool DeduplicateShaderList(int& removedCount, QString& error, bool verifyInstalled = false) const;
 	bool CanReuseEngineShaderList() const;
 	bool PromoteCache(const QString& buildingPath, const QString& finalPath, QString& backupPath);
@@ -79,4 +79,3 @@ private:
 	SGlobalShaderCacheBuildParams m_params;
 	QAtomicInt m_cancelRequested;
 };
-// End of Code Modification - Global Shader Cache Builder

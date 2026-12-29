@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Bridge Export Tool LODs: The single entry point the Bridge Export Tool uses to build LOD files
+// Bridge Export Tool LODs: The single entry point the Bridge Export Tool uses to build LOD files
 // (<name>_lod1..5.cgf) for an exported model. Callers see only these plain types: the LOD Generator backends are
 // included by LodAdapter.cpp alone, so a later shared LOD core replaces that one file and nothing else.
 // ParseRequest, IsMethodAvailable and EstimateSwitchDistance (LodRequest.cpp) use no IStatObj and no Qt, so the
@@ -93,4 +93,3 @@ bool        ParseRequest(const BridgeJson::SValue& lods, SRequest& request, stri
 //! Sandbox only, editor thread only; blocks while it runs. progress(fraction) may return false to cancel.
 bool        Generate(const SRequest& request, SResult& result, const std::function<bool(float)>& progress);
 } // namespace BridgeLod
-// End of Code Modification - Bridge Export Tool LODs

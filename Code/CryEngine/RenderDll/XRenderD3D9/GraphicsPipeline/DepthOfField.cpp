@@ -80,11 +80,10 @@ void CDepthOfFieldStage::Execute()
 	const float fNearestDofScaleBoost = dofParams.bGameMode ? CRenderer::CV_r_dofMinZBlendMult : 1.0f;
 	Vec4 vDofParams1 = Vec4(CRenderer::CV_r_dofMinZ + dofParams.vMinZParams.x, CRenderer::CV_r_dofMinZScale + dofParams.vMinZParams.y, fNearestDofScaleBoost, vFocus.w);
 
-	// Code Modification - DOF Composite Blend: The scene copy only feeds the composite's point-sampled scene color.
+	// DOF Composite Blend: The scene copy only feeds the composite's point-sampled scene color.
 	// The blended composite reads that color as the blend destination instead, so the full resolution copy is skipped.
 	const bool bCompositeBlend = CRendererCVars::CV_r_DofCompositeBlend != 0;
 	if (!bCompositeBlend)
-	// End of Code Modification - DOF Composite Blend
 	// For better blending later
 	m_passCopySceneTarget.Execute(m_graphicsPipelineResources.m_pTexHDRTarget, m_graphicsPipelineResources.m_pTexSceneTarget);
 
@@ -237,7 +236,7 @@ void CDepthOfFieldStage::Execute()
 		{
 			PROFILE_LABEL_SCOPE("COMPOSITE");
 
-			// Code Modification - DOF Composite Blend: Same layer math as CompositeDof, written as
+			// DOF Composite Blend: Same layer math as CompositeDof, written as
 			// dst * (1 - a) + layers with a = 1 - (1 - farAlpha) * (1 - nearAlpha). The blend factor goes out on the
 			// second (dual-source) output so the alpha channel follows the original lerp chain as well. Pixels where
 			// both layer alphas are zero keep the target untouched, as the original lerp does.
@@ -267,7 +266,6 @@ void CDepthOfFieldStage::Execute()
 			}
 			else
 			{
-			// End of Code Modification - DOF Composite Blend
 			if (m_passComposition.IsDirty())
 			{
 				static CCryNameTSCRC techCompositeDof("CompositeDof");
@@ -290,9 +288,8 @@ void CDepthOfFieldStage::Execute()
 			m_passComposition.SetConstant(dofFocusParam0Name, vDofParams0, eHWSC_Pixel);
 			m_passComposition.SetConstant(dofFocusParam1Name, vDofParams1, eHWSC_Pixel);
 			m_passComposition.Execute();
-			// Code Modification - DOF Composite Blend: Closes the original composite branch.
+			// DOF Composite Blend: Closes the original composite branch.
 			}
-			// End of Code Modification - DOF Composite Blend
 		}
 	}
 }

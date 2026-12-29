@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Texture Toolkit Image IO: Read sources with raw channel values and write preset-tagged TIFFs.
+// Texture Toolkit Image IO: Read sources with raw channel values and write preset-tagged TIFFs.
 #pragma once
 
 #include "Core/TextureTypes.h"
@@ -24,4 +24,3 @@ bool TestResourceCompiler(const QString& tiffPath, const char* preset, QString& 
 //! Renames source onto target on the same volume, replacing it in one step. A read-only target is refused.
 bool ReplaceFileAtomic(const QString& source, const QString& target, QString& error);
 }
-// End of Code Modification - Texture Toolkit Image IO

@@ -72,7 +72,7 @@ void OnDynamicDistanceShadowsVarChange(ICVar* pArgs)
 	Cry3DEngineBase::Get3DEngine()->SetRecomputeCachedShadows(ShadowMapFrustum::ShadowCacheData::eFullUpdate);
 }
 
-// Code Modification - Runtime Sun Shadow Resolution: The cached sun cascades size their caster box from
+// Runtime Sun Shadow Resolution: The cached sun cascades size their caster box from
 // e_ShadowsMaxTexRes (ShadowCache.cpp) only on a full cache update. Without this, a runtime change resizes the dynamic
 // cascades while the cached ones keep the old coverage, so the cascade hand-off breaks until the level is reloaded.
 // Runs only when the CVar changes, so it adds no per-frame cost.
@@ -80,7 +80,6 @@ void OnShadowsMaxTexResChange(ICVar* pArgs)
 {
 	Cry3DEngineBase::Get3DEngine()->SetRecomputeCachedShadows(ShadowMapFrustum::ShadowCacheData::eFullUpdate);
 }
-// End of Code Modification - Runtime Sun Shadow Resolution
 
 void OnVegetationVisibleChange(ICVar* pArgs)
 {
@@ -123,7 +122,7 @@ void CVars::Init()
 	REGISTER_CVAR(e_WaterOceanFFT, 0, VF_NULL,
 	              "Activates fft based ocean");
 
-	// Code Modification - Ocean Shore Waves: The level setting OceanAnimation/Mode=1 requests the shoreline
+	// Ocean Shore Waves: The level setting OceanAnimation/Mode=1 requests the shoreline
 	// waves; this CVar can veto it globally so the original ocean path (no field build, original shader) returns,
 	// or force it on levels saved before the setting existed (exported levels, A/B captures).
 	REGISTER_CVAR(e_WaterOceanShoreWaves, 1, VF_NULL,
@@ -136,17 +135,15 @@ void CVars::Init()
 	REGISTER_CVAR(e_WaterOceanShoreFieldDebug, 0, VF_NULL,
 	              "Shoreline distance field debug view.\n"
 	              "1 = draw the field window and the direction towards the shore, 2 = draw the field on the water surface");
-	// End of Code Modification - Ocean Shore Waves
-	// Code Modification - Ocean Shore Wave Coverage: The fixed window is re-centred lazily, so its waves only reach
+	// Ocean Shore Wave Coverage: The fixed window is re-centred lazily, so its waves only reach
 	// a few hundred meters from the camera while the tessellated ocean patch reaches 500 m. Mode 1 grows the window
 	// (more texels, same texel size) until the waves cover the whole patch and fade out just before its edge.
-	// Code Modification - Ocean Shore Wave Defaults: The project starts with the tuned shoreline look (was 0).
+	// Ocean Shore Wave Defaults: The project starts with the tuned shoreline look (was 0).
 	REGISTER_CVAR(e_WaterOceanShoreFieldCoverage, 1, VF_NULL,
 	              "Area that gets shoreline waves.\n"
 	              "0 = fixed field window (Resolution x TexelSize around the camera, original behaviour)\n"
 	              "1 = the whole tessellated ocean patch around the camera, fading out before its edge (larger field: more memory and longer rebuilds)");
-	// End of Code Modification - Ocean Shore Wave Coverage
-	// Code Modification - Ocean Tessellation Radius: The hardware-tessellated ocean grid is a fixed +-500 m square around
+	// Ocean Tessellation Radius: The hardware-tessellated ocean grid is a fixed +-500 m square around
 	// the camera; past it the surface is one flat skirt to the horizon, so no wave, displacement or shoreline wave can
 	// show farther away. A larger radius widens the grid and adds grid cells in proportion, so the detail near the camera
 	// stays the same.
@@ -155,10 +152,9 @@ void CVars::Init()
 	              "0 = original 500 m\n"
 	              ">500 = larger tessellated area, up to 4000 (more grid cells: more vertices and tessellated triangles on the GPU).\n"
 	              "With e_WaterOceanShoreFieldCoverage 1 the shoreline waves follow this radius.");
-	// End of Code Modification - Ocean Tessellation Radius
-	// Code Modification - Ocean Plunging Breaker Controls: The shoreline wave shape can be tuned from the console without
+	// Ocean Plunging Breaker Controls: The shoreline wave shape can be tuned from the console without
 	// editing the level (-1 keeps the level value), and the plunging breaker is opt-in: off keeps the previous wave path.
-	// Code Modification - Ocean Shore Wave Defaults: The project starts with the tuned shoreline look (was -1).
+	// Ocean Shore Wave Defaults: The project starts with the tuned shoreline look (was -1).
 	REGISTER_CVAR(e_WaterOceanShoreWaveHeight, 2.0f, VF_NULL,
 	              "Shoreline wave height in meters before the waves grow in shallow water (0..8).\n-1 = the level's OceanShoreWaves Height");
 	REGISTER_CVAR(e_WaterOceanShoreWaveLength, -1.0f, VF_NULL,
@@ -169,13 +165,13 @@ void CVars::Init()
 	              "Random height spread between shoreline waves (0..1). -1 = the level's OceanShoreWaves Variation");
 	REGISTER_CVAR(e_WaterOceanShoreWaveFoam, -1.0f, VF_NULL,
 	              "Strength of the shoreline foam (0..4). -1 = the level's OceanShoreWaves Foam");
-	// Code Modification - Ocean Shore Wave Defaults: The project starts with the tuned shoreline look (was 0).
+	// Ocean Shore Wave Defaults: The project starts with the tuned shoreline look (was 0).
 	REGISTER_CVAR(e_WaterOceanShoreBreaker, 1, VF_NULL,
 	              "Plunging breaker of the shoreline waves.\n"
 	              "0 = the previous shoreline wave shape\n"
 	              "1 = every wave steepens, throws its lip into a rolling tube and collapses into foam. Needs hardware water\n"
 	              "tessellation and draws the ocean with the ring mesh (as e_WaterOceanMesh 1) while active");
-	// Code Modification - Ocean Shore Swash: Requested as the default shoreline look.
+	// Ocean Shore Swash: Requested as the default shoreline look.
 	REGISTER_CVAR(e_WaterOceanShoreSwash, 1, VF_NULL,
 	              "Shoreline waves run up the beach.\n"
 	              "0 = the waves fade out at the shoreline (previous look)\n"
@@ -188,11 +184,10 @@ void CVars::Init()
 	              "1 = a few taller waves close together, then a lull; crests bend,\n"
 	              "    arrive at an angle and are tall (curling) in some stretches,\n"
 	              "    almost flat in others");
-	// End of Code Modification - Ocean Shore Swash
-	// Code Modification - Ocean Shore Wave Defaults: The project starts with the tuned shoreline look (was 0).
+	// Ocean Shore Wave Defaults: The project starts with the tuned shoreline look (was 0).
 	REGISTER_CVAR(e_WaterOceanShoreBreakerDistance, 22.0f, VF_NULL,
 	              "Plunging breaker: meters from the shore where the waves start to break. 0 = from the water depth");
-	// Code Modification - Ocean Shore Wave Defaults: The project starts with the tuned shoreline look (was 16).
+	// Ocean Shore Wave Defaults: The project starts with the tuned shoreline look (was 16).
 	REGISTER_CVAR(e_WaterOceanShoreBreakerLength, 20.0f, VF_NULL,
 	              "Plunging breaker: meters a crest travels during one full break; larger keeps the tube longer (4..80)");
 	REGISTER_CVAR(e_WaterOceanShoreBreakerLipThrow, 1.0f, VF_NULL,
@@ -201,13 +196,11 @@ void CVars::Init()
 	              "Plunging breaker: 0..1, how unevenly the crest breaks so that the break point runs sideways along it");
 	REGISTER_CVAR(e_WaterOceanShoreBreakerTessellation, 8.0f, VF_NULL,
 	              "Plunging breaker: tessellation multiplier near the shore while the breaker is on (1..8)");
-	// End of Code Modification - Ocean Plunging Breaker Controls
-	// Code Modification - Ocean Shore Wave Time: Comparisons between settings need the same wave on screen.
+	// Ocean Shore Wave Time: Comparisons between settings need the same wave on screen.
 	REGISTER_CVAR(e_WaterOceanShoreWavesFixedTime, -1.0f, VF_NULL,
 	              "Freezes the shoreline waves at this animation time in seconds. -1 = running time");
-	// End of Code Modification - Ocean Shore Wave Time
-	// Code Modification - Ocean Interaction Area: Off keeps the original ripples (collision entries and game code only).
-	// Code Modification - Ocean Interaction Area Boxes: 0 now also honours placed WaterInteractionArea boxes; a level
+	// Ocean Interaction Area: Off keeps the original ripples (collision entries and game code only).
+	// Ocean Interaction Area Boxes: 0 now also honours placed WaterInteractionArea boxes; a level
 	// without boxes keeps the original ripples and does no extra work, and -1 ignores the boxes as well.
 	REGISTER_CVAR(e_WaterOceanInteraction, 0, VF_NULL,
 	              "Wakes of moving physical objects in the simulated water ripple area.\n"
@@ -216,56 +209,47 @@ void CVars::Init()
 	              "1 = area around the camera, 2 = area fixed at e_WaterOceanInteractionCenterX/Y");
 	REGISTER_CVAR(e_WaterOceanInteractionDebug, 0, VF_NULL,
 	              "Draws the placed water interaction boxes (green = active) and the simulated ripple square");
-	// End of Code Modification - Ocean Interaction Area Boxes
-	// Code Modification - Ocean Local Simulation: Only boxes in a simulated Water Mode run it, and only while the camera is
+	// Ocean Local Simulation: Only boxes in a simulated Water Mode run it, and only while the camera is
 	// near them, so a level without such boxes does no simulation work; 0 turns them back into plain ripple boxes.
 	REGISTER_CVAR(e_WaterOceanLocalSim, 1, VF_NULL,
 	              "Shallow-water simulation inside placed WaterInteractionArea boxes in the Ocean, River and Pool modes.\n"
 	              "0 = off (the boxes only drive ripples), 1 = on, solved on the GPU with fine cells, 2 = on, solved on the CPU\n"
 	              "(cells of at least CellSize, at most 256 per axis); both need e_WaterOceanInteraction 0");
-	// Code Modification - Ocean Local Simulation GPU: The dense mesh and the flow detail of the box can be compared
+	// Ocean Local Simulation GPU: The dense mesh and the flow detail of the box can be compared
 	// against the plain ocean mesh and the static detail.
 	REGISTER_CVAR(e_WaterOceanLocalSimMesh, 1, VF_NULL,
 	              "Draws the simulated box with its own dense mesh, independent of how coarse the ocean mesh is there.\n"
 	              "0 = the ocean mesh only, 1 = dense mesh");
-	// End of Code Modification - Ocean Local Simulation GPU
-	// Code Modification - Ocean Local Simulation Ground: Console override of the Ground From Collision box property.
+	// Ocean Local Simulation Ground: Console override of the Ground From Collision box property.
 	REGISTER_CVAR(e_WaterOceanLocalSimGround, -1, VF_NULL,
 	              "Ground of the simulated box, overriding its Ground From Collision property.\n"
 	              "-1 = the box property, 0 = visible meshes (plus the collision of objects without one), 1 = collision proxies only");
-	// End of Code Modification - Ocean Local Simulation Ground
-	// Code Modification - Ocean Local Simulation River: Console override of the Independent Water box property.
+	// Ocean Local Simulation River: Console override of the Independent Water box property.
 	REGISTER_CVAR(e_WaterOceanLocalSimIndependent, -1, VF_NULL,
 	              "Kind of water in the simulated box, overriding its Independent Water property.\n"
 	              "-1 = the box property, 0 = driven by the ocean, 1 = water of its own fed through the back side of the box");
-	// End of Code Modification - Ocean Local Simulation River
-	// Code Modification - Ocean Local Simulation Source: A switch, not a value: a box filled only by its water sources can
+	// Ocean Local Simulation Source: A switch, not a value: a box filled only by its water sources can
 	// be tested without editing the level. How deep the inflow is stays a box property.
 	REGISTER_CVAR(e_WaterOceanLocalSimInflow, 1, VF_NULL,
 	              "Water entering the back side of boxes of water of their own.\n"
 	              "1 = as set by each box (Inflow Depth), 0 = off (only the water sources inside the box fill it)");
-	// End of Code Modification - Ocean Local Simulation Source
-	// Code Modification - Ocean Local Simulation Pause: Placed boxes and boxes spawned without properties can be compared.
+	// Ocean Local Simulation Pause: Placed boxes and boxes spawned without properties can be compared.
 	REGISTER_CVAR(e_WaterOceanLocalSimOnlyWhenVisible, -1, VF_NULL,
 	              "Pausing of the simulated box while it is outside the view, overriding its Only When Visible property.\n"
 	              "-1 = the box property, 0 = keep simulating out of view, 1 = pause out of view");
-	// End of Code Modification - Ocean Local Simulation Pause
-	// Code Modification - Ocean Local Simulation Breaking: A switch to compare against the previous solver, whose fronts
+	// Ocean Local Simulation Breaking: A switch to compare against the previous solver, whose fronts
 	// always steepen into a step.
 	REGISTER_CVAR(e_WaterOceanLocalSimBreaking, 1, VF_NULL,
 	              "How the waves break inside simulated boxes (GPU solver).\n"
 	              "0 = previous solver: every front steepens into a step\n"
 	              "1 = low waves spill in a wide rounded front,\n"
 	              "    tall waves stand up and curl (by wave height)");
-	// End of Code Modification - Ocean Local Simulation Breaking
-	// End of Code Modification - Ocean Local Simulation
 	REGISTER_CVAR(e_WaterOceanInteractionCenterX, 0.0f, VF_NULL,
 	              "World X of the simulated ripple area when e_WaterOceanInteraction is 2");
 	REGISTER_CVAR(e_WaterOceanInteractionCenterY, 0.0f, VF_NULL,
 	              "World Y of the simulated ripple area when e_WaterOceanInteraction is 2");
-	// End of Code Modification - Ocean Interaction Area
 
-	// Code Modification - Ocean Clipmap Mesh: The original ocean projects a screen-space grid whose detail
+	// Ocean Clipmap Mesh: The original ocean projects a screen-space grid whose detail
 	// collapses quickly with distance. Mode 1 replaces it with fixed world-space rings around the camera: a dense
 	// centre and rings that double their vertex spacing, so detail falls off smoothly and vertices never swim.
 	// 0 keeps the original grid and its cost.
@@ -293,7 +277,6 @@ void CVars::Init()
 	              "0 = the level's shoreline wave range");
 	REGISTER_CVAR(e_WaterOceanMeshShoreBandFalloff, 40.0f, VF_NULL,
 	              "Ocean ring mesh: meters over which the breaking-band tessellation fades out beyond the band (and up the beach)");
-	// End of Code Modification - Ocean Clipmap Mesh
 
 	DefineConstIntCVar(e_WaterRipplesDebug, 0, VF_CHEAT,
 	                   "Draw water hits that affect water ripple simulation");
@@ -369,7 +352,7 @@ void CVars::Init()
 	              "Enable advanced weighted blending between terrain detail materials");
 	DefineConstIntCVar(e_TerrainDetailMaterialsDebug, 0, VF_CHEAT,
 	                   "Shows number of materials in use per terrain sector");
-	// Code Modification - Terrain Surface Precache Batching: Every visible terrain sector reported every terrain
+	// Terrain Surface Precache Batching: Every visible terrain sector reported every terrain
 	// detail material (all surface types x 3 projections) to texture streaming each frame. Only the first report
 	// of a round is sent to the streamer; the rest only keep the minimum distance, which one report can carry.
 	REGISTER_CVAR(e_TerrainSurfacePrecacheBatching, 0, VF_NULL,
@@ -378,7 +361,6 @@ void CVars::Init()
 	              "merged into one report at their minimum distance.\n"
 	              "Same streaming requests, same image.\n"
 	              "0 = off (original), 1 = on");
-	// End of Code Modification - Terrain Surface Precache Batching
 	REGISTER_CVAR(e_TerrainDetailMaterialsViewDistZ, e_TerrainDetailMaterialsViewDistZDefault, VF_NULL,
 	              "Max view distance of terrain Z materials");
 	REGISTER_CVAR(e_TerrainDetailMaterialsViewDistXY, e_TerrainDetailMaterialsViewDistXYDefault, VF_NULL,
@@ -640,7 +622,7 @@ void CVars::Init()
 	              "NOTE: individual texture resolution is rounded to next power of two ");
 	REGISTER_CVAR(e_ShadowsClouds, 1, VF_NULL,
 	              "Cloud shadows"); // no cheat var because this feature shouldn't be strong enough to affect gameplay a lot
-	// Code Modification - Runtime Sun Shadow Resolution: Refresh the cached sun cascades when the value changes at runtime.
+	// Runtime Sun Shadow Resolution: Refresh the cached sun cascades when the value changes at runtime.
 	REGISTER_CVAR_CB(e_ShadowsMaxTexRes, 1024, VF_NULL,
 	                 "Set maximum resolution of shadow map\n256(faster), 512(medium), 1024(better quality)", OnShadowsMaxTexResChange);
 	REGISTER_CVAR(e_ShadowsResScale, 2.8f, VF_NULL,
@@ -759,7 +741,7 @@ void CVars::Init()
 	              "Activates usage of software coverage buffer.\n"
 	              "1 - camera culling only\n"
 	              "2 - camera culling and light-to-object check");
-	// Code Modification - Cull Mask Direct CVar Read: The octree culling ran a console name lookup
+	// Cull Mask Direct CVar Read: The octree culling ran a console name lookup
 	// (temporary string allocation, hash and compare) for every node and object of every pass.
 	REGISTER_CVAR(e_CullMaskDirectCVarRead, 0, VF_NULL,
 	              "Octree culling reads e_CoverageBuffer and the planar\n"
@@ -767,7 +749,6 @@ void CVars::Init()
 	              "instead of a console name lookup per node and object.\n"
 	              "Same values, same image.\n"
 	              "0 = off (original), 1 = on");
-	// End of Code Modification - Cull Mask Direct CVar Read
 	REGISTER_CVAR(e_CoverageBufferCullIndividualBrushesMaxNodeSize, 16, VF_CHEAT,
 	              "128 - cull only nodes of scene tree and very big brushes\n"
 	              "0 - cull all brushes individually");
@@ -1380,28 +1361,26 @@ void CVars::Init()
 	REGISTER_CVAR(e_MergedMeshesPool, 2750, VF_NULL, "amount of mainmeory (in kb) that merged meshes are allowed to sustain");
 	REGISTER_CVAR(e_MergedMeshesPoolSpines, 32, VF_NULL, "percentage of the pool for spines");
 	REGISTER_CVAR(e_MergedMeshesTesselationSupport, 0, VF_NULL, "Enable or disable support for tesselation on mergedmeshes");
-	// Code Modification - Auto Merge: Expose the 5.5.2 simulation modes.
+	// Auto Merge: Expose the 5.5.2 simulation modes.
 	REGISTER_CVAR(e_MergedMeshesSimulationFPS, 1, VF_NULL,
 	              "Fixed-step rate of merged vegetation physics.\n"
 	              "0 = original 35 ms\n"
 	              "1 = 60 Hz (default)\n"
 	              "2 = 90 Hz\n"
 	              "3 = 120 Hz.");
-	// End of Code Modification - Auto Merge
 	REGISTER_CVAR(e_MergedMeshesViewDistRatio, 30.f, VF_NULL, "merged meshes view dist ratio");
 	REGISTER_CVAR(e_MergedMeshesLodRatio, 3.f, VF_NULL, "merged meshes lod ratio");
 	REGISTER_CVAR(e_MergedMeshesDeformViewDistMod, 0.45f, VF_NULL, "distance modifier applied to view dist ratios after which deformables stop updating");
 	REGISTER_CVAR(e_MergedMeshesInstanceDist, 4.5f, VF_NULL, "Distance fudge factor at which merged meshes turn off animation");
 	REGISTER_CVAR(e_MergedMeshesActiveDist, 250.f, VF_NULL, "Active distance up until merged mesh patches will be streamed in");
 	REGISTER_CVAR(e_MergedMeshesUseSpines, 1, VF_NULL, "MergedMeshes use touchbending");
-	// Code Modification - Merged Mesh Rebuild Skip: Reuse the simulated grass mesh when the rebuild would be identical.
+	// Merged Mesh Rebuild Skip: Reuse the simulated grass mesh when the rebuild would be identical.
 	REGISTER_CVAR(e_MergedMeshesReuseUnchanged, 0, VF_NULL,
 	              "Keeps the last simulated merged mesh of a patch when no\n"
 	              "visible instance changed LOD or visibility and no spine\n"
 	              "reaches its next fixed simulation step this frame.\n"
 	              "The rebuilt mesh would be byte-identical in that case.\n"
 	              "0 = off (original), 1 = on");
-	// End of Code Modification - Merged Mesh Rebuild Skip
 	REGISTER_CVAR(e_MergedMeshesBulletSpeedFactor, 0.05f, VF_NULL, "MergedMesh Bullet approximations speed factor");
 	REGISTER_CVAR(e_MergedMeshesBulletScale, 35.f, VF_NULL, "MergedMesh Bullet approximations size scale");
 	REGISTER_CVAR(e_MergedMeshesBulletLifetime, 0.15f, VF_NULL, "MergedMesh Bullet approximations lifetime");

@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Texture Toolkit Source Decode: One DDS decoder for the asset browser conversion and the texture tool plugin.
+// Texture Toolkit Source Decode: One DDS decoder for the asset browser conversion and the texture tool plugin.
 #pragma once
 
 #include "SandboxAPI.h"
@@ -30,4 +30,3 @@ struct SDecodedTexture
 //! Returns an empty string on success, otherwise the message to show to the user. Main thread.
 SANDBOX_API QString DecodeDds(const char* diskPath, SDecodedTexture& texture);
 }
-// End of Code Modification - Texture Toolkit Source Decode

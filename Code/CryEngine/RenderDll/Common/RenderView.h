@@ -32,13 +32,11 @@ struct SRenderViewInfo
 		eFlags_SubpixelShift = BIT(2),
 		eFlags_MirrorCamera  = BIT(3),
 		eFlags_DrawToTexure  = BIT(4),
-		// Code Modification - Ocean Planar Reflections: Keep ocean reflection policy separate from generic recursive render-to-texture views.
+		// Ocean Planar Reflections: Keep ocean reflection policy separate from generic recursive render-to-texture views.
 		eFlags_OceanPlanarReflection = BIT(5),
-		// End of Code Modification - Ocean Planar Reflections
-		// Code Modification - Complete Planar Reflection View Families: Water volumes and recursive lighting require independent policy bits so their CVars cannot affect unrelated render-to-texture views.
+		// Complete Planar Reflection View Families: Water volumes and recursive lighting require independent policy bits so their CVars cannot affect unrelated render-to-texture views.
 		eFlags_WaterVolumePlanarReflection = BIT(6),
 		eFlags_RecursiveReflectionLighting = BIT(7),
-		// End of Code Modification - Complete Planar Reflection View Families
 
 		eFlags_None          = 0
 	};
@@ -107,9 +105,8 @@ public:
 		eShadowFrustumRenderType_SunDynamic  = 2,
 		eShadowFrustumRenderType_LocalLight  = 3,
 		eShadowFrustumRenderType_Custom      = 4,
-		// Code Modification - DrawNear Local Light Shadows: Separate group prevents the local nearest map from entering the directional custom-shadow pass.
+		// DrawNear Local Light Shadows: Separate group prevents the local nearest map from entering the directional custom-shadow pass.
 		eShadowFrustumRenderType_LocalNearest = 5,
-		// End of Code Modification - DrawNear Local Light Shadows
 
 		eShadowFrustumRenderType_Count,
 		eShadowFrustumRenderType_First = eShadowFrustumRenderType_SunCached
@@ -178,22 +175,19 @@ public:
 	CTexture*            GetColorTarget() const;
 	CTexture*            GetDepthTarget() const;
 
-	// Code Modification - Water Volume Planar Reflections: Carry the capture sampled by this particular main view.
+	// Water Volume Planar Reflections: Carry the capture sampled by this particular main view.
 	_smart_ptr<CTexture> m_waterVolumePlanarTarget;
 	Matrix44A m_waterVolumePlanarViewProjection = IDENTITY;
 	Vec4 m_waterVolumePlanarPlane = Vec4(0, 0, 0, 0);
 	float m_waterVolumePlanarBlend = 0.0f;
-	// Code Modification - Water Reflections: Water volume plane the Ray Trace mode traces from, normal facing the camera, dot(n, p) = w.
+	// Water Reflections: Water volume plane the Ray Trace mode traces from, normal facing the camera, dot(n, p) = w.
 	Vec4 m_waterVolumeRayTracePlane = Vec4(0, 0, 1, 0);
 	bool m_bWaterVolumeRayTracePlane = false;
-	float m_waterVolumeRayTraceBlurScale = 0.0f; // Code Modification - Water Volume Trace Reflection Blur: Material blur slider of the selected volume.
-	// End of Code Modification - Water Reflections
-	// Code Modification - Planar Reflection Safe Blur: Recursive passes finalize their own color and depth targets.
+	float m_waterVolumeRayTraceBlurScale = 0.0f; // Water Volume Trace Reflection Blur: Material blur slider of the selected volume.
+	// Planar Reflection Safe Blur: Recursive passes finalize their own color and depth targets.
 	Vec4 m_planarReflectionBlurPlane = Vec4(0, 0, 0, 0);
 	float m_planarReflectionBlurScale = 0.0f;
 	float m_oceanPlanarBlurDistance = 0.0f;
-	// End of Code Modification - Planar Reflection Safe Blur
-	// End of Code Modification - Water Volume Planar Reflections
 
 	void                 AssignRenderOutput(CRenderOutputPtr pRenderOutput);
 	void                 InspectRenderOutput();
@@ -356,10 +350,9 @@ public:
 	//////////////////////////////////////////////////////////////////////////
 	void                                 AddWaterRipple(const SWaterRippleInfo& waterRippleInfo) final;
 	const std::vector<SWaterRippleInfo>& GetWaterRipples() const;
-	// Code Modification - Ocean Wetness
+	// Ocean Wetness
 	void                                    AddOceanWetnessActor(const SOceanWetnessActor& actor) final;
 	const std::vector<SOceanWetnessActor>&  GetOceanWetnessActors() const { return m_oceanWetnessActors; }
-	// End of Code Modification - Ocean Wetness
 	//////////////////////////////////////////////////////////////////////////
 
 	//////////////////////////////////////////////////////////////////////////
@@ -489,9 +482,8 @@ private:
 	//////////////////////////////////////////////////////////////////////////
 	// Water Ripples
 	std::vector<SWaterRippleInfo> m_waterRipples;
-	// Code Modification - Ocean Wetness
+	// Ocean Wetness
 	std::vector<SOceanWetnessActor> m_oceanWetnessActors;
-	// End of Code Modification - Ocean Wetness
 	//////////////////////////////////////////////////////////////////////////
 
 	//////////////////////////////////////////////////////////////////////////
@@ -629,24 +621,21 @@ private:
 		TiledShadingFrustumListByMaskSlice                            m_frustumsPerTiledShadingSlice;
 
 		CryMT::CThreadSafePushContainer<AABB>                         m_nearestCasterBoxes;
-		// Code Modification - DrawNear Local Light Shadows: Per-render-element world bounds keep
+		// DrawNear Local Light Shadows: Per-render-element world bounds keep
 		// empty space between first-person attachments from inflating the targeted local projection.
 		CryMT::CThreadSafePushContainer<AABB>                         m_nearestLocalCasterBoxes;
 		// Retaining stable entity ids across frames gives previously selected local lights a small
 		// score advantage, preventing visible shadow ownership flicker near equal-score boundaries.
 		std::array<uint32, ShadowMapFrustum::MaxNearestLocalShadowMaps> m_nearestLocalLightEntityIds = {};
 		int                                                           m_nearestLocalLightEntityCount = 0;
-		// End of Code Modification - DrawNear Local Light Shadows
 
 		void Clear();
 		void AddNearestCaster(CRenderObject* pObj, const SRenderingPassInfo& passInfo);
-		// Code Modification - DrawNear Local Light Shadows: Main-view element bounds and the main view itself feed the local selection.
+		// DrawNear Local Light Shadows: Main-view element bounds and the main view itself feed the local selection.
 		void AddNearestLocalCaster(const AABB& worldElementBounds);
-		// End of Code Modification - DrawNear Local Light Shadows
 		void CreateFrustumGroups();
-		// Code Modification - DrawNear Local Light Shadows: The main view provides the canonical first-person casters and camera.
+		// DrawNear Local Light Shadows: The main view provides the canonical first-person casters and camera.
 		void PrepareNearestShadows(CRenderView* pMainView);
-		// End of Code Modification - DrawNear Local Light Shadows
 		void GenerateSortedFrustumsForTiledShadingByScreenspaceOverlap();
 	};
 

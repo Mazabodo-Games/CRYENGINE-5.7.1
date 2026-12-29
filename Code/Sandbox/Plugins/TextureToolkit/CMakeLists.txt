@@ -1,7 +1,7 @@
 # Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 # Anyone interested is welcome to use and improve it.
 
-# Code Modification - Texture Toolkit Build: Build the editor-only texture tool without linking it into runtime targets.
+# Texture Toolkit Build: Build the editor-only texture tool without linking it into runtime targets.
 start_sources()
 sources_platform(ALL)
 
@@ -60,4 +60,3 @@ find_package(Qt5 COMPONENTS Widgets Core Gui REQUIRED)
 # tiff keeps 16 bit samples that the shared image loader would truncate; windowscodecs reads the
 # other source formats without premultiplying alpha.
 target_link_libraries(${THIS_PROJECT} PRIVATE Sandbox EditorCommon MFCToolsPlugin tiff windowscodecs Qt5::Widgets Qt5::Core Qt5::Gui)
-# End of Code Modification - Texture Toolkit Build

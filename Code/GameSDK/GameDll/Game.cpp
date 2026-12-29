@@ -3140,15 +3140,13 @@ void CGame::EditorResetGame(bool bStart)
 	CSignalTimer::ref().OnEditorSetGameMode(bStart);
 }
 
-// Code Modification - GameSDK Weapon Sensor Shutdown: The dispatcher can outlive the GameSDK module.
+// GameSDK Weapon Sensor Shutdown: The dispatcher can outlive the GameSDK module.
 void DisableGameSDKWeaponSensors();
-// End of Code Modification - GameSDK Weapon Sensor Shutdown
 
 void CGame::Shutdown()
 {
-	// Code Modification - GameSDK Weapon Sensor Shutdown: Release flow graph listeners before shutting down gameplay systems.
+	// GameSDK Weapon Sensor Shutdown: Release flow graph listeners before shutting down gameplay systems.
 	DisableGameSDKWeaponSensors();
-	// End of Code Modification - GameSDK Weapon Sensor Shutdown
 #ifdef INCLUDE_GAME_AI_RECORDER
 	assert(gEnv->bMultiplayer || m_pGameAISystem);
 	if (m_pGameAISystem)

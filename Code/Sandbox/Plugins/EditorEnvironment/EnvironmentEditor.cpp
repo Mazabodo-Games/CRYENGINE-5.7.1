@@ -15,9 +15,8 @@
 #include <Menu/AbstractMenu.h>
 #include <PathUtils.h>
 
-// Code Modification - UI Menu Bar: Required for CEnvironmentPresetsWidget.
+// UI Menu Bar: Required for CEnvironmentPresetsWidget.
 #include <AssetSystem/Browser/AssetBrowserWidget.h>
-// End of Code Modification - UI Menu Bar
 
 #include <Cry3DEngine/I3DEngine.h>
 #include <CrySystem/ISystem.h>
@@ -79,7 +78,7 @@ private:
 	ITimeOfDay::IPreset* const m_pPreset;
 };
 
-// Code Modification - UI Menu Bar: Customised asset browser for the Environment Editor.
+// UI Menu Bar: Customised asset browser for the Environment Editor.
 // Shows "Presets" as the tab name and navigates to the environment presets folder on first open.
 class CEnvironmentPresetsWidget final : public CAssetBrowserWidget
 {
@@ -94,17 +93,16 @@ public:
 			SelectAsset("Libs/Environmentpresets");
 		}
 
-		// Code Modification - Level Environment Preset Highlight: The level preset is selected from code, so the thumbnail
+		// Level Environment Preset Highlight: The level preset is selected from code, so the thumbnail
 		// list never gets keyboard focus and only the stock selected fill (rgb(35,35,35), almost the panel colour) is drawn;
 		// the focus frame of a clicked tile never appears. A frame in the editor's highlight colour keeps the preset used by
 		// the map recognisable. Scoped to this browser so the other asset browsers keep their look.
 		setStyleSheet("QThumbnailsView > QListView::item:selected { background-color: rgb(35,35,35); border: 1px solid rgb(97,172,236); }");
-		// End of Code Modification - Level Environment Preset Highlight
 	}
 
 	virtual const char* GetEditorName() const override { return "Environment Presets Browser"; }
 
-	// Code Modification - Level Environment Preset: Select the edited asset after the saved browser state and model are applied.
+	// Level Environment Preset: Select the edited asset after the saved browser state and model are applied.
 	void SetLayout(const QVariantMap& state) override
 	{
 		CAssetBrowserWidget::SetLayout(state);
@@ -123,17 +121,15 @@ public:
 			if (!asset)
 				return;
 			SelectAsset(*asset);
-			// Code Modification - Level Environment Preset Highlight: Presets folders with many tiles would otherwise leave the selection off screen.
+			// Level Environment Preset Highlight: Presets folders with many tiles would otherwise leave the selection off screen.
 			ScrollToSelected();
-			// End of Code Modification - Level Environment Preset Highlight
 			const auto selection = GetSelectedAssets();
 			if (selection.size() == 1 && selection.front() == asset)
 				CryLog("Environment Presets selected: %s", asset->GetFile(0).c_str());
 		});
 	}
-	// End of Code Modification - Level Environment Preset
 
-	// Code Modification - Environment Presets Menu: Present browser commands in the owner's menu bar.
+	// Environment Presets Menu: Present browser commands in the owner's menu bar.
 	void Initialize() override
 	{
 		CDockableEditor::Initialize();
@@ -148,7 +144,6 @@ public:
 	{
 		return CDockableEditor::GetPaneMenu();
 	}
-	// End of Code Modification - Environment Presets Menu
 
 protected:
 	virtual void showEvent(QShowEvent* pEvent) override
@@ -157,16 +152,15 @@ protected:
 		// Override the tab title that the dockable factory wrapper sets to "Asset Browser".
 		// QToolWindowArea listens to windowTitleChanged and updates the tab text automatically.
 		setWindowTitle(tr("Presets"));
-		// Code Modification - Level Environment Preset: A tab shown after level startup must locate the already-open asset.
+		// Level Environment Preset: A tab shown after level startup must locate the already-open asset.
 		QueuePresetSelection();
 	}
 
 private:
-	// Code Modification - Level Environment Preset: Resolve the current asset when the queued selection runs.
+	// Level Environment Preset: Resolve the current asset when the queued selection runs.
 	CAssetEditor* const m_pOwner;
 	bool m_selectionQueued = false;
 };
-// End of Code Modification - UI Menu Bar
 
 }
 
@@ -181,15 +175,13 @@ CEnvironmentEditor::CEnvironmentEditor()
 	AddToMenu({ CEditor::MenuItems::SaveAs, CEditor::MenuItems::EditMenu, CEditor::MenuItems::Undo, CEditor::MenuItems::Redo });
 }
 
-// Code Modification - UI Menu Bar: Unregister the level load listener on destruction.
+// UI Menu Bar: Unregister the level load listener on destruction.
 CEnvironmentEditor::~CEnvironmentEditor()
 {
-	// Code Modification - Level Environment Preset: Disconnect both inputs used to synchronize the editor with the level.
+	// Level Environment Preset: Disconnect both inputs used to synchronize the editor with the level.
 	CAssetManager::GetInstance()->signalScanningCompleted.DisconnectObject(this);
 	GetIEditor()->UnregisterNotifyListener(this);
-	// End of Code Modification - Level Environment Preset
 }
-// End of Code Modification - UI Menu Bar
 
 void CEnvironmentEditor::RegisterActions()
 {
@@ -212,37 +204,34 @@ ITimeOfDay::IPreset* CEnvironmentEditor::GetPreset() const
 
 void CEnvironmentEditor::OnInitialize()
 {
-	// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic visible QMenuBar at the top of the editor. Help menu excluded to match the 5.5.2 GameSDK environment editor style.
+	// UI Menu Bar: Replace the hamburger pane menu with a classic visible QMenuBar at the top of the editor. Help menu excluded to match the 5.5.2 GameSDK environment editor style.
 	EnableMenuBar(true);
-	// End of Code Modification - UI Menu Bar
 
 	RegisterDockableWidget("Constants", [=]() { return new CConstantsWidget(m_controller); }, true, false);
 	RegisterDockableWidget("Variables", [=]() { return new CVariablesWidget(m_controller); }, true, false);
 	RegisterDockableWidget("Curve Editor", [=]() { return new CCurveEditorWidget(m_controller); }, true, false);
 
-	// Code Modification - Level Environment Preset: Load the assigned preset regardless of the pane menu style.
+	// Level Environment Preset: Load the assigned preset regardless of the pane menu style.
 	GetIEditor()->RegisterNotifyListener(this);
 	CAssetManager::GetInstance()->signalScanningCompleted.Connect(this, &CEnvironmentEditor::QueueCurrentLevelPreset);
 	QueueCurrentLevelPreset();
-	// End of Code Modification - Level Environment Preset
 
-	// Code Modification - UI Menu Bar: Restore the Presets panel in classic mode.
+	// UI Menu Bar: Restore the Presets panel in classic mode.
 	if (IsSandboxClassicUiEnabled())
 	{
-		// Code Modification - Environment Presets Menu: Keep the editor and its embedded browser on one menu row.
+		// Environment Presets Menu: Keep the editor and its embedded browser on one menu row.
 		auto* pPresetsMenu = new QMenu(tr("Presets"), this);
 		pPresetsMenu->menuAction()->setEnabled(false);
 		GetRootMenu()->AddAction(pPresetsMenu->menuAction());
-		// End of Code Modification - Environment Presets Menu
 
 		// Keep the layout key stable for existing dock layouts.
 		RegisterDockableWidget("Asset Browser", [this, pPresetsMenu]()
 		{
 			auto* pWidget = new Private_EnvironmentEditor::CEnvironmentPresetsWidget(this);
-			// Code Modification - Level Environment Preset: Guard the docked browser lifetime when following an opened asset.
+			// Level Environment Preset: Guard the docked browser lifetime when following an opened asset.
 			m_pPresetsBrowser = pWidget;
 			pWidget->Initialize();
-			// Code Modification - Environment Presets Menu: Reuse the browser's dynamic menus and selection-dependent commands.
+			// Environment Presets Menu: Reuse the browser's dynamic menus and selection-dependent commands.
 			pPresetsMenu->menuAction()->setEnabled(true);
 			connect(pPresetsMenu, &QMenu::aboutToShow, pWidget, [pPresetsMenu, pWidget]()
 			{
@@ -254,13 +243,11 @@ void CEnvironmentEditor::OnInitialize()
 				pPresetsMenu->clear();
 				pPresetsMenu->menuAction()->setEnabled(false);
 			});
-			// End of Code Modification - Environment Presets Menu
 			return pWidget;
 		}, true, false);
 
 		UsePaneTitleForAssets();
 	}
-	// End of Code Modification - UI Menu Bar
 }
 
 void CEnvironmentEditor::OnCreateDefaultLayout(CDockableContainer* pSender, QWidget* pAssetBrowser)
@@ -290,7 +277,7 @@ bool CEnvironmentEditor::OnOpenAsset(CAsset* pAsset)
 	m_pPreset = &GetTimeOfDay()->GetCurrentPreset();
 	m_presetFileName = filename;
 	m_controller.OnOpenAsset();
-	// Code Modification - Level Environment Preset: Keep the visible thumbnail in sync when opening a map or a preset.
+	// Level Environment Preset: Keep the visible thumbnail in sync when opening a map or a preset.
 	if (m_pPresetsBrowser)
 		m_pPresetsBrowser->QueuePresetSelection();
 
@@ -321,10 +308,9 @@ void CEnvironmentEditor::OnDiscardAssetChanges(CEditableAsset& editAsset)
 	CRY_ASSERT(GetAssetBeingEdited());
 	CRY_ASSERT(GetAssetBeingEdited()->GetEditingSession());
 
-	// Code Modification - Property Reset: Several panel values live in the level and in console variables rather than in the preset
+	// Property Reset: Several panel values live in the level and in console variables rather than in the preset
 	// file, so reloading the file alone left them changed. Revert them before the preset is reloaded and the panels rebuilt.
 	m_controller.signalChangesDiscarded();
-	// End of Code Modification - Property Reset
 	GetAssetBeingEdited()->GetEditingSession()->DiscardChanges(editAsset);
 
 	CAsset* const pAsset = GetAssetBeingEdited();
@@ -341,7 +327,7 @@ void CEnvironmentEditor::OnFocus()
 	}
 }
 
-// Code Modification - UI Menu Bar: Auto-open the .env asset used by the current map so the user
+// UI Menu Bar: Auto-open the .env asset used by the current map so the user
 // does not have to locate it manually in the Presets browser.
 void CEnvironmentEditor::OnEditorNotifyEvent(EEditorNotifyEvent event)
 {
@@ -349,7 +335,7 @@ void CEnvironmentEditor::OnEditorNotifyEvent(EEditorNotifyEvent event)
 		QueueCurrentLevelPreset();
 }
 
-// Code Modification - Level Environment Preset: Run after scene initialization and avoid repeated preview during scanning.
+// Level Environment Preset: Run after scene initialization and avoid repeated preview during scanning.
 void CEnvironmentEditor::QueueCurrentLevelPreset()
 {
 	if (m_levelPresetQueued)
@@ -430,4 +416,3 @@ void CEnvironmentEditor::TryOpenCurrentLevelPreset()
 		CryLog("Environment Editor opened level preset: %s", asset->GetFile(0).c_str());
 	}
 }
-// End of Code Modification - Level Environment Preset

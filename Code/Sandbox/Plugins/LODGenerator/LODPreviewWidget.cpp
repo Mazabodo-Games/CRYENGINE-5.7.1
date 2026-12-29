@@ -1,15 +1,14 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - LOD Generator: Render the selected LOD while retaining the mature camera and render-context handling of QPreviewWidget.
+// LOD Generator: Render the selected LOD while retaining the mature camera and render-context handling of QPreviewWidget.
 #include "StdAfx.h"
 #include "LODPreviewWidget.h"
 
 #include <Cry3DEngine/IStatObj.h>
-// Code Modification - LOD Generator Capture: Event flushing for the temporary capture size.
+// LOD Generator Capture: Event flushing for the temporary capture size.
 #include <QCoreApplication>
 #include <QImage>
-// End of Code Modification - LOD Generator Capture
 
 CLODPreviewWidget::CLODPreviewWidget(QWidget* pParent)
 	: QPreviewWidget(QString(), pParent)
@@ -21,13 +20,12 @@ CLODPreviewWidget::CLODPreviewWidget(QWidget* pParent)
 	SetClearColor(QColor(52, 55, 58));
 	EnableMaterialPrecaching(true);
 	EnableUpdate(true);
-	// Code Modification - LOD Generator Preview Lighting: Keep the stock light for the "off" state, then enable the rig.
+	// LOD Generator Preview Lighting: Keep the stock light for the "off" state, then enable the rig.
 	m_stockLights = m_lights;
 	SetStudioLighting(true);
-	// End of Code Modification - LOD Generator Preview Lighting
 }
 
-// Code Modification - LOD Generator Preview Lighting: The stock preview has one fixed sun at (100,100,100) and a
+// LOD Generator Preview Lighting: The stock preview has one fixed sun at (100,100,100) and a
 // weak ambient term, so with the default framing most visible faces are lit by ambient only and read almost black.
 // The preview renders through the minimum forward pipeline, whose secondary-view shading uses exactly one sun plus
 // one global environment cubemap (ForwardShading.cfi, %_RT_SECONDARY_VIEW); local point lights are not tiled there.
@@ -104,13 +102,11 @@ void CLODPreviewWidget::UpdateStudioLights()
 	m_studioProbe.SetLightColor(ColorF(1.0f, 1.0f, 1.0f, 1.0f));
 	m_studioProbe.SetMatrix(Matrix34::CreateIdentity());
 }
-// End of Code Modification - LOD Generator Preview Lighting
 
 void CLODPreviewWidget::SetSelectedLod(int lod)
 {
-	// Code Modification - LOD Generator Preview Safety: Keep UI-provided LOD indices inside the fixed preview array.
+	// LOD Generator Preview Safety: Keep UI-provided LOD indices inside the fixed preview array.
 	m_selectedLod = clamp_tpl(lod, 0, MAX_STATOBJ_LODS_NUM - 1);
-	// End of Code Modification - LOD Generator Preview Safety
 	update();
 }
 
@@ -148,12 +144,11 @@ IStatObj* CLODPreviewWidget::GetDisplayedObject() const
 		return pSource;
 	}
 
-	// Code Modification - LOD Generator Preview Safety: Defend the render path even if selection state is corrupted externally.
+	// LOD Generator Preview Safety: Defend the render path even if selection state is corrupted externally.
 	if (m_selectedLod >= MAX_STATOBJ_LODS_NUM)
 	{
 		return pSource;
 	}
-	// End of Code Modification - LOD Generator Preview Safety
 
 	if (m_generatedLods[m_selectedLod])
 	{
@@ -179,7 +174,7 @@ void CLODPreviewWidget::RenderObject(IMaterial* pMaterial, const SRenderingPassI
 		m_ambientColor.greenF() * m_ambientMultiplier,
 		m_ambientColor.blueF() * m_ambientMultiplier,
 		m_ambientColor.alphaF());
-	// Code Modification - LOD Generator Preview Lighting: Submit the camera-relative rig before the object.
+	// LOD Generator Preview Lighting: Submit the camera-relative rig before the object.
 	if (m_studioLighting)
 	{
 		UpdateStudioLights();
@@ -191,22 +186,20 @@ void CLODPreviewWidget::RenderObject(IMaterial* pMaterial, const SRenderingPassI
 		// The cubemap carries the fill; keep the flat ambient term neutral and low so it does not wash out the shape.
 		renderParams.AmbientColor = ColorF(0.08f, 0.08f, 0.08f, 1.0f);
 	}
-	// End of Code Modification - LOD Generator Preview Lighting
-	// Code Modification - LOD Generator Per-LOD Preview Material: QPreviewWidget
+	// LOD Generator Per-LOD Preview Material: QPreviewWidget
 	// supplies the source object's material to every render call. Generated LODs
 	// may own a different baked atlas and UV layout, so overriding them with that
 	// shared material makes correct output look cross-wired in the tool. Prefer the
 	// selected LOD's authored material and retain the widget material as a fallback.
 	IMaterial* pObjectMaterial = m_selectedLod > 0 ? pObject->GetMaterial() : nullptr;
 	renderParams.pMaterial = pObjectMaterial ? pObjectMaterial : pMaterial;
-	// End of Code Modification - LOD Generator Per-LOD Preview Material
 
 	Matrix34 worldMatrix;
 	worldMatrix.SetIdentity();
 	renderParams.pMatrix = &worldMatrix;
 	pObject->Render(renderParams, passInfo);
 }
-// Code Modification - LOD Generator Capture: QPreviewWidget::GetImage reads tightly packed RGB rows into a
+// LOD Generator Capture: QPreviewWidget::GetImage reads tightly packed RGB rows into a
 // 4-byte aligned QImage, so the capture width is rounded to a multiple of four to keep rows aligned. The
 // widget is resized only for the capture and restored afterwards; the camera framing is refitted.
 QImage CLODPreviewWidget::CaptureImage(int width, int height)
@@ -227,5 +220,3 @@ QImage CLODPreviewWidget::CaptureImage(int width, int height)
 	update();
 	return image;
 }
-// End of Code Modification - LOD Generator Capture
-// End of Code Modification - LOD Generator

@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - LOD Generator: Implement the complete Qt workflow shell with a real CGF preview and inspectable LOD chain.
+// LOD Generator: Implement the complete Qt workflow shell with a real CGF preview and inspectable LOD chain.
 #include "StdAfx.h"
 #include "LODGeneratorWindow.h"
 #include "LODPreviewWidget.h"
@@ -9,16 +9,16 @@
 #include "VoxelRemeshBackend.h"
 #include "NormalTransferBackend.h"
 #include "XAtlasBackend.h"
-#include "BillboardBackend.h" // Code Modification - LOD Generator Billboard LOD: plane-based last LOD.
+#include "BillboardBackend.h" // LOD Generator Billboard LOD: plane-based last LOD.
 #include "MaterialBakeBackend.h"
-#include "LODGeneratorTasks.h" // Code Modification - LOD Generator Background Tasks: worker thread and cancel.
+#include "LODGeneratorTasks.h" // LOD Generator Background Tasks: worker thread and cancel.
 
 #include <Cry3DEngine/IStatObj.h>
-#include <Cry3DEngine/IIndexedMesh.h> // Code Modification - LOD Generator Compound Source Count: merged index counts.
+#include <Cry3DEngine/IIndexedMesh.h> // LOD Generator Compound Source Count: merged index counts.
 #include <Cry3DEngine/IMaterial.h>
 #include <CryRenderer/IShader.h>
 #include <CryRenderer/ITexture.h>
-// Code Modification - LOD Generator: Resolve disk paths against the active project's assets.
+// LOD Generator: Resolve disk paths against the active project's assets.
 #include <PathUtils.h>
 
 #include <QCheckBox>
@@ -50,20 +50,19 @@
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QVBoxLayout>
-// Code Modification - LOD Generator Cancel and Batch: Progress polling, batch queue, report and scripting status.
+// LOD Generator Cancel and Batch: Progress polling, batch queue, report and scripting status.
 #include <QCoreApplication>
 #include <QDirIterator>
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QJsonArray>
-#include <set> // Code Modification - LOD Generator Python Commands: used sub-material ids in the status report.
+#include <set> // LOD Generator Python Commands: used sub-material ids in the status report.
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QTextStream>
 #include <QTimer>
-// End of Code Modification - LOD Generator Cancel and Batch
 
 REGISTER_VIEWPANE_FACTORY(CLODGeneratorWindow, "LOD Generator", "Tools", false)
 
@@ -85,7 +84,7 @@ static const char* kSettingsApplication = "CRYENGINE";
 static const char* kSettingsGroup = "LODGenerator";
 static const char* kLastSourceDirectoryKey = "LastSourceDirectory";
 
-// Code Modification - LOD Generator Per-LOD Authoring: Keep the editable chain
+// LOD Generator Per-LOD Authoring: Keep the editable chain
 // configuration in item roles so rebuilding widgets never changes its meaning.
 enum ELodTreeColumn
 {
@@ -130,7 +129,6 @@ int ResolveTextureOwnerLod(QTreeWidget* pTree, int sourceLod)
 	}
 	return resolvedLod;
 }
-// End of Code Modification - LOD Generator Per-LOD Authoring
 
 QString GetDefaultSourceDirectory()
 {
@@ -160,7 +158,7 @@ void SavePersistedSourceDirectory(const QString& sourcePath)
 		return;
 	}
 
-	// Code Modification - LOD Generator Browser Persistence: Store the last valid
+	// LOD Generator Browser Persistence: Store the last valid
 	// source folder in user-scoped settings so Browse resumes there after an editor
 	// restart or system reboot without modifying the project configuration.
 	QSettings settings(
@@ -172,7 +170,6 @@ void SavePersistedSourceDirectory(const QString& sourcePath)
 	settings.setValue(kLastSourceDirectoryKey, QDir(directory).absolutePath());
 	settings.endGroup();
 	settings.sync();
-	// End of Code Modification - LOD Generator Browser Persistence
 }
 
 int GetTextureSourceResolution(const SEfResTexture* pTexture)
@@ -182,7 +179,7 @@ int GetTextureSourceResolution(const SEfResTexture* pTexture)
 		return 0;
 	}
 
-	// Code Modification - LOD Generator Source Resolution: The runtime DDS may have
+	// LOD Generator Source Resolution: The runtime DDS may have
 	// an RC reduction relative to its authored TIFF. Read the source image first so
 	// the automatic LOD ramp starts from the artist's real resolution, while keeping
 	// the loaded DDS dimensions as a fallback for assets without a source TIFF.
@@ -203,7 +200,6 @@ int GetTextureSourceResolution(const SEfResTexture* pTexture)
 			return max(sourceSize.width(), sourceSize.height());
 		}
 	}
-	// End of Code Modification - LOD Generator Source Resolution
 
 	ITexture* pRuntimeTexture = pTexture ? pTexture->m_Sampler.m_pITex : nullptr;
 	return pRuntimeTexture ? max(pRuntimeTexture->GetWidth(), pRuntimeTexture->GetHeight()) : 0;
@@ -234,14 +230,13 @@ int GetMaterialSourceResolution(IMaterial* pRootMaterial)
 			continue;
 		}
 
-		// Code Modification - LOD Generator Source Resolution: Automatic bake size
+		// LOD Generator Source Resolution: Automatic bake size
 		// follows the largest authored surface map so a new UV atlas never silently
 		// reduces LOD0 texture detail. A manual resolution remains an explicit override.
 		resolution = max(resolution, GetTextureSourceResolution(shaderItem.m_pShaderResources->GetTexture(EFTT_DIFFUSE)));
 		resolution = max(resolution, GetTextureSourceResolution(shaderItem.m_pShaderResources->GetTexture(EFTT_NORMALS)));
 		resolution = max(resolution, GetTextureSourceResolution(shaderItem.m_pShaderResources->GetTexture(EFTT_SPECULAR)));
 		resolution = max(resolution, GetTextureSourceResolution(shaderItem.m_pShaderResources->GetTexture(EFTT_SMOOTHNESS)));
-		// End of Code Modification - LOD Generator Source Resolution
 	}
 	return resolution;
 }
@@ -346,7 +341,7 @@ void CleanGeneratedTextures(
 	RemoveGeneratedTextureFiles(sourceDirectory, sourceBaseName, lod, false);
 }
 
-// Code Modification - LOD Generator Batch: Queue item data and source filtering.
+// LOD Generator Batch: Queue item data and source filtering.
 enum EBatchItemRole
 {
 	eBatchRole_Path = Qt::UserRole + 1,
@@ -382,9 +377,8 @@ QString CsvField(QString value)
 	value.replace('"', "\"\"");
 	return QString("\"%1\"").arg(value);
 }
-// End of Code Modification - LOD Generator Batch
 
-// Code Modification - LOD Generator Presets: Values applied when a preset is chosen. Production matches
+// LOD Generator Presets: Values applied when a preset is chosen. Production matches
 // the window's construction defaults, so opening the tool behaves exactly as before.
 struct SPresetValues
 {
@@ -413,7 +407,6 @@ const SPresetValues kPresets[] =
 	{ "Aggressive Distant LOD", eGeometryMethod_AttributeAware, 5, 1.0,  0.25, 0.1,  false, true,  false, true,  1 },
 	{ "Voxel Remesh",           eGeometryMethod_VoxelRemesh,    3, 1.0,  1.0,  0.5,  true,  false, false, false, 1 },
 };
-// End of Code Modification - LOD Generator Presets
 
 QGroupBox* CreateCheckGroup(const char* title, const QStringList& entries)
 {
@@ -427,7 +420,7 @@ QGroupBox* CreateCheckGroup(const char* title, const QStringList& entries)
 }
 }
 
-// Code Modification - LOD Generator Background Tasks: Nested job scope. Only the outermost job resets the
+// LOD Generator Background Tasks: Nested job scope. Only the outermost job resets the
 // cancel request and locks the UI, so a batch item's Generate All shares the batch's Cancel.
 struct SLODGeneratorJobScope
 {
@@ -445,7 +438,6 @@ CLODGeneratorWindow* CLODGeneratorWindow::GetActiveInstance()
 {
 	return s_pActiveWindow;
 }
-// End of Code Modification - LOD Generator Background Tasks
 
 CLODGeneratorWindow::CLODGeneratorWindow(QWidget* pParent)
 	: CDockableWidget(pParent)
@@ -491,7 +483,7 @@ CLODGeneratorWindow::CLODGeneratorWindow(QWidget* pParent)
 	, m_sourceValid(false)
 	, m_hasGeneratedPreview(false)
 	, m_updatingLodConfiguration(false)
-	// Code Modification - LOD Generator Cancel and Batch: Job, cancel and batch state.
+	// LOD Generator Cancel and Batch: Job, cancel and batch state.
 	, m_pSourceBar(nullptr)
 	, m_pLodChainPanel(nullptr)
 	, m_pActionBar(nullptr)
@@ -507,24 +499,22 @@ CLODGeneratorWindow::CLODGeneratorWindow(QWidget* pParent)
 	, m_batchRunning(false)
 	, m_batchPaused(false)
 	, m_lastStatusIsError(false)
-	// End of Code Modification - LOD Generator Cancel and Batch
 {
 	setWindowTitle("LOD Generator");
 	setMinimumSize(1000, 650);
 	resize(1280, 800);
 	BuildInterface();
-	// Code Modification - LOD Generator Background Tasks: Poll the worker's inner-loop progress.
+	// LOD Generator Background Tasks: Poll the worker's inner-loop progress.
 	m_pProgressTimer = new QTimer(this);
 	m_pProgressTimer->setInterval(100);
 	connect(m_pProgressTimer, &QTimer::timeout, this, &CLODGeneratorWindow::OnProgressTimer);
 	s_pActiveWindow = this;
-	// End of Code Modification - LOD Generator Background Tasks
 	SetStatus("Waiting for a static CGF source.");
 }
 
 CLODGeneratorWindow::~CLODGeneratorWindow()
 {
-	// Code Modification - LOD Generator Background Tasks: Stop any job; Qt defers this window's deletion
+	// LOD Generator Background Tasks: Stop any job; Qt defers this window's deletion
 	// until the job's event loop has returned, so only the scripting pointer needs clearing.
 	if (m_jobDepth > 0)
 	{
@@ -534,7 +524,6 @@ CLODGeneratorWindow::~CLODGeneratorWindow()
 	{
 		s_pActiveWindow = nullptr;
 	}
-	// End of Code Modification - LOD Generator Background Tasks
 }
 
 void CLODGeneratorWindow::BuildInterface()
@@ -578,11 +567,10 @@ QWidget* CLODGeneratorWindow::BuildSourceBar()
 
 	m_pSourcePathEdit = new QLineEdit();
 	m_pSourcePathEdit->setPlaceholderText("Select a static .cgf file or use the current Sandbox selection");
-	// Code Modification - LOD Generator Source Safety: The displayed path identifies
+	// LOD Generator Source Safety: The displayed path identifies
 	// the object currently held by the preview. Keeping it read-only prevents a typed
 	// but unloaded path from redirecting a valid preview into another asset's outputs.
 	m_pSourcePathEdit->setReadOnly(true);
-	// End of Code Modification - LOD Generator Source Safety
 	QPushButton* pBrowseButton = new QPushButton("Browse...");
 	QPushButton* pUseSelectedButton = new QPushButton("Use Selected");
 	QPushButton* pReloadButton = new QPushButton("Reload");
@@ -622,11 +610,10 @@ QWidget* CLODGeneratorWindow::BuildSourceBar()
 		m_pReferencePathEdit->setText(m_pSourcePathEdit->text());
 		SetStatus("LOD0 selected as the material and attribute reference.");
 	});
-	// Code Modification - LOD Generator Presets: Choosing a preset applies its generation settings.
+	// LOD Generator Presets: Choosing a preset applies its generation settings.
 	connect(m_pPresetCombo, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
 		this, &CLODGeneratorWindow::OnPresetChanged);
 	m_pSourceBar = pSourceGroup; // Locked while a job runs.
-	// End of Code Modification - LOD Generator Presets
 
 	return pSourceGroup;
 }
@@ -650,13 +637,12 @@ QWidget* CLODGeneratorWindow::BuildGeometryTab()
 
 	QGroupBox* pGeneralGroup = new QGroupBox("Geometry Bake Options");
 	QFormLayout* pGeneralLayout = new QFormLayout(pGeneralGroup);
-	// Code Modification - LOD Generator Geometry Workflow: Expose only complete
+	// LOD Generator Geometry Workflow: Expose only complete
 	// authoring paths. Voxel Remesh is a topology-changing alternative to the proven
 	// attribute-aware decimator, not a second material-processing mode.
 	m_pGeometryMethodCombo = AddChoiceSetting(pGeneralLayout, "Geometry Method", QStringList()
 		<< "Modern Attribute-Aware"
 		<< "Voxel Remesh");
-	// End of Code Modification - LOD Generator Geometry Workflow
 	m_pLodCountSpin = AddIntegerSetting(pGeneralLayout, "Number of LODs", 3, 1, MAX_STATOBJ_LODS_NUM - 1);
 	AddChoiceSetting(pGeneralLayout, "Distribution", QStringList() << "Progressive" << "Linear" << "Custom");
 	AddChoiceSetting(pGeneralLayout, "Target Mode", QStringList() << "Percentage" << "Triangle Count" << "Maximum Error" << "Screen Size");
@@ -680,12 +666,11 @@ QWidget* CLODGeneratorWindow::BuildGeometryTab()
 	m_pModernGroup = new QGroupBox("Modern Attribute-Aware");
 	QVBoxLayout* pModernLayout = new QVBoxLayout(m_pModernGroup);
 	QFormLayout* pWeightsLayout = new QFormLayout();
-	// Code Modification - LOD Generator Error Semantics: meshoptimizer interprets this as a fraction of mesh extent, not world units.
+	// LOD Generator Error Semantics: meshoptimizer interprets this as a fraction of mesh extent, not world units.
 	m_pMaximumErrorSpin = AddDoubleSetting(pWeightsLayout, "Maximum Relative Error", 1.0, 0.0, 1.0, 6);
 	m_pMaximumErrorSpin->setToolTip(
 		"Maximum simplification error relative to the source mesh extent. "
 		"0.01 is approximately 1%; 1.0 keeps the permissive default requested for aggressive reduction.");
-	// End of Code Modification - LOD Generator Error Semantics
 	m_pNormalWeightSpin = AddDoubleSetting(pWeightsLayout, "Normal Weight", 1.0, 0.0, 100.0, 2);
 	m_pUvWeightSpin = AddDoubleSetting(pWeightsLayout, "UV Weight", 0.5, 0.0, 100.0, 2);
 	AddDoubleSetting(pWeightsLayout, "Vertex Color Weight", 0.2, 0.0, 100.0, 2);
@@ -703,7 +688,7 @@ QWidget* CLODGeneratorWindow::BuildGeometryTab()
 
 	m_pVoxelGroup = new QGroupBox("Voxel Remesh");
 	QFormLayout* pVoxelLayout = new QFormLayout(m_pVoxelGroup);
-	// Code Modification - LOD Generator Voxel Resolution: Pair the bounded slider
+	// LOD Generator Voxel Resolution: Pair the bounded slider
 	// with a numeric field so artists can explore the full supported range quickly
 	// without losing the ability to enter an exact voxel resolution.
 	QWidget* pVoxelResolutionEditor = new QWidget();
@@ -727,24 +712,22 @@ QWidget* CLODGeneratorWindow::BuildGeometryTab()
 		&QSlider::setValue);
 	auto commitVoxelSettings = [this]()
 	{
-		// Code Modification - LOD Generator Voxel Preview Commit: Every voxel
+		// LOD Generator Voxel Preview Commit: Every voxel
 		// parameter changes the canonical topology. Rebuild an existing preview only
 		// after the edit is committed because doing it for every intermediate numeric
 		// value would repeatedly stall the editor.
-		// Code Modification - LOD Generator Background Tasks: Locking the UI for a job moves focus and emits
+		// LOD Generator Background Tasks: Locking the UI for a job moves focus and emits
 		// editingFinished; that is not an edit and must not restart generation inside the running job.
 		if (IsBusy())
 		{
 			return;
 		}
-		// End of Code Modification - LOD Generator Background Tasks
 		const bool refreshExistingPreview = m_hasGeneratedPreview;
 		OnGenerationSettingsChanged();
 		if (refreshExistingPreview)
 		{
 			OnGenerateRequested();
 		}
-		// End of Code Modification - LOD Generator Voxel Preview Commit
 	};
 	connect(
 		pVoxelResolutionSlider,
@@ -756,7 +739,6 @@ QWidget* CLODGeneratorWindow::BuildGeometryTab()
 		&QSpinBox::editingFinished,
 		this,
 		commitVoxelSettings);
-	// End of Code Modification - LOD Generator Voxel Resolution
 	m_pVoxelSurfaceModeCombo = AddChoiceSetting(
 		pVoxelLayout,
 		"Surface Mode",
@@ -797,7 +779,7 @@ QWidget* CLODGeneratorWindow::BuildGeometryTab()
 		});
 	connect(m_pLodCountSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged),
 		this, &CLODGeneratorWindow::OnLodCountChanged);
-	// Code Modification - LOD Generator State Safety: Generated meshes must never
+	// LOD Generator State Safety: Generated meshes must never
 	// survive a setting change because their stored topology would no longer match
 	// the values presented by the authoring UI.
 	connect(m_pMaximumErrorSpin, static_cast<void (QDoubleSpinBox::*)(double)>(&QDoubleSpinBox::valueChanged),
@@ -810,7 +792,6 @@ QWidget* CLODGeneratorWindow::BuildGeometryTab()
 	connect(m_pPermissiveCheck, &QCheckBox::toggled, this, &CLODGeneratorWindow::OnGenerationSettingsChanged);
 	connect(m_pRegularizeCheck, &QCheckBox::toggled, this, &CLODGeneratorWindow::OnGenerationSettingsChanged);
 	connect(m_pPruneComponentsCheck, &QCheckBox::toggled, this, &CLODGeneratorWindow::OnGenerationSettingsChanged);
-	// End of Code Modification - LOD Generator State Safety
 	OnGeometryMethodChanged(m_pGeometryMethodCombo->currentIndex());
 
 	QScrollArea* pScroll = new QScrollArea();
@@ -837,7 +818,7 @@ QWidget* CLODGeneratorWindow::BuildAttributesTab()
 
 	QGroupBox* pNormalsGroup = new QGroupBox("Vertex Normals");
 	QFormLayout* pNormalsLayout = new QFormLayout(pNormalsGroup);
-	// Code Modification - LOD Generator Normal Transfer UI: Expose only the
+	// LOD Generator Normal Transfer UI: Expose only the
 	// implemented reusable operation. The target always receives interpolated LOD0
 	// normals, while tangents are rebuilt from its own topology and UV layout.
 	m_pTransferLod0NormalsCheck = new QCheckBox("Transfer LOD0 Vertex Normals");
@@ -851,10 +832,10 @@ QWidget* CLODGeneratorWindow::BuildAttributesTab()
 		&QCheckBox::toggled,
 		[this](bool)
 		{
-			// Code Modification - LOD Generator Normal Transfer Preview: This
+			// LOD Generator Normal Transfer Preview: This
 			// option changes an authored vertex stream, so refresh an existing
 			// chain immediately instead of leaving visually identical stale LODs.
-			if (IsBusy()) // Code Modification - LOD Generator Background Tasks: no restart inside a job.
+			if (IsBusy()) // LOD Generator Background Tasks: no restart inside a job.
 			{
 				return;
 			}
@@ -866,9 +847,7 @@ QWidget* CLODGeneratorWindow::BuildAttributesTab()
 			{
 				OnGenerationSettingsChanged();
 			}
-			// End of Code Modification - LOD Generator Normal Transfer Preview
 		});
-	// End of Code Modification - LOD Generator Normal Transfer UI
 	pLayout->addWidget(pNormalsGroup);
 	pLayout->addStretch();
 
@@ -883,7 +862,7 @@ QWidget* CLODGeneratorWindow::BuildMaterialBakeTab()
 	QWidget* pContent = new QWidget();
 	QVBoxLayout* pLayout = new QVBoxLayout(pContent);
 
-	// Code Modification - LOD Generator Simplified Workflow: Baking scope belongs to
+	// LOD Generator Simplified Workflow: Baking scope belongs to
 	// each LOD row, so the global UI only needs the two workflows artists actually use.
 	QGroupBox* pModeGroup = new QGroupBox("Processing");
 	QFormLayout* pModeLayout = new QFormLayout(pModeGroup);
@@ -896,7 +875,7 @@ QWidget* CLODGeneratorWindow::BuildMaterialBakeTab()
 		"Material Bake uses the per-LOD material, resolution, and texture-source plan.");
 	pLayout->addWidget(pModeGroup);
 
-	// Code Modification - LOD Generator Billboard LOD: The last LOD can be a set of textured planes instead of
+	// LOD Generator Billboard LOD: The last LOD can be a set of textured planes instead of
 	// a decimated mesh. Mesh keeps the original behaviour; the plane modes always bake their own atlas.
 	QGroupBox* pLastLodGroup = new QGroupBox("Last LOD");
 	QFormLayout* pLastLodLayout = new QFormLayout(pLastLodGroup);
@@ -958,7 +937,6 @@ QWidget* CLODGeneratorWindow::BuildMaterialBakeTab()
 	connect(m_pImpostorRowsSpin, static_cast<void (QSpinBox::*)(int)>(&QSpinBox::valueChanged), [this](int) { UpdateImpostorCost(); });
 	connect(m_pBillboardResolutionCombo, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged), [this](int) { UpdateImpostorCost(); });
 	RefreshLastLodControls();
-	// End of Code Modification - LOD Generator Billboard LOD
 
 	m_pBakeOptionsGroup = new QGroupBox("Advanced Bake Options");
 	QFormLayout* pBakeLayout = new QFormLayout(m_pBakeOptionsGroup);
@@ -1007,7 +985,6 @@ QWidget* CLODGeneratorWindow::BuildMaterialBakeTab()
 	connect(m_pProcessingModeCombo, static_cast<void (QComboBox::*)(int)>(&QComboBox::currentIndexChanged),
 		this, &CLODGeneratorWindow::OnProcessingModeChanged);
 	OnProcessingModeChanged(m_pProcessingModeCombo->currentIndex());
-	// End of Code Modification - LOD Generator Simplified Workflow
 
 	QScrollArea* pScroll = new QScrollArea();
 	pScroll->setWidgetResizable(true);
@@ -1059,7 +1036,7 @@ QWidget* CLODGeneratorWindow::BuildExportTab()
 	return pContent;
 }
 
-// Code Modification - LOD Generator Batch: Queue of source CGFs processed with Generate All, each with
+// LOD Generator Batch: Queue of source CGFs processed with Generate All, each with
 // an optional settings snapshot assigned through Assign Preset.
 QWidget* CLODGeneratorWindow::BuildBatchTab()
 {
@@ -1111,7 +1088,6 @@ QWidget* CLODGeneratorWindow::BuildBatchTab()
 	UpdateBatchButtons();
 	return pContent;
 }
-// End of Code Modification - LOD Generator Batch
 
 QWidget* CLODGeneratorWindow::BuildPreviewPanel()
 {
@@ -1151,14 +1127,13 @@ QWidget* CLODGeneratorWindow::BuildPreviewPanel()
 	pToolbar->addWidget(pSplitButton);
 	pToolbar->addWidget(pUvButton);
 	pToolbar->addWidget(pErrorButton);
-	// Code Modification - LOD Generator Preview Lighting: Studio rig on by default; off shows the stock preview light.
+	// LOD Generator Preview Lighting: Studio rig on by default; off shows the stock preview light.
 	m_pStudioLightingButton = new QToolButton();
 	m_pStudioLightingButton->setText("Studio Light");
 	m_pStudioLightingButton->setToolTip("Key light that follows the camera, with neutral ambient fill. Turn off for the stock fixed preview light.");
 	m_pStudioLightingButton->setCheckable(true);
 	m_pStudioLightingButton->setChecked(true);
 	pToolbar->addWidget(m_pStudioLightingButton);
-	// End of Code Modification - LOD Generator Preview Lighting
 	pToolbar->addStretch();
 	pToolbar->addWidget(pFitButton);
 	pLayout->addLayout(pToolbar);
@@ -1173,9 +1148,8 @@ QWidget* CLODGeneratorWindow::BuildPreviewPanel()
 	connect(pWireframeButton, &QToolButton::toggled, this, &CLODGeneratorWindow::OnWireframeToggled);
 	connect(pNormalsButton, &QToolButton::toggled, this, &CLODGeneratorWindow::OnNormalsToggled);
 	connect(pFitButton, &QPushButton::clicked, this, &CLODGeneratorWindow::OnFitCamera);
-	// Code Modification - LOD Generator Preview Lighting: Toggle the studio rig.
+	// LOD Generator Preview Lighting: Toggle the studio rig.
 	connect(m_pStudioLightingButton, &QToolButton::toggled, [this](bool enabled) { m_pPreview->SetStudioLighting(enabled); });
-	// End of Code Modification - LOD Generator Preview Lighting
 	connect(pOverlayButton, &QToolButton::toggled, [this](bool)
 	{
 		SetStatus("LOD0 Overlay is planned and will become available with generated preview meshes.");
@@ -1200,7 +1174,7 @@ QWidget* CLODGeneratorWindow::BuildLodChainPanel()
 	QGroupBox* pGroup = new QGroupBox("LOD Chain");
 	QVBoxLayout* pLayout = new QVBoxLayout(pGroup);
 	m_pLodTree = new QTreeWidget();
-	// Code Modification - LOD Generator Per-LOD Authoring: The chain itself is the
+	// LOD Generator Per-LOD Authoring: The chain itself is the
 	// workflow editor, replacing global selected/shared/independent bake modes.
 	m_pLodTree->setColumnCount(eLodColumn_Count);
 	m_pLodTree->setHeaderLabels(QStringList()
@@ -1212,7 +1186,7 @@ QWidget* CLODGeneratorWindow::BuildLodChainPanel()
 		<< "Texture Source"
 		<< "Status");
 	m_pLodTree->setRootIsDecorated(false);
-	// Code Modification - LOD Generator Chain Readability: Every LOD row uses the
+	// LOD Generator Chain Readability: Every LOD row uses the
 	// same base color. Hover and the active row are the only visual states, avoiding
 	// zebra stripes that incorrectly suggest different processing categories.
 	m_pLodTree->setAlternatingRowColors(false);
@@ -1224,7 +1198,6 @@ QWidget* CLODGeneratorWindow::BuildLodChainPanel()
 		"QTreeWidget::item:selected { background: palette(highlight); color: palette(highlighted-text); }"
 		"QComboBox[lodRowSelected=\"true\"], QDoubleSpinBox[lodRowSelected=\"true\"] {"
 		" background: palette(highlight); color: palette(highlighted-text); }");
-	// End of Code Modification - LOD Generator Chain Readability
 	m_pLodTree->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
 	m_pLodTree->header()->setStretchLastSection(true);
 	pLayout->addWidget(m_pLodTree, 1);
@@ -1254,8 +1227,7 @@ QWidget* CLODGeneratorWindow::BuildLodChainPanel()
 	connect(pRemoveButton, &QPushButton::clicked, this, &CLODGeneratorWindow::OnRemoveLod);
 	connect(pAutoButton, &QPushButton::clicked, this, &CLODGeneratorWindow::OnAutoDistribute);
 	connect(pResetButton, &QPushButton::clicked, this, &CLODGeneratorWindow::RefreshLodChain);
-	// End of Code Modification - LOD Generator Per-LOD Authoring
-	m_pLodChainPanel = pGroup; // Code Modification - LOD Generator Background Tasks: locked while a job runs.
+	m_pLodChainPanel = pGroup; // LOD Generator Background Tasks: locked while a job runs.
 	return pGroup;
 }
 
@@ -1268,7 +1240,7 @@ QWidget* CLODGeneratorWindow::BuildTaskPanel()
 	m_pProgressBar->setRange(0, 100);
 	m_pProgressBar->setValue(0);
 	m_pProgressBar->setTextVisible(true);
-	// Code Modification - LOD Generator Cancel: Enabled only while a preview, bake, export or batch runs.
+	// LOD Generator Cancel: Enabled only while a preview, bake, export or batch runs.
 	m_pCancelButton = new QPushButton("Cancel");
 	m_pCancelButton->setEnabled(false);
 	m_pCancelButton->setToolTip("Stops the running preview, Generate All, bake or batch at the next safe point.");
@@ -1276,7 +1248,6 @@ QWidget* CLODGeneratorWindow::BuildTaskPanel()
 	pLayout->addWidget(m_pStatusLabel, 1);
 	pLayout->addWidget(m_pProgressBar, 1);
 	pLayout->addWidget(m_pCancelButton);
-	// End of Code Modification - LOD Generator Cancel
 	return pFrame;
 }
 
@@ -1285,7 +1256,7 @@ QWidget* CLODGeneratorWindow::BuildActionBar()
 	QWidget* pPanel = new QWidget();
 	QHBoxLayout* pLayout = new QHBoxLayout(pPanel);
 	pLayout->setContentsMargins(0, 0, 0, 0);
-	// Code Modification - LOD Generator Simplified Actions: Preview is non-destructive;
+	// LOD Generator Simplified Actions: Preview is non-destructive;
 	// Generate All owns every expensive bake and file-output step for the chosen mode.
 	m_pGenerateButton = new QPushButton("Preview LOD Chain");
 	m_pGenerateAllButton = new QPushButton("Generate All");
@@ -1298,14 +1269,13 @@ QWidget* CLODGeneratorWindow::BuildActionBar()
 
 	connect(m_pGenerateButton, &QPushButton::clicked, this, &CLODGeneratorWindow::OnGenerateRequested);
 	connect(m_pGenerateAllButton, &QPushButton::clicked, this, &CLODGeneratorWindow::OnGenerateAllRequested);
-	// End of Code Modification - LOD Generator Simplified Actions
-	m_pActionBar = pPanel; // Code Modification - LOD Generator Background Tasks: locked while a job runs.
+	m_pActionBar = pPanel; // LOD Generator Background Tasks: locked while a job runs.
 	return pPanel;
 }
 
 void CLODGeneratorWindow::OnBrowseSource()
 {
-	// Code Modification - LOD Generator Browser Persistence: Prefer the active
+	// LOD Generator Browser Persistence: Prefer the active
 	// asset's folder because nearby meshes are the most likely next selection. With
 	// no active asset, restore the last folder persisted by a previous editor session.
 	const QString initialDirectory = m_sourceValid && !m_loadedSourcePath.isEmpty()
@@ -1316,7 +1286,6 @@ void CLODGeneratorWindow::OnBrowseSource()
 		"Select Source CGF",
 		initialDirectory,
 		"Crytek Geometry (*.cgf)");
-	// End of Code Modification - LOD Generator Browser Persistence
 	if (!sourcePath.isEmpty())
 	{
 		LoadSource(sourcePath);
@@ -1370,7 +1339,7 @@ void CLODGeneratorWindow::LoadSource(const QString& sourcePath)
 	m_pSourcePathEdit->setText(QDir::toNativeSeparators(sourcePath));
 	m_pPreview->SetSelectedLod(0);
 	m_pPreview->ClearGeneratedLods();
-	// Code Modification - LOD Generator Asset Relative Load: The engine resolves a CGF's relative material
+	// LOD Generator Asset Relative Load: The engine resolves a CGF's relative material
 	// name by trimming its own root length from the file path, so an absolute path in a project outside the
 	// engine folder yields a broken material path and an unlit mesh. Loading the asset-relative path keeps
 	// material resolution identical to level placement.
@@ -1385,9 +1354,8 @@ void CLODGeneratorWindow::LoadSource(const QString& sourcePath)
 		}
 	}
 	m_pPreview->LoadFile(loadPath, true);
-	// End of Code Modification - LOD Generator Asset Relative Load
 	m_sourceValid = m_pPreview->GetSourceObject() != nullptr;
-	// Code Modification - LOD Generator Default Object Rejection: The 3D engine returns its placeholder
+	// LOD Generator Default Object Rejection: The 3D engine returns its placeholder
 	// object instead of null when a CGF cannot be loaded (missing file, or any "_lod" text in the path).
 	// Generating from the placeholder would export its sphere under the requested name.
 	const bool loadedPlaceholder = m_sourceValid && m_pPreview->GetSourceObject()->IsDefaultObject();
@@ -1395,7 +1363,6 @@ void CLODGeneratorWindow::LoadSource(const QString& sourcePath)
 	{
 		m_sourceValid = false;
 	}
-	// End of Code Modification - LOD Generator Default Object Rejection
 
 	if (!m_sourceValid)
 	{
@@ -1405,18 +1372,17 @@ void CLODGeneratorWindow::LoadSource(const QString& sourcePath)
 		m_pGenerateButton->setEnabled(false);
 		m_pGenerateAllButton->setEnabled(false);
 		m_hasGeneratedPreview = false;
-		// Code Modification - LOD Generator Default Object Rejection: Name the engine rule that rejected the file.
+		// LOD Generator Default Object Rejection: Name the engine rule that rejected the file.
 		if (loadedPlaceholder && sourcePath.contains("_lod", Qt::CaseInsensitive))
 		{
 			SetStatus("The engine refuses to load a CGF whose path contains \"_lod\" (reserved for generated LOD files). Rename the file or folder.", true);
 			return;
 		}
-		// End of Code Modification - LOD Generator Default Object Rejection
 		SetStatus("Failed to load the selected static CGF.", true);
 		return;
 	}
 
-	// Code Modification - LOD Generator Source Safety: Capture the resolved path only
+	// LOD Generator Source Safety: Capture the resolved path only
 	// after the preview confirms a successful load. Bake and export use this immutable
 	// identity instead of reinterpreting display text later in the session.
 	const QString normalizedSourcePath = QDir::fromNativeSeparators(sourcePath);
@@ -1430,15 +1396,13 @@ void CLODGeneratorWindow::LoadSource(const QString& sourcePath)
 		m_loadedSourcePath = QFileInfo(QString::fromUtf8(absolutePath.c_str())).absoluteFilePath();
 	}
 	SavePersistedSourceDirectory(m_loadedSourcePath);
-	// End of Code Modification - LOD Generator Source Safety
 
 	IStatObj* pObject = m_pPreview->GetSourceObject();
 	m_pMaterialPathEdit->setText(pObject->GetMaterial() ? pObject->GetMaterial()->GetName() : "");
-	// Code Modification - LOD Generator Source Resolution Cache: Material texture
+	// LOD Generator Source Resolution Cache: Material texture
 	// metadata is immutable for the loaded source session, so resolve it once instead
 	// of rescanning every texture for every editable LOD row.
 	m_sourceTextureResolution = GetMaterialSourceResolution(pObject->GetMaterial());
-	// End of Code Modification - LOD Generator Source Resolution Cache
 	m_pTextureFolderEdit->setText(QDir::toNativeSeparators(
 		QDir(QFileInfo(ResolveSourcePath()).absolutePath()).filePath("textures_lod")));
 	if (m_pReferencePathEdit->text().isEmpty())
@@ -1485,7 +1449,7 @@ void CLODGeneratorWindow::RefreshLodChain()
 	IStatObj::SStatistics sourceStatistics;
 	pSource->GetStatistics(sourceStatistics);
 	int sourceTriangles = max(1, sourceStatistics.nIndices / 3);
-	// Code Modification - LOD Generator Compound Source Count: Compound CGFs (doors, lids, separate parts)
+	// LOD Generator Compound Source Count: Compound CGFs (doors, lids, separate parts)
 	// are statistically reported for the root mesh only, while generation merges every visible mesh
 	// sub-object. Count the same parts the generator merges so LOD0 is comparable with the generated rows.
 	{
@@ -1511,10 +1475,9 @@ void CLODGeneratorWindow::RefreshLodChain()
 			sourceTriangles = mergedIndices / 3;
 		}
 	}
-	// End of Code Modification - LOD Generator Compound Source Count
 	const int desiredMaxLod = min(MAX_STATOBJ_LODS_NUM - 1, m_pLodCountSpin->value());
 
-	// Code Modification - LOD Generator Per-LOD Authoring: LOD0 is immutable while
+	// LOD Generator Per-LOD Authoring: LOD0 is immutable while
 	// every companion row remains editable even when an older file already exists.
 	QTreeWidgetItem* pSourceItem = new QTreeWidgetItem(m_pLodTree);
 	pSourceItem->setData(eLodColumn_Name, eLodRole_Id, 0);
@@ -1532,7 +1495,6 @@ void CLODGeneratorWindow::RefreshLodChain()
 	}
 	ApplyAutomaticLodSettings();
 	OnProcessingModeChanged(m_pProcessingModeCombo ? m_pProcessingModeCombo->currentIndex() : 0);
-	// End of Code Modification - LOD Generator Per-LOD Authoring
 
 	if (m_pLodTree->topLevelItemCount() > 0)
 	{
@@ -1610,12 +1572,11 @@ void CLODGeneratorWindow::ConfigureLodRow(QTreeWidgetItem* pItem, int lod, float
 
 	connect(pTargetSpin, &QDoubleSpinBox::editingFinished, [this, pItem, pTargetSpin]()
 	{
-		// Code Modification - LOD Generator Background Tasks: Focus loss while the UI locks for a job is not an edit.
+		// LOD Generator Background Tasks: Focus loss while the UI locks for a job is not an edit.
 		if (IsBusy() && !m_applyingSettings)
 		{
 			return;
 		}
-		// End of Code Modification - LOD Generator Background Tasks
 		m_pLodTree->setCurrentItem(pItem);
 		if (m_updatingLodConfiguration)
 		{
@@ -1624,11 +1585,10 @@ void CLODGeneratorWindow::ConfigureLodRow(QTreeWidgetItem* pItem, int lod, float
 		pItem->setData(eLodColumn_Name, eLodRole_TargetRatio, static_cast<float>(pTargetSpin->value() / 100.0));
 		if (m_hasGeneratedPreview)
 		{
-			// Code Modification - LOD Generator Background Tasks: Regenerate this row as a cancellable job.
+			// LOD Generator Background Tasks: Regenerate this row as a cancellable job.
 			SLODGeneratorJobScope job(this);
 			m_stepProgressStart = 0;
 			m_stepProgressEnd = 100;
-			// End of Code Modification - LOD Generator Background Tasks
 			if (GeneratePreviewLod(pItem))
 			{
 				m_pLodTree->setCurrentItem(pItem);
@@ -1679,7 +1639,7 @@ void CLODGeneratorWindow::ConfigureLodRow(QTreeWidgetItem* pItem, int lod, float
 		int sourceLod = pTextureSourceCombo->currentData().toInt();
 		if (sourceLod > 0)
 		{
-			// Code Modification - LOD Generator Canonical Texture Reuse: A LOD that
+			// LOD Generator Canonical Texture Reuse: A LOD that
 			// merely reuses another LOD does not own a new texture set. Resolve the
 			// chain to the LOD that actually performed the bake so the plan never
 			// implies duplicate or progressively downscaled textures.
@@ -1690,7 +1650,6 @@ void CLODGeneratorWindow::ConfigureLodRow(QTreeWidgetItem* pItem, int lod, float
 				pTextureSourceCombo->currentIndex(),
 				QString("Reuse LOD%1").arg(sourceLod));
 			pTextureSourceCombo->blockSignals(false);
-			// End of Code Modification - LOD Generator Canonical Texture Reuse
 		}
 		pItem->setData(eLodColumn_Name, eLodRole_TextureSourceLod, sourceLod);
 		const bool reusePrevious = sourceLod > 0;
@@ -1739,7 +1698,7 @@ void CLODGeneratorWindow::ConfigureLodRow(QTreeWidgetItem* pItem, int lod, float
 			? QString("%1 will reuse LOD%2 UVs, textures, and material.").arg(pItem->text(eLodColumn_Name)).arg(sourceLod)
 			: QString("%1 will bake its own material sets directly from LOD0.").arg(pItem->text(eLodColumn_Name)));
 
-		// Code Modification - LOD Generator Nearest Bake Reuse: A reused row always
+		// LOD Generator Nearest Bake Reuse: A reused row always
 		// follows the closest preceding LOD that owns a bake. If an intermediate LOD
 		// changes from reuse to Bake LOD0, every reused row below it must immediately
 		// adopt that newer material, UV set, texture resolution, and texture owner.
@@ -1788,13 +1747,12 @@ void CLODGeneratorWindow::ConfigureLodRow(QTreeWidgetItem* pItem, int lod, float
 			pDownstreamResolution->setCurrentIndex(0);
 			pDownstreamResolution->setEnabled(false);
 		}
-		// End of Code Modification - LOD Generator Nearest Bake Reuse
 	});
 }
 
 void CLODGeneratorWindow::ApplyAutomaticLodSettings()
 {
-	// Code Modification - LOD Generator Smart Defaults: Material count follows the
+	// LOD Generator Smart Defaults: Material count follows the
 	// source budget, textured assets halve linear resolution per LOD, and flat-color
 	// sources retain a useful 1K first bake instead of inheriting tiny default maps.
 	m_updatingLodConfiguration = true;
@@ -1854,7 +1812,6 @@ void CLODGeneratorWindow::ApplyAutomaticLodSettings()
 		}
 	}
 	m_updatingLodConfiguration = false;
-	// End of Code Modification - LOD Generator Smart Defaults
 }
 
 void CLODGeneratorWindow::OnLodSelectionChanged()
@@ -1872,7 +1829,7 @@ void CLODGeneratorWindow::RefreshLodRowAppearance()
 		return;
 	}
 
-	// Code Modification - LOD Generator Chain Selection: Item widgets are separate
+	// LOD Generator Chain Selection: Item widgets are separate
 	// Qt controls and do not inherit QTreeWidget's selected-row brush. Mirror the
 	// active state explicitly so text and editable cells read as one continuous row.
 	QTreeWidgetItem* pSelectedItem = m_pLodTree->currentItem();
@@ -1893,7 +1850,6 @@ void CLODGeneratorWindow::RefreshLodRowAppearance()
 			pEditor->update();
 		}
 	}
-	// End of Code Modification - LOD Generator Chain Selection
 }
 
 void CLODGeneratorWindow::RefreshSelectedLodInformation()
@@ -1995,7 +1951,7 @@ void CLODGeneratorWindow::OnGeometryMethodChanged(int index)
 	m_pVisualChangeGroup->setVisible(false);
 	m_pVoxelGroup->setVisible(index == eGeometryMethod_VoxelRemesh);
 
-	// Code Modification - LOD Generator Voxel Material Requirement: Remeshing
+	// LOD Generator Voxel Material Requirement: Remeshing
 	// intentionally discards the source topology and UV layout, so it cannot produce
 	// a valid Preserve Materials result. Keep the familiar two material modes, but
 	// lock Voxel Remesh to the bake path instead of presenting a misleading choice.
@@ -2016,7 +1972,6 @@ void CLODGeneratorWindow::OnGeometryMethodChanged(int index)
 				"Material Bake uses the per-LOD material, resolution, and texture-source plan.");
 		}
 	}
-	// End of Code Modification - LOD Generator Voxel Material Requirement
 	if (m_pLodTree && m_pLodTree->topLevelItemCount() > 1)
 	{
 		ApplyAutomaticLodSettings();
@@ -2028,7 +1983,7 @@ void CLODGeneratorWindow::OnGeometryMethodChanged(int index)
 void CLODGeneratorWindow::OnProcessingModeChanged(int index)
 {
 	if (((m_pGeometryMethodCombo && GeometryMethodRequiresBake(m_pGeometryMethodCombo))
-		|| LastLodUsesBillboard()) // Code Modification - LOD Generator Billboard LOD: plane LODs always bake.
+		|| LastLodUsesBillboard()) // LOD Generator Billboard LOD: plane LODs always bake.
 		&& index != 1)
 	{
 		m_pProcessingModeCombo->setCurrentIndex(1);
@@ -2068,13 +2023,12 @@ void CLODGeneratorWindow::OnProcessingModeChanged(int index)
 
 void CLODGeneratorWindow::OnGenerationSettingsChanged()
 {
-	// Code Modification - LOD Generator Background Tasks: A running job keeps its preview; only scripted
+	// LOD Generator Background Tasks: A running job keeps its preview; only scripted
 	// or batch settings changes may invalidate it.
 	if (IsBusy() && !m_applyingSettings)
 	{
 		return;
 	}
-	// End of Code Modification - LOD Generator Background Tasks
 	InvalidateGeneratedGeometry("Geometry settings changed. Generate the chain again before exporting.");
 }
 
@@ -2091,12 +2045,11 @@ bool CLODGeneratorWindow::GeneratePreviewLod(QTreeWidgetItem* pItem)
 		return false;
 	}
 
-	// Code Modification - LOD Generator Billboard LOD: The last row may be a plane LOD instead of a decimation.
+	// LOD Generator Billboard LOD: The last row may be a plane LOD instead of a decimation.
 	if (LastLodUsesBillboard() && IsLastLodRow(m_pLodTree->indexOfTopLevelItem(pItem)))
 	{
 		return GenerateBillboardLod(pItem, lod, false);
 	}
-	// End of Code Modification - LOD Generator Billboard LOD
 	const float ratio = pItem->data(eLodColumn_Name, eLodRole_TargetRatio).isValid()
 		? pItem->data(eLodColumn_Name, eLodRole_TargetRatio).toFloat()
 		: powf(0.5f, static_cast<float>(lod));
@@ -2119,7 +2072,7 @@ bool CLODGeneratorWindow::GeneratePreviewLod(QTreeWidgetItem* pItem)
 	IStatObj::SStatistics lod0Statistics;
 	pLod0->GetStatistics(lod0Statistics);
 	const int lod0Triangles = max(1, lod0Statistics.nIndices / 3);
-	// Code Modification - LOD Generator Voxel Target Semantics: A coarse voxel
+	// LOD Generator Voxel Target Semantics: A coarse voxel
 	// reconstruction may already be cheaper than LOD0, while a dense reconstruction
 	// may be substantially more expensive. Use the cheaper source as the budget
 	// baseline so percentages always reduce the remesh without allowing a generated
@@ -2127,10 +2080,9 @@ bool CLODGeneratorWindow::GeneratePreviewLod(QTreeWidgetItem* pItem)
 	const int targetBaselineTriangles = min(lod0Triangles, simplificationTriangles);
 	const int desiredTriangles =
 		max(1, static_cast<int>(targetBaselineTriangles * ratio + 0.5f));
-	// End of Code Modification - LOD Generator Voxel Target Semantics
 
 	SMeshoptimizerSettings settings;
-	// Code Modification - LOD Generator Canonical Voxel Chain: Per-LOD triangle
+	// LOD Generator Canonical Voxel Chain: Per-LOD triangle
 	// targets are evaluated independently against the cached remesh. This avoids
 	// progressive error and guarantees the displayed percentages remain useful
 	// even when voxelization has already reduced the original source substantially.
@@ -2149,11 +2101,10 @@ bool CLODGeneratorWindow::GeneratePreviewLod(QTreeWidgetItem* pItem)
 	settings.permissive = m_pPermissiveCheck->isChecked();
 	settings.regularize = m_pRegularizeCheck->isChecked();
 	settings.pruneComponents = m_pPruneComponentsCheck->isChecked();
-	// End of Code Modification - LOD Generator Canonical Voxel Chain
 
 	CMeshoptimizerBackend backend;
 	SMeshoptimizerResult result;
-	// Code Modification - LOD Generator Background Tasks: Decimate and transfer normals on the worker thread.
+	// LOD Generator Background Tasks: Decimate and transfer normals on the worker thread.
 	const bool transferNormals = m_pTransferLod0NormalsCheck && m_pTransferLod0NormalsCheck->isChecked();
 	IStatObj* pReferenceLod0 = m_pPreview->GetSourceObject();
 	bool generated = false;
@@ -2170,14 +2121,13 @@ bool CLODGeneratorWindow::GeneratePreviewLod(QTreeWidgetItem* pItem)
 		return generated && transferred;
 	}, -1, -1);
 	if (!generated)
-	// End of Code Modification - LOD Generator Background Tasks
 	{
 		pItem->setText(eLodColumn_Status, "Failed");
 		SetStatus(QString("LOD%1 generation failed: %2").arg(lod).arg(result.errorMessage.c_str()), true);
 		return false;
 	}
 
-	if (transferNormals) // Code Modification - LOD Generator Background Tasks: transfer already ran above.
+	if (transferNormals) // LOD Generator Background Tasks: transfer already ran above.
 	{
 		if (!transferred)
 		{
@@ -2206,15 +2156,14 @@ bool CLODGeneratorWindow::GeneratePreviewLod(QTreeWidgetItem* pItem)
 
 void CLODGeneratorWindow::OnGenerateRequested()
 {
-	// Code Modification - LOD Generator Background Tasks: The slot is a UI entry; the work lives in RunPreviewChain.
+	// LOD Generator Background Tasks: The slot is a UI entry; the work lives in RunPreviewChain.
 	if (!IsBusy())
 	{
 		RunPreviewChain();
 	}
-	// End of Code Modification - LOD Generator Background Tasks
 }
 
-// Code Modification - LOD Generator Background Tasks: Former OnGenerateRequested body, now cancellable and
+// LOD Generator Background Tasks: Former OnGenerateRequested body, now cancellable and
 // running its backends on the worker thread. Returns whether every planned LOD was generated.
 bool CLODGeneratorWindow::RunPreviewChain()
 {
@@ -2225,7 +2174,7 @@ bool CLODGeneratorWindow::RunPreviewChain()
 	}
 	SLODGeneratorJobScope job(this);
 
-	// Code Modification - LOD Generator Preview Selection: Remember the authored
+	// LOD Generator Preview Selection: Remember the authored
 	// LOD being inspected before ClearGeneratedLods temporarily falls back to LOD0.
 	// Regeneration is commonly used for A/B comparisons, so changing the inspected
 	// row here would hide the exact result the artist requested to refresh.
@@ -2235,7 +2184,7 @@ bool CLODGeneratorWindow::RunPreviewChain()
 	m_hasGeneratedPreview = false;
 	m_pProgressBar->setValue(0);
 
-	// Code Modification - LOD Generator Voxel Canonical Surface: Reconstruct LOD0
+	// LOD Generator Voxel Canonical Surface: Reconstruct LOD0
 	// once per preview request, then decimate every planned LOD directly from this
 	// shared surface. The expensive topology repair is therefore not repeated per row.
 	const int geometryMethod = m_pGeometryMethodCombo->currentIndex();
@@ -2279,7 +2228,6 @@ bool CLODGeneratorWindow::RunPreviewChain()
 		m_pVoxelCanonicalObject = voxelResult.pStatObj;
 		m_pProgressBar->setValue(15);
 	}
-	// End of Code Modification - LOD Generator Voxel Canonical Surface
 
 	const int plannedCount = max(0, m_pLodTree->topLevelItemCount() - 1);
 	int generatedCount = 0;
@@ -2342,7 +2290,6 @@ bool CLODGeneratorWindow::RunPreviewChain()
 		RefreshLodRowAppearance();
 		RefreshSelectedLodInformation();
 	}
-	// End of Code Modification - LOD Generator Preview Selection
 	SetStatus(
 		m_pGeometryMethodCombo->currentIndex() == eGeometryMethod_VoxelRemesh
 			? QString("Voxel-remeshed and previewed %1 LOD(s) from one canonical surface. No files were written.")
@@ -2351,7 +2298,6 @@ bool CLODGeneratorWindow::RunPreviewChain()
 				.arg(generatedCount));
 	return true;
 }
-// End of Code Modification - LOD Generator Background Tasks
 
 void CLODGeneratorWindow::OnLodCountChanged(int)
 {
@@ -2364,7 +2310,7 @@ void CLODGeneratorWindow::OnLodCountChanged(int)
 
 void CLODGeneratorWindow::InvalidateGeneratedGeometry(const QString& reason)
 {
-	// Code Modification - LOD Generator State Safety: Central invalidation keeps the
+	// LOD Generator State Safety: Central invalidation keeps the
 	// preview, export actions, and visible settings consistent after authoring changes.
 	if (!m_sourceValid || !m_pPreview)
 	{
@@ -2377,7 +2323,6 @@ void CLODGeneratorWindow::InvalidateGeneratedGeometry(const QString& reason)
 	m_hasGeneratedPreview = false;
 	m_pProgressBar->setValue(0);
 	SetStatus(reason);
-	// End of Code Modification - LOD Generator State Safety
 }
 
 bool CLODGeneratorWindow::BakeMaterialChain()
@@ -2395,7 +2340,7 @@ bool CLODGeneratorWindow::BakeMaterialChain()
 
 	const QFileInfo sourceInfo(ResolveSourcePath());
 	const QString textureDirectory = QDir(sourceInfo.absolutePath()).filePath("textures_lod");
-	// Code Modification - LOD Generator Per-LOD Bake Plan: Clean only files owned by
+	// LOD Generator Per-LOD Bake Plan: Clean only files owned by
 	// this source before rebuilding the complete chain, keeping repeated Generate All
 	// runs deterministic without touching authored textures in the asset directory.
 	CleanGeneratedTextures(
@@ -2403,17 +2348,16 @@ bool CLODGeneratorWindow::BakeMaterialChain()
 		textureDirectory,
 		sourceInfo.completeBaseName(),
 		-1);
-	// Code Modification - LOD Generator Final Preview Selection: Material generation
+	// LOD Generator Final Preview Selection: Material generation
 	// replaces preview objects in place, so preserve the artist's inspected LOD and show
 	// that same row with its final UVs, normals, material, and textures after generation.
 	const int previouslySelectedLod = GetSelectedLod();
-	// End of Code Modification - LOD Generator Final Preview Selection
 	const int plannedCount = max(1, m_pLodTree->topLevelItemCount() - 1);
-	IStatObj* pReferenceLod0 = m_pPreview->GetSourceObject(); // Code Modification - LOD Generator Background Tasks: worker input.
-	const bool transferNormals = m_pTransferLod0NormalsCheck && m_pTransferLod0NormalsCheck->isChecked(); // Code Modification - LOD Generator Background Tasks: read once on the UI thread.
+	IStatObj* pReferenceLod0 = m_pPreview->GetSourceObject(); // LOD Generator Background Tasks: worker input.
+	const bool transferNormals = m_pTransferLod0NormalsCheck && m_pTransferLod0NormalsCheck->isChecked(); // LOD Generator Background Tasks: read once on the UI thread.
 	for (int row = 1; row < m_pLodTree->topLevelItemCount(); ++row)
 	{
-		// Code Modification - LOD Generator Cancel: Stop between LODs and map worker progress to this row.
+		// LOD Generator Cancel: Stop between LODs and map worker progress to this row.
 		if (LODGeneratorTasks::IsCancelRequested())
 		{
 			SetStatus("Material bake cancelled.");
@@ -2421,7 +2365,6 @@ bool CLODGeneratorWindow::BakeMaterialChain()
 		}
 		m_stepProgressStart = ((row - 1) * 100) / plannedCount;
 		m_stepProgressEnd = (row * 100) / plannedCount;
-		// End of Code Modification - LOD Generator Cancel
 		QTreeWidgetItem* pItem = m_pLodTree->topLevelItem(row);
 		const int lod = pItem->data(eLodColumn_Name, eLodRole_Id).toInt();
 		const int configuredTextureSource =
@@ -2429,7 +2372,7 @@ bool CLODGeneratorWindow::BakeMaterialChain()
 		const int textureSourceLod =
 			ResolveTextureOwnerLod(m_pLodTree, configuredTextureSource);
 		pItem->setData(eLodColumn_Name, eLodRole_TextureSourceLod, textureSourceLod);
-		// Code Modification - LOD Generator Billboard LOD: A plane LOD bakes its own atlas from LOD0 and never
+		// LOD Generator Billboard LOD: A plane LOD bakes its own atlas from LOD0 and never
 		// reuses another LOD's material, whose UVs belong to a different surface.
 		if (LastLodUsesBillboard() && IsLastLodRow(row))
 		{
@@ -2440,7 +2383,6 @@ bool CLODGeneratorWindow::BakeMaterialChain()
 			m_pProgressBar->setValue((row * 100) / plannedCount);
 			continue;
 		}
-		// End of Code Modification - LOD Generator Billboard LOD
 		const int resolution = pItem->data(eLodColumn_Name, eLodRole_Resolution).toInt();
 		const int materialCount = pItem->data(eLodColumn_Name, eLodRole_MaterialCount).toInt();
 		IStatObj* pGeneratedLod = m_pPreview->GetGeneratedLod(lod);
@@ -2475,12 +2417,12 @@ bool CLODGeneratorWindow::BakeMaterialChain()
 
 			SMeshoptimizerResult decimationResult;
 			CMeshoptimizerBackend decimationBackend;
-			// Code Modification - LOD Generator Reuse Geometry Chain: Geometry remains
+			// LOD Generator Reuse Geometry Chain: Geometry remains
 			// progressive from the immediately preceding LOD, while material and UV
 			// ownership point directly to the canonical baked LOD. These are separate
 			// concerns: reusing textures must neither duplicate them nor skip a geometry
 			// reduction level.
-			// Code Modification - LOD Generator Background Tasks: Decimate and transfer on the worker thread.
+			// LOD Generator Background Tasks: Decimate and transfer on the worker thread.
 			bool decimated = false;
 			bool transferred = true;
 			SNormalTransferResult transferResult;
@@ -2500,12 +2442,11 @@ bool CLODGeneratorWindow::BakeMaterialChain()
 				return false;
 			}
 			if (!decimated)
-			// End of Code Modification - LOD Generator Background Tasks
 			{
 				SetStatus(QString("LOD%1 reuse decimation failed: %2").arg(lod).arg(decimationResult.errorMessage.c_str()), true);
 				return false;
 			}
-			if (transferNormals) // Code Modification - LOD Generator Background Tasks: transfer already ran above.
+			if (transferNormals) // LOD Generator Background Tasks: transfer already ran above.
 			{
 				if (!transferred)
 				{
@@ -2519,7 +2460,6 @@ bool CLODGeneratorWindow::BakeMaterialChain()
 			}
 			decimationResult.pStatObj->SetMaterial(pBakedTextureSource->GetMaterial());
 			decimationResult.pStatObj->Invalidate(false);
-			// End of Code Modification - LOD Generator Reuse Geometry Chain
 			m_pPreview->SetGeneratedLod(lod, decimationResult.pStatObj);
 			pGeneratedLod = decimationResult.pStatObj;
 			pItem->setText(eLodColumn_Triangles, QString::number(decimationResult.outputTriangles));
@@ -2537,7 +2477,7 @@ bool CLODGeneratorWindow::BakeMaterialChain()
 			atlasSettings.materialCount = materialCount;
 			SXAtlasResult atlasResult;
 			CXAtlasBackend atlasBackend;
-			// Code Modification - LOD Generator Background Tasks: Unwrap, transfer normals and bake on the
+			// LOD Generator Background Tasks: Unwrap, transfer normals and bake on the
 			// worker thread as one step; the backends hop to the main thread for engine objects and files.
 			SMaterialBakeSettings bakeSettings;
 			bakeSettings.lod = lod;
@@ -2577,18 +2517,17 @@ bool CLODGeneratorWindow::BakeMaterialChain()
 				SetStatus(QString("Material bake cancelled at LOD%1.").arg(lod));
 				return false;
 			}
-			// End of Code Modification - LOD Generator Background Tasks
 			if (!unwrapped)
 			{
 				SetStatus(QString("LOD%1 UV generation failed: %2").arg(lod).arg(atlasResult.errorMessage.c_str()), true);
 				return false;
 			}
 
-			// Code Modification - LOD Generator Final Normal Transfer: XAtlas creates the
+			// LOD Generator Final Normal Transfer: XAtlas creates the
 			// definitive vertex splits and UV layout used by the exported CGF. Reapply LOD0
 			// normals on that final mesh and rebuild its tangents before tangent-space
 			// baking, ensuring preview, DDNA projection, and exported geometry agree.
-			if (transferNormals) // Code Modification - LOD Generator Background Tasks: transfer already ran above.
+			if (transferNormals) // LOD Generator Background Tasks: transfer already ran above.
 			{
 				if (!finalTransferred)
 				{
@@ -2600,9 +2539,8 @@ bool CLODGeneratorWindow::BakeMaterialChain()
 					return false;
 				}
 			}
-			// End of Code Modification - LOD Generator Final Normal Transfer
 
-			if (!baked) // Code Modification - LOD Generator Background Tasks: bake already ran above.
+			if (!baked) // LOD Generator Background Tasks: bake already ran above.
 			{
 				SetStatus(QString("LOD%1 material bake failed: %2").arg(lod).arg(bakeResult.errorMessage.c_str()), true);
 				return false;
@@ -2618,7 +2556,6 @@ bool CLODGeneratorWindow::BakeMaterialChain()
 		pItem->setText(eLodColumn_Triangles, QString::number(statistics.nIndices / 3));
 		m_pProgressBar->setValue((row * 100) / plannedCount);
 	}
-	// End of Code Modification - LOD Generator Per-LOD Bake Plan
 
 	const int restoredLod =
 		previouslySelectedLod > 0 && m_pPreview->GetGeneratedLod(previouslySelectedLod)
@@ -2642,20 +2579,19 @@ bool CLODGeneratorWindow::BakeMaterialChain()
 
 void CLODGeneratorWindow::OnGenerateAllRequested()
 {
-	// Code Modification - LOD Generator Background Tasks: The slot is a UI entry; the work lives in RunGenerateAll.
+	// LOD Generator Background Tasks: The slot is a UI entry; the work lives in RunGenerateAll.
 	if (!IsBusy())
 	{
 		RunGenerateAll();
 	}
-	// End of Code Modification - LOD Generator Background Tasks
 }
 
-// Code Modification - LOD Generator Background Tasks: Former OnGenerateAllRequested body as one cancellable
+// LOD Generator Background Tasks: Former OnGenerateAllRequested body as one cancellable
 // job. Returns true when the chain was generated, baked when requested, and exported.
 bool CLODGeneratorWindow::RunGenerateAll()
 {
 	SLODGeneratorJobScope job(this);
-	// Code Modification - LOD Generator Unified Generation: One command owns the
+	// LOD Generator Unified Generation: One command owns the
 	// complete dependency order so geometry can never be exported before a requested
 	// UV/material bake has updated the generated CGFs.
 	if (!m_hasGeneratedPreview)
@@ -2682,21 +2618,18 @@ bool CLODGeneratorWindow::RunGenerateAll()
 		return false;
 	}
 	return ExportGeneratedLods();
-	// End of Code Modification - LOD Generator Unified Generation
 }
-// End of Code Modification - LOD Generator Background Tasks
 
 void CLODGeneratorWindow::OnExportRequested()
 {
-	// Code Modification - LOD Generator Background Tasks: The slot is a UI entry; the work lives in ExportGeneratedLods.
+	// LOD Generator Background Tasks: The slot is a UI entry; the work lives in ExportGeneratedLods.
 	if (!IsBusy())
 	{
 		ExportGeneratedLods();
 	}
-	// End of Code Modification - LOD Generator Background Tasks
 }
 
-// Code Modification - LOD Generator Background Tasks: Former OnExportRequested body returning its result.
+// LOD Generator Background Tasks: Former OnExportRequested body returning its result.
 bool CLODGeneratorWindow::ExportGeneratedLods()
 {
 	if (!m_sourceValid)
@@ -2747,7 +2680,7 @@ bool CLODGeneratorWindow::ExportGeneratedLods()
 		return false;
 	}
 
-	// Code Modification - LOD Generator Export Workflow: Generated companion LODs are expected to be
+	// LOD Generator Export Workflow: Generated companion LODs are expected to be
 	// regenerated repeatedly, so avoid interrupting every export with a replacement confirmation.
 	// Keep the policy explicit in code so it can be re-enabled later without adding a UI setting.
 	constexpr bool kPromptBeforeReplacingExistingLods = false;
@@ -2766,16 +2699,14 @@ bool CLODGeneratorWindow::ExportGeneratedLods()
 			return false;
 		}
 	}
-	// End of Code Modification - LOD Generator Export Workflow
 
-	// Code Modification - LOD Generator Cancel: Export is the only step that replaces files; never start it after a cancel.
+	// LOD Generator Cancel: Export is the only step that replaces files; never start it after a cancel.
 	if (LODGeneratorTasks::IsCancelRequested())
 	{
 		SetStatus("Export cancelled. Existing files were not changed.");
 		return false;
 	}
-	// End of Code Modification - LOD Generator Cancel
-	// Code Modification - LOD Generator Export Safety: Stage every CGF before replacing outputs so generation failure cannot leave a partial chain.
+	// LOD Generator Export Safety: Stage every CGF before replacing outputs so generation failure cannot leave a partial chain.
 	for (const SExportEntry& entry : entries)
 	{
 		QFile::remove(entry.temporary);
@@ -2804,9 +2735,8 @@ bool CLODGeneratorWindow::ExportGeneratedLods()
 			return false;
 		}
 	}
-	// End of Code Modification - LOD Generator Export Safety
 
-	// Code Modification - LOD Generator Runtime Refresh: The base CGF owns every
+	// LOD Generator Runtime Refresh: The base CGF owns every
 	// *_lodN.cgf object in the runtime cache. Refreshing only the replaced companion
 	// leaves Brushes and direct LOD inspection pointing at the previous material, so
 	// rebuild the owning chain and synchronize it with the material saved in each CGF.
@@ -2824,27 +2754,23 @@ bool CLODGeneratorWindow::ExportGeneratedLods()
 			}
 		}
 	}
-	// End of Code Modification - LOD Generator Runtime Refresh
 
 	SetStatus(QString("Exported %1 geometry LOD file(s) beside the source CGF. LOD0 was not modified.").arg(entries.size()));
 	return true;
 }
-// End of Code Modification - LOD Generator Background Tasks
 
 void CLODGeneratorWindow::SetStatus(const QString& text, bool isError)
 {
-	// Code Modification - LOD Generator Scripting: Keep the last message for batch reports and lodgen.status().
+	// LOD Generator Scripting: Keep the last message for batch reports and lodgen.status().
 	m_lastStatus = text;
 	m_lastStatusIsError = isError;
-	// End of Code Modification - LOD Generator Scripting
-	// Code Modification - LOD Generator Initialization Safety: Settings tabs emit
+	// LOD Generator Initialization Safety: Settings tabs emit
 	// their initial state while the window is still being assembled, before the task
 	// panel creates its status label. Ignore those early presentation-only updates.
 	if (!m_pStatusLabel)
 	{
 		return;
 	}
-	// End of Code Modification - LOD Generator Initialization Safety
 
 	m_pStatusLabel->setText(text);
 	m_pStatusLabel->setStyleSheet(isError ? "color: #e06c75;" : "");
@@ -2869,12 +2795,11 @@ QString CLODGeneratorWindow::GetSelectedObjectGeometryPath() const
 
 QString CLODGeneratorWindow::ResolveSourcePath() const
 {
-	// Code Modification - LOD Generator Source Safety: Output paths must follow the
+	// LOD Generator Source Safety: Output paths must follow the
 	// source that actually loaded into memory, never mutable or stale presentation text.
 	return m_sourceValid ? m_loadedSourcePath : QString();
-	// End of Code Modification - LOD Generator Source Safety
 }
-// Code Modification - LOD Generator Background Tasks: Job lifetime, UI locking, progress and cancel.
+// LOD Generator Background Tasks: Job lifetime, UI locking, progress and cancel.
 void CLODGeneratorWindow::BeginJob()
 {
 	if (m_jobDepth++ > 0)
@@ -2977,9 +2902,8 @@ void CLODGeneratorWindow::RequestCancel()
 {
 	OnCancelRequested();
 }
-// End of Code Modification - LOD Generator Background Tasks
 
-// Code Modification - LOD Generator Presets: Settings snapshots shared by presets, Batch and scripting.
+// LOD Generator Presets: Settings snapshots shared by presets, Batch and scripting.
 QVariantMap CLODGeneratorWindow::CaptureSettings() const
 {
 	QVariantMap settings;
@@ -3001,7 +2925,7 @@ QVariantMap CLODGeneratorWindow::CaptureSettings() const
 	settings["voxelMerge"] = m_pVoxelMergeDistanceSpin->value();
 	settings["voxelShell"] = m_pVoxelShellThicknessSpin->value();
 	settings["voxelSmoothing"] = m_pVoxelSmoothingSpin->value();
-	// Code Modification - LOD Generator Billboard LOD: Last-LOD representation travels with presets and batch entries.
+	// LOD Generator Billboard LOD: Last-LOD representation travels with presets and batch entries.
 	settings["lastLodMode"] = m_pLastLodModeCombo->currentIndex();
 	settings["billboardPlanes"] = m_pBillboardPlaneSpin->value();
 	settings["billboardFidelity"] = m_pBillboardFidelitySpin->value();
@@ -3011,7 +2935,6 @@ QVariantMap CLODGeneratorWindow::CaptureSettings() const
 	settings["billboardBands"] = m_pBillboardBandsCombo->currentText().toInt();
 	settings["impostorColumns"] = m_pImpostorColumnsSpin->value();
 	settings["impostorRows"] = m_pImpostorRowsSpin->value();
-	// End of Code Modification - LOD Generator Billboard LOD
 	return settings;
 }
 
@@ -3063,7 +2986,7 @@ void CLODGeneratorWindow::ApplySettings(const QVariantMap& settings)
 		m_pVoxelMergeDistanceSpin->setValue(settings.value("voxelMerge", m_pVoxelMergeDistanceSpin->value()).toInt());
 		m_pVoxelShellThicknessSpin->setValue(settings.value("voxelShell", m_pVoxelShellThicknessSpin->value()).toInt());
 		m_pVoxelSmoothingSpin->setValue(settings.value("voxelSmoothing", m_pVoxelSmoothingSpin->value()).toInt());
-		// Code Modification - LOD Generator Billboard LOD: Restore the last-LOD representation.
+		// LOD Generator Billboard LOD: Restore the last-LOD representation.
 		const QSignalBlocker lastLodBlocker(m_pLastLodModeCombo);
 		const QSignalBlocker planeBlocker(m_pBillboardPlaneSpin);
 		const QSignalBlocker fidelityBlocker(m_pBillboardFidelitySpin);
@@ -3085,7 +3008,6 @@ void CLODGeneratorWindow::ApplySettings(const QVariantMap& settings)
 		m_pImpostorColumnsSpin->setValue(settings.value("impostorColumns", m_pImpostorColumnsSpin->value()).toInt());
 		m_pImpostorRowsSpin->setValue(settings.value("impostorRows", m_pImpostorRowsSpin->value()).toInt());
 		RefreshLastLodControls();
-		// End of Code Modification - LOD Generator Billboard LOD
 	}
 	// Same visibility, processing-mode lock and chain rebuild the individual handlers would apply.
 	OnGeometryMethodChanged(m_pGeometryMethodCombo->currentIndex());
@@ -3150,12 +3072,11 @@ bool CLODGeneratorWindow::SetSetting(const QString& key, const QString& value, Q
 		{ "transfer_normals", "transferNormals" }, { "processing", "processingMode" }, { "atlas_padding", "atlasPadding" },
 		{ "voxel_resolution", "voxelResolution" }, { "voxel_surface", "voxelSurface" }, { "voxel_merge", "voxelMerge" },
 		{ "voxel_shell", "voxelShell" }, { "voxel_smoothing", "voxelSmoothing" },
-		// Code Modification - LOD Generator Billboard LOD: Script access to the last-LOD representation.
+		// LOD Generator Billboard LOD: Script access to the last-LOD representation.
 		{ "last_lod_mode", "lastLodMode" }, { "billboard_planes", "billboardPlanes" },
 		{ "billboard_fidelity", "billboardFidelity" }, { "billboard_cross", "billboardCrossPlanes" },
 		{ "billboard_resolution", "billboardResolution" }, { "impostor_coverage", "impostorCoverage" },
 		{ "impostor_columns", "impostorColumns" }, { "impostor_rows", "impostorRows" }, { "billboard_bands", "billboardBands" }
-		// End of Code Modification - LOD Generator Billboard LOD
 	};
 	const QString normalizedKey = key.trimmed().toLower();
 	if (!keyMap.contains(normalizedKey))
@@ -3170,7 +3091,7 @@ bool CLODGeneratorWindow::SetSetting(const QString& key, const QString& value, Q
 	{
 		parsed = text == "voxel" || text == "1" ? eGeometryMethod_VoxelRemesh : eGeometryMethod_AttributeAware;
 	}
-	// Code Modification - LOD Generator Billboard LOD: Accept names or indices for the last-LOD representation.
+	// LOD Generator Billboard LOD: Accept names or indices for the last-LOD representation.
 	else if (internalKey == "lastLodMode")
 	{
 		parsed = text == "cloud" || text == "1" ? 1 : (text == "planes" || text == "plane" || text == "2" ? 2
@@ -3180,7 +3101,6 @@ bool CLODGeneratorWindow::SetSetting(const QString& key, const QString& value, Q
 	{
 		parsed = text == "hemisphere" || text == "1" ? 1 : (text == "sphere" || text == "2" ? 2 : 0);
 	}
-	// End of Code Modification - LOD Generator Billboard LOD
 	else if (internalKey == "processingMode")
 	{
 		parsed = text == "decimation" || text == "0" ? 0 : 1;
@@ -3281,9 +3201,8 @@ bool CLODGeneratorWindow::SetLodSetting(int lod, const QString& key, const QStri
 	}
 	return applied;
 }
-// End of Code Modification - LOD Generator Presets
 
-// Code Modification - LOD Generator Scripting: Source, selection, capture and status entry points.
+// LOD Generator Scripting: Source, selection, capture and status entry points.
 bool CLODGeneratorWindow::LoadSourceFile(const QString& sourcePath)
 {
 	LoadSource(sourcePath);
@@ -3319,7 +3238,7 @@ bool CLODGeneratorWindow::SelectLod(int lod)
 	return false;
 }
 
-// Code Modification - LOD Generator Billboard LOD: Last-LOD plane generation and bake.
+// LOD Generator Billboard LOD: Last-LOD plane generation and bake.
 bool CLODGeneratorWindow::LastLodUsesBillboard() const
 {
 	return m_pLastLodModeCombo && m_pLastLodModeCombo->currentIndex() != 0;
@@ -3466,9 +3385,8 @@ bool CLODGeneratorWindow::GenerateBillboardLod(QTreeWidgetItem* pItem, int lod, 
 	}
 	return true;
 }
-// End of Code Modification - LOD Generator Billboard LOD
 
-// Code Modification - LOD Generator Preview Lighting: Scripted toggle that keeps the toolbar button in sync.
+// LOD Generator Preview Lighting: Scripted toggle that keeps the toolbar button in sync.
 void CLODGeneratorWindow::SetPreviewStudioLighting(bool enable)
 {
 	if (m_pStudioLightingButton)
@@ -3477,7 +3395,6 @@ void CLODGeneratorWindow::SetPreviewStudioLighting(bool enable)
 	}
 	m_pPreview->SetStudioLighting(enable);
 }
-// End of Code Modification - LOD Generator Preview Lighting
 
 bool CLODGeneratorWindow::CaptureLod(int lod, const QString& imagePath, int width, int height)
 {
@@ -3520,7 +3437,7 @@ QString CLODGeneratorWindow::GetStatusJson() const
 	status["preset"] = m_pPresetCombo ? m_pPresetCombo->currentText() : QString();
 	status["previewGenerated"] = m_hasGeneratedPreview;
 	status["selectedLod"] = GetSelectedLod();
-	// Code Modification - LOD Generator Python Commands: Report which sub-materials LOD0 really draws, so scripts
+	// LOD Generator Python Commands: Report which sub-materials LOD0 really draws, so scripts
 	// can compare the source material layout with the consolidated LOD materials.
 	if (IStatObj* pSource = m_sourceValid && m_pPreview ? m_pPreview->GetSourceObject() : nullptr)
 	{
@@ -3555,7 +3472,6 @@ QString CLODGeneratorWindow::GetStatusJson() const
 		}
 		status["sourceSubMaterials"] = subMaterials;
 	}
-	// End of Code Modification - LOD Generator Python Commands
 	QJsonArray lods;
 	for (int row = 0; m_pLodTree && row < m_pLodTree->topLevelItemCount(); ++row)
 	{
@@ -3591,9 +3507,8 @@ QString CLODGeneratorWindow::GetStatusJson() const
 	status["batch"] = batch;
 	return QString::fromUtf8(QJsonDocument(status).toJson(QJsonDocument::Compact));
 }
-// End of Code Modification - LOD Generator Scripting
 
-// Code Modification - LOD Generator Batch: Queue management, processing and report.
+// LOD Generator Batch: Queue management, processing and report.
 QString CLODGeneratorWindow::MakeAbsoluteSourcePath(const QString& sourcePath) const
 {
 	const QString normalized = QDir::fromNativeSeparators(sourcePath.trimmed());
@@ -3967,5 +3882,3 @@ void CLODGeneratorWindow::OnBatchExportReport()
 		ExportBatchReport(reportPath);
 	}
 }
-// End of Code Modification - LOD Generator Batch
-// End of Code Modification - LOD Generator

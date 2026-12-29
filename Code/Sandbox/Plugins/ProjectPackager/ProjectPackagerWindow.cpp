@@ -51,7 +51,7 @@ static const char* kLevels    = "CheckedLevels";
 
 namespace
 {
-// Code Modification - Project Packager Checklist: Match the clickable area to the full compression row.
+// Project Packager Checklist: Match the clickable area to the full compression row.
 class CCompressionCheckBox final : public QCheckBox
 {
 public:
@@ -63,15 +63,13 @@ protected:
 		return rect().contains(position);
 	}
 };
-// End of Code Modification - Project Packager Checklist
 
-// Code Modification - Project Packager: Match the active descriptor even when the root was browsed manually.
+// Project Packager: Match the active descriptor even when the root was browsed manually.
 bool IsActiveProjectDirectory(const QString& directory, const Cry::IProjectManager& project)
 {
 	const QString activeDirectory = QString::fromUtf8(project.GetCurrentProjectDirectoryAbsolute());
 	return !directory.isEmpty() && !activeDirectory.isEmpty() && QDir(directory) == QDir(activeDirectory);
 }
-// End of Code Modification - Project Packager
 }
 
 // -------------------------------------------------------------------------
@@ -98,17 +96,16 @@ CProjectPackagerWindow::~CProjectPackagerWindow()
 		if (m_worker)
 			m_worker->RequestCancel();
 		m_workerThread->quit();
-		// Code Modification - Project Packager: Wait for cancellation before destroying the worker thread.
+		// Project Packager: Wait for cancellation before destroying the worker thread.
 		m_workerThread->wait();
 	}
 }
 
-// Code Modification - UI Menu Bar: Let the docking framework hide its menu button in classic mode.
+// UI Menu Bar: Let the docking framework hide its menu button in classic mode.
 QMenu* CProjectPackagerWindow::GetPaneMenu() const
 {
 	return IsSandboxClassicUiEnabled() ? nullptr : CDockableEditor::GetPaneMenu();
 }
-// End of Code Modification - UI Menu Bar
 
 // -------------------------------------------------------------------------
 // Build the Sandbox packaging panel.
@@ -120,7 +117,7 @@ void CProjectPackagerWindow::BuildUI()
 	vMain->setContentsMargins(8, 8, 8, 8);
 	vMain->setSpacing(8);
 
-	// Code Modification - Project Packager Directories: Keep both paths aligned and put their explanations in tooltips.
+	// Project Packager Directories: Keep both paths aligned and put their explanations in tooltips.
 	auto* directories = new QGroupBox("Directories", root);
 	directories->setObjectName("packagerDirectories");
 	auto* directoryLayout = new QGridLayout(directories);
@@ -154,9 +151,8 @@ void CProjectPackagerWindow::BuildUI()
 		"projectPath", &CProjectPackagerWindow::OnBrowseProjectFolder);
 	m_enginePath = addDirectory(1, "Engine root:", "CRYENGINE installation containing the Resource Compiler, engine assets and binaries.",
 		"enginePath", &CProjectPackagerWindow::OnBrowseEngineFolder);
-	// End of Code Modification - Project Packager Directories
 
-	// Code Modification - Project Packager: Group the existing settings into the four tabs in the visual reference.
+	// Project Packager: Group the existing settings into the four tabs in the visual reference.
 	m_settingsTabs = new QTabWidget(root);
 	m_settingsTabs->setObjectName("packagerSettings");
 	m_settingsTabs->setDocumentMode(true);
@@ -226,7 +222,7 @@ void CProjectPackagerWindow::BuildUI()
 		{ "0 - No Reduction", "1 - Reduce by Half (1/2)", "2 - Reduce to Quarter (1/4)", "3 - Reduce to Eighth (1/8)" });
 	options->setColumnStretch(2, 1);
 
-	// Code Modification - Project Packager Compression: Use the Sandbox checkbox appearance and keep the entire category row interactive.
+	// Project Packager Compression: Use the Sandbox checkbox appearance and keep the entire category row interactive.
 	auto* compression = addTab("Pak Compression (0)");
 	compression->parentWidget()->setObjectName("packagerCompression");
 	compression->setSpacing(0);
@@ -258,7 +254,6 @@ void CProjectPackagerWindow::BuildUI()
 		m_compressionOptions.append({ checkBox, category.flag });
 	}
 	compression->addStretch();
-	// End of Code Modification - Project Packager Compression
 
 	auto* levels = addTab("Levels (0)");
 	auto* levelActions = new QHBoxLayout();
@@ -272,18 +267,17 @@ void CProjectPackagerWindow::BuildUI()
 	m_lstLevels = new QListWidget(levels->parentWidget());
 	m_lstLevels->setObjectName("packagerLevels");
 	m_lstLevels->setFixedHeight(112);
-	// Code Modification - Project Packager Levels: Let users scroll long level paths without truncating them.
+	// Project Packager Levels: Let users scroll long level paths without truncating them.
 	m_lstLevels->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
 	m_lstLevels->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
 	m_lstLevels->setTextElideMode(Qt::ElideNone);
 	m_lstLevels->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
 	m_lstLevels->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-	// End of Code Modification - Project Packager Levels
 	levels->addWidget(m_lstLevels, 1);
 	connect(m_btnRefresh, &QPushButton::clicked, this, &CProjectPackagerWindow::OnRefreshLevels);
 	connect(m_lstLevels, &QListWidget::itemChanged, this, &CProjectPackagerWindow::OnSettingChanged);
 
-	// Code Modification - Project Packager Layout: Give the console the height not needed by the selected tab.
+	// Project Packager Layout: Give the console the height not needed by the selected tab.
 	const auto fitTab = [this](int index)
 	{
 		const QWidget* page = m_settingsTabs->widget(index);
@@ -292,8 +286,6 @@ void CProjectPackagerWindow::BuildUI()
 	};
 	connect(m_settingsTabs, &QTabWidget::currentChanged, this, fitTab);
 	fitTab(m_settingsTabs->currentIndex());
-	// End of Code Modification - Project Packager Layout
-	// End of Code Modification - Project Packager
 
 	// ---- Run / Cancel ----
 	{
@@ -338,7 +330,7 @@ void CProjectPackagerWindow::BuildUI()
 	{
 		m_logConsole = new QPlainTextEdit(root);
 		m_logConsole->setReadOnly(true);
-		// Code Modification - Project Packager Log: Keep timestamps and paths on one visual line.
+		// Project Packager Log: Keep timestamps and paths on one visual line.
 		m_logConsole->setLineWrapMode(QPlainTextEdit::NoWrap);
 		m_logConsole->setObjectName("logConsole");
 		m_logConsole->setMinimumHeight(190);
@@ -381,7 +373,7 @@ void CProjectPackagerWindow::SaveSettings()
 	s.setValue(Keys::kTexReduce,      m_cmbTexReduce->currentIndex());
 	s.setValue(Keys::kBinaryConfiguration, m_cmbBinaryConfiguration->currentIndex());
 
-	// Code Modification - Project Packager Compression: Keep the existing preference keys.
+	// Project Packager Compression: Keep the existing preference keys.
 	for (const SCompressionOption& option : m_compressionOptions)
 		s.setValue(QString(Keys::kCompPfx) + option.checkBox->text(), option.checkBox->isChecked());
 
@@ -403,11 +395,10 @@ void CProjectPackagerWindow::LoadSettings()
 	QSettings s(QSettings::IniFormat, QSettings::UserScope, Keys::kOrg, Keys::kApp);
 	s.beginGroup(Keys::kGroup);
 
-	// Code Modification - Project Packager: The Sandbox session owns these paths. Shared preferences must not override them.
+	// Project Packager: The Sandbox session owns these paths. Shared preferences must not override them.
 	const auto* project = gEnv->pSystem->GetIProjectManager();
 	m_projectPath->setText(QDir::fromNativeSeparators(QString::fromUtf8(project->GetCurrentProjectDirectoryAbsolute())));
 	m_enginePath->setText(QDir::fromNativeSeparators(QString::fromUtf8(PathUtil::GetEnginePath().c_str())));
-	// End of Code Modification - Project Packager
 	if (s.contains(Keys::kJobClean))
 		m_chkClean->setChecked(s.value(Keys::kJobClean, true).toBool());
 	if (s.contains(Keys::kJobPrepare))
@@ -423,7 +414,7 @@ void CProjectPackagerWindow::LoadSettings()
 	if (s.contains(Keys::kBinaryConfiguration))
 		m_cmbBinaryConfiguration->setCurrentIndex(s.value(Keys::kBinaryConfiguration, 0).toInt());
 
-	// Code Modification - Project Packager Compression: Restore checkboxes saved by the previous list layout.
+	// Project Packager Compression: Restore checkboxes saved by the previous list layout.
 	for (const SCompressionOption& option : m_compressionOptions)
 		option.checkBox->setChecked(s.value(QString(Keys::kCompPfx) + option.checkBox->text(), false).toBool());
 	// Populate levels first, then restore which ones were checked
@@ -444,7 +435,7 @@ void CProjectPackagerWindow::LoadSettings()
 }
 
 // -------------------------------------------------------------------------
-// Code Modification - Project Packager: Show selected category and level counts even when their tabs are closed.
+// Project Packager: Show selected category and level counts even when their tabs are closed.
 void CProjectPackagerWindow::UpdateSelectionCounts()
 {
 	int compressionCount = 0;
@@ -458,7 +449,6 @@ void CProjectPackagerWindow::UpdateSelectionCounts()
 	m_settingsTabs->setTabText(2, QString("Pak Compression (%1)").arg(compressionCount));
 	m_settingsTabs->setTabText(3, QString("Levels (%1)").arg(levelCount));
 }
-// End of Code Modification - Project Packager
 
 void CProjectPackagerWindow::OnSettingChanged()
 {
@@ -532,7 +522,7 @@ void CProjectPackagerWindow::PopulateLevelsList()
 	QString projDir = m_projectPath->text();
 	if (projDir.isEmpty()) return;
 
-	// Code Modification - Project Packager: Use the same active project's assets for level discovery and packaging.
+	// Project Packager: Use the same active project's assets for level discovery and packaging.
 	const auto* project = gEnv->pSystem->GetIProjectManager();
 	const QString assetDirectory = IsActiveProjectDirectory(projDir, *project)
 		? QString::fromUtf8(project->GetCurrentAssetDirectoryAbsolute())
@@ -540,7 +530,6 @@ void CProjectPackagerWindow::PopulateLevelsList()
 	if (assetDirectory.isEmpty())
 		return;
 	const QString levelsDir = QDir::fromNativeSeparators(QDir(assetDirectory).filePath("Levels"));
-	// End of Code Modification - Project Packager
 	QDir ld(levelsDir);
 	if (!ld.exists()) return;
 
@@ -648,9 +637,8 @@ void CProjectPackagerWindow::CheckEncryptionKey()
 		return;
 	}
 
-	// Code Modification - Pak Encryption Tool Discovery: Match the worker's tool and key lookup.
+	// Pak Encryption Tool Discovery: Match the worker's tool and key lookup.
 	const bool isKeyFound = !ResolveProjectPackagerEncryptionDirectory(engineDir).isEmpty();
-	// End of Code Modification - Pak Encryption Tool Discovery
 
 	if (isKeyFound && m_lastKeyStatus != 1)
 	{
@@ -684,7 +672,7 @@ void CProjectPackagerWindow::OnKeyMonitorTick()
 void CProjectPackagerWindow::Log(const QString& msg)
 {
 	if (!m_logConsole) return;
-	// Code Modification - Project Packager Log: Timestamp each message line and omit empty tool output.
+	// Project Packager Log: Timestamp each message line and omit empty tool output.
 	const QString timestamp = QDateTime::currentDateTime().toString("HH:mm:ss");
 	for (const QString& entry : msg.split('\n'))
 	{
@@ -692,7 +680,6 @@ void CProjectPackagerWindow::Log(const QString& msg)
 		if (!line.isEmpty())
 			m_logConsole->appendPlainText(QString("[%1] %2").arg(timestamp, line));
 	}
-	// End of Code Modification - Project Packager Log
 }
 
 // -------------------------------------------------------------------------
@@ -710,14 +697,14 @@ void CProjectPackagerWindow::OnRunClicked()
 	}
 
 	SPackagingParams params;
-	// Code Modification - Project Packager: Keep the active descriptor unambiguous.
+	// Project Packager: Keep the active descriptor unambiguous.
 	params.projectDir = QDir(projDir).absolutePath();
 	params.engineDir = QDir(engDir).absolutePath();
 	const auto* activeProject = gEnv->pSystem->GetIProjectManager();
 	if (IsActiveProjectDirectory(projDir, *activeProject))
 	{
 		params.projectFile = QString::fromUtf8(activeProject->GetProjectFilePath());
-		// Code Modification - Project Shader Cache Deployment: Only use the session's cache for its own project and engine.
+		// Project Shader Cache Deployment: Only use the session's cache for its own project and engine.
 		if (QFileInfo(engDir).canonicalFilePath().compare(
 		    QFileInfo(QString::fromUtf8(PathUtil::GetEnginePath().c_str())).canonicalFilePath(), Qt::CaseInsensitive) == 0)
 		{
@@ -725,9 +712,7 @@ void CProjectPackagerWindow::OnRunClicked()
 			if (userRoot && *userRoot)
 				params.shaderUserRoot = QString::fromUtf8(userRoot);
 		}
-		// End of Code Modification - Project Shader Cache Deployment
 	}
-	// End of Code Modification - Project Packager
 	params.binaryConfiguration = m_cmbBinaryConfiguration->currentIndex() == 1
 		? EPackagingBinaryConfiguration::Release
 		: EPackagingBinaryConfiguration::Profile;
@@ -738,7 +723,7 @@ void CProjectPackagerWindow::OnRunClicked()
 	params.doBuild       = m_chkBuild->isChecked();
 	params.textureReduceLevel = m_cmbTexReduce->currentIndex();
 
-	// Code Modification - Project Packager Compression: Bind each checkbox directly to its packaging flag.
+	// Project Packager Compression: Bind each checkbox directly to its packaging flag.
 	for (const SCompressionOption& option : m_compressionOptions)
 		params.*option.flag = option.checkBox->isChecked();
 	for (int i = 0; i < m_lstLevels->count(); ++i)
@@ -828,7 +813,7 @@ void CProjectPackagerWindow::OnWorkerProgress(int percent, const QString& status
 
 void CProjectPackagerWindow::OnWorkerFinished(bool success)
 {
-	// Code Modification - Project Packager: The worker can be deleted when the thread exits.
+	// Project Packager: The worker can be deleted when the thread exits.
 	m_worker = nullptr;
 	SetUIRunning(false);
 	if (success)

@@ -513,7 +513,7 @@ IPane* CTabPaneManager::OpenOrCreatePane(const char* sPaneClassName)
 
 void CTabPaneManager::FocusTabPane(QTabPane* pPane)
 {
-	// Code Modification - Sandbox Background Launch: Scripts and layout restoration may open panes while the user is in another app.
+	// Sandbox Background Launch: Scripts and layout restoration may open panes while the user is in another app.
 	if (qApp->property("crySandboxBackgroundLaunch").toBool() && QApplication::applicationState() != Qt::ApplicationActive)
 		return;
 
@@ -901,7 +901,7 @@ IPane* CTabPaneManager::CreatePaneContents(QTabPane* pTool)
 		{
 			CRY_PROFILE_SECTION(PROFILE_LOADING_ONLY, "Loading MFC Tool");
 			assert(pRuntimeClass->IsDerivedFrom(RUNTIME_CLASS(CWnd)) || pRuntimeClass == RUNTIME_CLASS(CWnd));
-			// Code Modification - Legacy Tool Parent Window: Legacy MFC tools create themselves as WS_CHILD of
+			// Legacy Tool Parent Window: Legacy MFC tools create themselves as WS_CHILD of
 			// AfxGetMainWnd(), but the Qt editor has no MFC main window, so that is null at least while the saved
 			// layout is restored. Windows refuses a child window without a parent, the tool deletes itself and the
 			// pane stays black. A hidden window lends itself as the parent only during the creation; the host
@@ -923,7 +923,6 @@ IPane* CTabPaneManager::CreatePaneContents(QTabPane* pTool)
 			{
 				pThread->m_pMainWnd = nullptr;
 			}
-			// End of Code Modification - Legacy Tool Parent Window
 			assert(pTool->m_MfcWnd);
 			mfcHostWidget->setWindow(pTool->m_MfcWnd->GetSafeHwnd());
 		}
@@ -1103,7 +1102,7 @@ void QTabPane::closeEvent(QCloseEvent* event)
 	}
 	else if (m_MfcWnd)
 	{
-		// Code Modification - Legacy Tool Close Crash: A legacy MFC tool whose window failed to create, or was
+		// Legacy Tool Close Crash: A legacy MFC tool whose window failed to create, or was
 		// destroyed already, deletes its own CWnd in PostNcDestroy, so m_MfcWnd can point at freed memory. The host
 		// keeps the native handle (and clears it when the window is gone), which is safe to check without touching it.
 		const QWinHost* const pHost = findChild<QWinHost*>();
@@ -1118,7 +1117,6 @@ void QTabPane::closeEvent(QCloseEvent* event)
 
 		BOOL bCanClose = TRUE;
 		::SendMessage(hMfcWnd, WM_FRAME_CAN_CLOSE, (WPARAM)&bCanClose, 0);
-		// End of Code Modification - Legacy Tool Close Crash
 		event->setAccepted(bCanClose);
 		if (bCanClose)
 		{

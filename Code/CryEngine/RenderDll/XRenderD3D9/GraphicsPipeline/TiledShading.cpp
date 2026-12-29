@@ -5,14 +5,14 @@
 
 #include "D3DPostProcess.h"
 #include "D3D_SVO.h"
-#include "DeviceManager/DeviceObjectHelpers.h" // Code Modification - Instant Screen Space Reflections
+#include "DeviceManager/DeviceObjectHelpers.h" // Instant Screen Space Reflections
 
 #include "GraphicsPipeline/TiledLightVolumes.h"
-#include "GraphicsPipeline/VolumetricClouds.h" // Code Modification - Live Sky Global Probe
+#include "GraphicsPipeline/VolumetricClouds.h" // Live Sky Global Probe
 #include "GraphicsPipeline/ScreenSpaceObscurance.h"
 #include "GraphicsPipeline/OmniCamera.h"
 #include "GraphicsPipeline/ClipVolumes.h"
-#include "GraphicsPipeline/ScreenSpaceReflections.h" // Code Modification - RT Reflections Replace SSR
+#include "GraphicsPipeline/ScreenSpaceReflections.h" // RT Reflections Replace SSR
 
 CTiledShadingStage::CTiledShadingStage(CGraphicsPipeline& graphicsPipeline)
 	: CGraphicsPipelineStage(graphicsPipeline)
@@ -66,7 +66,7 @@ void CTiledShadingStage::Execute()
 		rtFlags |= g_HWSR_MaskBit[HWSR_SAMPLE2];
 	if (bSeparateCullingPass)
 		rtFlags |= g_HWSR_MaskBit[HWSR_SAMPLE1];
-	if (CScreenSpaceReflectionsStage::IsRequested()) // Code Modification - RT Reflections Replace SSR: same answer as the SSR stage
+	if (CScreenSpaceReflectionsStage::IsRequested()) // RT Reflections Replace SSR: same answer as the SSR stage
 		rtFlags |= g_HWSR_MaskBit[HWSR_SAMPLE3];
 	if (CRenderer::CV_r_DeferredShadingSSS)
 		rtFlags |= g_HWSR_MaskBit[HWSR_SAMPLE4];
@@ -76,7 +76,7 @@ void CTiledShadingStage::Execute()
 	{
 		bool bSpecularTargetIsReady = false;
 		int nModeGI = CSvoRenderer::GetInstance()->GetIntegratioMode(bSpecularTargetIsReady);
-		// Code Modification - Independent Indirect Lighting: Specialize only when specular differs from legacy composition.
+		// Independent Indirect Lighting: Specialize only when specular differs from legacy composition.
 		if (CSvoRenderer::GetInstance()->GetIndependentSpecularResolve())
 			rtFlags |= g_HWSR_MaskBit[HWSR_SAMPLE5];
 
@@ -117,11 +117,10 @@ void CTiledShadingStage::Execute()
 	}
 #endif
 
-	// Code Modification - RT Reflections Replace SSR: While the SSR-off permutation compiles, the fallback below may keep the
+	// RT Reflections Replace SSR: While the SSR-off permutation compiles, the fallback below may keep the
 	// SSR one; the stage did not run, so that permutation then reads a transparent texture instead of a stale reflection.
 	bool bSceneSsrRequested = false;
-	// End of Code Modification - RT Reflections Replace SSR
-	// Code Modification - Instant Screen Space Reflections: SSR selects its own permutation of this shader, which also
+	// Instant Screen Space Reflections: SSR selects its own permutation of this shader, which also
 	// lights the scene. The other state is compiled in the background ahead of time, and while the wanted one is still
 	// compiling the pass keeps the one that runs, so the toggle never stalls or drops the lighting. With SSR off the
 	// reflection passes do not run at all.
@@ -139,7 +138,7 @@ void CTiledShadingStage::Execute()
 			return (stages & EShaderStage_Compute) != 0;
 		};
 		const uint64 ssrBit = g_HWSR_MaskBit[HWSR_SAMPLE3];
-		bSceneSsrRequested = (rtFlags & ssrBit) != 0; // Code Modification - RT Reflections Replace SSR
+		bSceneSsrRequested = (rtFlags & ssrBit) != 0; // RT Reflections Replace SSR
 		static uint64 s_readyPair = ~uint64(0);
 		if ((rtFlags | ssrBit) != s_readyPair)
 		{
@@ -151,10 +150,9 @@ void CTiledShadingStage::Execute()
 				rtFlags ^= ssrBit;
 		}
 	}
-	// End of Code Modification - Instant Screen Space Reflections
 
 #if defined(FEATURE_SVO_GI)
-	// Code Modification - RT Reflections Compose In Shading: When the reflection compose was skipped for this pass, bind the
+	// RT Reflections Compose In Shading: When the reflection compose was skipped for this pass, bind the
 	// trace resolution result and select the permutation that upsamples it (HWSR_SAMPLE6). While that permutation compiles,
 	// or when this pass cannot take it, the skipped compose runs now, before the full resolution target is bound.
 	bool bComposeInShading = false;
@@ -202,7 +200,7 @@ void CTiledShadingStage::Execute()
 				pTexGiSpec = pSvo->GetSpecularFinRT() ? pSvo->GetSpecularFinRT() : CRendererResources::s_ptexBlack;
 			}
 		}
-		// Code Modification - RT Reflections Compose In Shading Fallback: A compose skipped by the SVO stage is not handed
+		// RT Reflections Compose In Shading Fallback: A compose skipped by the SVO stage is not handed
 		// out when this pass would not resolve it with specular resolve 3 (another resolve this frame); the full resolution
 		// target is then read as before, so the compose must run now or this pass reads last frame's content. No-op when
 		// nothing is pending, so the value below is the one computed above.
@@ -211,13 +209,11 @@ void CTiledShadingStage::Execute()
 			pSvo->ComposePendingBvhSpecular();
 			pTexGiSpec = pSvo->GetSpecularFinRT() ? pSvo->GetSpecularFinRT() : CRendererResources::s_ptexBlack;
 		}
-		// End of Code Modification - RT Reflections Compose In Shading Fallback
 	}
-	// End of Code Modification - RT Reflections Compose In Shading
 #endif
 
-	CTexture* pTexSceneSsr = bSceneSsrRequested ? m_graphicsPipelineResources.m_pTexHDRTargetMaskedScaled[0][0] : CRendererResources::s_ptexBlackAlpha; // Code Modification - RT Reflections Replace SSR
-	// Code Modification - Live Sky Global Probe: The filtered live sky replaces the global probe's specular when both exist.
+	CTexture* pTexSceneSsr = bSceneSsrRequested ? m_graphicsPipelineResources.m_pTexHDRTargetMaskedScaled[0][0] : CRendererResources::s_ptexBlackAlpha; // RT Reflections Replace SSR
+	// Live Sky Global Probe: The filtered live sky replaces the global probe's specular when both exist.
 	CTexture* pTexLiveSkyProbe = CRendererResources::s_ptexBlackCM;
 	int liveSkyProbeIndex = -1;
 	if (CTexture* pLive = m_graphicsPipeline.GetStage<CVolumetricCloudsStage>() ? m_graphicsPipeline.GetStage<CVolumetricCloudsStage>()->GetSvoLiveSkyProbeTexture() : nullptr)
@@ -226,7 +222,6 @@ void CTiledShadingStage::Execute()
 		if (liveSkyProbeIndex >= 0)
 			pTexLiveSkyProbe = pLive;
 	}
-	// End of Code Modification - Live Sky Global Probe
 	if (m_passCullingShading.IsDirty(rtFlags, pTexCaustics->GetID(), pTexGiDiff->GetID(), pTexGiSpec->GetID(), pTexAOColorBleed->GetID(), pTexBentNormals->GetID(), pTexSceneSsr->GetID(), pTexLiveSkyProbe->GetID()))
 	{
 		static CCryNameTSCRC techTiledShading("TiledDeferredShading");
@@ -238,11 +233,10 @@ void CTiledShadingStage::Execute()
 
 		m_passCullingShading.SetSampler(15, EDefaultSamplerStates::TrilinearClamp);
 #if defined(FEATURE_SVO_GI)
-		// Code Modification - RT Reflections Compose In Shading: The upsample reads texels the way the compose pass did, with a
+		// RT Reflections Compose In Shading: The upsample reads texels the way the compose pass did, with a
 		// point clamp sampler; only that permutation declares slot 13.
 		if (bComposeInShading)
 			m_passCullingShading.SetSampler(13, EDefaultSamplerStates::PointClamp);
-		// End of Code Modification - RT Reflections Compose In Shading
 #endif
 
 		m_passCullingShading.SetTexture(0, m_graphicsPipelineResources.m_pTexLinearDepth);
@@ -251,16 +245,15 @@ void CTiledShadingStage::Execute()
 		m_passCullingShading.SetTexture(3, m_graphicsPipelineResources.m_pTexSceneDiffuse);
 		m_passCullingShading.SetTexture(4, m_graphicsPipelineResources.m_pTexShadowMask);
 		m_passCullingShading.SetTexture(5, pTexBentNormals);
-		m_passCullingShading.SetTexture(6, pTexSceneSsr); // Code Modification - RT Reflections Replace SSR
+		m_passCullingShading.SetTexture(6, pTexSceneSsr); // RT Reflections Replace SSR
 		m_passCullingShading.SetTexture(7, CRendererResources::s_ptexEnvironmentBRDF);
 		m_passCullingShading.SetTexture(8, texClipVolumeIndex);
 		m_passCullingShading.SetTexture(9, pTexAOColorBleed);
 		m_passCullingShading.SetTexture(10, pTexGiDiff);
 		m_passCullingShading.SetTexture(11, pTexGiSpec);
 		m_passCullingShading.SetTexture(12, pTexCaustics);
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 		m_passCullingShading.SetTexture(13, m_graphicsPipelineResources.m_pTexSceneSelfShadow ? m_graphicsPipelineResources.m_pTexSceneSelfShadow : CRendererResources::s_ptexBlack);
-// End of Code Modification - Overlay POM
 		
 		m_passCullingShading.SetBuffer(16, bSeparateCullingPass ? tiledLights->GetTiledOpaqueLightMaskBuffer() : tiledLights->GetLightCullInfoBuffer());
 		m_passCullingShading.SetBuffer(17, tiledLights->GetLightShadeInfoBuffer());
@@ -271,7 +264,7 @@ void CTiledShadingStage::Execute()
 
 		m_passCullingShading.SetTexture(48, CRendererResources::s_ptexLTC1);
 		m_passCullingShading.SetTexture(49, CRendererResources::s_ptexLTC2);
-		m_passCullingShading.SetTexture(50, pTexLiveSkyProbe); // Code Modification - Live Sky Global Probe
+		m_passCullingShading.SetTexture(50, pTexLiveSkyProbe); // Live Sky Global Probe
 
 		m_pTexGiDiff = pTexGiDiff;
 		m_pTexGiSpec = pTexGiSpec;
@@ -318,20 +311,17 @@ void CTiledShadingStage::Execute()
 		m_passCullingShading.SetConstant(sunColorName, m_pRenderView->GetSunLightColor());
 
 		static CCryNameR ssdoParamsName("SSDOParams");
-		// Code Modification - Independent Screen AO: the renderer strengths in every GI mode; no GI mode scales or replaces them.
+		// Independent Screen AO: the renderer strengths in every GI mode; no GI mode scales or replaces them.
 		const Vec4 ssdoParams(CRenderer::CV_r_ssdoAmountDirect, CRenderer::CV_r_ssdoAmountAmbient, CRenderer::CV_r_ssdoAmountReflection,
-		                      clamp_tpl(CRendererCVars::CV_r_ssdoDirectLightAO, 0.0f, 1.0f)); // Code Modification - Screen AO Direct Light: w
-		// End of Code Modification - Independent Screen AO
-		// Code Modification - Probe GI Ambient Occlusion: Skip the AO strengths when the stage does not run.
+		                      clamp_tpl(CRendererCVars::CV_r_ssdoDirectLightAO, 0.0f, 1.0f)); // Screen AO Direct Light: w
+		// Probe GI Ambient Occlusion: Skip the AO strengths when the stage does not run.
 		const Vec4 ssdoNullParams(0, 0, 0, 0);
 		m_passCullingShading.SetConstant(ssdoParamsName, ssObscurance->IsObscuring() ? ssdoParams : ssdoNullParams);
-		// End of Code Modification - Probe GI Ambient Occlusion
-		// Code Modification - Live Sky Global Probe: x = atlas slot read from the live sky instead (-1 = none).
+		// Live Sky Global Probe: x = atlas slot read from the live sky instead (-1 = none).
 		static CCryNameR liveSkyProbeName("LiveSkyProbeParams");
 		m_passCullingShading.SetConstant(liveSkyProbeName, Vec4(float(liveSkyProbeIndex), 0.0f, 0.0f, 0.0f));
-		// End of Code Modification - Live Sky Global Probe
 #if defined(FEATURE_SVO_GI)
-		// Code Modification - RT Reflections Compose In Shading: The values the skipped compose pass would have used.
+		// RT Reflections Compose In Shading: The values the skipped compose pass would have used.
 		if (bComposeInShading)
 		{
 			static CCryNameR composeTraceSizeName("GiSpecularFoldTraceSize");
@@ -339,7 +329,6 @@ void CTiledShadingStage::Execute()
 			m_passCullingShading.SetConstant(composeTraceSizeName, composeTraceSize);
 			m_passCullingShading.SetConstant(composeParamsName, composeParams);
 		}
-		// End of Code Modification - RT Reflections Compose In Shading
 #endif
 	}
 

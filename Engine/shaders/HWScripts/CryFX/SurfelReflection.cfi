@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Surfel Reflection Field: Surfel GI (r_GI 5) has no probe field, so its triangle-only reflection hits
+// Surfel Reflection Field: Surfel GI (r_GI 5) has no probe field, so its triangle-only reflection hits
 // read the Surfel per-cell irradiance summary (6 axis bins per cell, built by SurfelGICellLight.hlsl) when flag 16 of
 // SVO_BvhHitEnvironment.w is set. The summary takes the field slot t45, which the triangle-only permutation leaves free.
 // The grid is the only constant (the cascade count follows from the summary size, the grid resolution is fixed). The hit
@@ -57,4 +57,3 @@ float3 SurfelReflectionIrradiance(float3 position, float3 normal, float4 grid)
 	return 0.0f;
 }
 #endif
-// End of Code Modification - Surfel Reflection Field

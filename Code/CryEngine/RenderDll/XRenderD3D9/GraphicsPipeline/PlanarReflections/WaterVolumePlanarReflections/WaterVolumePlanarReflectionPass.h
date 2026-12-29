@@ -18,7 +18,7 @@ bool IsReflectionLightingRenderView(const CRenderView* pRenderView);
 
 bool IsShaderPass(const SRenderingPassInfo& passInfo);
 
-// Code Modification - Planar Reflection Culling Contract: pReflectionClipPlane and
+// Planar Reflection Culling Contract: pReflectionClipPlane and
 // cullingPlane describe conservative CPU render-item selection, not the camera-offset
 // oblique raster plane. Pixel-accurate rejection remains a GPU responsibility so objects
 // crossing an irregular WaterVolume boundary cannot disappear as camera height changes.
@@ -40,6 +40,5 @@ void SubmitPreparedReflection(
 	const Plane& cullingPlane,
 	bool bHighQualityRender,
 	const char* debugLabel);
-// End of Code Modification - Planar Reflection Culling Contract
 }
 

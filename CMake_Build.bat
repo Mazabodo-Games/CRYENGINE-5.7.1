@@ -119,11 +119,10 @@ set "LOG_DIR=%SOLUTION_ROOT%\build_logs"
 set "BUNDLED_CMAKE=%ROOT%\Tools\CMake\Win32\bin\cmake.exe"
 set "TOOLCHAIN=%ROOT%\Tools\CMake\toolchain\windows\WindowsPC-MSVC.cmake"
 
-REM Code Modification - Windows Build Setup: Check the toolchain and prepare missing SDKs before using CMake or MSBuild.
+REM Windows Build Setup: Check the toolchain and prepare missing SDKs before using CMake or MSBuild.
 set "VS2022_PATH="
 for /f "tokens=1,* delims=|" %%I in ('powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0Tools\CMake\PrepareWindowsBuild.ps1" -EngineRoot "%~dp0."') do (set "VS2022_PATH=%%I" & set "MSVC_VER=%%J")
 if not defined VS2022_PATH exit /b 2
-REM End of Code Modification - Windows Build Setup
 set "MSBUILD=%VS2022_PATH%\MSBuild\Current\Bin\MSBuild.exe"
 
 :: ---------- Find .sln ---------------------------------------------------------
@@ -519,13 +518,12 @@ if /i "%_T%"=="ALL_BUILD" (
 
 set "_BUILD_START=%TIME%"
 for /f %%A in ('powershell -NoProfile -Command "[Math]::Max(1, [Environment]::ProcessorCount - 1)"') do set "_CORES=%%A"
-REM Code Modification - Engine Build Preflight: Never start MSBuild while this engine's binaries are in use.
+REM Engine Build Preflight: Never start MSBuild while this engine's binaries are in use.
 call :CLOSE_LOCKING_PROCESSES "!_T!"
 if errorlevel 1 (
     set "_BUILD_RESULT=1"
     exit /b 1
 )
-REM End of Code Modification - Engine Build Preflight
 :: NOTE: /tl:off disables MSBuild's Terminal Logger which uses ANSI escape codes
 ::       and alters the CMD window appearance (colors, rewritten lines) during build.
 "%MSBUILD%" "!_MSBUILD_TARGET!" /t:!_M! /p:Configuration="%_C%" /p:Platform=x64 /p:VCToolsVersion="%MSVC_VER%" /m:!_CORES! /nologo /v:minimal /tl:off /flp:LogFile="%_LOGFILE%";Verbosity=normal;Encoding=UTF-8 /consoleloggerparameters:Summary;ForceNoAlign
@@ -581,10 +579,9 @@ exit /b !_BUILD_RESULT!
 :: =============================================================================
 :CLOSE_LOCKING_PROCESSES
 echo   Checking for running processes that can lock this engine build...
-REM Code Modification - Engine Build Preflight: Verify process exit and target availability, including elevated editors.
+REM Engine Build Preflight: Verify process exit and target availability, including elevated editors.
 powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%ROOT%\Tools\CMake\CloseEngineBuildProcesses.ps1" -EngineRoot "%ROOT%" -Target "%~1"
 exit /b %ERRORLEVEL%
-REM End of Code Modification - Engine Build Preflight
 
 :: =============================================================================
 :: :REGEN  --  Re-runs CMake to regenerate the solution (add new plugins, etc.)
@@ -608,13 +605,12 @@ echo   Solution dir: %SOLUTION_DIR%
 echo ================================================================
 echo.
 
-REM Code Modification - Engine Build Preflight: Do not regenerate while this installation is still in use.
+REM Engine Build Preflight: Do not regenerate while this installation is still in use.
 call :CLOSE_LOCKING_PROCESSES "REGEN"
 if errorlevel 1 (
     set "_REGEN_RESULT=1"
     exit /b 1
 )
-REM End of Code Modification - Engine Build Preflight
 
 for /f %%T in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd_HHmm"') do set "_REGEN_STAMP=%%T"
 set "REGEN_LOG=%LOG_DIR%\%_REGEN_STAMP%_cmake_regen.log"

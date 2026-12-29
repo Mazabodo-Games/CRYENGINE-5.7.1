@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Ocean Local Simulation: Whole file is new, see OceanLocalSim.h for the purpose.
+// Ocean Local Simulation: Whole file is new, see OceanLocalSim.h for the purpose.
 #include "StdAfx.h"
 #include "OceanLocalSim.h"
 #include "OceanShoreField.h"
@@ -38,7 +38,7 @@ const float kDryRenderCeiling = 1.5f;
 // A film of water thinner than this sinks into the ground as it thins out: drawn at its real height it would lie
 // exactly on the sand and rocks and flicker through them.
 const float kThinFilmDepth = 0.08f;
-// Code Modification - Ocean Local Simulation GPU: The GPU solver affords far finer cells than the CPU one; the ground
+// Ocean Local Simulation GPU: The GPU solver affords far finer cells than the CPU one; the ground
 // is then read with more rays per frame, and the ocean along the border is evaluated on a coarse grid of about a meter,
 // which is plenty for the swell and keeps that CPU work independent of the cell size.
 const int   kMaxCellsPerAxisGpu = 1024;
@@ -50,12 +50,10 @@ const int   kMaxBorderTexels = 128;
 const float kPatchMargin = 2.0f;
 const int   kMinPatchQuads = 64;
 // Beyond this the triangles of the far side of a large box get smaller than a pixel; the normals are per pixel anyway.
-// Code Modification - Ocean Local Simulation Mesh Filter: 256 left a 120 m box at 0.48 m per quad, four cells: a
+// Ocean Local Simulation Mesh Filter: 256 left a 120 m box at 0.48 m per quad, four cells: a
 // breaking front one or two cells wide could only be drawn as a comb of teeth. 512 halves that (keep the shader's
 // LocalSimPatchPitch in step).
 const int   kMaxPatchQuads = 512;
-// End of Code Modification - Ocean Local Simulation Mesh Filter
-// End of Code Modification - Ocean Local Simulation GPU
 
 float SampleGrid(const float* pValues, int width, int height, float x, float y)
 {
@@ -115,7 +113,7 @@ void COceanLocalSim::Release()
 	if (m_textureId > 0 && GetRenderer())
 		GetRenderer()->RemoveTexture(m_textureId);
 	m_textureId = 0;
-	// Code Modification - Ocean Local Simulation GPU: Without the ground texture the renderer frees its own state too.
+	// Ocean Local Simulation GPU: Without the ground texture the renderer frees its own state too.
 	if (m_groundTextureId > 0 && GetRenderer())
 		GetRenderer()->RemoveTexture(m_groundTextureId);
 	if (m_borderTextureId > 0 && GetRenderer())
@@ -125,16 +123,14 @@ void COceanLocalSim::Release()
 	m_borderSizeX = 0;
 	m_borderSizeY = 0;
 	m_objectCount = 0;
-	m_sourceCount = 0; // Code Modification - Ocean Local Simulation Source
+	m_sourceCount = 0; // Ocean Local Simulation Source
 	stl::free_container(m_rayMask);
 	stl::free_container(m_borderCoarseList);
 	stl::free_container(m_borderTexels);
-	// End of Code Modification - Ocean Local Simulation GPU
-	// Code Modification - Ocean Local Simulation Ground: Only needed while capturing.
+	// Ocean Local Simulation Ground: Only needed while capturing.
 	stl::free_container(m_visibleTop);
 	stl::free_container(m_upAbove);
 	stl::free_container(m_downAbove);
-	// End of Code Modification - Ocean Local Simulation Ground
 	m_textureSizeX = 0;
 	m_textureSizeY = 0;
 	m_ready = false;
@@ -176,10 +172,10 @@ bool COceanLocalSim::Update(const SRenderingPassInfo& passInfo, float waterLevel
 {
 	// Reflections, shadows and other secondary views reuse what the main view simulated this frame.
 	if (!passInfo.IsGeneralPass() || passInfo.IsRecursivePass())
-		return m_ready; // Code Modification - Ocean Local Simulation GPU: The GPU path has no texture of its own here.
+		return m_ready; // Ocean Local Simulation GPU: The GPU path has no texture of its own here.
 
 	m_ready = false;
-	m_paused = false; // Code Modification - Ocean Local Simulation Pause
+	m_paused = false; // Ocean Local Simulation Pause
 	const auto* pCVars = GetCVars();
 	const CWaterRippleManager* pRippleManager = Get3DEngine()->GetWaterRippleManager();
 	uint32 areaId = 0;
@@ -190,7 +186,7 @@ bool COceanLocalSim::Update(const SRenderingPassInfo& passInfo, float waterLevel
 		// off, but keep it while the box still exists so coming back resumes the same water.
 		if (m_sizeX > 0 && (pCVars->e_WaterOceanLocalSim <= 0 || !pRippleManager || !pRippleManager->HasInteractionArea(m_areaId)))
 			Release();
-		// Code Modification - Ocean Local Simulation Pause: Beyond the activation distance the ocean of an Ocean box goes
+		// Ocean Local Simulation Pause: Beyond the activation distance the ocean of an Ocean box goes
 		// back to the plain sea, as before, but a river or pool has no sea to fall back to: its water vanished. It now
 		// stays drawn as it was, and nothing advances it until the camera comes back.
 		else if (m_sizeX > 0 && pCVars->e_WaterOceanInteraction == 0 && IsIndependent() && m_groundReady)
@@ -199,41 +195,36 @@ bool COceanLocalSim::Update(const SRenderingPassInfo& passInfo, float waterLevel
 			Pause();
 			return m_ready;
 		}
-		// End of Code Modification - Ocean Local Simulation Pause
 		return false;
 	}
 
-	// Code Modification - Ocean Local Simulation River: The console may override the box properties, so a placed box can
+	// Ocean Local Simulation River: The console may override the box properties, so a placed box can
 	// be compared with another ground source or kind of water without editing the level.
 	SOceanInteractionAreaDesc effectiveDesc = *pDesc;
 	ApplyConsoleOverrides(effectiveDesc);
 	pDesc = &effectiveDesc;
-	// End of Code Modification - Ocean Local Simulation River
 
-	// Code Modification - Ocean Local Simulation GPU: 1 runs the solver on the GPU, 2 keeps the CPU solver.
+	// Ocean Local Simulation GPU: 1 runs the solver on the GPU, 2 keeps the CPU solver.
 	const bool gpu = pCVars->e_WaterOceanLocalSim == 1;
-	// End of Code Modification - Ocean Local Simulation GPU
 	const bool areaChanged = areaId != m_areaId
-	                         || gpu != m_gpu // Code Modification - Ocean Local Simulation GPU: Switching the solver restarts the water.
+	                         || gpu != m_gpu // Ocean Local Simulation GPU: Switching the solver restarts the water.
 	                         || !IsEquivalent(pDesc->worldBounds.min, m_desc.worldBounds.min, 0.01f)
 	                         || !IsEquivalent(pDesc->worldBounds.max, m_desc.worldBounds.max, 0.01f)
 	                         || fabsf(pDesc->cellSize - m_desc.cellSize) > 0.001f
-	                         || fabsf(pDesc->edgeBlend - m_borderFraction) > 0.001f // Code Modification - Ocean Local Simulation Controls: Box property, not a console value.
+	                         || fabsf(pDesc->edgeBlend - m_borderFraction) > 0.001f // Ocean Local Simulation Controls: Box property, not a console value.
 	                         || fabsf(waterLevel - m_waterLevel) > 0.01f
-	                         // Code Modification - Ocean Local Simulation Ground: Another ground source needs a new capture.
+	                         // Ocean Local Simulation Ground: Another ground source needs a new capture.
 	                         || pDesc->groundFromCollision != m_desc.groundFromCollision
-	                         // End of Code Modification - Ocean Local Simulation Ground
-	                         // Code Modification - Ocean Local Simulation River: Another kind of water, or another inflow side.
+	                         // Ocean Local Simulation River: Another kind of water, or another inflow side.
 	                         || pDesc->independentWater != m_desc.independentWater
 	                         || !IsEquivalent(pDesc->flowDirection, m_desc.flowDirection, 0.01f)
-	                         // End of Code Modification - Ocean Local Simulation River
 	                         || m_sizeX == 0;
 	if (areaChanged)
 	{
-		m_gpu = gpu; // Code Modification - Ocean Local Simulation GPU: Reset sizes the grid for the solver in use.
+		m_gpu = gpu; // Ocean Local Simulation GPU: Reset sizes the grid for the solver in use.
 		Reset(*pDesc, areaId, waterLevel);
 	}
-	// Code Modification - Ocean Local Simulation River: The inflow can be tuned while the water keeps running.
+	// Ocean Local Simulation River: The inflow can be tuned while the water keeps running.
 	else if (pDesc->inflowDepth != m_desc.inflowDepth || pDesc->inflowSpeed != m_desc.inflowSpeed)
 	{
 		m_desc.inflowDepth = pDesc->inflowDepth;
@@ -241,16 +232,14 @@ bool COceanLocalSim::Update(const SRenderingPassInfo& passInfo, float waterLevel
 		if (m_groundReady)
 			UpdateInflowSurface();
 	}
-	// End of Code Modification - Ocean Local Simulation River
-	// Code Modification - Ocean Local Simulation Controls: The look of the water follows the box properties while it
+	// Ocean Local Simulation Controls: The look of the water follows the box properties while it
 	// keeps running; none of them needs a new grid.
 	m_desc.foamAmount = max(pDesc->foamAmount, 0.0f);
 	m_desc.objectPush = max(pDesc->objectPush, 0.0f);
 	m_desc.flowDetail = max(pDesc->flowDetail, 0.0f);
 	m_desc.frontCurl = max(pDesc->frontCurl, 0.0f);
-	// End of Code Modification - Ocean Local Simulation Controls
 
-	// Code Modification - Ocean Local Simulation Pause: Only When Visible stops the water while the box is outside the
+	// Ocean Local Simulation Pause: Only When Visible stops the water while the box is outside the
 	// main view; it resumes from the same state when the box comes back into view. A box never seen yet does not even
 	// capture its ground.
 	m_boxVisible = passInfo.GetCamera().IsAABBVisible_F(pDesc->worldBounds);
@@ -261,26 +250,23 @@ bool COceanLocalSim::Update(const SRenderingPassInfo& passInfo, float waterLevel
 		Pause();
 		return m_ready;
 	}
-	// End of Code Modification - Ocean Local Simulation Pause
 
 	if (!m_groundReady)
 	{
 		if (!CaptureGround())
 			return false;
 		m_groundReady = true;
-		// Code Modification - Ocean Local Simulation GPU: The GPU starts its water at rest when the generation changes.
+		// Ocean Local Simulation GPU: The GPU starts its water at rest when the generation changes.
 		if (m_gpu)
 		{
 			UploadGround();
-			UpdateInflowSurface(); // Code Modification - Ocean Local Simulation River: Needs the ground of the inflow side.
+			UpdateInflowSurface(); // Ocean Local Simulation River: Needs the ground of the inflow side.
 			++m_generation;
-			// Code Modification - Ocean Local Simulation Source Limit: The water starts again, so does what the sources may pour.
+			// Ocean Local Simulation Source Limit: The water starts again, so does what the sources may pour.
 			if (CWaterRippleManager* pSourceManager = Get3DEngine()->GetWaterRippleManager())
 				pSourceManager->ResetPouredVolumes();
-			// End of Code Modification - Ocean Local Simulation Source Limit
 		}
 		else
-		// End of Code Modification - Ocean Local Simulation GPU
 		InitializeWater();
 	}
 
@@ -301,7 +287,7 @@ bool COceanLocalSim::Update(const SRenderingPassInfo& passInfo, float waterLevel
 	}
 	m_crestHeight = max(0.5f * (pShoreField ? shore.height : 0.6f), 0.3f);
 	m_foamLevel = pShoreField ? max(shore.foam, 0.0f) : 1.0f;
-	// Code Modification - Ocean Local Simulation Breaking: Low waves spill: their front stays a wide rounded slope that
+	// Ocean Local Simulation Breaking: Low waves spill: their front stays a wide rounded slope that
 	// rolls up the beach. Tall waves plunge: the front stands up and the crest curls over it. The height decides between
 	// them (below 0.8 m they spill, from 2 m they plunge); the GPU solver adds the local slope of the beach, steeper
 	// ground making the waves plunge sooner. Water of its own (rivers, pools) keeps the plain solver.
@@ -312,17 +298,16 @@ bool COceanLocalSim::Update(const SRenderingPassInfo& passInfo, float waterLevel
 		const float plunge = clamp_tpl((waveHeight - 0.8f) / 1.2f, 0.0f, 1.0f);
 		m_breaking = bBreaking ? Vec4(1.0f, plunge, waveHeight, 0.0f) : Vec4(ZERO);
 	}
-	// End of Code Modification - Ocean Local Simulation Breaking
 
 	const float frameTime = clamp_tpl(gEnv->pTimer->GetFrameTime(ITimer::ETIMER_UI), 0.0f, 1.0f / 15.0f);
 	const float waveCelerity = sqrtf(kGravity * (m_maxDepth + 2.0f * m_crestHeight)) + 4.0f;
 	const float maxStep = kCourant * m_cellSize / waveCelerity;
-	const int maxSubsteps = m_gpu ? kMaxSubstepsGpu : kMaxSubsteps; // Code Modification - Ocean Local Simulation GPU: Finer cells need more steps.
+	const int maxSubsteps = m_gpu ? kMaxSubstepsGpu : kMaxSubsteps; // Ocean Local Simulation GPU: Finer cells need more steps.
 	const int substeps = frameTime > 0.0f ? clamp_tpl(int(ceilf(frameTime / maxStep)), 1, maxSubsteps) : 0;
 	// A frame longer than the step budget slows the water down instead of breaking the stability limit.
 	const float stepTime = substeps > 0 ? min(frameTime / substeps, maxStep) : 0.0f;
 
-	// Code Modification - Ocean Local Simulation GPU: The renderer advances the water; this side only prepares its inputs.
+	// Ocean Local Simulation GPU: The renderer advances the water; this side only prepares its inputs.
 	m_stepTime = stepTime;
 	if (m_gpu)
 	{
@@ -331,12 +316,11 @@ bool COceanLocalSim::Update(const SRenderingPassInfo& passInfo, float waterLevel
 			PrepareCoarseBorder(shore, pShoreField, shoreTime - 0.5f * stepTime * substeps);
 			CollectObjects(waterLevel);
 		}
-		CollectSources(stepTime * substeps); // Code Modification - Ocean Local Simulation Source
+		CollectSources(stepTime * substeps); // Ocean Local Simulation Source
 		m_ready = m_groundTextureId > 0 && m_borderTextureId > 0;
 	}
 	else
 	{
-	// End of Code Modification - Ocean Local Simulation GPU
 	if (substeps > 0)
 	{
 		// The ocean outside is evaluated once per frame, halfway through it: the analytic waves are the costly part of
@@ -351,7 +335,7 @@ bool COceanLocalSim::Update(const SRenderingPassInfo& passInfo, float waterLevel
 
 	Upload();
 	m_ready = m_textureId > 0;
-	} // Code Modification - Ocean Local Simulation GPU: End of the CPU solver branch.
+	} // Ocean Local Simulation GPU: End of the CPU solver branch.
 
 	m_lastSubsteps = substeps;
 	m_lastUpdateMs = (gEnv->pTimer->GetAsyncTime() - startTime).GetMilliSeconds();
@@ -361,7 +345,7 @@ bool COceanLocalSim::Update(const SRenderingPassInfo& passInfo, float waterLevel
 	return m_ready;
 }
 
-// Code Modification - Ocean Local Simulation Pause: Whole function is new.
+// Ocean Local Simulation Pause: Whole function is new.
 // Nothing steps the water this frame: no substeps, objects or sources go to the renderer (which then skips every pass
 // and keeps the texture it drew last) and the sources pour nothing, so their volume limit stays exact.
 void COceanLocalSim::Pause()
@@ -372,16 +356,15 @@ void COceanLocalSim::Pause()
 	m_sourceCount = 0;
 	m_ready = m_gpu ? (m_groundTextureId > 0 && m_borderTextureId > 0) : m_textureId > 0;
 }
-// End of Code Modification - Ocean Local Simulation Pause
 
 void COceanLocalSim::Reset(const SOceanInteractionAreaDesc& desc, uint32 areaId, float waterLevel)
 {
 	m_desc = desc;
 	m_areaId = areaId;
 	m_waterLevel = waterLevel;
-	m_borderFraction = desc.edgeBlend; // Code Modification - Ocean Local Simulation Controls: Box property, not a console value.
+	m_borderFraction = desc.edgeBlend; // Ocean Local Simulation Controls: Box property, not a console value.
 
-	// Code Modification - Ocean Local Simulation River: The grid is axis aligned, so the water enters through the side
+	// Ocean Local Simulation River: The grid is axis aligned, so the water enters through the side
 	// facing away from the dominant axis of the flow direction.
 	m_inflowSide = 0;
 	m_inflowSurface = 0.0f;
@@ -393,22 +376,20 @@ void COceanLocalSim::Reset(const SOceanInteractionAreaDesc& desc, uint32 areaId,
 		else
 			m_inflowSide = flow.y > 0.0f ? 3 : 4;
 	}
-	// End of Code Modification - Ocean Local Simulation River
 
 	// Square cells; a box too large for the requested size gets coarser cells so neither axis passes the limit.
 	const Vec3 size = desc.worldBounds.GetSize();
-	// Code Modification - Ocean Local Simulation GPU: The GPU grid may be four times finer per axis.
+	// Ocean Local Simulation GPU: The GPU grid may be four times finer per axis.
 	const int maxCells = m_gpu ? kMaxCellsPerAxisGpu : kMaxCellsPerAxis;
 	m_cellSize = max(max(desc.cellSize, 0.05f), max(size.x, size.y) / maxCells);
 	m_sizeX = clamp_tpl(int(size.x / m_cellSize + 0.5f), 8, maxCells);
 	m_sizeY = clamp_tpl(int(size.y / m_cellSize + 0.5f), 8, maxCells);
-	// End of Code Modification - Ocean Local Simulation GPU
 	const Vec3 center = desc.worldBounds.GetCenter();
 	m_origin = Vec2(center.x - 0.5f * m_sizeX * m_cellSize, center.y - 0.5f * m_sizeY * m_cellSize);
 
 	const int cells = m_sizeX * m_sizeY;
 
-	// Code Modification - Ocean Local Simulation GPU: Textures of another grid or solver are useless now.
+	// Ocean Local Simulation GPU: Textures of another grid or solver are useless now.
 	if (GetRenderer())
 	{
 		for (int* pTextureId : { &m_textureId, &m_groundTextureId, &m_borderTextureId })
@@ -470,7 +451,6 @@ void COceanLocalSim::Reset(const SOceanInteractionAreaDesc& desc, uint32 areaId,
 	}
 	stl::free_container(m_borderCoarseList);
 	stl::free_container(m_borderTexels);
-	// End of Code Modification - Ocean Local Simulation GPU
 	m_ground.assign(cells, 0.0f);
 	m_groundRaw.assign(cells, 0.0f);
 	m_eta.assign(cells, 0.0f);
@@ -514,24 +494,22 @@ bool COceanLocalSim::CaptureGround()
 	IPhysicalWorld* pPhysics = gEnv->pPhysicalWorld;
 	const AABB& bounds = m_desc.worldBounds;
 	const float bottom = min(bounds.min.z, m_waterLevel - 1.0f);
-	// Code Modification - Ocean Local Simulation River: Water of its own may stand anywhere in the box, so the whole box
+	// Ocean Local Simulation River: Water of its own may stand anywhere in the box, so the whole box
 	// height is read; the clearance above the sea only applies to water driven by the ocean.
 	const float rayTop = IsIndependent() ? bounds.max.z : max(min(bounds.max.z, m_waterLevel + kGroundRayClearance), m_waterLevel + 0.5f);
-	// End of Code Modification - Ocean Local Simulation River
 
 	// Rays only find the static objects; without any in the box the terrain alone is enough.
 	if (m_captureRow == 0)
 	{
-		// Code Modification - Ocean Local Simulation Ground: The visible meshes of the solid objects are drawn into the
+		// Ocean Local Simulation Ground: The visible meshes of the solid objects are drawn into the
 		// grid first; their physics proxies then need no rays, the others (objects that only collide) still get them.
 		std::vector<IPhysicalEntity*> rasterizedPhysics;
 		if (!m_desc.groundFromCollision)
 			RasterizeVisibleGeometry(bottom, rayTop, rasterizedPhysics);
-		// End of Code Modification - Ocean Local Simulation Ground
 		IPhysicalEntity** ppEntities = nullptr;
 		const int staticCount = pPhysics ? pPhysics->GetEntitiesInBox(Vec3(bounds.min.x, bounds.min.y, bottom), Vec3(bounds.max.x, bounds.max.y, rayTop), ppEntities, ent_static) : 0;
-		m_hasStaticObjects = false; // Code Modification - Ocean Local Simulation Ground: Set by the first masked column below.
-		// Code Modification - Ocean Local Simulation GPU: Only the columns under the bounds of a static object get a ray,
+		m_hasStaticObjects = false; // Ocean Local Simulation Ground: Set by the first masked column below.
+		// Ocean Local Simulation GPU: Only the columns under the bounds of a static object get a ray,
 		// which keeps the capture of a fine grid short when the objects cover a small part of the box.
 		m_rayMask.assign(m_sizeX * m_sizeY, 0);
 		const float invCell = 1.0f / m_cellSize;
@@ -540,11 +518,10 @@ bool COceanLocalSim::CaptureGround()
 			pe_status_pos statusPos;
 			if (!ppEntities[i] || !ppEntities[i]->GetStatus(&statusPos))
 				continue;
-			// Code Modification - Ocean Local Simulation Ground: Already in the grid with its visible mesh.
+			// Ocean Local Simulation Ground: Already in the grid with its visible mesh.
 			if (std::find(rasterizedPhysics.begin(), rasterizedPhysics.end(), ppEntities[i]) != rasterizedPhysics.end())
 				continue;
 			m_hasStaticObjects = true;
-			// End of Code Modification - Ocean Local Simulation Ground
 			const int x0 = max(int(floorf((statusPos.pos.x + statusPos.BBox[0].x - m_origin.x) * invCell)) - 1, 0);
 			const int y0 = max(int(floorf((statusPos.pos.y + statusPos.BBox[0].y - m_origin.y) * invCell)) - 1, 0);
 			const int x1 = min(int(floorf((statusPos.pos.x + statusPos.BBox[1].x - m_origin.x) * invCell)) + 1, m_sizeX - 1);
@@ -553,12 +530,11 @@ bool COceanLocalSim::CaptureGround()
 				for (int x = x0; x <= x1; ++x)
 					m_rayMask[CellIndex(x, y)] = 1;
 		}
-		// End of Code Modification - Ocean Local Simulation GPU
 	}
 
 	// What blocks a player is solid enough to block water: the physics proxies of rocks, piers and walls.
 	const int rayFlags = (geom_colltype_player << rwi_colltype_bit) | rwi_stop_at_pierceable;
-	const int raysPerFrame = m_gpu ? kGroundRaysPerFrameGpu : kGroundRaysPerFrame; // Code Modification - Ocean Local Simulation GPU: More cells, more rays.
+	const int raysPerFrame = m_gpu ? kGroundRaysPerFrameGpu : kGroundRaysPerFrame; // Ocean Local Simulation GPU: More cells, more rays.
 	const int rowsPerFrame = m_hasStaticObjects ? max(1, raysPerFrame / m_sizeX) : m_sizeY;
 	const int lastRow = min(m_captureRow + rowsPerFrame, m_sizeY);
 	for (int y = m_captureRow; y < lastRow; ++y)
@@ -568,7 +544,7 @@ bool COceanLocalSim::CaptureGround()
 			const float worldX = m_origin.x + (x + 0.5f) * m_cellSize;
 			const float worldY = m_origin.y + (y + 0.5f) * m_cellSize;
 			float height = max(pTerrain ? pTerrain->GetZApr(worldX, worldY) : bottom, bottom);
-			// Code Modification - Ocean Local Simulation Ground: A column whose solid continues above the ray start (a
+			// Ocean Local Simulation Ground: A column whose solid continues above the ray start (a
 			// rock taller than the clearance) is a wall up to it; an upward face above it with a downward face
 			// below (a deck, a ledge high above) leaves the water free underneath.
 			if (!m_visibleTop.empty())
@@ -576,8 +552,7 @@ bool COceanLocalSim::CaptureGround()
 				const int cell = CellIndex(x, y);
 				height = max(height, m_upAbove[cell] < m_downAbove[cell] ? rayTop : m_visibleTop[cell]);
 			}
-			// End of Code Modification - Ocean Local Simulation Ground
-			if (m_hasStaticObjects && rayTop > height && m_rayMask[CellIndex(x, y)]) // Code Modification - Ocean Local Simulation GPU: Masked columns.
+			if (m_hasStaticObjects && rayTop > height && m_rayMask[CellIndex(x, y)]) // Ocean Local Simulation GPU: Masked columns.
 			{
 				ray_hit hit;
 				if (pPhysics->RayWorldIntersection(Vec3(worldX, worldY, rayTop), Vec3(0.0f, 0.0f, height - rayTop), ent_static, rayFlags, &hit, 1))
@@ -587,21 +562,19 @@ bool COceanLocalSim::CaptureGround()
 		}
 	}
 	m_captureRow = lastRow;
-	// Code Modification - Ocean Local Simulation GPU: The mask is only needed while capturing.
+	// Ocean Local Simulation GPU: The mask is only needed while capturing.
 	if (m_captureRow >= m_sizeY)
 	{
 		stl::free_container(m_rayMask);
-		// Code Modification - Ocean Local Simulation Ground: Only needed while capturing.
+		// Ocean Local Simulation Ground: Only needed while capturing.
 		stl::free_container(m_visibleTop);
 		stl::free_container(m_upAbove);
 		stl::free_container(m_downAbove);
-		// End of Code Modification - Ocean Local Simulation Ground
 	}
-	// End of Code Modification - Ocean Local Simulation GPU
 	return m_captureRow >= m_sizeY;
 }
 
-// Code Modification - Ocean Local Simulation Ground: The physics proxy of a rock is usually a much coarser hull than
+// Ocean Local Simulation Ground: The physics proxy of a rock is usually a much coarser hull than
 // the rock itself, so water stopped by it floats beside the visible stone. The visible meshes of the solid objects
 // are drawn into the grid instead: every triangle writes its height into the cells whose centres it covers, and its
 // edges are sampled at half a cell so thin parts (posts, the rim of a wall) never fall between the cell centres.
@@ -802,9 +775,8 @@ void COceanLocalSim::AddSurfaceSample(int cell, float z, bool upFacing, float ra
 		m_downAbove[cell] = min(m_downAbove[cell], z);
 	}
 }
-// End of Code Modification - Ocean Local Simulation Ground
 
-// Code Modification - Ocean Local Simulation River: The river is expected near the middle of the inflow side: its bed
+// Ocean Local Simulation River: The river is expected near the middle of the inflow side: its bed
 // is the lowest ground of the middle half, the water stands the inflow depth above it, and it enters along the run of
 // cells around the bed that lie below that surface. Lower ground further along the side (a valley beside the river,
 // the beach outside a raised channel) is not flooded, it is not connected to the bed.
@@ -844,7 +816,7 @@ bool COceanLocalSim::HasActiveIndependentWater() const
 	const CWaterRippleManager* pRippleManager = Get3DEngine()->GetWaterRippleManager();
 	const SOceanInteractionAreaDesc* pDesc = pRippleManager ? pRippleManager->GetActiveSimulationArea() : nullptr;
 	if (!pDesc)
-		return m_paused && m_ready && IsIndependent(); // Code Modification - Ocean Local Simulation Pause: The paused water is still drawn.
+		return m_paused && m_ready && IsIndependent(); // Ocean Local Simulation Pause: The paused water is still drawn.
 	SOceanInteractionAreaDesc effectiveDesc = *pDesc;
 	ApplyConsoleOverrides(effectiveDesc);
 	return effectiveDesc.independentWater;
@@ -857,16 +829,13 @@ void COceanLocalSim::ApplyConsoleOverrides(SOceanInteractionAreaDesc& desc)
 		desc.groundFromCollision = pCVars->e_WaterOceanLocalSimGround == 1;
 	if (pCVars->e_WaterOceanLocalSimIndependent >= 0)
 		desc.independentWater = pCVars->e_WaterOceanLocalSimIndependent == 1;
-	// Code Modification - Ocean Local Simulation Source: A box filled only by its water sources needs no inflow.
+	// Ocean Local Simulation Source: A box filled only by its water sources needs no inflow.
 	if (pCVars->e_WaterOceanLocalSimInflow == 0)
 		desc.inflowDepth = 0.0f;
-	// End of Code Modification - Ocean Local Simulation Source
-	// Code Modification - Ocean Local Simulation Pause
+	// Ocean Local Simulation Pause
 	if (pCVars->e_WaterOceanLocalSimOnlyWhenVisible >= 0)
 		desc.onlyWhenVisible = pCVars->e_WaterOceanLocalSimOnlyWhenVisible == 1;
-	// End of Code Modification - Ocean Local Simulation Pause
 }
-// End of Code Modification - Ocean Local Simulation River
 
 void COceanLocalSim::InitializeWater()
 {
@@ -1054,7 +1023,7 @@ void COceanLocalSim::IntegrateHeights(float dt)
 	m_wetCells = wetCells;
 }
 
-// Code Modification - Ocean Shore Wave Sets: Mirror of ShoreWaveSetWarp, ShoreWaveCrestOffset, ShoreWaveSetPatch and
+// Ocean Shore Wave Sets: Mirror of ShoreWaveSetWarp, ShoreWaveCrestOffset, ShoreWaveSetPatch and
 // ShoreWaveSetHeight in WaterShoreWaves.cfi,
 // so the waves entering the box keep the sets of the waves drawn outside. Both must change together.
 namespace
@@ -1086,7 +1055,6 @@ float ShoreWaveSetHeight(float crestIndex, float sets)
 	return LERP(1.0f, (0.55f + 0.75f * wave * wave) / 0.83f, sets);
 }
 }
-// End of Code Modification - Ocean Shore Wave Sets
 
 // Analytic shoreline wave of WaterShoreWaves.cfi (height only, before the barrel): the ocean outside the box.
 float COceanLocalSim::BorderTargetHeight(const Vec2& worldXY, float time, const SOceanShoreWaveSettings& shore, const COceanShoreField& field, Vec2& waveDirection) const
@@ -1117,10 +1085,9 @@ float COceanLocalSim::BorderTargetHeight(const Vec2& worldXY, float time, const 
 	if (envelope <= 0.0f)
 		return 0.0f;
 
-	// Code Modification - Ocean Shore Wave Sets: Same warp as the shader.
+	// Ocean Shore Wave Sets: Same warp as the shader.
 	const float sets = GetCVars()->e_WaterOceanShoreWaveSets > 0 ? 1.0f : 0.0f;
 	const float phase = ShoreWaveSetWarp((distanceToShore + shore.speed * time) / wavelength + ShoreWaveCrestOffset(worldXY, wavelength, sets), sets);
-	// End of Code Modification - Ocean Shore Wave Sets
 	const float crestCoordinate = phase - 0.5f;
 	const float crestIndex = floorf(crestCoordinate);
 	const float crestBlend = SmoothStep(0.0f, 1.0f, crestCoordinate - crestIndex);
@@ -1128,7 +1095,7 @@ float COceanLocalSim::BorderTargetHeight(const Vec2& worldXY, float time, const 
 	const float alongShore = ShoreWaveValueNoise(worldXY * 0.02f + Vec2(crestCoordinate * 0.37f, 0.0f));
 	float heightVariation = LERP(1.0f, (0.35f + 1.1f * waveRandom) * (0.55f + 0.9f * alongShore), shore.variation);
 	heightVariation *= LERP(ShoreWaveSetHeight(crestIndex, sets) * ShoreWaveSetPatch(worldXY, crestIndex, sets),
-		ShoreWaveSetHeight(crestIndex + 1.0f, sets) * ShoreWaveSetPatch(worldXY, crestIndex + 1.0f, sets), crestBlend); // Code Modification - Ocean Shore Wave Sets
+		ShoreWaveSetHeight(crestIndex + 1.0f, sets) * ShoreWaveSetPatch(worldXY, crestIndex + 1.0f, sets), crestBlend); // Ocean Shore Wave Sets
 
 	const float shoaling = 1.0f + 0.6f * clamp_tpl(1.0f - distanceToShore / range, 0.0f, 1.0f);
 	float amplitude = 0.5f * height * heightVariation * shoaling * envelope;
@@ -1139,10 +1106,9 @@ float COceanLocalSim::BorderTargetHeight(const Vec2& worldXY, float time, const 
 
 	const float fraction = phase - floorf(phase);
 	const float phi = (fraction - 0.5f) * 2.0f * gf_PI;
-	// Code Modification - Ocean Breaking Curl Controls: The barrel is a material slider the CPU cannot read; the border
+	// Ocean Breaking Curl Controls: The barrel is a material slider the CPU cannot read; the border
 	// of the CPU solver assumes the default barrel, which only shapes the crest, not where the water is.
 	const float skew = min(0.5f + 1.3f * max(breakAmount, collapse), 1.0f);
-	// End of Code Modification - Ocean Breaking Curl Controls
 	const float warpedPhi = phi - skew * 0.5f * (1.0f - cosf(phi));
 
 	waveDirection = directionLength > 1e-4f ? towardsShore / directionLength : Vec2(ZERO);
@@ -1205,7 +1171,7 @@ void COceanLocalSim::ApplyBorder(float dt)
 void COceanLocalSim::ApplyObjects(float dt, float waterLevel)
 {
 	m_lastObjects = 0;
-	const float strength = m_desc.objectPush; // Code Modification - Ocean Local Simulation Controls: Box property.
+	const float strength = m_desc.objectPush; // Ocean Local Simulation Controls: Box property.
 	if (strength <= 0.0f || !gEnv->pPhysicalWorld)
 		return;
 
@@ -1274,7 +1240,7 @@ void COceanLocalSim::UpdateFoam(float dt, const std::vector<float>& previousEta)
 	const int sy = m_sizeY;
 	const float cellsPerVelocity = dt / m_cellSize;
 	const float invTwoCells = 0.5f / m_cellSize;
-	const float scale = m_desc.foamAmount * m_foamLevel; // Code Modification - Ocean Local Simulation Controls: Box property.
+	const float scale = m_desc.foamAmount * m_foamLevel; // Ocean Local Simulation Controls: Box property.
 	const float fade = expf(-dt * 0.9f);
 
 	for (int y = 0; y < sy; ++y)
@@ -1319,7 +1285,7 @@ void COceanLocalSim::Upload()
 	if (!pRenderer || m_eta.empty())
 		return;
 
-	// Code Modification - Ocean Local Simulation GPU: zw hold the velocity of the water at the cell centre, as written by
+	// Ocean Local Simulation GPU: zw hold the velocity of the water at the cell centre, as written by
 	// the GPU solver, so the shader drags its surface detail and foam along the flow with either solver.
 	for (int y = 0; y < m_sizeY; ++y)
 	{
@@ -1334,7 +1300,6 @@ void COceanLocalSim::Upload()
 			m_texels[i] = Vec4(height, wet ? m_foam[i] : -1.0f, u, v); // Dry cells are marked -1: the shader does not draw them.
 		}
 	}
-	// End of Code Modification - Ocean Local Simulation GPU
 
 	if (m_textureId > 0 && (m_textureSizeX != m_sizeX || m_textureSizeY != m_sizeY))
 	{
@@ -1372,28 +1337,25 @@ void COceanLocalSim::DebugDraw(float waterLevel) const
 	pAux->DrawPolyline(inner, 4, true, RGBA8(0x30, 0xff, 0xff, 0xff), 1.0f);
 
 	const float color[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
-	// Code Modification - Ocean Local Simulation GPU: The water lives on the GPU; its time shows in the GPU profiler
+	// Ocean Local Simulation GPU: The water lives on the GPU; its time shows in the GPU profiler
 	// under OCEAN_LOCAL_SIMULATION, this is only the CPU side (ground, border and objects).
 	if (m_gpu)
 	{
 		IRenderAuxText::Draw2dLabel(8.0f, 60.0f, 1.6f, color, false, "Ocean local simulation (GPU): %d x %d cells of %.3f m, %d substeps, CPU %.2f ms, border %d x %d, objects %d",
 		                            m_sizeX, m_sizeY, m_cellSize, m_lastSubsteps, m_lastUpdateMs, m_borderSizeX, m_borderSizeY, m_lastObjects);
-		// Code Modification - Ocean Local Simulation Ground: Where the ground came from, and the inflow of a river.
+		// Ocean Local Simulation Ground: Where the ground came from, and the inflow of a river.
 		IRenderAuxText::Draw2dLabel(8.0f, 80.0f, 1.6f, color, false, "Ground: %s, %d visible objects, %d triangles; %s, inflow side %d, surface %.2f m, speed %.2f m/s",
 		                            m_desc.groundFromCollision ? "collision proxies" : "visible meshes", m_rasterizedObjects, m_rasterizedTriangles,
 		                            IsIndependent() ? "independent water" : "ocean water", m_inflowSide, m_inflowSurface, m_desc.inflowSpeed);
-		// End of Code Modification - Ocean Local Simulation Ground
-		// Code Modification - Ocean Local Simulation Source: The sources pouring into the box, each with a marker.
+		// Ocean Local Simulation Source: The sources pouring into the box, each with a marker.
 		IRenderAuxText::Draw2dLabel(8.0f, 100.0f, 1.6f, color, false, "Water sources in the box: %d", m_sourceCount);
 		for (int i = 0; i < m_sourceCount; ++i)
 		{
 			const Vec4& source = m_sources[i];
 			pAux->DrawCylinder(Vec3(source.x, source.y, m_desc.worldBounds.max.z), Vec3(0.0f, 0.0f, 1.0f), source.z, 0.2f, RGBA8(0x30, 0xc0, 0xff, 0xff));
 		}
-		// End of Code Modification - Ocean Local Simulation Source
 		return;
 	}
-	// End of Code Modification - Ocean Local Simulation GPU
 	IRenderAuxText::Draw2dLabel(8.0f, 60.0f, 1.6f, color, false, "Ocean local simulation: %d x %d cells of %.2f m, %d substeps, %.2f ms, wet cells %d, objects %d",
 	                            m_sizeX, m_sizeY, m_cellSize, m_lastSubsteps, m_lastUpdateMs, m_wetCells, m_lastObjects);
 }
@@ -1416,14 +1378,13 @@ void COceanLocalSim::GetMemoryUsage(ICrySizer* pSizer) const
 	pSizer->AddContainer(m_borderList);
 	pSizer->AddContainer(m_borderTargets);
 	pSizer->AddContainer(m_texels);
-	// Code Modification - Ocean Local Simulation GPU
+	// Ocean Local Simulation GPU
 	pSizer->AddContainer(m_rayMask);
 	pSizer->AddContainer(m_borderCoarseList);
 	pSizer->AddContainer(m_borderTexels);
-	// End of Code Modification - Ocean Local Simulation GPU
 }
 
-// Code Modification - Ocean Local Simulation GPU: Inputs of the GPU solver and the parameters of the frame.
+// Ocean Local Simulation GPU: Inputs of the GPU solver and the parameters of the frame.
 void COceanLocalSim::UploadGround()
 {
 	IRenderer* pRenderer = GetRenderer();
@@ -1470,7 +1431,7 @@ void COceanLocalSim::CollectObjects(float waterLevel)
 {
 	m_objectCount = 0;
 	m_lastObjects = 0;
-	if (m_desc.objectPush <= 0.0f || !gEnv->pPhysicalWorld) // Code Modification - Ocean Local Simulation Controls: Box property; 0 skips the object query.
+	if (m_desc.objectPush <= 0.0f || !gEnv->pPhysicalWorld) // Ocean Local Simulation Controls: Box property; 0 skips the object query.
 		return;
 
 	const AABB& bounds = m_desc.worldBounds;
@@ -1499,7 +1460,7 @@ void COceanLocalSim::CollectObjects(float waterLevel)
 	m_lastObjects = m_objectCount;
 }
 
-// Code Modification - Ocean Local Simulation Source: Whole function is new.
+// Ocean Local Simulation Source: Whole function is new.
 // Sources inside the box pour into the cells whose centre lies within their spot. The cells are counted here exactly
 // as the shader tests them, so the water added per second matches the flow rate whatever the cell size.
 void COceanLocalSim::CollectSources(float pourTime)
@@ -1509,10 +1470,9 @@ void COceanLocalSim::CollectSources(float pourTime)
 	if (!pRippleManager || m_sizeX == 0)
 		return;
 	const AABB& bounds = m_desc.worldBounds;
-	// Code Modification - Ocean Local Simulation Source Impact: Clock of the eddies around the landing spots, wrapped so
+	// Ocean Local Simulation Source Impact: Clock of the eddies around the landing spots, wrapped so
 	// the shader keeps its precision.
 	const float eddyTime = fmodf(gEnv->pTimer->GetCurrTime(), 600.0f);
-	// End of Code Modification - Ocean Local Simulation Source Impact
 	for (CWaterRippleManager::SWaterSource& source : pRippleManager->GetWaterSourcesForUpdate())
 	{
 		if (m_sourceCount >= CREWaterOcean::SWaterOceanParam::LocalSimMaxSources)
@@ -1520,7 +1480,7 @@ void COceanLocalSim::CollectSources(float pourTime)
 		const SOceanWaterSourceDesc& desc = source.desc;
 		if (desc.flowRate <= 0.0f || !bounds.IsContainPoint(desc.position))
 			continue;
-		// Code Modification - Ocean Local Simulation Source Limit: A source with a volume limit pours what is left of it,
+		// Ocean Local Simulation Source Limit: A source with a volume limit pours what is left of it,
 		// then stops; the last frame pours only the rest, so the pool gets exactly the volume asked for.
 		float flowRate = desc.flowRate;
 		if (desc.volumeLimit > 0.0f)
@@ -1534,7 +1494,6 @@ void COceanLocalSim::CollectSources(float pourTime)
 		// The GPU only runs the water once its ground and border are uploaded; m_ready is set right after this.
 		if (m_groundTextureId > 0 && m_borderTextureId > 0)
 			source.pouredVolume += flowRate * pourTime;
-		// End of Code Modification - Ocean Local Simulation Source Limit
 		// Never smaller than the cell under the source: a thin pipe over coarse cells still pours (a cell centre is at
 		// most 0.71 cells away from any point of the cell).
 		const float radius = max(desc.radius, 0.75f * m_cellSize);
@@ -1555,13 +1514,11 @@ void COceanLocalSim::CollectSources(float pourTime)
 		}
 		if (cells == 0)
 			continue;
-		// Code Modification - Ocean Local Simulation Source Impact: The height of the source sets how fast its water lands.
+		// Ocean Local Simulation Source Impact: The height of the source sets how fast its water lands.
 		m_sourceParams[m_sourceCount] = Vec4(desc.position.z - m_waterLevel, eddyTime, 0.0f, 0.0f);
-		// End of Code Modification - Ocean Local Simulation Source Impact
-		m_sources[m_sourceCount++] = Vec4(desc.position.x, desc.position.y, radius, flowRate / (cells * m_cellSize * m_cellSize)); // Code Modification - Ocean Local Simulation Source Limit: flowRate may be cut by the limit.
+		m_sources[m_sourceCount++] = Vec4(desc.position.x, desc.position.y, radius, flowRate / (cells * m_cellSize * m_cellSize)); // Ocean Local Simulation Source Limit: flowRate may be cut by the limit.
 	}
 }
-// End of Code Modification - Ocean Local Simulation Source
 
 void COceanLocalSim::FillOceanParam(CREWaterOcean::SWaterOceanParam& param) const
 {
@@ -1575,11 +1532,11 @@ void COceanLocalSim::FillOceanParam(CREWaterOcean::SWaterOceanParam& param) cons
 	param.localSimPhysics = Vec4(ZERO);
 	param.localSimPatch = Vec4(ZERO);
 	param.localSimObjectCount = 0;
-	param.localSimFlow = Vec4(ZERO);  // Code Modification - Ocean Local Simulation River
-	param.localSimInflow = Vec4(ZERO); // Code Modification - Ocean Local Simulation River
-	param.localSimCurl = 0.0f;        // Code Modification - Ocean Local Simulation Curl
-	param.localSimSourceCount = 0;    // Code Modification - Ocean Local Simulation Source
-	param.localSimBreaking = Vec4(ZERO); // Code Modification - Ocean Local Simulation Breaking
+	param.localSimFlow = Vec4(ZERO);  // Ocean Local Simulation River
+	param.localSimInflow = Vec4(ZERO); // Ocean Local Simulation River
+	param.localSimCurl = 0.0f;        // Ocean Local Simulation Curl
+	param.localSimSourceCount = 0;    // Ocean Local Simulation Source
+	param.localSimBreaking = Vec4(ZERO); // Ocean Local Simulation Breaking
 	if (m_sizeX == 0)
 		return;
 
@@ -1592,28 +1549,25 @@ void COceanLocalSim::FillOceanParam(CREWaterOcean::SWaterOceanParam& param) cons
 		param.localSimGroundTextureId = m_groundTextureId;
 		param.localSimBorderTextureId = m_borderTextureId;
 		param.localSimGrid = Vec4(float(m_sizeX), float(m_sizeY), m_ready ? float(m_lastSubsteps) : 0.0f, m_stepTime);
-		// Code Modification - Ocean Local Simulation Controls: Foam and object push come from the box properties.
+		// Ocean Local Simulation Controls: Foam and object push come from the box properties.
 		param.localSimPhysics = Vec4(m_maxDepth, m_desc.foamAmount * m_foamLevel, m_desc.objectPush, float(m_borderCells));
-		// End of Code Modification - Ocean Local Simulation Controls
-		param.localSimBreaking = m_breaking; // Code Modification - Ocean Local Simulation Breaking
+		param.localSimBreaking = m_breaking; // Ocean Local Simulation Breaking
 		param.localSimObjectCount = m_ready ? m_objectCount : 0;
 		for (int i = 0; i < 2 * param.localSimObjectCount; ++i)
 			param.localSimObjects[i] = m_objects[i];
-		// Code Modification - Ocean Local Simulation Source
+		// Ocean Local Simulation Source
 		param.localSimSourceCount = m_ready ? m_sourceCount : 0;
 		for (int i = 0; i < param.localSimSourceCount; ++i)
 		{
 			param.localSimSources[i] = m_sources[i];
-			param.localSimSourceParams[i] = m_sourceParams[i]; // Code Modification - Ocean Local Simulation Source Impact
+			param.localSimSourceParams[i] = m_sourceParams[i]; // Ocean Local Simulation Source Impact
 		}
-		// End of Code Modification - Ocean Local Simulation Source
-		// Code Modification - Ocean Local Simulation River: Inflow side, its surface and speed, and the independent flag.
+		// Ocean Local Simulation River: Inflow side, its surface and speed, and the independent flag.
 		if (IsIndependent())
 		{
 			param.localSimFlow = Vec4(m_desc.inflowDepth > 0.0f && m_inflowLast >= m_inflowFirst ? float(m_inflowSide) : 0.0f, m_inflowSurface, m_desc.inflowSpeed, 1.0f);
 			param.localSimInflow = Vec4(float(m_inflowFirst), float(m_inflowLast), 0.0f, 0.0f);
 		}
-		// End of Code Modification - Ocean Local Simulation River
 	}
 	else if (m_ready)
 	{
@@ -1625,25 +1579,19 @@ void COceanLocalSim::FillOceanParam(CREWaterOcean::SWaterOceanParam& param) cons
 	param.localSimParams0 = GetParams0();
 	param.localSimParams1 = GetParams1();
 	const int quads = clamp_tpl(max(m_sizeX, m_sizeY), kMinPatchQuads, kMaxPatchQuads);
-	// Code Modification - Ocean Local Simulation Pause: The dense mesh of a box outside the view covers no pixel, but its
+	// Ocean Local Simulation Pause: The dense mesh of a box outside the view covers no pixel, but its
 	// vertices were still processed every frame.
 	const bool drawPatch = pCVars->e_WaterOceanLocalSimMesh > 0 && m_boxVisible;
-	// End of Code Modification - Ocean Local Simulation Pause
-	// Code Modification - Ocean Local Simulation River: Water of its own does not blend into the ocean at the edge of
+	// Ocean Local Simulation River: Water of its own does not blend into the ocean at the edge of
 	// the box (it may stand meters above it): no blend band (y = 0 gives a hard edge) and no mesh past the box.
 	const bool bIndependent = IsIndependent();
 	if (bIndependent)
 		param.localSimParams1.y = 0.0f;
-	// Code Modification - Ocean Local Simulation Controls: The flow detail comes from the box properties.
+	// Ocean Local Simulation Controls: The flow detail comes from the box properties.
 	param.localSimPatch = Vec4(bIndependent ? 0.0f : kPatchMargin, drawPatch ? 1.0f : 0.0f, m_desc.flowDetail, float(quads));
-	// End of Code Modification - Ocean Local Simulation Controls
-	// End of Code Modification - Ocean Local Simulation River
-	param.localSimCurl = m_desc.frontCurl; // Code Modification - Ocean Local Simulation Curl (Controls: box property, not a console value)
-	// Code Modification - Ocean Local Simulation Breaking: Spilling waves never curl; Front Curl stays the upper limit of
+	param.localSimCurl = m_desc.frontCurl; // Ocean Local Simulation Curl (Controls: box property, not a console value)
+	// Ocean Local Simulation Breaking: Spilling waves never curl; Front Curl stays the upper limit of
 	// the plunging ones. The beach slope does not reach this side, so a little curl stays for steep ground at mid heights.
 	if (m_breaking.x > 0.0f)
 		param.localSimCurl *= min(m_breaking.y + 0.25f * SmoothStep(0.5f, 1.0f, m_breaking.z), 1.0f);
-	// End of Code Modification - Ocean Local Simulation Breaking
 }
-// End of Code Modification - Ocean Local Simulation GPU
-// End of Code Modification - Ocean Local Simulation

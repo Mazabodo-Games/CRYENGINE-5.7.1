@@ -13,7 +13,6 @@ public:
 
 	virtual const char* GetEditorName() const override { return "Playground"; }
 
-	// Code Modification - UI Menu Bar: Override to enable classic QMenuBar.
+	// UI Menu Bar: Override to enable classic QMenuBar.
 	virtual void        Initialize() override;
-	// End of Code Modification - UI Menu Bar
 };

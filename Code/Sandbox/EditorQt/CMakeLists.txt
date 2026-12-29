@@ -42,10 +42,9 @@ add_sources("Editor_Uber_Core.cpp"
 		"AssetSystem/AnimationType.h"
 		"AssetSystem/TextureAssetType.h"
 		"AssetSystem/TextureAssetType.cpp"
-		# Code Modification - Texture Toolkit Source Decode: Shared DDS decoder exported to plugins.
+		# Texture Toolkit Source Decode: Shared DDS decoder exported to plugins.
 		"AssetSystem/TextureSourceDecode.h"
 		"AssetSystem/TextureSourceDecode.cpp"
-		# End of Code Modification - Texture Toolkit Source Decode
 		"AssetSystem/SoundAssetType.h"
 		"AssetSystem/SoundAssetType.cpp"
 		"AssetSystem/LegacyAssetTypes.h"

@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Texture Toolkit Source Decode: Moved out of the "Convert to TIFF" recovery so both paths decode identically.
+// Texture Toolkit Source Decode: Moved out of the "Convert to TIFF" recovery so both paths decode identically.
 #include <StdAfx.h>
 #include "TextureSourceDecode.h"
 
@@ -85,4 +85,3 @@ QString DecodeDds(const char* diskPath, SDecodedTexture& texture)
 }
 
 } // namespace TextureSourceDecode
-// End of Code Modification - Texture Toolkit Source Decode

@@ -326,9 +326,8 @@ void SetPlayerEntityShadow(IEntity* pEntity, bool isThirdPerson, int characterSl
 	}
 	else
 	{
-		// Code Modification - DrawNear Shadows: The nearest character slot must remain a shadow caster so it can populate the dedicated first-person shadow map.
+		// DrawNear Shadows: The nearest character slot must remain a shadow caster so it can populate the dedicated first-person shadow map.
 		pEntity->SetSlotFlags(characterSlot, pEntity->GetSlotFlags(characterSlot) | ENTITY_SLOT_CAST_SHADOW);
-		// End of Code Modification - DrawNear Shadows
 		pEntity->SetSlotFlags(shadowCharacterSlot, pEntity->GetSlotFlags(shadowCharacterSlot) | ENTITY_SLOT_CAST_SHADOW);
 	}
 }
@@ -3255,9 +3254,8 @@ void SetupPlayerCharacterVisibility(IEntity* playerEntity, bool isThirdPerson, i
 	}
 	else
 	{
-		// Code Modification - DrawNear Shadows: Keep visible first-person attachments in shadow passes while still hiding them from recursive views.
+		// DrawNear Shadows: Keep visible first-person attachments in shadow passes while still hiding them from recursive views.
 		HideAllAttachmentsInShadowAndRecursion(attachmentMan, false, shadowChar != nullptr);
-		// End of Code Modification - DrawNear Shadows
 		HideAllAttachmentsInShadowAndRecursion(attachmentManShadow, false, false);
 	}
 	

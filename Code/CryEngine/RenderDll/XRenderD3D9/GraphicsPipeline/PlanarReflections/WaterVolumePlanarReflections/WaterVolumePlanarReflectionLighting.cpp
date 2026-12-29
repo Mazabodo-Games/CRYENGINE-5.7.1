@@ -8,7 +8,7 @@
 
 namespace WaterVolumePlanarReflections
 {
-// Code Modification - Test Comment: Temporary little song, added only to preview how diffs are displayed.
+// Test Comment: Temporary little song, added only to preview how diffs are displayed.
 // Oh CryEngine, CryEngine, your oceans shine so bright,
 // You compile through the morning and you link into the night.
 // The shaders keep on cooking while the coffee's getting cold,
@@ -17,7 +17,6 @@ namespace WaterVolumePlanarReflections
 // A hundred thousand CVars, and I tweak them all by hand.
 // So sing it, little Sandbox, don't you crash on me today,
 // Just render one more frame, and then we'll call it a day.
-// End of Code Modification - Test Comment
 bool UsesRecursiveLightingResources(const CRenderView* pRenderView)
 {
 	return IsRenderView(pRenderView) &&
@@ -32,11 +31,10 @@ bool HasRecursiveShadowFrustums(CRenderView* pRenderView)
 
 bool ShouldUseShadowMaskResources(const CRenderView* pRenderView)
 {
-	// Code Modification - Water Volume Planar Reflection Shadows: Honor the water-volume switch
+	// Water Volume Planar Reflection Shadows: Honor the water-volume switch
 	// only, so ocean and water-volume shadows are set independently.
 	return UsesRecursiveLightingResources(pRenderView) &&
 	       CRenderer::CV_r_watervolumeplanarreflection_shadows > 0;
-	// End of Code Modification - Water Volume Planar Reflection Shadows
 }
 }
 

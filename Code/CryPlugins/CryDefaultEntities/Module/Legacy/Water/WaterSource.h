@@ -2,7 +2,7 @@
 // Anyone interested is welcome to use and improve it.
 #pragma once
 
-// Code Modification - Ocean Local Simulation Source: Whole file is new.
+// Ocean Local Simulation Source: Whole file is new.
 #include "Legacy/Helpers/DesignerEntityComponent.h"
 
 ////////////////////////////////////////////////////////
@@ -38,16 +38,15 @@ public:
 		archive.doc("Water poured per second, in cubic meters (0.001 is one liter per second, 0.25 a large pipe)");
 		archive(m_radius, "Radius", "Radius");
 		archive.doc("Radius in meters of the spot the water lands on; never smaller than one simulation cell");
-		// Code Modification - Ocean Local Simulation Source Limit: Fill a pool and leave it full.
+		// Ocean Local Simulation Source Limit: Fill a pool and leave it full.
 		archive(m_volumeLimit, "VolumeLimit", "Volume Limit");
 		archive.doc("Total water poured before the source stops, in cubic meters (a 4 x 4 m pool 0.5 m deep holds 8); 0 = pours without end. The count starts again when the water of the box starts again or the source is switched off and on");
-		// End of Code Modification - Ocean Local Simulation Source Limit
 
 		if (archive.isInput())
 		{
 			m_flowRate = max(m_flowRate, 0.0f);
 			m_radius = max(m_radius, 0.01f);
-			m_volumeLimit = max(m_volumeLimit, 0.0f); // Code Modification - Ocean Local Simulation Source Limit
+			m_volumeLimit = max(m_volumeLimit, 0.0f); // Ocean Local Simulation Source Limit
 			OnResetState();
 		}
 	}
@@ -60,7 +59,6 @@ private:
 	bool  m_bActive = true;
 	float m_flowRate = 0.25f;
 	float m_radius = 0.25f;
-	float m_volumeLimit = 0.0f; // Code Modification - Ocean Local Simulation Source Limit: No limit by default.
+	float m_volumeLimit = 0.0f; // Ocean Local Simulation Source Limit: No limit by default.
 	bool  m_bRegistered = false;
 };
-// End of Code Modification - Ocean Local Simulation Source

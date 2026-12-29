@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Surfel GI: Read-only access to the per-cell surfel lists built by SurfelGIGrid.hlsl.
+// Surfel GI: Read-only access to the per-cell surfel lists built by SurfelGIGrid.hlsl.
 #ifndef SURFEL_GI_GRID_LOOKUP_HLSLI
 #define SURFEL_GI_GRID_LOOKUP_HLSLI
 
@@ -83,4 +83,3 @@ float SGVisibleSurfelWeight(uint slot, SGSurfel surfel, float3 position, float3 
 #endif
 
 #endif
-// End of Code Modification - Surfel GI

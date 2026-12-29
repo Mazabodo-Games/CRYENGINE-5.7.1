@@ -35,9 +35,8 @@ public:
 		QWidget* pViewWidget = pViewportPane->GetViewWidget();
 		// In order for this widget to handle shortcuts for level editing when in full screen, we must add all relevant actions
 		// to the widget itself
-		// Code Modification - UI Menu Bar: Keep full-screen editing shortcuts when the viewport has no visible pane menu.
+		// UI Menu Bar: Keep full-screen editing shortcuts when the viewport has no visible pane menu.
 		pViewWidget->addAction(CreateViewportMenu(pViewWidget)->menuAction());
-		// End of Code Modification - UI Menu Bar
 	}
 
 	const char* GetPaneTitle() const
@@ -45,7 +44,7 @@ public:
 		return m_pViewport->GetName().c_str();
 	}
 
-	// Code Modification - UI Menu Bar: Decouple the full-screen command menu from the docking button.
+	// UI Menu Bar: Decouple the full-screen command menu from the docking button.
 	virtual QMenu* GetPaneMenu() const override
 	{
 		return IsSandboxClassicUiEnabled() ? nullptr : CreateViewportMenu();
@@ -84,7 +83,6 @@ private:
 		return pPaneMenu;
 	}
 
-	// End of Code Modification - UI Menu Bar
 
 public:
 	virtual QVariantMap GetState() const

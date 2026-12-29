@@ -1,19 +1,18 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Strand Hair Stage: Whole file is new, see HairStrands.h for the purpose.
+// Strand Hair Stage: Whole file is new, see HairStrands.h for the purpose.
 #include "StdAfx.h"
 #include "HairStrands.h"
 
 #include "XRenderD3D9/DriverD3D.h"
 #include "Common/ReverseDepth.h"
 #include "Common/ShadowUtils.h"
-// Code Modification - Strand Hair Scene Lighting: Probes, local lights and fog of the scene.
+// Strand Hair Scene Lighting: Probes, local lights and fog of the scene.
 #include "TiledLightVolumes.h"
 #include "TiledShading.h"
 #include "VolumetricFog.h"
 #include "Fog.h"
-// End of Code Modification - Strand Hair Scene Lighting
 
 namespace
 {
@@ -46,7 +45,7 @@ const float  kHairStrandsLocalShape = 0.35f;
 const float  kHairStrandsGridFriction = 0.15f;
 const float  kHairStrandsWindDrag = 3.0f;
 const float  kHairStrandsCollisionMargin = 0.004f;
-// Code Modification - Strand Hair Flowing Physics: r_HairStrands_Simulation 2. The original constants keep the hair
+// Strand Hair Flowing Physics: r_HairStrands_Simulation 2. The original constants keep the hair
 // stiff along its whole length and remove most of every constraint correction from the velocity, so only the tips
 // swing. Here the hairstyle pull holds only the first part of the strand, the bending stiffness fades to the tip,
 // the length constraint hands its correction to the velocity of the point before (follow-the-leader damping), and
@@ -59,14 +58,13 @@ const float  kHairStrandsFlowLocalShape = 0.1f;        // Bending stiffness at t
 const float  kHairStrandsFlowVelocityKept = 0.7f;      // Per second
 const float  kHairStrandsFlowVelocityCorrection = 0.9f;
 const float  kHairStrandsFlowGridFriction = 0.25f;
-// End of Code Modification - Strand Hair Flowing Physics
 
 // Quality tiers and LOD: share of the strands drawn per r_HairStrands_Tier, and with r_HairStrands_LOD the hair draws
 // every strand of its tier while its bounds are at least this tall on screen (px), fewer below, down to the minimum.
 const float  kHairStrandsTierFractions[4] = { 0.25f, 0.5f, 0.75f, 1.0f };
 const float  kHairStrandsLODFullPixels = 400.0f;
 const float  kHairStrandsLODMinFraction = 0.05f;
-// Code Modification - Strand Hair Density LOD: Below ultra the LOD keeps a number of strands per pixel of the hair's height
+// Strand Hair Density LOD: Below ultra the LOD keeps a number of strands per pixel of the hair's height
 // on screen instead of a share of the groom: past a few dozen strands per pixel the strands only stack on the same pixels
 // (the resolve keeps the nearest layers and averages the rest), while the raster pays for every one. The strands drawn
 // are widened to keep the coverage, as with the tiers. Ultra keeps the screen-height rule above.
@@ -74,33 +72,27 @@ const float  kHairStrandsLODStrandsPerPixel[3] = { 8.0f, 14.0f, 24.0f };
 // Pixels are counted at this screen height at most: on a taller screen the same strands look the same (each covers more
 // pixels), so the strand count, the raster and the resolve do not grow with the resolution.
 const float  kHairStrandsLODReferenceHeight = 1440.0f;
-// Code Modification - Strand Hair Far Simulation: Hair shorter than this on screen (px at 1440p) is simulated every other
+// Strand Hair Far Simulation: Hair shorter than this on screen (px at 1440p) is simulated every other
 // frame over both frames' time; the strands still follow their guides and the head every frame. Near hair is simulated
 // every frame.
 const float  kHairStrandsFarSimulationPixels = 160.0f;
-// End of Code Modification - Strand Hair Far Simulation
-// End of Code Modification - Strand Hair Density LOD
-// Code Modification - Strand Hair Performance: Share of the drawn strands the opacity maps are built from. The maps
+// Strand Hair Performance: Share of the drawn strands the opacity maps are built from. The maps
 // sum the hair density over texels about as wide as the strand spacing, so an even sample of the strands, depositing
 // the density of the strands left out, gives the same shadow at a fraction of the cost of the two map passes.
 const float  kHairStrandsOpacityStrandFraction = 0.35f;
-// End of Code Modification - Strand Hair Performance
-// Code Modification - Strand Hair Resolve Speed: Most exactly sorted layers per tier (r_HairStrands_KBuffer is capped by
+// Strand Hair Resolve Speed: Most exactly sorted layers per tier (r_HairStrands_KBuffer is capped by
 // it). Past ~8 layers the hair in front is nearly opaque and the tail average looks the same (mean difference about
 // 1% at tier 3), while every kept layer costs scratch memory and sorting in the resolve.
-// Code Modification - Strand Hair Tiled Raster: Must match HAIR_TILE and HAIR_TILE_MAX_K of HairStrandsRaster.cfx.
+// Strand Hair Tiled Raster: Must match HAIR_TILE and HAIR_TILE_MAX_K of HairStrandsRaster.cfx.
 const uint32 kHairStrandsTileSize = 16;
 const uint32 kHairStrandsTileMaxK = 8;
 const uint32 kHairStrandsTiledRecordStep = 256 * 1024;
 const uint32 kHairStrandsTilesPerRecord = 6; // Bin entries per record: most segments touch 1 to 4 tiles
-// End of Code Modification - Strand Hair Tiled Raster
-// Code Modification - Strand Hair Opaque Cull: A pixel counts as opaque below this transmittance, and fragments are
+// Strand Hair Opaque Cull: A pixel counts as opaque below this transmittance, and fragments are
 // dropped only this far (m) behind last frame's opaque depth, for the hair's movement the history does not capture.
 const float  kHairStrandsCullTransmittance = 0.02f;
 const float  kHairStrandsCullMargin = 0.002f;
-// End of Code Modification - Strand Hair Opaque Cull
-const int    kHairStrandsTierKBuffer[4] = { 4, 6, 6, 8 }; // Code Modification - Strand Hair Performance Defaults: high keeps 6 layers, ultra 8
-// End of Code Modification - Strand Hair Resolve Speed
+const int    kHairStrandsTierKBuffer[4] = { 4, 6, 6, 8 }; // Strand Hair Performance Defaults: high keeps 6 layers, ultra 8
 
 // Hair.cfx defaults: these keep the strand look identical to the card shader with an untouched hair material.
 const float kHairStrandsSmoothness = 0.6f;
@@ -123,7 +115,7 @@ CHairStrandsStage::CHairStrandsStage(CGraphicsPipeline& graphicsPipeline)
 	, m_passResolve(&graphicsPipeline)
 	, m_passDepth(&graphicsPipeline)
 	, m_passSceneShadow(&graphicsPipeline)
-	, m_passComposite(&graphicsPipeline) // Code Modification - Strand Hair Tiled Raster
+	, m_passComposite(&graphicsPipeline) // Strand Hair Tiled Raster
 {
 }
 
@@ -142,11 +134,10 @@ void CHairStrandsStage::Destroy()
 	m_pPassClear.reset();
 	m_pPassOpacityClear.reset();
 	m_instancePasses.clear();
-	// Code Modification - Strand Hair Simulation Single Dispatch
+	// Strand Hair Simulation Single Dispatch
 	m_simulationBatches.clear();
 	m_batchDummyPositions.Release();
 	m_batchDummyPrevious.Release();
-	// End of Code Modification - Strand Hair Simulation Single Dispatch
 	m_clearConstants.Clear();
 	m_opacityClearConstants.Clear();
 	m_gpuAssets.clear();
@@ -161,20 +152,17 @@ void CHairStrandsStage::Destroy()
 	m_preparedFrame = m_opacityFrame = -1;
 	m_bInstancesReady = false;
 	m_simulations.clear();
-	// Code Modification - Strand Hair Stage Resources: The skinning, the resolved depth and the motion history.
+	// Strand Hair Stage Resources: The skinning, the resolved depth and the motion history.
 	m_skins.clear();
-	m_skinJointSets.clear(); // Code Modification - Strand Hair Skinned Bounds
+	m_skinJointSets.clear(); // Strand Hair Skinned Bounds
 	SAFE_RELEASE(m_pHairDepth);
-	// End of Code Modification - Strand Hair Stage Resources
-	// Code Modification - Strand Hair Strand Motion
+	// Strand Hair Strand Motion
 	m_motionHistory.clear();
 	SAFE_RELEASE(m_pHairMotion);
-	// Code Modification - Strand Hair Opaque Cull
+	// Strand Hair Opaque Cull
 	m_cullFrame = -100;
-	// End of Code Modification - Strand Hair Opaque Cull
 	m_bMotion = false;
-	// End of Code Modification - Strand Hair Strand Motion
-	// Code Modification - Strand Hair Tiled Raster
+	// Strand Hair Tiled Raster
 	m_pPassTiledClear.reset();
 	m_pPassTiledOffset.reset();
 	m_pPassTiledScatter.reset();
@@ -186,14 +174,13 @@ void CHairStrandsStage::Destroy()
 	m_tiledRecordCapacity = m_tiledBufferRecords = m_tileCount = m_tiledSegments = 0;
 	SAFE_RELEASE(m_pHairColor);
 	SAFE_RELEASE(m_pHairFogDepth);
-	// End of Code Modification - Strand Hair Tiled Raster
 	// System shaders ignore Release(); the renderer frees them on shutdown (see GetShaders).
 	m_pRasterShader = nullptr;
 	m_pResolveShader = nullptr;
 	m_pSimulateShader = nullptr;
 }
 
-// Code Modification - Strand Hair Shader Release: Whole function is new.
+// Strand Hair Shader Release: Whole function is new.
 void CHairStrandsStage::GetShaders(std::vector<CShader*>& shaders) const
 {
 	for (CShader* pShader : { m_pRasterShader, m_pResolveShader, m_pSimulateShader })
@@ -202,18 +189,16 @@ void CHairStrandsStage::GetShaders(std::vector<CShader*>& shaders) const
 			shaders.push_back(pShader);
 	}
 }
-// End of Code Modification - Strand Hair Shader Release
 
 void CHairStrandsStage::OnCVarsChanged(const CCVarUpdateRecorder& cvarUpdater)
 {
-	// Code Modification - Strand Hair Toggle Memory: Switching the hair off no longer frees the stage. Freeing everything
+	// Strand Hair Toggle Memory: Switching the hair off no longer frees the stage. Freeing everything
 	// and creating it all again on the next frame with hair (lists, assets, skins, records) briefly held both sets in
 	// video memory; with 4 characters near the end of 12 GB the next hair dispatch hung the device (DXGI device hung).
 	// While off, the stage runs no work and only keeps its buffers; they are freed on shutdown (D3DRenderThread) and
 	// per instance when the hair is gone.
 	if (CRendererCVars::CV_r_HairStrands <= 0)
 		return;
-	// End of Code Modification - Strand Hair Toggle Memory
 	if (CRendererCVars::CV_r_HairStrands_Simulation <= 0)
 		m_simulations.clear();
 	else if (CRendererCVars::CV_r_HairStrands_Shadows <= 0 && CRendererCVars::CV_r_HairStrands_AO <= 0)
@@ -245,11 +230,10 @@ bool CHairStrandsStage::PrepareListBuffers(uint32 width, uint32 height)
 	m_listWidth = width;
 	m_listHeight = height;
 	m_listCapacity = capacity;
-	// Code Modification - Strand Hair List Reset: The per-frame clear covers only the hair rectangle, so heads outside it
+	// Strand Hair List Reset: The per-frame clear covers only the hair rectangle, so heads outside it
 	// would keep whatever the new memory held (after hair is switched off and on, old lists that the resolve walked up to
 	// its fragment cap on every pixel, long enough for the driver to reset the device).
 	m_bClearAllHeads = true;
-	// End of Code Modification - Strand Hair List Reset
 	return true;
 }
 
@@ -290,9 +274,8 @@ bool CHairStrandsStage::RunCompute(CComputeRenderPass& pass)
 	pass.PrepareResourcesForUse(commandList);
 	if (!pass.IsReadyToDispatch())
 		return false;
-	// Code Modification - DX12 Device Removal Diagnostics: Names the dispatch in a hang report (only with -dx12dred).
+	// DX12 Device Removal Diagnostics: Names the dispatch in a hang report (only with -dx12dred).
 	commandList.GetGraphicsInterface()->SetProfilerMarker(pass.GetLabel());
-	// End of Code Modification - DX12 Device Removal Diagnostics
 	pass.Execute(commandList);
 	return true;
 }
@@ -319,7 +302,7 @@ bool CHairStrandsStage::PrepareFrame()
 		m_pPassOpacityClear.reset(new CComputeRenderPass(&m_graphicsPipeline));
 		m_pPassOpacityClear->SetLabel("HAIR_STRANDS_OPACITY_CLEAR");
 	}
-	// Code Modification - Strand Hair Tiled Raster
+	// Strand Hair Tiled Raster
 	if (!m_pPassTiles)
 	{
 		m_pPassTiledClear.reset(new CComputeRenderPass(&m_graphicsPipeline));
@@ -331,7 +314,6 @@ bool CHairStrandsStage::PrepareFrame()
 		m_pPassTiles.reset(new CComputeRenderPass(&m_graphicsPipeline));
 		m_pPassTiles->SetLabel("HAIR_STRANDS_TILES");
 	}
-	// End of Code Modification - Strand Hair Tiled Raster
 	if (!m_pRasterShader || !m_pResolveShader)
 		return false;
 
@@ -341,7 +323,7 @@ bool CHairStrandsStage::PrepareFrame()
 	if (!PrepareListBuffers(width, height))
 		return false;
 
-	// Code Modification - Strand Hair Skinned Bounds: Joint sets of bindings no instance holds any more.
+	// Strand Hair Skinned Bounds: Joint sets of bindings no instance holds any more.
 	for (auto it = m_skinJointSets.begin(); it != m_skinJointSets.end();)
 	{
 		if (it->second.pBindings.use_count() <= 1)
@@ -349,7 +331,6 @@ bool CHairStrandsStage::PrepareFrame()
 		else
 			++it;
 	}
-	// End of Code Modification - Strand Hair Skinned Bounds
 	// Assets no instance used for a while are released.
 	for (auto it = m_gpuAssets.begin(); it != m_gpuAssets.end();)
 	{
@@ -365,10 +346,9 @@ bool CHairStrandsStage::PrepareFrame()
 		std::unique_ptr<SInstancePass> pInstancePass(new SInstancePass());
 		pInstancePass->pPass.reset(new CComputeRenderPass(&m_graphicsPipeline));
 		pInstancePass->pPass->SetLabel("HAIR_STRANDS_RASTER");
-		// Code Modification - Strand Hair Tiled Raster
+		// Strand Hair Tiled Raster
 		pInstancePass->pBinPass.reset(new CComputeRenderPass(&m_graphicsPipeline));
 		pInstancePass->pBinPass->SetLabel("HAIR_STRANDS_BIN");
-		// End of Code Modification - Strand Hair Tiled Raster
 		for (int i = 0; i < eOpacityPass_Count; ++i)
 		{
 			pInstancePass->pOpacityPasses[i].reset(new CComputeRenderPass(&m_graphicsPipeline));
@@ -391,24 +371,23 @@ bool CHairStrandsStage::PrepareFrame()
 		m_instancePasses[i]->pGpu = pGpu;
 		m_instancePasses[i]->pDrawPoints = pGpu ? &pGpu->points : nullptr;
 		m_instancePasses[i]->bWorldSpace = false;
-		m_instancePasses[i]->pHistoryPoints = nullptr; // Code Modification - Strand Hair Motion History
-		// Code Modification - Strand Hair Opaque Cull
+		m_instancePasses[i]->pHistoryPoints = nullptr; // Strand Hair Motion History
+		// Strand Hair Opaque Cull
 		m_instancePasses[i]->pCullHistoryPoints = nullptr;
 		m_instancePasses[i]->cullHistorySegments = 0;
-		// End of Code Modification - Strand Hair Opaque Cull
 	}
 	if (!bAny)
 		return false;
 
-	SkinInstances(); // Code Modification - Strand Hair Skin Binding
-	UpdateDrawCounts(width, height); // Code Modification - Strand Hair Simulation Draw Counts: the simulation follows only the strands drawn
+	SkinInstances(); // Strand Hair Skin Binding
+	UpdateDrawCounts(width, height); // Strand Hair Simulation Draw Counts: the simulation follows only the strands drawn
 	Simulate();
 	UpdateInstanceConstants(width, height);
 	m_bInstancesReady = true;
 	return true;
 }
 
-// Code Modification - Strand Hair Screen Rect: The screen rectangle that holds all the hair, from the bounds of every instance
+// Strand Hair Screen Rect: The screen rectangle that holds all the hair, from the bounds of every instance
 // (plus the swing of simulated hair). The full-screen resolve and depth passes are clipped to it: hair at a distance covers a
 // small part of the screen, and the passes cost per pixel. False when the hair spans the near plane: the whole screen then.
 bool CHairStrandsStage::GetHairScreenRect(uint32 width, uint32 height, D3DRectangle& rect) const
@@ -428,7 +407,7 @@ bool CHairStrandsStage::GetHairScreenRect(uint32 width, uint32 height, D3DRectan
 	{
 		if (!m_instancePasses[i]->pGpu)
 			continue;
-		AABB bounds = GetInstanceBounds(m_instances[i]); // Code Modification - Strand Hair Skinned Bounds
+		AABB bounds = GetInstanceBounds(m_instances[i]); // Strand Hair Skinned Bounds
 		bounds.Expand(Vec3(kHairStrandsSimulatedMargin + kMargin));
 		for (int c = 0; c < 8; ++c)
 		{
@@ -452,9 +431,8 @@ bool CHairStrandsStage::GetHairScreenRect(uint32 width, uint32 height, D3DRectan
 	rect.bottom = LONG(crymath::clamp((0.5f - lo.y * 0.5f) * float(height) + 2.0f, 0.0f, float(height)));
 	return true;
 }
-// End of Code Modification - Strand Hair Screen Rect
 
-// Code Modification - Strand Hair Simulation Draw Counts: The strands drawn this frame, worked out before the simulation so
+// Strand Hair Simulation Draw Counts: The strands drawn this frame, worked out before the simulation so
 // it moves only the points that are drawn.
 void CHairStrandsStage::UpdateDrawCounts(uint32 width, uint32 height)
 {
@@ -467,7 +445,7 @@ void CHairStrandsStage::UpdateDrawCounts(uint32 width, uint32 height)
 		if (!instancePass.pGpu)
 			continue;
 		const HairStrands::SInstanceSnapshot& instance = m_instances[i];
-		instancePass.screenPixels = 1e9f; // Code Modification - Strand Hair Far Simulation: near unless the LOD measures it
+		instancePass.screenPixels = 1e9f; // Strand Hair Far Simulation: near unless the LOD measures it
 
 		// Strands drawn: the tier's share, then fewer with the LOD as the hair gets small on screen. Each strand drawn
 		// stands for 1 / fraction strands, so it is that much wider and the hair keeps its coverage and shadow.
@@ -475,11 +453,11 @@ void CHairStrandsStage::UpdateDrawCounts(uint32 width, uint32 height)
 		float fraction = kHairStrandsTierFractions[crymath::clamp(CRendererCVars::CV_r_HairStrands_Tier, 0, 3)];
 		if (CRendererCVars::CV_r_HairStrands_LOD > 0)
 		{
-			const AABB worldBounds = GetInstanceBounds(instance); // Code Modification - Strand Hair Skinned Bounds
+			const AABB worldBounds = GetInstanceBounds(instance); // Strand Hair Skinned Bounds
 			const float distance = max((worldBounds.GetCenter() - camera.GetPosition()).Dot(forward), camera.GetNearPlane());
 			const float screenPixels = worldBounds.GetRadius() * 2.0f * float(height) / (2.0f * tanHalfY * distance);
-			instancePass.screenPixels = screenPixels * min(1.0f, kHairStrandsLODReferenceHeight / float(height)); // Code Modification - Strand Hair Far Simulation
-			// Code Modification - Strand Hair Density LOD
+			instancePass.screenPixels = screenPixels * min(1.0f, kHairStrandsLODReferenceHeight / float(height)); // Strand Hair Far Simulation
+			// Strand Hair Density LOD
 			const int tier = crymath::clamp(CRendererCVars::CV_r_HairStrands_Tier, 0, 3);
 			if (tier < 3)
 			{
@@ -488,21 +466,18 @@ void CHairStrandsStage::UpdateDrawCounts(uint32 width, uint32 height)
 				fraction = crymath::clamp(densityFraction, kHairStrandsLODMinFraction * fraction, fraction);
 			}
 			else
-			// End of Code Modification - Strand Hair Density LOD
 			fraction *= crymath::clamp(screenPixels / kHairStrandsLODFullPixels, kHairStrandsLODMinFraction, 1.0f);
 		}
 		const uint32 strandCount = uint32(asset.segmentEnds.size());
 		const uint32 strandsDrawn = crymath::clamp(uint32(ceilf(fraction * float(strandCount))), 1u, strandCount);
 		instancePass.drawSegmentCount = asset.segmentEnds[strandsDrawn - 1];
 		instancePass.widthScale = float(strandCount) / float(strandsDrawn);
-		// Code Modification - Strand Hair Performance
+		// Strand Hair Performance
 		const uint32 opacityStrands = max(1u, uint32(ceilf(kHairStrandsOpacityStrandFraction * float(strandsDrawn))));
 		instancePass.opacitySegmentCount = asset.segmentEnds[opacityStrands - 1];
 		instancePass.opacityDensityScale = float(strandsDrawn) / float(opacityStrands);
-		// End of Code Modification - Strand Hair Performance
 	}
 }
-// End of Code Modification - Strand Hair Simulation Draw Counts
 
 void CHairStrandsStage::UpdateInstanceConstants(uint32 width, uint32 height)
 {
@@ -516,7 +491,7 @@ void CHairStrandsStage::UpdateInstanceConstants(uint32 width, uint32 height)
 	const SRenderViewShaderConstants& viewConstants = RenderView()->GetShaderConstants();
 	const Vec3 sunDirection = viewConstants.pSunDirection.GetNormalizedSafe(Vec3(0.0f, 0.0f, 1.0f));
 
-	// Code Modification - Strand Hair Screen Rect: The lists are cleared, filled and resolved only inside it.
+	// Strand Hair Screen Rect: The lists are cleared, filled and resolved only inside it.
 	m_bHairRect = GetHairScreenRect(width, height, m_hairRect);
 	if (!m_bHairRect)
 	{
@@ -526,8 +501,7 @@ void CHairStrandsStage::UpdateInstanceConstants(uint32 width, uint32 height)
 		m_hairRect.bottom = LONG(height);
 	}
 	const Vec4 screenRect(float(m_hairRect.left), float(m_hairRect.top), float(m_hairRect.right), float(m_hairRect.bottom));
-	// End of Code Modification - Strand Hair Screen Rect
-	// Code Modification - Strand Hair Tiled Raster: The records hold every segment drawn this frame (the capacity only
+	// Strand Hair Tiled Raster: The records hold every segment drawn this frame (the capacity only
 	// grows, in steps, so the buffers are not remade every frame); the bins hold a few tiles per record.
 	m_tiledSegments = 0;
 	for (const std::unique_ptr<SInstancePass>& pInstancePass : m_instancePasses)
@@ -545,17 +519,15 @@ void CHairStrandsStage::UpdateInstanceConstants(uint32 width, uint32 height)
 	const int tiledK = min(min(crymath::clamp(CRendererCVars::CV_r_HairStrands_KBuffer, 1, 16), kHairStrandsTierKBuffer[crymath::clamp(CRendererCVars::CV_r_HairStrands_Tier, 0, 3)]), int(kHairStrandsTileMaxK));
 	const Vec4 tiledParams(float(tilesPerRow), float(m_tiledRecordCapacity), float(m_tiledRecordCapacity * kHairStrandsTilesPerRecord), float(tiledK));
 	const Vec4 tiledRectParams = Vec4(float(firstTileX), float(firstTileY), float(tilesAcross), float(tilesDown));
-	// End of Code Modification - Strand Hair Tiled Raster
 	const bool bShadows = CRendererCVars::CV_r_HairStrands_Shadows > 0;
 	// The low tier draws no ambient occlusion map.
 	const bool bAmbientOcclusion = CRendererCVars::CV_r_HairStrands_AO > 0 && CRendererCVars::CV_r_HairStrands_Tier > 0;
-	// Code Modification - Strand Hair Local Lighting: Only when the tiled shading built this frame's light lists.
+	// Strand Hair Local Lighting: Only when the tiled shading built this frame's light lists.
 	const bool bTiledLights = HasTiledLights();
 	const bool bProbes = bTiledLights && CRendererCVars::CV_r_HairStrands_Probes > 0;
 	const bool bLocalLights = bTiledLights && CRendererCVars::CV_r_HairStrands_LocalLights > 0;
-	// End of Code Modification - Strand Hair Local Lighting
 
-	// Code Modification - Strand Hair Strand Motion: The motion goes with the hair depth into the object velocity target,
+	// Strand Hair Strand Motion: The motion goes with the hair depth into the object velocity target,
 	// so it is only stored while that target exists at the render size, and, like the motion of meshes (RenderView.cpp,
 	// the motion blur pass of moving objects), only with r_MotionVectors: otherwise the hair moves with the camera only.
 	CTexture* pVelocityTarget = m_graphicsPipelineResources.m_pTexVelocityObjects[0];
@@ -563,7 +535,6 @@ void CHairStrandsStage::UpdateInstanceConstants(uint32 width, uint32 height)
 	            pVelocityTarget->GetWidth() == int(width) && pVelocityTarget->GetHeight() == int(height);
 	const int frameId = gRenDev->GetRenderFrameID();
 	const Matrix44A previousViewProj = RenderView()->GetViewInfo(CCamera::eEye_Left).prevCameraProjMatrix.GetTransposed();
-	// End of Code Modification - Strand Hair Strand Motion
 
 	// Opacity map frames, shared by all instances: [0] looks along the sunlight, [1] looks down. Both fit the hair of
 	// every instance, so one map shadows the hair of one character onto another.
@@ -575,7 +546,7 @@ void CHairStrandsStage::UpdateInstanceConstants(uint32 width, uint32 height)
 		{
 			if (!m_instancePasses[i]->pGpu)
 				continue;
-			AABB instanceBounds = GetInstanceBounds(m_instances[i]); // Code Modification - Strand Hair Skinned Bounds
+			AABB instanceBounds = GetInstanceBounds(m_instances[i]); // Strand Hair Skinned Bounds
 			if (m_instancePasses[i]->bWorldSpace)
 				instanceBounds.Expand(Vec3(kHairStrandsSimulatedMargin));
 			bounds.Add(instanceBounds);
@@ -631,7 +602,7 @@ void CHairStrandsStage::UpdateInstanceConstants(uint32 width, uint32 height)
 		cascadeInvFar = samplingInfo.oneDivFarDist;
 	}
 
-	// Code Modification - Strand Hair Soft Sun Shadows: With the soft sun shadows (r_ShadowsSunMode 1, and 2, whose traced
+	// Strand Hair Soft Sun Shadows: With the soft sun shadows (r_ShadowsSunMode 1, and 2, whose traced
 	// mask holds no hair and which uses the same soft cascades outside its range) the hair receives and casts the same
 	// contact-hardening shadow as the scene: same sun angle (Time of Day shadow jittering), same per-cascade penumbra scale
 	// and search radius as CShadowMaskStage. Mode 0 leaves every value at 0, and the shaders take the original filters.
@@ -669,14 +640,12 @@ void CHairStrandsStage::UpdateInstanceConstants(uint32 width, uint32 height)
 		const float searchTexels = clamp_tpl(0.5f * penumbraTexelsPerMetre, minTexels, max(minTexels, kMaxRadiusTexels[quality]));
 		softShadow = Vec4(1.0f, penumbraTexelsPerMetre, minTexels, searchTexels);
 	}
-	// End of Code Modification - Strand Hair Soft Sun Shadows
 
-	// Code Modification - Strand Hair Opaque Cull: Last frame's cull depth is used only when the resolve wrote it in the
+	// Strand Hair Opaque Cull: Last frame's cull depth is used only when the resolve wrote it in the
 	// previous frame at this size; a hair instance also needs last frame's points to place its fragments there.
 	const bool bCullWanted = UseOpaqueCull();
 	const bool bCullValid = bCullWanted && m_cullFrame == frameId - 1 && m_cullWidth == width && m_cullHeight == height && HasCullDepth(width, height);
 	const Vec4 cullRect(float(m_cullRect.left), float(m_cullRect.top), float(m_cullRect.right), float(m_cullRect.bottom));
-	// End of Code Modification - Strand Hair Opaque Cull
 
 	for (size_t i = 0; i < m_instances.size(); ++i)
 	{
@@ -685,7 +654,7 @@ void CHairStrandsStage::UpdateInstanceConstants(uint32 width, uint32 height)
 			continue;
 		const HairStrands::SInstanceSnapshot& instance = m_instances[i];
 
-		const float opacityDensityScale = instancePass.opacityDensityScale; // Code Modification - Strand Hair Simulation Draw Counts: set by UpdateDrawCounts
+		const float opacityDensityScale = instancePass.opacityDensityScale; // Strand Hair Simulation Draw Counts: set by UpdateDrawCounts
 
 		SRasterConstants& constants = *instancePass.constants.operator->();
 		// Simulated points are already in world space.
@@ -718,23 +687,20 @@ void CHairStrandsStage::UpdateInstanceConstants(uint32 width, uint32 height)
 		memcpy(constants.cascadeTexGen, cascadeTexGen, sizeof(cascadeTexGen));
 		constants.cascadeDepthBias = cascadeDepthBias;
 		constants.cascadeInvFar = cascadeInvFar;
-		// Code Modification - Strand Hair Soft Sun Shadows
+		// Strand Hair Soft Sun Shadows
 		constants.cascadePenumbra = cascadePenumbra;
 		constants.cascadeSearch = cascadeSearch;
 		constants.softShadow = softShadow;
-		// End of Code Modification - Strand Hair Soft Sun Shadows
-		// Code Modification - Strand Hair Shading Quality: Ultra filters the sun on the hair with every soft tap, the
+		// Strand Hair Shading Quality: Ultra filters the sun on the hair with every soft tap, the
 		// other tiers with half of them.
 		constants.shadeQuality = Vec4(CRendererCVars::CV_r_HairStrands_Tier >= 3 ? 1.0f : 2.0f, 0.0f, 0.0f, 0.0f);
-		constants.screenRect = screenRect; // Code Modification - Strand Hair Screen Rect
-		// Code Modification - Strand Hair Tiled Raster
+		constants.screenRect = screenRect; // Strand Hair Screen Rect
+		// Strand Hair Tiled Raster
 		constants.tiled = tiledParams;
 		constants.tiledRect = tiledRectParams;
-		// End of Code Modification - Strand Hair Tiled Raster
-		// Code Modification - Strand Hair Local Lighting
+		// Strand Hair Local Lighting
 		constants.lightingParams = Vec4(bProbes ? 1.0f : 0.0f, bLocalLights ? 1.0f : 0.0f, float((width + 7) / 8), opacityDensityScale);
-		// End of Code Modification - Strand Hair Local Lighting
-		// Code Modification - Strand Hair Strand Motion: Simulated or skinned hair compares its world points with last
+		// Strand Hair Strand Motion: Simulated or skinned hair compares its world points with last
 		// frame's; other hair its asset points under last frame's pose. Without a history (new, teleported, another point
 		// count) the previous points are the current ones, so the hair has no motion of its own that frame.
 		{
@@ -743,15 +709,14 @@ void CHairStrandsStage::UpdateInstanceConstants(uint32 width, uint32 height)
 				pHistory.reset(new SMotionHistory());
 			SMotionHistory& history = *pHistory;
 			const uint32 pointCount = uint32(instance.pAsset->points.size());
-			const bool bContinuous = (m_bMotion || bCullWanted) && !instance.bTeleported && history.lastFrame >= frameId - 2; // Code Modification - Strand Hair Opaque Cull: the cull needs the history too
+			const bool bContinuous = (m_bMotion || bCullWanted) && !instance.bTeleported && history.lastFrame >= frameId - 2; // Strand Hair Opaque Cull: the cull needs the history too
 			Matrix34 previousWorld = objectToWorld;
 			instancePass.pPreviousPoints = instancePass.pDrawPoints;
 			if (instancePass.bWorldSpace)
 			{
-				// Code Modification - Strand Hair Motion History: The buffer the skinning or the simulation wrote last frame.
+				// Strand Hair Motion History: The buffer the skinning or the simulation wrote last frame.
 				if (bContinuous && instancePass.pHistoryPoints)
 					instancePass.pPreviousPoints = instancePass.pHistoryPoints;
-				// End of Code Modification - Strand Hair Motion History
 			}
 			else if (bContinuous && history.bWorldValid)
 				previousWorld = history.world;
@@ -762,21 +727,19 @@ void CHairStrandsStage::UpdateInstanceConstants(uint32 width, uint32 height)
 			for (int row = 0; row < 4; ++row)
 				constants.previousViewProj[row] = previousViewProj.GetRow4(row);
 			constants.motionParams = Vec4(m_bMotion ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
-			// Code Modification - Strand Hair Opaque Cull: Only with exactly last frame's points (or pose).
+			// Strand Hair Opaque Cull: Only with exactly last frame's points (or pose).
 			// World points: last frame's buffer, for the segments it covers; asset points: last frame's pose.
 			const bool bHistory = !instance.bTeleported && history.lastFrame == frameId - 1 &&
 			                      (instancePass.bWorldSpace ? instancePass.pCullHistoryPoints != nullptr : history.bWorldValid);
 			const uint32 historySegments = instancePass.bWorldSpace ? min(instancePass.cullHistorySegments, instancePass.drawSegmentCount) : instancePass.drawSegmentCount;
 			constants.cullParams = Vec4(bCullValid && bHistory ? 1.0f : 0.0f, float(m_cullStamp), kHairStrandsCullMargin, float(historySegments));
 			constants.cullRect = cullRect;
-			// End of Code Modification - Strand Hair Opaque Cull
 			history.world = Matrix34(instance.worldTM);
 			history.bWorldValid = true;
 			if (!instancePass.bWorldSpace)
 				history.bPointsValid = false;
 			history.lastFrame = frameId;
 		}
-		// End of Code Modification - Strand Hair Strand Motion
 		if (instancePass.constants.IsDeviceBufferAllocated())
 			instancePass.constants.CopyToDevice();
 		else
@@ -839,7 +802,7 @@ void CHairStrandsStage::BuildOpacityMaps()
 			pass.SetOutputUAV(3, &m_opacityFront);
 			pass.SetOutputUAV(4, &m_opacityLayers);
 			pass.SetInlineConstantBuffer(8, pInstancePass->constants.GetDeviceConstantBuffer().get());
-			SetDispatchRows(pass, pInstancePass->opacitySegmentCount); // Code Modification - Strand Hair Performance
+			SetDispatchRows(pass, pInstancePass->opacitySegmentCount); // Strand Hair Performance
 			RunCompute(pass);
 		}
 	}
@@ -878,7 +841,7 @@ void CHairStrandsStage::ApplySceneShadow()
 			static CCryNameR cameraForwardName("g_HairCameraForward");
 			static CCryNameR opacityAxisName("g_HairOpacityAxis");
 			static CCryNameR opacityParamsName("g_HairOpacityParams");
-			static CCryNameR softShadowName("g_HairSoftShadow"); // Code Modification - Strand Hair Soft Sun Shadows
+			static CCryNameR softShadowName("g_HairSoftShadow"); // Strand Hair Soft Sun Shadows
 			const Vec4 opacityAxis[3] = { c.opacityAxisX[0], c.opacityAxisY[0], c.opacityAxisZ[0] };
 			pass.BeginConstantUpdate();
 			pass.SetConstant(cameraPosName, c.cameraPos);
@@ -887,7 +850,7 @@ void CHairStrandsStage::ApplySceneShadow()
 			pass.SetConstant(cameraForwardName, c.cameraForward);
 			pass.SetConstantArray(opacityAxisName, opacityAxis, 3);
 			pass.SetConstant(opacityParamsName, c.opacityParams);
-			pass.SetConstant(softShadowName, c.softShadow); // Code Modification - Strand Hair Soft Sun Shadows
+			pass.SetConstant(softShadowName, c.softShadow); // Strand Hair Soft Sun Shadows
 			pass.Execute();
 			break; // The maps hold every instance: one pass shadows the scene with all of them.
 		}
@@ -906,7 +869,7 @@ bool CHairStrandsStage::PrepareSimulation(SSimulation& simulation, SGpuAsset& gp
 		gpu.guides.Create(asset.guides.size(), sizeof(HairStrands::SGpuGuide), DXGI_FORMAT_UNKNOWN, readFlags, asset.guides.data());
 		gpu.pointGuides.Create(asset.pointGuides.size(), sizeof(HairStrands::SGpuPointGuide), DXGI_FORMAT_UNKNOWN, readFlags, asset.pointGuides.data());
 	}
-	// Code Modification - Strand Hair Flowing Physics: Per point, the three guides of its strand and the position along
+	// Strand Hair Flowing Physics: Per point, the three guides of its strand and the position along
 	// them as a share of the length; built only when the flowing physics is first used.
 	if (CRendererCVars::CV_r_HairStrands_Simulation >= 2 && !gpu.pointBlends.IsAvailable() && asset.guideBlends.size() == asset.strands.size())
 	{
@@ -932,21 +895,19 @@ bool CHairStrandsStage::PrepareSimulation(SSimulation& simulation, SGpuAsset& gp
 	}
 	if (CRendererCVars::CV_r_HairStrands_Simulation >= 2 && !gpu.pointBlends.IsAvailable())
 		return false;
-	// End of Code Modification - Strand Hair Flowing Physics
 
-	if (simulation.pAsset != &asset || !simulation.deformed[0].IsAvailable() || !simulation.deformed[1].IsAvailable()) // Code Modification - Strand Hair Motion History
+	if (simulation.pAsset != &asset || !simulation.deformed[0].IsAvailable() || !simulation.deformed[1].IsAvailable()) // Strand Hair Motion History
 	{
 		const uint32 writeFlags = CDeviceObjectFactory::USAGE_STRUCTURED | CDeviceObjectFactory::BIND_SHADER_RESOURCE | CDeviceObjectFactory::BIND_UNORDERED_ACCESS;
 		simulation.positions.Create(asset.guidePointCount, sizeof(Vec4), DXGI_FORMAT_UNKNOWN, writeFlags, nullptr);
 		simulation.previous.Create(asset.guidePointCount, sizeof(Vec4), DXGI_FORMAT_UNKNOWN, writeFlags, nullptr);
 		simulation.grid.Create(kHairStrandsGridCells * 4, sizeof(int32), DXGI_FORMAT_R32_SINT, CDeviceObjectFactory::BIND_SHADER_RESOURCE | CDeviceObjectFactory::BIND_UNORDERED_ACCESS, nullptr);
-		// Code Modification - Strand Hair Motion History
+		// Strand Hair Motion History
 		for (int b = 0; b < 2; ++b)
 		{
 			simulation.deformed[b].Create(asset.points.size(), sizeof(HairStrands::SGpuPoint), DXGI_FORMAT_UNKNOWN, writeFlags, nullptr);
 			simulation.deformedFrame[b] = -10;
 		}
-		// End of Code Modification - Strand Hair Motion History
 		simulation.pAsset = &asset;
 		simulation.bInitialized = false;
 		if (!simulation.passSimulate)
@@ -962,7 +923,7 @@ bool CHairStrandsStage::PrepareSimulation(SSimulation& simulation, SGpuAsset& gp
 		}
 	}
 	return gpu.guides.IsAvailable() && gpu.pointGuides.IsAvailable() && simulation.positions.IsAvailable() && simulation.previous.IsAvailable()
-	       && simulation.grid.IsAvailable() && simulation.deformed[0].IsAvailable() && simulation.deformed[1].IsAvailable(); // Code Modification - Strand Hair Motion History
+	       && simulation.grid.IsAvailable() && simulation.deformed[0].IsAvailable() && simulation.deformed[1].IsAvailable(); // Strand Hair Motion History
 }
 
 void CHairStrandsStage::Simulate()
@@ -975,7 +936,7 @@ void CHairStrandsStage::Simulate()
 
 	PROFILE_LABEL_SCOPE("HAIR_STRANDS_SIMULATION");
 	const int frameId = gRenDev->GetRenderFrameID();
-	// Code Modification - Strand Hair Flowing Physics: Every groom on one character (hair, fur) shares one velocity
+	// Strand Hair Flowing Physics: Every groom on one character (hair, fur) shares one velocity
 	// grid, so they push each other and move as one mass. The grid spans all of them; it is cleared once and filled
 	// by all of them before any of them is simulated.
 	struct SSharedGrid
@@ -988,16 +949,14 @@ void CHairStrandsStage::Simulate()
 		SSimulation*   pSimulation;
 		SInstancePass* pInstancePass;
 		bool           bGridFilled;
-		uint32         followedSegments; // Code Modification - Strand Hair Motion History
-		CGpuBuffer*    pDeformedHistory; // Code Modification - Strand Hair Motion History
-		// Code Modification - Strand Hair Opaque Cull
+		uint32         followedSegments; // Strand Hair Motion History
+		CGpuBuffer*    pDeformedHistory; // Strand Hair Motion History
+		// Strand Hair Opaque Cull
 		CGpuBuffer*    pCullHistory;
 		uint32         cullHistorySegments;
-		// End of Code Modification - Strand Hair Opaque Cull
-		// Code Modification - Strand Hair Simulation Single Dispatch: The inputs of the guide simulation.
+		// Strand Hair Simulation Single Dispatch: The inputs of the guide simulation.
 		CGpuBuffer*    pRestPoints;
 		CGpuBuffer*    pGrid;
-		// End of Code Modification - Strand Hair Simulation Single Dispatch
 	};
 	const bool bSharedGrids = CRendererCVars::CV_r_HairStrands_Simulation >= 2;
 	std::map<EntityId, SSharedGrid> sharedGrids;
@@ -1011,10 +970,9 @@ void CHairStrandsStage::Simulate()
 				continue;
 			const Vec3 size = instance.pAsset->bounds.GetSize();
 			const float extent = max(max(size.x, size.y), size.z) + kHairStrandsGridMargin;
-			sharedGrids[instance.entityId].bounds.Add(AABB(GetInstanceBounds(instance).GetCenter(), 0.5f * extent)); // Code Modification - Strand Hair Skinned Bounds
+			sharedGrids[instance.entityId].bounds.Add(AABB(GetInstanceBounds(instance).GetCenter(), 0.5f * extent)); // Strand Hair Skinned Bounds
 		}
 	}
-	// End of Code Modification - Strand Hair Flowing Physics
 	for (size_t i = 0; i < m_instances.size() && i < m_instancePasses.size(); ++i)
 	{
 		SInstancePass& instancePass = *m_instancePasses[i];
@@ -1031,37 +989,34 @@ void CHairStrandsStage::Simulate()
 
 		const HairStrands::SAsset& asset = *instance.pAsset;
 		const bool bReset = !simulation.bInitialized || instance.bTeleported;
-		// Code Modification - Strand Hair Skin Binding: Skinned points are the rest shape, already in world space.
+		// Strand Hair Skin Binding: Skinned points are the rest shape, already in world space.
 		const bool bRestInWorld = instancePass.bWorldSpace;
 		CGpuBuffer* pRestPoints = instancePass.pDrawPoints;
-		// End of Code Modification - Strand Hair Skin Binding
-		// Code Modification - Strand Hair Far Simulation: Far hair is simulated on every other frame (by character, so the
+		// Strand Hair Far Simulation: Far hair is simulated on every other frame (by character, so the
 		// grooms sharing a grid skip together), over the time of the skipped frame too.
 		const uint32 parityId = instance.entityId != 0 ? uint32(instance.entityId) : instance.id;
 		const bool bSkipSimulation = !bReset && instancePass.screenPixels < kHairStrandsFarSimulationPixels && ((uint32(frameId) + parityId) & 1u) != 0;
 		const float timeStep = crymath::clamp(instance.frameTime + simulation.skippedTime, kHairStrandsMinTimeStep, kHairStrandsMaxTimeStep);
 		simulation.skippedTime = bSkipSimulation ? min(simulation.skippedTime + instance.frameTime, kHairStrandsMaxTimeStep) : 0.0f;
-		// End of Code Modification - Strand Hair Far Simulation
-		const Vec3 centre = GetInstanceBounds(instance).GetCenter(); // Code Modification - Strand Hair Skinned Bounds
+		const Vec3 centre = GetInstanceBounds(instance).GetCenter(); // Strand Hair Skinned Bounds
 		const Vec3 size = asset.bounds.GetSize();
 		const float gridExtent = max(max(size.x, size.y), size.z) + kHairStrandsGridMargin;
 		const float dispatchWidth = float(kHairStrandsMaxGroupsPerRow * kHairStrandsThreadGroupSize);
 
 		SSimulationConstants& constants = *simulation.constants.operator->();
-		const Matrix34 restToWorld = bRestInWorld ? Matrix34(IDENTITY) : instance.worldTM; // Code Modification - Strand Hair Skin Binding
+		const Matrix34 restToWorld = bRestInWorld ? Matrix34(IDENTITY) : instance.worldTM; // Strand Hair Skin Binding
 		for (int row = 0; row < 3; ++row)
 			constants.worldRow[row] = restToWorld.GetRow4(row);
 		constants.params = Vec4(timeStep, powf(kHairStrandsVelocityKeptPerSecond, timeStep), bReset ? 1.0f : 0.0f, float(asset.guides.size()));
-		// Code Modification - Strand Hair Physics Tuning: The instance's scales (r_HairStrands_Physics); the shape
+		// Strand Hair Physics Tuning: The instance's scales (r_HairStrands_Physics); the shape
 		// stiffness stays a blend weight per iteration, so it is kept at most 1.
 		const Vec3& physics = instance.physicsScale;
 		constants.stiffness = Vec4(min(kHairStrandsGlobalShapeRoot * physics.x, 1.0f), min(kHairStrandsGlobalShapeTip * physics.x, 1.0f),
 		                           min(kHairStrandsLocalShape * physics.x, 1.0f), min(kHairStrandsGridFriction * physics.z, 1.0f));
 		constants.wind = Vec4(instance.wind, kHairStrandsWindDrag * physics.y);
-		// End of Code Modification - Strand Hair Physics Tuning
 		constants.gravity = Vec4(0.0f, 0.0f, -9.81f, kHairStrandsCollisionMargin);
 		constants.grid = Vec4(centre - Vec3(0.5f * gridExtent), gridExtent / 32.0f);
-		// Code Modification - Strand Hair Flowing Physics: A character's grooms use the grid of its first groom.
+		// Strand Hair Flowing Physics: A character's grooms use the grid of its first groom.
 		CGpuBuffer* pGrid = &simulation.grid;
 		bool bClearGrid = true;
 		if (bSharedGrids && instance.entityId != 0)
@@ -1075,13 +1030,11 @@ void CHairStrandsStage::Simulate()
 				shared.pGrid = &simulation.grid;
 			pGrid = shared.pGrid;
 		}
-		// End of Code Modification - Strand Hair Flowing Physics
 		constants.counts = Vec4(float(asset.points.size()), float(asset.guidePointCount), float(instance.capsuleCount), dispatchWidth);
-		// Code Modification - Strand Hair Simulation Draw Counts: Segments drawn, for the flowing follow of drawn points only.
+		// Strand Hair Simulation Draw Counts: Segments drawn, for the flowing follow of drawn points only.
 		const bool bFollowDrawn = instancePass.drawSegmentCount < uint32(asset.segments.size());
 		constants.drawn = Vec4(float(instancePass.drawSegmentCount), 0.0f, 0.0f, 0.0f);
-		// End of Code Modification - Strand Hair Simulation Draw Counts
-		// Code Modification - Strand Hair Flowing Physics
+		// Strand Hair Flowing Physics
 		const bool bFlowing = CRendererCVars::CV_r_HairStrands_Simulation >= 2;
 		if (bFlowing)
 		{
@@ -1093,7 +1046,6 @@ void CHairStrandsStage::Simulate()
 		}
 		else
 			constants.flowing = Vec4(ZERO);
-		// End of Code Modification - Strand Hair Flowing Physics
 		for (int c = 0; c < HairStrands::kMaxCapsules; ++c)
 		{
 			const bool bUsed = c < instance.capsuleCount;
@@ -1108,7 +1060,7 @@ void CHairStrandsStage::Simulate()
 
 		CComputeRenderPass& gridClear = *simulation.passGridClear;
 		gridClear.SetTechnique(m_pSimulateShader, CCryNameTSCRC("HairStrandsGridClear"), 0);
-		gridClear.SetOutputUAV(2, pGrid); // Code Modification - Strand Hair Flowing Physics
+		gridClear.SetOutputUAV(2, pGrid); // Strand Hair Flowing Physics
 		gridClear.SetInlineConstantBuffer(8, pConstants);
 		SetDispatchRows(gridClear, kHairStrandsGridCells * 4);
 
@@ -1116,53 +1068,50 @@ void CHairStrandsStage::Simulate()
 		gridSplat.SetTechnique(m_pSimulateShader, CCryNameTSCRC("HairStrandsGridSplat"), 0);
 		gridSplat.SetOutputUAV(0, &simulation.positions);
 		gridSplat.SetOutputUAV(1, &simulation.previous);
-		gridSplat.SetOutputUAV(2, pGrid); // Code Modification - Strand Hair Flowing Physics
+		gridSplat.SetOutputUAV(2, pGrid); // Strand Hair Flowing Physics
 		gridSplat.SetInlineConstantBuffer(8, pConstants);
 		SetDispatchRows(gridSplat, asset.guidePointCount);
 
 		CComputeRenderPass& simulate = *simulation.passSimulate;
-		simulate.SetTechnique(m_pSimulateShader, CCryNameTSCRC(bFlowing ? "HairStrandsSimulateFlowing" : "HairStrandsSimulate"), 0); // Code Modification - Strand Hair Flowing Physics
-		simulate.SetBuffer(0, pRestPoints); // Code Modification - Strand Hair Skin Binding
+		simulate.SetTechnique(m_pSimulateShader, CCryNameTSCRC(bFlowing ? "HairStrandsSimulateFlowing" : "HairStrandsSimulate"), 0); // Strand Hair Flowing Physics
+		simulate.SetBuffer(0, pRestPoints); // Strand Hair Skin Binding
 		simulate.SetBuffer(1, &instancePass.pGpu->guides);
-		simulate.SetBuffer(3, pGrid); // Code Modification - Strand Hair Flowing Physics
+		simulate.SetBuffer(3, pGrid); // Strand Hair Flowing Physics
 		simulate.SetOutputUAV(0, &simulation.positions);
 		simulate.SetOutputUAV(1, &simulation.previous);
 		simulate.SetInlineConstantBuffer(8, pConstants);
 		SetDispatchRows(simulate, uint32(asset.guides.size()));
 
 		CComputeRenderPass& follow = *simulation.passFollow;
-		// Code Modification - Strand Hair Simulation Draw Counts: The flowing follow is stateless (rest shape plus the guides),
+		// Strand Hair Simulation Draw Counts: The flowing follow is stateless (rest shape plus the guides),
 		// so with fewer strands drawn (quality tier, screen-size LOD) it moves only their points, from the drawn segments; a
 		// strand drawn again is followed in the same frame. Every point is followed when all strands are drawn.
 		const bool bFollowSegments = bFlowing && bFollowDrawn;
-		follow.SetTechnique(m_pSimulateShader, CCryNameTSCRC(bFollowSegments ? "HairStrandsFollowBlendDrawn" : (bFlowing ? "HairStrandsFollowBlend" : "HairStrandsFollow")), 0); // Code Modification - Strand Hair Flowing Physics
+		follow.SetTechnique(m_pSimulateShader, CCryNameTSCRC(bFollowSegments ? "HairStrandsFollowBlendDrawn" : (bFlowing ? "HairStrandsFollowBlend" : "HairStrandsFollow")), 0); // Strand Hair Flowing Physics
 		if (bFollowSegments)
 			follow.SetBuffer(7, &instancePass.pGpu->segments);
-		// End of Code Modification - Strand Hair Simulation Draw Counts
-		follow.SetBuffer(0, pRestPoints); // Code Modification - Strand Hair Skin Binding
+		follow.SetBuffer(0, pRestPoints); // Strand Hair Skin Binding
 		follow.SetBuffer(1, &instancePass.pGpu->guides);
 		follow.SetBuffer(2, &instancePass.pGpu->pointGuides);
 		if (bFlowing)
-			follow.SetBuffer(6, &instancePass.pGpu->pointBlends); // Code Modification - Strand Hair Flowing Physics
+			follow.SetBuffer(6, &instancePass.pGpu->pointBlends); // Strand Hair Flowing Physics
 		follow.SetOutputUAV(0, &simulation.positions);
-		// Code Modification - Strand Hair Motion History: Write the other buffer than last frame; last frame's is this
+		// Strand Hair Motion History: Write the other buffer than last frame; last frame's is this
 		// frame's history if it holds every point drawn now.
 		simulation.deformedCurrent ^= 1;
 		const int deformedPrevious = simulation.deformedCurrent ^ 1;
 		const uint32 followedSegments = bFollowSegments ? instancePass.drawSegmentCount : ~0u;
 		CGpuBuffer* pDeformedHistory = simulation.deformedFrame[deformedPrevious] == frameId - 1 && simulation.deformedSegments[deformedPrevious] >= followedSegments
 		                               ? &simulation.deformed[deformedPrevious] : nullptr;
-		// Code Modification - Strand Hair Opaque Cull: Last frame's points of the segments drawn then.
+		// Strand Hair Opaque Cull: Last frame's points of the segments drawn then.
 		CGpuBuffer* pCullHistory = simulation.deformedFrame[deformedPrevious] == frameId - 1 ? &simulation.deformed[deformedPrevious] : nullptr;
 		const uint32 cullHistorySegments = pCullHistory ? simulation.deformedSegments[deformedPrevious] : 0u;
-		// End of Code Modification - Strand Hair Opaque Cull
 		follow.SetOutputUAV(3, &simulation.deformed[simulation.deformedCurrent]);
-		// End of Code Modification - Strand Hair Motion History
 		follow.SetInlineConstantBuffer(8, pConstants);
-		SetDispatchRows(follow, bFollowSegments ? instancePass.drawSegmentCount : uint32(asset.points.size())); // Code Modification - Strand Hair Simulation Draw Counts
+		SetDispatchRows(follow, bFollowSegments ? instancePass.drawSegmentCount : uint32(asset.points.size())); // Strand Hair Simulation Draw Counts
 
-		// Code Modification - Strand Hair Flowing Physics: With shared grids, every groom fills the grid first.
-		// Code Modification - Strand Hair Far Simulation: A skipped frame only moves the strands with the guides and head.
+		// Strand Hair Flowing Physics: With shared grids, every groom fills the grid first.
+		// Strand Hair Far Simulation: A skipped frame only moves the strands with the guides and head.
 		if (bSkipSimulation)
 		{
 			if (RunCompute(follow))
@@ -1170,44 +1119,39 @@ void CHairStrandsStage::Simulate()
 				simulation.deformedFrame[simulation.deformedCurrent] = frameId;
 				simulation.deformedSegments[simulation.deformedCurrent] = followedSegments;
 				instancePass.pHistoryPoints = pDeformedHistory;
-				// Code Modification - Strand Hair Opaque Cull
+				// Strand Hair Opaque Cull
 				instancePass.pCullHistoryPoints = pCullHistory;
 				instancePass.cullHistorySegments = cullHistorySegments;
-				// End of Code Modification - Strand Hair Opaque Cull
 				instancePass.pDrawPoints = &simulation.deformed[simulation.deformedCurrent];
 				instancePass.bWorldSpace = true;
 			}
 			continue;
 		}
-		// End of Code Modification - Strand Hair Far Simulation
 		if (bSharedGrids)
 		{
 			const bool bGridFilled = (!bClearGrid || RunCompute(gridClear)) && RunCompute(gridSplat);
-			pending.push_back(SPendingSimulation { &simulation, &instancePass, bGridFilled, followedSegments, pDeformedHistory, pCullHistory, cullHistorySegments, pRestPoints, pGrid }); // Code Modification - Strand Hair Motion History, Strand Hair Opaque Cull, Strand Hair Simulation Single Dispatch
+			pending.push_back(SPendingSimulation { &simulation, &instancePass, bGridFilled, followedSegments, pDeformedHistory, pCullHistory, cullHistorySegments, pRestPoints, pGrid }); // Strand Hair Motion History, Strand Hair Opaque Cull, Strand Hair Simulation Single Dispatch
 			continue;
 		}
-		// End of Code Modification - Strand Hair Flowing Physics
 		if (RunCompute(gridClear) && RunCompute(gridSplat) && RunCompute(simulate) && RunCompute(follow))
 		{
 			simulation.bInitialized = true;
-			// Code Modification - Strand Hair Motion History
+			// Strand Hair Motion History
 			simulation.deformedFrame[simulation.deformedCurrent] = frameId;
 			simulation.deformedSegments[simulation.deformedCurrent] = followedSegments;
 			instancePass.pHistoryPoints = pDeformedHistory;
-			// Code Modification - Strand Hair Opaque Cull
+			// Strand Hair Opaque Cull
 			instancePass.pCullHistoryPoints = pCullHistory;
 			instancePass.cullHistorySegments = cullHistorySegments;
-			// End of Code Modification - Strand Hair Opaque Cull
-			// End of Code Modification - Strand Hair Motion History
-			instancePass.pDrawPoints = &simulation.deformed[simulation.deformedCurrent]; // Code Modification - Strand Hair Motion History
+			instancePass.pDrawPoints = &simulation.deformed[simulation.deformedCurrent]; // Strand Hair Motion History
 			instancePass.bWorldSpace = true;
 		}
 	}
-	// Code Modification - Strand Hair Flowing Physics
-	// Code Modification - Strand Hair Simulation Batching: Every character's guides are simulated before any follow runs,
+	// Strand Hair Flowing Physics
+	// Strand Hair Simulation Batching: Every character's guides are simulated before any follow runs,
 	// so the simulations (on separate buffers) are queued back to back instead of each waiting for the previous follow.
 	std::vector<uint8> simulated(pending.size(), 0);
-	// Code Modification - Strand Hair Simulation Single Dispatch
+	// Strand Hair Simulation Single Dispatch
 	// One ready groom gains nothing from the batch, so it keeps the original dispatch.
 	const size_t readyCount = std::count_if(pending.begin(), pending.end(), [](const SPendingSimulation& item) { return item.bGridFilled; });
 	if (CRendererCVars::CV_r_HairStrands_SimulationBatch > 0 && readyCount > 1)
@@ -1215,7 +1159,6 @@ void CHairStrandsStage::Simulate()
 		                [&](size_t p) { const SPendingSimulation& item = pending[p]; return SBatchItem { item.pSimulation, item.pRestPoints, &item.pInstancePass->pGpu->guides, item.pGrid }; },
 		                simulated);
 	else
-	// End of Code Modification - Strand Hair Simulation Single Dispatch
 	for (size_t p = 0; p < pending.size(); ++p)
 		simulated[p] = pending[p].bGridFilled && RunCompute(*pending[p].pSimulation->passSimulate);
 	for (size_t p = 0; p < pending.size(); ++p)
@@ -1223,22 +1166,18 @@ void CHairStrandsStage::Simulate()
 		const SPendingSimulation& item = pending[p];
 		if (simulated[p] && RunCompute(*item.pSimulation->passFollow))
 		{
-	// End of Code Modification - Strand Hair Simulation Batching
 			item.pSimulation->bInitialized = true;
-			// Code Modification - Strand Hair Motion History
+			// Strand Hair Motion History
 			item.pSimulation->deformedFrame[item.pSimulation->deformedCurrent] = frameId;
 			item.pSimulation->deformedSegments[item.pSimulation->deformedCurrent] = item.followedSegments;
 			item.pInstancePass->pHistoryPoints = item.pDeformedHistory;
-			// Code Modification - Strand Hair Opaque Cull
+			// Strand Hair Opaque Cull
 			item.pInstancePass->pCullHistoryPoints = item.pCullHistory;
 			item.pInstancePass->cullHistorySegments = item.cullHistorySegments;
-			// End of Code Modification - Strand Hair Opaque Cull
-			// End of Code Modification - Strand Hair Motion History
-			item.pInstancePass->pDrawPoints = &item.pSimulation->deformed[item.pSimulation->deformedCurrent]; // Code Modification - Strand Hair Motion History
+			item.pInstancePass->pDrawPoints = &item.pSimulation->deformed[item.pSimulation->deformedCurrent]; // Strand Hair Motion History
 			item.pInstancePass->bWorldSpace = true;
 		}
 	}
-	// End of Code Modification - Strand Hair Flowing Physics
 
 	// Instances that were removed take their state with them.
 	for (auto it = m_simulations.begin(); it != m_simulations.end();)
@@ -1250,7 +1189,7 @@ void CHairStrandsStage::Simulate()
 	}
 }
 
-// Code Modification - Strand Hair Simulation Single Dispatch: Whole function is new. Simulates the guides of the grooms
+// Strand Hair Simulation Single Dispatch: Whole function is new. Simulates the guides of the grooms
 // that are ready in groups of kSimulationBatchSlots, one dispatch per group; simulated[i] is set for each groom run.
 void CHairStrandsStage::SimulateBatched(size_t count, const std::function<bool(size_t)>& isReady, const std::function<SBatchItem(size_t)>& getItem, std::vector<uint8>& simulated)
 {
@@ -1310,7 +1249,6 @@ void CHairStrandsStage::SimulateBatched(size_t count, const std::function<bool(s
 				simulated[ready[first + slot]] = 1;
 	}
 }
-// End of Code Modification - Strand Hair Simulation Single Dispatch
 
 void CHairStrandsStage::ExecuteShadows()
 {
@@ -1349,19 +1287,19 @@ void CHairStrandsStage::Execute()
 	const uint32 width = pHDRTarget->GetWidth();
 	const uint32 height = pHDRTarget->GetHeight();
 	const CCamera& camera = RenderView()->GetCamera(CCamera::eEye_Left);
-	const bool bTiled = UseTiledRaster(); // Code Modification - Strand Hair Tiled Raster
+	const bool bTiled = UseTiledRaster(); // Strand Hair Tiled Raster
 
 	// 1. Empty lists.
-	if (!bTiled) // Code Modification - Strand Hair Tiled Raster: the tiled raster uses no lists
+	if (!bTiled) // Strand Hair Tiled Raster: the tiled raster uses no lists
 	{
 		PROFILE_LABEL_SCOPE("HAIR_STRANDS_CLEAR");
-		// Code Modification - Strand Hair Screen Rect: Only the heads inside the hair rectangle: the raster writes and the
+		// Strand Hair Screen Rect: Only the heads inside the hair rectangle: the raster writes and the
 		// resolve reads no others. z = left | rectangle width << 16, w = top | screen width << 16, as uint bits.
 		uint32 rectWidth = uint32(max(m_hairRect.right - m_hairRect.left, LONG(0)));
 		uint32 pixelCount = rectWidth * uint32(max(m_hairRect.bottom - m_hairRect.top, LONG(0)));
 		uint32 packedX = uint32(m_hairRect.left) | (rectWidth << 16);
 		uint32 packedY = uint32(m_hairRect.top) | (width << 16);
-		// Code Modification - Strand Hair List Reset: The whole screen on the first frame of a new heads buffer.
+		// Strand Hair List Reset: The whole screen on the first frame of a new heads buffer.
 		if (m_bClearAllHeads && m_listWidth == width)
 		{
 			rectWidth = width;
@@ -1370,12 +1308,10 @@ void CHairStrandsStage::Execute()
 			packedY = width << 16;
 			m_bClearAllHeads = false;
 		}
-		// End of Code Modification - Strand Hair List Reset
 		Vec4 clearConstants(float(pixelCount), float(kHairStrandsMaxGroupsPerRow * kHairStrandsThreadGroupSize), 0.0f, 0.0f);
 		memcpy(&clearConstants.z, &packedX, sizeof(uint32));
 		memcpy(&clearConstants.w, &packedY, sizeof(uint32));
 		*m_clearConstants.operator->() = clearConstants;
-		// End of Code Modification - Strand Hair Screen Rect
 		if (m_clearConstants.IsDeviceBufferAllocated())
 			m_clearConstants.CopyToDevice();
 		else
@@ -1384,19 +1320,18 @@ void CHairStrandsStage::Execute()
 		m_pPassClear->SetOutputUAV(0, &m_listHeads);
 		m_pPassClear->SetOutputUAV(1, &m_listCounter);
 		m_pPassClear->SetInlineConstantBuffer(8, m_clearConstants.GetDeviceConstantBuffer().get());
-		SetDispatchRows(*m_pPassClear, max(pixelCount, 1u)); // Code Modification - Strand Hair Screen Rect: one thread resets the counter
+		SetDispatchRows(*m_pPassClear, max(pixelCount, 1u)); // Strand Hair Screen Rect: one thread resets the counter
 		if (!RunCompute(*m_pPassClear))
 			return;
 	}
 
-	// Code Modification - Strand Hair Local Lighting: The tiled shading's light lists, probe atlases and spot textures.
+	// Strand Hair Local Lighting: The tiled shading's light lists, probe atlases and spot textures.
 	CTiledLightVolumesStage* pTiledLights = m_graphicsPipeline.GetStage<CTiledLightVolumesStage>();
 	const bool bTiledLights = HasTiledLights();
-	// End of Code Modification - Strand Hair Local Lighting
 
 	// 2. Rasterize the strands of every instance into the lists.
 	bool bAnyDrawn = false;
-	// Code Modification - Strand Hair Tiled Raster
+	// Strand Hair Tiled Raster
 	if (bTiled)
 	{
 		if (!PrepareResolveTargets(width, height, true))
@@ -1405,17 +1340,14 @@ void CHairStrandsStage::Execute()
 	}
 	else
 	{
-	// End of Code Modification - Strand Hair Tiled Raster
-	// Code Modification - Strand Hair Hardware Raster
+	// Strand Hair Hardware Raster
 	if (UseHardwareRaster())
 		bAnyDrawn = RasterHardware(width, height, pLinearDepth, bOpacityMaps, bTiledLights);
 	else
 	{
-	// End of Code Modification - Strand Hair Hardware Raster
 	PROFILE_LABEL_PUSH("HAIR_STRANDS_RASTER");
-	// Code Modification - Strand Hair Opaque Cull: Last frame's resolved depth holds the cull depth.
+	// Strand Hair Opaque Cull: Last frame's resolved depth holds the cull depth.
 	const bool bCullTexture = UseOpaqueCull() && HasCullDepth(width, height);
-	// End of Code Modification - Strand Hair Opaque Cull
 	for (const std::unique_ptr<SInstancePass>& pInstancePass : m_instancePasses)
 	{
 		if (!pInstancePass->pGpu)
@@ -1433,7 +1365,7 @@ void CHairStrandsStage::Execute()
 		for (int c = 0; c < 4; ++c)
 			pass.SetTexture(6 + c, m_pCascades[c]);
 		pass.SetSampler(0, EDefaultSamplerStates::LinearCompare);
-		// Code Modification - Strand Hair Local Lighting
+		// Strand Hair Local Lighting
 		if (bTiledLights)
 		{
 			pass.SetBuffer(10, pTiledLights->GetTiledTranspLightMaskBuffer());
@@ -1443,12 +1375,10 @@ void CHairStrandsStage::Execute()
 			pass.SetTexture(14, pTiledLights->GetProjectedLightAtlas());
 			pass.SetSampler(1, EDefaultSamplerStates::TrilinearClamp);
 		}
-		// End of Code Modification - Strand Hair Local Lighting
-		pass.SetBuffer(15, pInstancePass->pPreviousPoints ? pInstancePass->pPreviousPoints : pInstancePass->pDrawPoints); // Code Modification - Strand Hair Strand Motion
-		// Code Modification - Strand Hair Opaque Cull: Any texture and points when unused.
+		pass.SetBuffer(15, pInstancePass->pPreviousPoints ? pInstancePass->pPreviousPoints : pInstancePass->pDrawPoints); // Strand Hair Strand Motion
+		// Strand Hair Opaque Cull: Any texture and points when unused.
 		pass.SetTexture(19, bCullTexture ? m_pHairDepth : pLinearDepth);
 		pass.SetBuffer(20, pInstancePass->bWorldSpace && pInstancePass->pCullHistoryPoints ? pInstancePass->pCullHistoryPoints : pInstancePass->pDrawPoints);
-		// End of Code Modification - Strand Hair Opaque Cull
 		pass.SetOutputUAV(0, &m_listHeads);
 		pass.SetOutputUAV(1, &m_listCounter);
 		pass.SetOutputUAV(2, &m_listNodes);
@@ -1457,82 +1387,73 @@ void CHairStrandsStage::Execute()
 		bAnyDrawn |= RunCompute(pass);
 	}
 	PROFILE_LABEL_POP("HAIR_STRANDS_RASTER");
-	} // Code Modification - Strand Hair Hardware Raster
-	} // Code Modification - Strand Hair Tiled Raster
+	} // Strand Hair Hardware Raster
+	} // Strand Hair Tiled Raster
 	if (m_bMotion)
-		StoreMotionHistory(); // Code Modification - Strand Hair Strand Motion
+		StoreMotionHistory(); // Strand Hair Strand Motion
 	if (!bAnyDrawn)
 		return;
 
-	// Code Modification - Strand Hair Tiled Raster: The resolve targets are made by PrepareResolveTargets, which the tiled
+	// Strand Hair Tiled Raster: The resolve targets are made by PrepareResolveTargets, which the tiled
 	// raster calls before it writes them.
 	if (!bTiled && !PrepareResolveTargets(width, height, false))
 		return;
 	const bool bVelocity = m_bMotion;
-	// End of Code Modification - Strand Hair Tiled Raster
 	const bool bMotionTarget = bVelocity && CTexture::IsTextureExist(m_pHairMotion);
 	static CCryNameR motionParamsName("g_HairMotionParams");
 	const Vec4 motionParams(m_bMotion ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
-	// End of Code Modification - Strand Hair Strand Motion
 
-	// Code Modification - Strand Hair Fog: The fog of the scene at the hair, as the fog stage computes it.
+	// Strand Hair Fog: The fog of the scene at the hair, as the fog stage computes it.
 	CVolumetricFogStage* pVolumetricFog = m_graphicsPipeline.GetStage<CVolumetricFogStage>();
 	CFogStage* pFog = m_graphicsPipeline.GetStage<CFogStage>();
 	const bool bFog = CRendererCVars::CV_r_HairStrands_Fog > 0 && pFog && RenderView()->IsGlobalFogEnabled() && CRenderer::CV_r_UseZPass != 0;
 	const bool bVolumetricFog = bFog && pVolumetricFog && gRenDev->m_bVolumetricFogEnabled != 0;
-	// End of Code Modification - Strand Hair Fog
 
-	// Code Modification - Strand Hair Screen Rect: The resolve and depth passes only run over the hair's screen rectangle.
+	// Strand Hair Screen Rect: The resolve and depth passes only run over the hair's screen rectangle.
 	const D3DRectangle hairRect = m_hairRect;
 	const bool bHairRect = m_bHairRect;
 	if (bHairRect && (hairRect.right <= hairRect.left || hairRect.bottom <= hairRect.top))
 		return; // The hair is off screen
-	// End of Code Modification - Strand Hair Screen Rect
 
-	// Code Modification - Strand Hair Opaque Cull: The resolve stores this frame's cull depth with a new stamp.
+	// Strand Hair Opaque Cull: The resolve stores this frame's cull depth with a new stamp.
 	const bool bCullOut = !bTiled && UseOpaqueCull() && HasCullDepth(width, height);
 	const uint32 cullStamp = (m_cullStamp + 1) & 0xFF;
-	// End of Code Modification - Strand Hair Opaque Cull
 
 	// 3. Sort, merge and blend over the scene.
 	auto& pass = m_passResolve;
 	{
 		pass.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_PS);
 		pass.SetPrimitiveType(CRenderPrimitive::ePrim_ProceduralTriangle);
-		pass.SetTechnique(m_pResolveShader, CCryNameTSCRC("HairStrandsResolve"), bVolumetricFog ? g_HWSR_MaskBit[HWSR_VOLUMETRIC_FOG] : 0); // Code Modification - Strand Hair Fog
+		pass.SetTechnique(m_pResolveShader, CCryNameTSCRC("HairStrandsResolve"), bVolumetricFog ? g_HWSR_MaskBit[HWSR_VOLUMETRIC_FOG] : 0); // Strand Hair Fog
 		// Premultiplied: color = hair + scene * transmittance through the hair.
 		pass.SetState(GS_NODEPTHTEST | GS_BLSRC_ONE | GS_BLDST_SRCALPHA);
 		pass.SetRenderTarget(0, pHDRTarget);
-		pass.SetRenderTarget(1, m_pHairDepth); // Code Modification - Strand Hair Performance
-		pass.SetRenderTarget(2, bMotionTarget ? m_pHairMotion : nullptr); // Code Modification - Strand Hair Strand Motion
+		pass.SetRenderTarget(1, m_pHairDepth); // Strand Hair Performance
+		pass.SetRenderTarget(2, bMotionTarget ? m_pHairMotion : nullptr); // Strand Hair Strand Motion
 		pass.SetBuffer(0, &m_listHeads);
 		pass.SetBuffer(1, &m_listNodes);
-		// Code Modification - Strand Hair Fog
+		// Strand Hair Fog
 		// Bound in every case (black when the volumetric fog is off), as the fog stage binds them.
 		if (pVolumetricFog)
 			pVolumetricFog->BindVolumetricFogResources(pass, 2, 0);
 		pass.SetRequirePerViewConstantBuffer(true);
-		// End of Code Modification - Strand Hair Fog
-		pass.SetScissor(bHairRect, hairRect); // Code Modification - Strand Hair Screen Rect
+		pass.SetScissor(bHairRect, hairRect); // Strand Hair Screen Rect
 	}
 	static CCryNameR resolveParamsName("g_HairResolveParams");
-	// Code Modification - Strand Hair Resolve Speed
+	// Strand Hair Resolve Speed
 	const int kBuffer = min(crymath::clamp(CRendererCVars::CV_r_HairStrands_KBuffer, 1, 16), kHairStrandsTierKBuffer[crymath::clamp(CRendererCVars::CV_r_HairStrands_Tier, 0, 3)]);
-	// End of Code Modification - Strand Hair Resolve Speed
-	const Vec4 resolveParams(float(width), float(kBuffer), // Code Modification - Strand Hair Resolve Speed
+	const Vec4 resolveParams(float(width), float(kBuffer), // Strand Hair Resolve Speed
 	                         CRendererCVars::CV_r_HairStrands_Debug == 2 ? 1.0f : 0.0f, 1.0f / max(camera.GetFarPlane(), 0.01f));
 	pass.BeginConstantUpdate();
 	pass.SetConstant(resolveParamsName, resolveParams);
-	pass.SetConstant(motionParamsName, motionParams); // Code Modification - Strand Hair Strand Motion
-	// Code Modification - Strand Hair Opaque Cull
+	pass.SetConstant(motionParamsName, motionParams); // Strand Hair Strand Motion
+	// Strand Hair Opaque Cull
 	static CCryNameR cullParamsName("g_HairCullParams");
 	pass.SetConstant(cullParamsName, Vec4(bCullOut ? 1.0f : 0.0f, float(cullStamp), kHairStrandsCullTransmittance, 0.0f));
-	// End of Code Modification - Strand Hair Opaque Cull
-	// Code Modification - Strand Hair Fog
+	// Strand Hair Fog
 	static CCryNameR fogParamsName("g_HairFogParams");
 	pass.SetConstant(fogParamsName, Vec4(bFog ? 1.0f : 0.0f, bVolumetricFog ? 1.0f : 0.0f, 0.0f, 0.0f));
-	// End of Code Modification - Strand Hair Fog
-	// Code Modification - Strand Hair Tiled Raster: The tile pass resolved the hair; the composite blends it over the scene.
+	// Strand Hair Tiled Raster: The tile pass resolved the hair; the composite blends it over the scene.
 	if (bTiled)
 	{
 		PROFILE_LABEL_SCOPE("HAIR_STRANDS_COMPOSITE");
@@ -1555,11 +1476,10 @@ void CHairStrandsStage::Execute()
 		composite.Execute();
 	}
 	else
-	// End of Code Modification - Strand Hair Tiled Raster
 	{
 		PROFILE_LABEL_SCOPE("HAIR_STRANDS_RESOLVE");
 		pass.Execute();
-		// Code Modification - Strand Hair Opaque Cull: What next frame's raster checks before it trusts the texture.
+		// Strand Hair Opaque Cull: What next frame's raster checks before it trusts the texture.
 		if (bCullOut)
 		{
 			m_cullStamp = cullStamp;
@@ -1568,42 +1488,38 @@ void CHairStrandsStage::Execute()
 			m_cullHeight = height;
 			m_cullRect = hairRect;
 		}
-		// End of Code Modification - Strand Hair Opaque Cull
 	}
 
 	// 4. Hair depth where it is more than half opaque, so fog, depth of field and motion blur see the hair (run after the
 	// blend, which does not read the linear depth).
 	auto& passDepth = m_passDepth;
-	// Code Modification - Strand Hair Velocity: The motion vectors go into the object velocity target with the depth.
+	// Strand Hair Velocity: The motion vectors go into the object velocity target with the depth.
 	CTexture* pVelocity = m_graphicsPipelineResources.m_pTexVelocityObjects[0];
-	// End of Code Modification - Strand Hair Velocity
 	{
 		passDepth.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_PS);
 		passDepth.SetPrimitiveType(CRenderPrimitive::ePrim_ProceduralTriangle);
-		passDepth.SetTechnique(m_pResolveShader, CCryNameTSCRC(bMotionTarget ? "HairStrandsDepthVelocity" : "HairStrandsDepth"), 0); // Code Modification - Strand Hair Velocity
+		passDepth.SetTechnique(m_pResolveShader, CCryNameTSCRC(bMotionTarget ? "HairStrandsDepthVelocity" : "HairStrandsDepth"), 0); // Strand Hair Velocity
 		// The device depth is written too: passes that test or upsample against it (clouds, fog volumes) would otherwise
 		// draw the sky over the hair in blocks. The hair already passed the depth test, so any nearer test passes.
 		const bool bReverseDepth = (RenderView()->GetViewInfo(CCamera::eEye_Left).flags & SRenderViewInfo::eFlags_ReverseDepth) != 0;
 		const uint64 depthState = GS_DEPTHWRITE | GS_DEPTHFUNC_LEQUAL;
 		passDepth.SetState(bReverseDepth ? ReverseDepthHelper::ConvertDepthFunc(depthState) : depthState);
 		passDepth.SetRenderTarget(0, pLinearDepth);
-		// Code Modification - Strand Hair Velocity
-		// Code Modification - Strand Hair Strand Motion
+		// Strand Hair Velocity
+		// Strand Hair Strand Motion
 		passDepth.SetRenderTarget(1, bMotionTarget ? pVelocity : nullptr);
 		if (bMotionTarget)
 			passDepth.SetTexture(3, m_pHairMotion);
-		// End of Code Modification - Strand Hair Strand Motion
 		passDepth.SetRequirePerViewConstantBuffer(true);
-		// End of Code Modification - Strand Hair Velocity
 		passDepth.SetDepthTarget(RenderView()->GetDepthTarget());
 		passDepth.SetBuffer(0, &m_listHeads);
 		passDepth.SetBuffer(1, &m_listNodes);
-		passDepth.SetTexture(2, m_pHairDepth); // Code Modification - Strand Hair Performance
-		passDepth.SetScissor(bHairRect, hairRect); // Code Modification - Strand Hair Screen Rect
+		passDepth.SetTexture(2, m_pHairDepth); // Strand Hair Performance
+		passDepth.SetScissor(bHairRect, hairRect); // Strand Hair Screen Rect
 	}
 	passDepth.BeginConstantUpdate();
 	passDepth.SetConstant(resolveParamsName, resolveParams);
-	passDepth.SetConstant(motionParamsName, motionParams); // Code Modification - Strand Hair Strand Motion
+	passDepth.SetConstant(motionParamsName, motionParams); // Strand Hair Strand Motion
 	// Normalized linear depth -> device depth, the inverse of CV_ProjRatio in GraphicsPipeline.cpp.
 	{
 		const SRenderViewInfo& viewInfo = RenderView()->GetViewInfo(CCamera::eEye_Left);
@@ -1618,7 +1534,7 @@ void CHairStrandsStage::Execute()
 	}
 }
 
-// Code Modification - Strand Hair Skinned Bounds: Whole function is new. World bounds of an instance's hair. Skin-bound hair
+// Strand Hair Skinned Bounds: Whole function is new. World bounds of an instance's hair. Skin-bound hair
 // is posed by the skinning palette under the character's transform, so its rest bounds alone stay where the head was in
 // the default pose: when the animation moved the head, the opacity maps, the screen rectangle, the LOD and the simulation
 // grid were fitted to the wrong place, and the hair outside the opacity maps lost its self-shadow and ambient occlusion
@@ -1667,32 +1583,28 @@ AABB CHairStrandsStage::GetInstanceBounds(const HairStrands::SInstanceSnapshot& 
 		posed = rest;
 	return AABB::CreateTransformedAABB(Matrix34(instance.worldTM), posed);
 }
-// End of Code Modification - Strand Hair Skinned Bounds
 
-// Code Modification - Strand Hair Tiled Raster: Whole function is new. The layer count view walks the lists, so it keeps
+// Strand Hair Tiled Raster: Whole function is new. The layer count view walks the lists, so it keeps
 // the list raster.
 bool CHairStrandsStage::UseTiledRaster() const
 {
 	return CRendererCVars::CV_r_HairStrands_TiledRaster > 0 && CRendererCVars::CV_r_HairStrands_Debug != 2;
 }
-// End of Code Modification - Strand Hair Tiled Raster
 
-// Code Modification - Strand Hair Hardware Raster: Whole function is new.
+// Strand Hair Hardware Raster: Whole function is new.
 bool CHairStrandsStage::UseHardwareRaster() const
 {
 	return CRendererCVars::CV_r_HairStrands_Raster > 0;
 }
-// End of Code Modification - Strand Hair Hardware Raster
 
-// Code Modification - Strand Hair Opaque Cull: Whole function is new. The compute raster drops the fragments behind the
+// Strand Hair Opaque Cull: Whole function is new. The compute raster drops the fragments behind the
 // hair that was opaque last frame; the tiled and hardware rasters keep every fragment.
 bool CHairStrandsStage::UseOpaqueCull() const
 {
 	return CRendererCVars::CV_r_HairStrands_OpaqueCull > 0 && !UseTiledRaster() && !UseHardwareRaster();
 }
-// End of Code Modification - Strand Hair Opaque Cull
 
-// Code Modification - Strand Hair Hardware Raster: Whole function is new. The compute raster gives one thread a whole
+// Strand Hair Hardware Raster: Whole function is new. The compute raster gives one thread a whole
 // segment, so a group waits for its longest, widest segment and most threads idle; here a compute pass projects and
 // shades every segment once into a record, then one draw per instance lets the rasterizer find the pixels of a quad
 // around each segment, and the pixel shader repeats the compute raster's test and fragment write. The lists, the resolve
@@ -1793,9 +1705,8 @@ bool CHairStrandsStage::RasterHardware(uint32 width, uint32 height, CTexture* pL
 		m_passHwRaster.Execute();
 	return bAnyDrawn;
 }
-// End of Code Modification - Strand Hair Hardware Raster
 
-// Code Modification - Strand Hair Tiled Raster: Whole function is new. The resolve targets (hair depth, motion) moved here
+// Strand Hair Tiled Raster: Whole function is new. The resolve targets (hair depth, motion) moved here
 // from Execute, so the tiled raster can write them before the composite; they are also unordered-access textures for it,
 // and it adds the hair color and fog depth. Only allocated while hair is drawn (the stage releases them with
 // r_HairStrands 0).
@@ -1805,7 +1716,7 @@ bool CHairStrandsStage::PrepareResolveTargets(uint32 width, uint32 height, bool 
 	auto prepare = [&](CTexture*& pTexture, const char* szName, ETEX_Format format) -> bool
 	{
 		if (!pTexture || pTexture->GetWidth() != int(width) || pTexture->GetHeight() != int(height) || !CTexture::IsTextureExist(pTexture) ||
-		    pTexture->GetDstFormat() != format) // Code Modification - Strand Hair Opaque Cull: the depth target changes format with the cull
+		    pTexture->GetDstFormat() != format) // Strand Hair Opaque Cull: the depth target changes format with the cull
 		{
 			SAFE_RELEASE(pTexture);
 			string name;
@@ -1815,10 +1726,9 @@ bool CHairStrandsStage::PrepareResolveTargets(uint32 width, uint32 height, bool 
 		return CTexture::IsTextureExist(pTexture);
 	};
 	// The resolved hair depth, written by the resolve and read by the depth pass.
-	// Code Modification - Strand Hair Opaque Cull: With the cull, y holds the cull depth for next frame's raster.
+	// Strand Hair Opaque Cull: With the cull, y holds the cull depth for next frame's raster.
 	if (!prepare(m_pHairDepth, "$HairStrandsDepth", !bTiled && UseOpaqueCull() ? eTF_R32G32F : eTF_R32F))
 		return false;
-	// End of Code Modification - Strand Hair Opaque Cull
 	// The screen motion of the opaque hair layer, read by the depth and velocity pass; only while motion vectors are
 	// written, except for the tiled raster, which always writes it.
 	if ((m_bMotion || bTiled) && !prepare(m_pHairMotion, "$HairStrandsMotion", eTF_R16G16F) && bTiled)
@@ -1827,18 +1737,16 @@ bool CHairStrandsStage::PrepareResolveTargets(uint32 width, uint32 height, bool 
 		return true;
 	return prepare(m_pHairColor, "$HairStrandsColor", eTF_R16G16B16A16F) && prepare(m_pHairFogDepth, "$HairStrandsFogDepth", eTF_R16F);
 }
-// End of Code Modification - Strand Hair Tiled Raster
 
-// Code Modification - Strand Hair Opaque Cull: Whole function is new. Whether the resolved depth target holds a cull
+// Strand Hair Opaque Cull: Whole function is new. Whether the resolved depth target holds a cull
 // depth at this size (a second channel, written by the resolve).
 bool CHairStrandsStage::HasCullDepth(uint32 width, uint32 height) const
 {
 	return CTexture::IsTextureExist(m_pHairDepth) && m_pHairDepth->GetWidth() == int(width) && m_pHairDepth->GetHeight() == int(height) &&
 	       m_pHairDepth->GetDstFormat() == eTF_R32G32F;
 }
-// End of Code Modification - Strand Hair Opaque Cull
 
-// Code Modification - Strand Hair Tiled Raster: Whole function is new. Bins every instance's segments into screen tiles,
+// Strand Hair Tiled Raster: Whole function is new. Bins every instance's segments into screen tiles,
 // then draws and resolves each tile in group memory (HairStrandsRaster.cfx); the shared passes use the first drawn
 // instance's constants, whose tiled and camera values every instance shares.
 bool CHairStrandsStage::RasterTiled(uint32 width, uint32 height, CTexture* pLinearDepth, bool bOpacityMaps, bool bTiledLights)
@@ -1961,9 +1869,8 @@ bool CHairStrandsStage::RasterTiled(uint32 width, uint32 height, CTexture* pLine
 	m_pPassTiles->SetDispatchSize(rectTiles, 1, 1);
 	return RunCompute(*m_pPassTiles);
 }
-// End of Code Modification - Strand Hair Tiled Raster
 
-// Code Modification - Strand Hair Local Lighting: Whole function is new.
+// Strand Hair Local Lighting: Whole function is new.
 bool CHairStrandsStage::HasTiledLights()
 {
 	if (CRendererCVars::CV_r_DeferredShadingTiled < CTiledShadingStage::eDeferredMode_1Pass)
@@ -1973,9 +1880,8 @@ bool CHairStrandsStage::HasTiledLights()
 	       && CTexture::IsTextureExist(pTiledLights->GetSpecularProbeAtlas()) && CTexture::IsTextureExist(pTiledLights->GetDiffuseProbeAtlas())
 	       && CTexture::IsTextureExist(pTiledLights->GetProjectedLightAtlas());
 }
-// End of Code Modification - Strand Hair Local Lighting
 
-// Code Modification - Strand Hair Skin Binding: Whole function is new.
+// Strand Hair Skin Binding: Whole function is new.
 void CHairStrandsStage::SkinInstances()
 {
 	const int frameId = gRenDev->GetRenderFrameID();
@@ -1997,16 +1903,15 @@ void CHairStrandsStage::SkinInstances()
 		SSkin& skin = *pSkin;
 		skin.lastFrame = frameId;
 		const uint32 pointCount = uint32(instance.pAsset->points.size());
-		if (skin.pBindingsSource != instance.pSkinBindings || !skin.bindings.IsAvailable() || !skin.skinned[0].IsAvailable() || !skin.skinned[1].IsAvailable()) // Code Modification - Strand Hair Motion History
+		if (skin.pBindingsSource != instance.pSkinBindings || !skin.bindings.IsAvailable() || !skin.skinned[0].IsAvailable() || !skin.skinned[1].IsAvailable()) // Strand Hair Motion History
 		{
 			skin.bindings.Create(pointCount, sizeof(HairStrands::SGpuSkinBinding), DXGI_FORMAT_UNKNOWN, readFlags, instance.pSkinBindings->data());
-			// Code Modification - Strand Hair Motion History
+			// Strand Hair Motion History
 			for (int b = 0; b < 2; ++b)
 			{
 				skin.skinned[b].Create(pointCount, sizeof(HairStrands::SGpuPoint), DXGI_FORMAT_UNKNOWN, readFlags | CDeviceObjectFactory::BIND_UNORDERED_ACCESS, nullptr);
 				skin.skinnedFrame[b] = -10;
 			}
-			// End of Code Modification - Strand Hair Motion History
 			skin.pBindingsSource = instance.pSkinBindings;
 		}
 		const uint32 jointCount = uint32(instance.skinPalette.size());
@@ -2015,7 +1920,7 @@ void CHairStrandsStage::SkinInstances()
 			skin.palette.Create(jointCount * 2, sizeof(Vec4), DXGI_FORMAT_UNKNOWN, readFlags | CDeviceObjectFactory::USAGE_CPU_WRITE, nullptr);
 			skin.paletteCapacity = jointCount;
 		}
-		if (!skin.bindings.IsAvailable() || !skin.skinned[0].IsAvailable() || !skin.skinned[1].IsAvailable() || !skin.palette.IsAvailable()) // Code Modification - Strand Hair Motion History
+		if (!skin.bindings.IsAvailable() || !skin.skinned[0].IsAvailable() || !skin.skinned[1].IsAvailable() || !skin.palette.IsAvailable()) // Strand Hair Motion History
 			continue;
 		static_assert(sizeof(DualQuat) == 2 * sizeof(Vec4), "The skin palette is read as 2 float4 per joint");
 		skin.palette.UpdateBufferContent(instance.skinPalette.data(), jointCount * sizeof(DualQuat));
@@ -2034,25 +1939,22 @@ void CHairStrandsStage::SkinInstances()
 		pass.SetBuffer(0, &instancePass.pGpu->points);
 		pass.SetBuffer(4, &skin.bindings);
 		pass.SetBuffer(5, &skin.palette);
-		// Code Modification - Strand Hair Motion History: Write the other buffer than last frame.
+		// Strand Hair Motion History: Write the other buffer than last frame.
 		skin.skinnedCurrent ^= 1;
 		const int skinnedPrevious = skin.skinnedCurrent ^ 1;
 		pass.SetOutputUAV(4, &skin.skinned[skin.skinnedCurrent]);
-		// End of Code Modification - Strand Hair Motion History
 		pass.SetInlineConstantBuffer(8, skin.constants.GetDeviceConstantBuffer().get());
 		SetDispatchRows(pass, pointCount);
 		const bool bSkinned = RunCompute(pass);
 		if (bSkinned)
 		{
-			// Code Modification - Strand Hair Motion History
+			// Strand Hair Motion History
 			instancePass.pDrawPoints = &skin.skinned[skin.skinnedCurrent];
 			skin.skinnedFrame[skin.skinnedCurrent] = frameId;
 			instancePass.pHistoryPoints = skin.skinnedFrame[skinnedPrevious] == frameId - 1 ? &skin.skinned[skinnedPrevious] : nullptr;
-			// Code Modification - Strand Hair Opaque Cull: The skinning writes every point.
+			// Strand Hair Opaque Cull: The skinning writes every point.
 			instancePass.pCullHistoryPoints = instancePass.pHistoryPoints;
 			instancePass.cullHistorySegments = instancePass.pHistoryPoints ? ~0u : 0u;
-			// End of Code Modification - Strand Hair Opaque Cull
-			// End of Code Modification - Strand Hair Motion History
 			instancePass.bWorldSpace = true;
 		}
 		if (int(bSkinned) != skin.loggedState)
@@ -2070,16 +1972,14 @@ void CHairStrandsStage::SkinInstances()
 			++it;
 	}
 }
-// End of Code Modification - Strand Hair Skin Binding
 
-// Code Modification - Strand Hair Strand Motion: Whole function is new. Drops the motion histories of instances gone
+// Strand Hair Strand Motion: Whole function is new. Drops the motion histories of instances gone
 // for a while.
 void CHairStrandsStage::StoreMotionHistory()
 {
 	const int frameId = gRenDev->GetRenderFrameID();
-	// Code Modification - Strand Hair Motion History: The world points are no longer copied: the skinning and the
+	// Strand Hair Motion History: The world points are no longer copied: the skinning and the
 	// simulation write two buffers in turn and keep last frame's (a copy of every point cost about 1 ms per groom).
-	// End of Code Modification - Strand Hair Motion History
 	for (auto it = m_motionHistory.begin(); it != m_motionHistory.end();)
 	{
 		if (frameId - it->second->lastFrame > 100)
@@ -2088,5 +1988,3 @@ void CHairStrandsStage::StoreMotionHistory()
 			++it;
 	}
 }
-// End of Code Modification - Strand Hair Strand Motion
-// End of Code Modification - Strand Hair Stage

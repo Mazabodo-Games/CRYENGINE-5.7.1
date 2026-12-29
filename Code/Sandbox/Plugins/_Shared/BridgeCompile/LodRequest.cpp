@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Bridge Export Tool LODs: Request parsing and the rules shared by every caller (see LodAdapter.h).
+// Bridge Export Tool LODs: Request parsing and the rules shared by every caller (see LodAdapter.h).
 // No Qt and no engine objects here, so the Resource Compiler can compile this file as well.
 #include "StdAfx.h"
 #include "LodAdapter.h"
@@ -162,4 +162,3 @@ bool ParseRequest(const BridgeJson::SValue& lods, SRequest& request, string& err
 	return true;
 }
 } // namespace BridgeLod
-// End of Code Modification - Bridge Export Tool LODs

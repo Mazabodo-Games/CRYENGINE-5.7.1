@@ -949,14 +949,13 @@ void CCharInstance::SetupThroughParams(const SAnimationProcessParams* pParams)
 		m_SkeletonPose.m_bFullSkeletonUpdate = true;
 	if (Console::GetInst().ca_ForceUpdateSkeletons != 0)
 		m_SkeletonPose.m_bFullSkeletonUpdate = true;
-	// Code Modification - BVH Reflection Poses: A reflected character needs a pose without becoming raster-visible.
+	// BVH Reflection Poses: A reflected character needs a pose without becoming raster-visible.
 	if (m_rpFlags & CS_FLAG_REFLECTION_POSE_REQUEST)
 		m_SkeletonPose.m_bFullSkeletonUpdate = true;
-	// Code Modification - RT Player Body Pose: The request is consumed here, by whoever starts the processing. A character
+	// RT Player Body Pose: The request is consumed here, by whoever starts the processing. A character
 	// processed by its game object (CS_FLAG_UPDATE cleared) starts after the per frame scheduler of the same frame, which
 	// used to clear the request before it was read.
 	m_rpFlags &= ~CS_FLAG_REFLECTION_POSE_REQUEST;
-	// End of Code Modification - RT Player Body Pose
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -964,7 +963,7 @@ void CCharInstance::PerFrameUpdate()
 {
 	if ((m_rpFlags & CS_FLAG_UPDATE) && !(m_rpFlags & CS_FLAG_MARKED_GARBAGE))
 	{
-		// Code Modification - BVH Reflection Poses: Schedule a culled character on demand without starting a duplicate job.
+		// BVH Reflection Poses: Schedule a culled character on demand without starting a duplicate job.
 		if ((m_rpFlags & (CS_FLAG_UPDATE_ALWAYS | CS_FLAG_RENDER_NODE_VISIBLE)) ||
 		    ((m_rpFlags & CS_FLAG_REFLECTION_POSE_REQUEST) && !GetProcessingContext()))
 		{
@@ -982,10 +981,9 @@ void CCharInstance::PerFrameUpdate()
 			StartAnimationProcessing(params);
 		}
 	}
-	// Code Modification - BVH Reflection Poses: A fresh request is required after culling or disabling the BVH.
-	// Code Modification - RT Player Body Pose: Only for the characters this scheduler processes; a character processed by its
+	// BVH Reflection Poses: A fresh request is required after culling or disabling the BVH.
+	// RT Player Body Pose: Only for the characters this scheduler processes; a character processed by its
 	// game object keeps the request until its own processing reads it (SetupThroughParams).
 	if (m_rpFlags & CS_FLAG_UPDATE)
 		m_rpFlags &= ~CS_FLAG_REFLECTION_POSE_REQUEST;
-	// End of Code Modification - RT Player Body Pose
 }

@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Texture Toolkit Conversion: Scan a folder, plan the sets and write the engine textures.
+// Texture Toolkit Conversion: Scan a folder, plan the sets and write the engine textures.
 #pragma once
 
 #include "Core/NameClassifier.h"
@@ -66,4 +66,3 @@ void ExecutePlan(SConvertReport& report, const SConvertOptions& options);
 QJsonObject ReportToJson(const SConvertReport& report);
 bool        WriteReportCsv(const SConvertReport& report, const QString& path, QString& error);
 }
-// End of Code Modification - Texture Toolkit Conversion

@@ -11,7 +11,7 @@
 
 namespace WaterVolumePlanarReflections
 {
-// Code Modification - Water Volume Planar Reflections Stability: Keep every reset path
+// Water Volume Planar Reflections Stability: Keep every reset path
 // using the same defaults so invalid frame slots, last-frame cache, and reused state cannot
 // drift apart as new debug or shader parameters are added.
 void ResetFrameData(SFrameData& frameData)
@@ -41,7 +41,6 @@ void ResetFrameData(SFrameData& frameData)
 	frameData.hasSecondaryReflectionPlane = true;
 	frameData.needsMipmap = false;
 }
-// End of Code Modification - Water Volume Planar Reflections Stability
 
 void InitializeFrameForPrepare(SFrameData& frameData, const int32 frameID, const int32 selectionMode)
 {
@@ -61,7 +60,7 @@ bool TryGetPlaneFromFrameData(const SFrameData* pFrameData, Plane& outPlane)
 	return outPlane.n.GetLengthSquared() > 1e-6f;
 }
 
-// Code Modification - Water Volume Planar Reflections Stability: Keep shader-facing
+// Water Volume Planar Reflections Stability: Keep shader-facing
 // planar projection fields together so freshly rendered and reused frames update the
 // same state when the recursive camera or water plane changes.
 void SetPreparedFrameData(
@@ -82,11 +81,10 @@ void SetPreparedFrameData(
 	frameData.clipPlane = Vec4(clipPlane.n, clipPlane.d);
 	frameData.params = Vec4(1.0f, float(targetWidth), float(targetHeight), 0.0f);
 	frameData.reflectionBlurScale = reflectionBlurScale;
-	// Code Modification - Water Volume Planar Reflections Clip Plane: Keep the
+	// Water Volume Planar Reflections Clip Plane: Keep the
 	// sidecar composition-mask channels disabled because the water-plane cut now
 	// happens in geometry/depth and should not remove reflected fog/cloud pixels.
 	frameData.transitionParams = Vec4(planarBlend, float(transitionPhase), 0.0f, 0.0f);
-	// End of Code Modification - Water Volume Planar Reflections Clip Plane
 	frameData.cameraPosition = cameraPosition;
 	frameData.cameraDirection = cameraDirection.GetNormalizedSafe(Vec3(0.0f, 1.0f, 0.0f));
 }
@@ -102,7 +100,6 @@ void RefreshReusedFrameDataProjection(SFrameData& reusedFrameData, const SFrameD
 	reusedFrameData.cameraPosition = preparedFrameData.cameraPosition;
 	reusedFrameData.cameraDirection = preparedFrameData.cameraDirection;
 }
-// End of Code Modification - Water Volume Planar Reflections Stability
 
 void ApplyPendingDebug(
 	SFrameData& frameData,
@@ -144,7 +141,7 @@ void ApplyActiveDebug(
 		surfaceBatchPresent);
 }
 
-// Code Modification - Water Volume Planar Reflections Debug: Selection and transition
+// Water Volume Planar Reflections Debug: Selection and transition
 // debug fields are written from several early-out/reuse paths. Centralizing the copy keeps
 // skipped frames, pending confirmation, and freshly rendered frames reporting the same data.
 void ApplySelectionDebug(
@@ -173,10 +170,9 @@ void ApplySelectionDebug(
 	for (int32 sampleIndex = 0; sampleIndex < selectionDebugInfo.screenSampleCount; ++sampleIndex)
 		frameData.debugScreenSamples[sampleIndex] = selectionDebugInfo.screenSamples[sampleIndex];
 }
-// End of Code Modification - Water Volume Planar Reflections Debug
 }
 
-// Code Modification - Water Volume Planar Reflections Stability: Store CPU-side planar
+// Water Volume Planar Reflections Stability: Store CPU-side planar
 // projection state in a small frame ring so render-thread water composition reads the state
 // that belongs to its RenderView instead of whatever the main thread prepared most recently.
 CWaterStage::SWaterVolumePlanarReflectionFrameData& CWaterStage::GetWaterVolumePlanarReflectionFrameData(const int32 frameID)
@@ -221,18 +217,17 @@ bool CWaterStage::ShouldUpdateWaterVolumePlanarReflection(const int32 frameID, f
 	if (!IsLastWaterVolumePlanarReflectionFrameDataValid(targetWidth, targetHeight))
 		return true;
 
-	// Code Modification - Water Volume Planar Reflection Blur: The blur is baked into the
+	// Water Volume Planar Reflection Blur: The blur is baked into the
 	// reflection RT before mip generation, so changing the material slider must refresh the
 	// planar pass instead of reusing a texture filtered with the previous amount.
 	if (WaterVolumePlanarReflections::HasBlurScaleChanged(reflectionBlurScale, m_lastWaterVolumePlanarReflectionFrameData.reflectionBlurScale))
 		return true;
-	// End of Code Modification - Water Volume Planar Reflection Blur
 
 	int32 updateRate = WaterVolumePlanarReflections::GetUpdateRate();
 	if (updateRate <= 1)
 		return true;
 
-	// Code Modification - Water Volume Planar Reflections Update Rate: The normal
+	// Water Volume Planar Reflections Update Rate: The normal
 	// update-rate skip is safe only while the view remains close to the last rendered
 	// planar camera. Fast movement keeps the half-rate optimization during stable
 	// motion, but refreshes before stale reflections visibly duplicate.
@@ -241,7 +236,6 @@ bool CWaterStage::ShouldUpdateWaterVolumePlanarReflection(const int32 frameID, f
 
 	if (WaterVolumePlanarReflections::HasCameraRotatedTooFar(cameraDirection, m_lastWaterVolumePlanarReflectionFrameData.cameraDirection))
 		return true;
-	// End of Code Modification - Water Volume Planar Reflections Update Rate
 
 	if (updateRate < 10)
 	{
@@ -270,5 +264,4 @@ void CWaterStage::StoreLastWaterVolumePlanarReflectionFrameData(const SWaterVolu
 	m_lastWaterVolumePlanarReflectionUpdateFrameId = frameID;
 	m_lastWaterVolumePlanarReflectionUpdateTime = currTime;
 }
-// End of Code Modification - Water Volume Planar Reflections Stability
 

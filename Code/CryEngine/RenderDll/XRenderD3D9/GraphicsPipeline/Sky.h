@@ -5,7 +5,7 @@
 #include "Common/GraphicsPipelineStage.h"
 #include <CrySystem/IStreamEngine.h>
 
-// Code Modification - SVOGI Dynamic Sky Environment: The inputs of the procedural sky, so a compute pass can evaluate it
+// SVOGI Dynamic Sky Environment: The inputs of the procedural sky, so a compute pass can evaluate it
 // in any direction without rendering the scene through six cameras.
 struct SSvoSkyEnvironmentData
 {
@@ -26,12 +26,10 @@ struct SSvoSkyEnvironmentData
 	Vec4 moonInnerCorona;
 	Vec4 moonOuterCorona;
 	Vec4 starParams; // x = intensity, y = animation time
-	// Code Modification - RT Reflections Sky Cube Skip Unchanged: The Mie and Rayleigh tables keep their texture IDs
+	// RT Reflections Sky Cube Skip Unchanged: The Mie and Rayleigh tables keep their texture IDs
 	// when time of day refills them; this stamp tells the cube that their content changed.
 	int32 skyDomeTextureTimeStamp = -1;
-	// End of Code Modification - RT Reflections Sky Cube Skip Unchanged
 };
-// End of Code Modification - SVOGI Dynamic Sky Environment
 
 class CSkyStage : public CGraphicsPipelineStage, IStreamCallback
 {
@@ -56,9 +54,8 @@ public:
 
 	void StreamAsyncOnComplete(IReadStream* pStream, unsigned nError) override final;
 
-	// Code Modification - SVOGI Dynamic Sky Environment: False when the level has no procedural sky dome.
+	// SVOGI Dynamic Sky Environment: False when the level has no procedural sky dome.
 	bool GetSvoSkyEnvironmentData(SSvoSkyEnvironmentData& data);
-	// End of Code Modification - SVOGI Dynamic Sky Environment
 
 private:
 	void CreateSkyDomeTextures(int32 width, int32 height);

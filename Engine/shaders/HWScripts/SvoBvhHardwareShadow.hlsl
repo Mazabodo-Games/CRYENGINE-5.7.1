@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - RT Sun Shadows: Ray traced sun visibility near the camera for the shadow mask (r_ShadowsSunMode 2).
+// RT Sun Shadows: Ray traced sun visibility near the camera for the shadow mask (r_ShadowsSunMode 2).
 // Same root layout and scene records as SvoBvhHardwareAO.hlsl (CSvoBvhHardwareAOPass); host: RayTracing/RayTracedShadows.inl.
 // Each entry point is compiled with its own RT_SHADOW_PASS_* define so every pass declares exactly the views it binds.
 
@@ -471,4 +471,3 @@ void CompositeCS(uint3 id : SV_DispatchThreadID)
 	g_output[pixel] = float4(visibility, weight, saturate(exitDistance / kExitScale), g_params3.x);
 }
 #endif // RT_SHADOW_PASS_COMPOSITE
-// End of Code Modification - RT Sun Shadows

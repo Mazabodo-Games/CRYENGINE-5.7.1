@@ -1,10 +1,10 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - LOD Generator: Generate non-destructive static-mesh previews while preserving vertex streams and material subset boundaries.
+// LOD Generator: Generate non-destructive static-mesh previews while preserving vertex streams and material subset boundaries.
 #include "StdAfx.h"
 #include "MeshoptimizerBackend.h"
-#include "LODGeneratorTasks.h" // Code Modification - LOD Generator Background Tasks: main-thread dispatch.
+#include "LODGeneratorTasks.h" // LOD Generator Background Tasks: main-thread dispatch.
 
 #include <Cry3DEngine/I3DEngine.h>
 #include <Cry3DEngine/IIndexedMesh.h>
@@ -30,7 +30,7 @@ struct SMeshPart
 	Matrix34 transform = Matrix34(IDENTITY);
 };
 
-// Code Modification - LOD Generator Simplified Normals: A decimated mesh must
+// LOD Generator Simplified Normals: A decimated mesh must
 // have its own geometric normals when LOD0 normal transfer is disabled. Merely
 // copying the retained source-vertex normals made the transfer checkbox produce
 // the same result in both states and hid the shading introduced by simplification.
@@ -76,7 +76,6 @@ void RebuildNormals(CMesh& mesh)
 		mesh.m_pNorms[vertex] = SMeshNormal(normal);
 	}
 }
-// End of Code Modification - LOD Generator Simplified Normals
 
 void RebuildTangents(CMesh& mesh)
 {
@@ -123,12 +122,11 @@ void RebuildTangents(CMesh& mesh)
 		const Vec3 normal = mesh.m_pNorms[vertex].GetN().GetNormalizedSafe(Vec3(0.0f, 0.0f, 1.0f));
 		Vec3 tangent = tangents[vertex] - normal * normal.Dot(tangents[vertex]);
 		tangent.NormalizeSafe(Vec3(1.0f, 0.0f, 0.0f));
-		// Code Modification - LOD Generator Tangent Basis: Illum reconstructs the vertex
+		// LOD Generator Tangent Basis: Illum reconstructs the vertex
 		// normal from T x B, so force the stored basis to agree exactly with the normal stream.
 		const float handedness = tangent.Cross(bitangents[vertex]).Dot(normal) < 0.0f ? -1.0f : 1.0f;
 		const Vec3 bitangent = normal.Cross(tangent).GetNormalizedSafe(Vec3(0.0f, 1.0f, 0.0f)) * handedness;
 		mesh.m_pTangents[vertex] = SMeshTangents(tangent, bitangent, normal);
-		// End of Code Modification - LOD Generator Tangent Basis
 	}
 }
 
@@ -187,7 +185,7 @@ bool CollectMeshParts(IStatObj* pSource, std::vector<SMeshPart>& parts)
 
 bool FlattenMeshParts(const std::vector<SMeshPart>& parts, CMesh& outputMesh, string& errorMessage)
 {
-	// Code Modification - LOD Generator Mesh Validation: Validate aggregate sizes before narrowing them to CGF stream/index types.
+	// LOD Generator Mesh Validation: Validate aggregate sizes before narrowing them to CGF stream/index types.
 	uint64 totalVertices = 0;
 	uint64 totalIndices = 0;
 	bool hasTexCoords = false;
@@ -243,7 +241,6 @@ bool FlattenMeshParts(const std::vector<SMeshPart>& parts, CMesh& outputMesh, st
 	{
 		outputMesh.ReallocStream(CMesh::COLORS_1, flattenedVertexCount);
 	}
-	// End of Code Modification - LOD Generator Mesh Validation
 	outputMesh.m_bbox.Reset();
 
 	int vertexOffset = 0;
@@ -288,7 +285,7 @@ bool FlattenMeshParts(const std::vector<SMeshPart>& parts, CMesh& outputMesh, st
 
 		for (int index = 0; index < indexCount; ++index)
 		{
-			// Code Modification - LOD Generator Mesh Validation: Reject malformed source indices before offsetting and narrowing.
+			// LOD Generator Mesh Validation: Reject malformed source indices before offsetting and narrowing.
 			const uint64 sourceIndex = static_cast<uint64>(sourceMesh.m_pIndices[index]);
 			const uint64 flattenedIndex = static_cast<uint64>(vertexOffset) + sourceIndex;
 			if (sourceIndex >= static_cast<uint64>(vertexCount)
@@ -298,7 +295,6 @@ bool FlattenMeshParts(const std::vector<SMeshPart>& parts, CMesh& outputMesh, st
 				return false;
 			}
 			outputMesh.m_pIndices[indexOffset + index] = static_cast<vtx_idx>(flattenedIndex);
-			// End of Code Modification - LOD Generator Mesh Validation
 		}
 		if (Matrix33(part.transform).Determinant() < 0.0f)
 		{
@@ -448,7 +444,7 @@ bool CMeshoptimizerBackend::Generate(IStatObj* pSource, const SMeshoptimizerSett
 		return false;
 	}
 
-	// Code Modification - LOD Generator Background Tasks: Engine meshes are gathered and copied on the main
+	// LOD Generator Background Tasks: Engine meshes are gathered and copied on the main
 	// thread; simplification below runs on the calling worker using only the flattened copy.
 	CMesh flattenedMesh;
 	string flattenError;
@@ -471,7 +467,6 @@ bool CMeshoptimizerBackend::Generate(IStatObj* pSource, const SMeshoptimizerSett
 		result.errorMessage = flattenError;
 		return false;
 	}
-	// End of Code Modification - LOD Generator Background Tasks
 	CMesh* pSourceMesh = &flattenedMesh;
 	const int vertexCount = pSourceMesh->GetVertexCount();
 	const int indexCount = pSourceMesh->GetIndexCount();
@@ -599,15 +594,14 @@ bool CMeshoptimizerBackend::Generate(IStatObj* pSource, const SMeshoptimizerSett
 		UpdateSubsetVertexRange(subset, outputMesh.m_pIndices);
 		UpdateSubsetBounds(subset, outputMesh);
 	}
-	// Code Modification - LOD Generator Tangent Integrity: The unchecked transfer
+	// LOD Generator Tangent Integrity: The unchecked transfer
 	// mode intentionally represents the simplified surface itself. Rebuild its
 	// normals before its tangent basis; the optional LOD0 transfer stage can then
 	// replace these normals after this backend returns.
 	RebuildNormals(outputMesh);
 	RebuildTangents(outputMesh);
-	// End of Code Modification - LOD Generator Tangent Integrity
 
-	// Code Modification - LOD Generator Background Tasks: Create the engine object on the main thread.
+	// LOD Generator Background Tasks: Create the engine object on the main thread.
 	if (LODGeneratorTasks::IsCancelRequested())
 	{
 		result.errorMessage = "Cancelled.";
@@ -637,10 +631,8 @@ bool CMeshoptimizerBackend::Generate(IStatObj* pSource, const SMeshoptimizerSett
 	{
 		return false;
 	}
-	// End of Code Modification - LOD Generator Background Tasks
 	result.resultError = maximumResultError;
 	result.sourceTriangles = indexCount / 3;
 	result.outputTriangles = static_cast<int>(simplifiedIndices.size() / 3);
 	return true;
 }
-// End of Code Modification - LOD Generator

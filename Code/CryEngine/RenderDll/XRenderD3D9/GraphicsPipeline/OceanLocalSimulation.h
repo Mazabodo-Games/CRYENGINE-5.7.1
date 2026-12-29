@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Ocean Local Simulation GPU: Whole file is new.
+// Ocean Local Simulation GPU: Whole file is new.
 // GPU side of the shallow-water simulation of a WaterInteractionArea box (OceanLocalSim.cfx) and the dense mesh that
 // draws the box. The 3D engine captures the ground, evaluates the ocean along the border and lists the moving objects;
 // the render element of the ocean runs these passes once per frame before the water is drawn.
@@ -32,14 +32,13 @@ private:
 		Vec4 physics;  // x = depth of the ocean wave speed (m), y = foam generation, z = object push strength, w = border band (cells)
 		Vec4 box;      // xy = grid minimum corner, zw = grid size (m)
 		Vec4 border;   // xy = texels of the coarse ocean grid, z = number of water sources, w = number of objects
-		// Code Modification - Ocean Local Simulation River: x = inflow side, y = inflow surface (m), z = inflow speed (m/s), w = 1 for water of its own.
+		// Ocean Local Simulation River: x = inflow side, y = inflow surface (m), z = inflow speed (m/s), w = 1 for water of its own.
 		Vec4 flow;
 		Vec4 inflow;   // x = first, y = last cell along the inflow side
-		// End of Code Modification - Ocean Local Simulation River
 		Vec4 objects[2 * CREWaterOcean::SWaterOceanParam::LocalSimMaxObjects];
-		Vec4 sources[CREWaterOcean::SWaterOceanParam::LocalSimMaxSources]; // Code Modification - Ocean Local Simulation Source: xy = world position, z = radius (m), w = rise per second (m/s).
-		Vec4 sourceParams[CREWaterOcean::SWaterOceanParam::LocalSimMaxSources]; // Code Modification - Ocean Local Simulation Source Impact: x = source height (m), y = eddy time (s).
-		Vec4 breaking; // Code Modification - Ocean Local Simulation Breaking: x = on, y = plunge of this wave height (0..1), z = wave height (m).
+		Vec4 sources[CREWaterOcean::SWaterOceanParam::LocalSimMaxSources]; // Ocean Local Simulation Source: xy = world position, z = radius (m), w = rise per second (m/s).
+		Vec4 sourceParams[CREWaterOcean::SWaterOceanParam::LocalSimMaxSources]; // Ocean Local Simulation Source Impact: x = source height (m), y = eddy time (s).
+		Vec4 breaking; // Ocean Local Simulation Breaking: x = on, y = plunge of this wave height (0..1), z = wave height (m).
 	};
 
 	bool PrepareTextures(int sizeX, int sizeY, bool& bRecreated);
@@ -60,7 +59,7 @@ private:
 	int                                        m_lastFrameId = -1;
 	bool                                       m_bInitialized = false;
 	bool                                       m_bRendered = false;
-	bool                                       m_bRenderValid = false; // Code Modification - Ocean Local Simulation Pause: m_pRender holds the current water.
+	bool                                       m_bRenderValid = false; // Ocean Local Simulation Pause: m_pRender holds the current water.
 };
 
 //! Dense grid drawn over the simulated box (plus a margin) with the ocean shader, so the simulation has enough vertices
@@ -89,4 +88,3 @@ private:
 	int                       m_quads = 0;
 	bool                      m_bTriangleList = false;
 };
-// End of Code Modification - Ocean Local Simulation GPU

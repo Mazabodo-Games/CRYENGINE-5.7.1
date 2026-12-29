@@ -723,13 +723,12 @@ void CXConsole::LogChangeMessage(const char* name, const bool isConst, const boo
 		gEnv->pLog->LogError("%s", logMessage.c_str());
 }
 
-// Code Modification - Engine Default Values
+// Engine Default Values
 void CXConsole::RegisterOwnedVar(const string& name, CXConsoleVariableBase* pCVar, ConsoleVarFunc pChangeFunc)
 {
 	pCVar->CaptureDefaultValue();
 	RegisterVar(name, pCVar, pChangeFunc);
 }
-// End of Code Modification - Engine Default Values
 
 void CXConsole::RegisterVar(const string& name, ICVar* pCVar, ConsoleVarFunc pChangeFunc)
 {
@@ -1025,7 +1024,7 @@ ICVar* CXConsole::Register(const char* sName, int* src, int iValue, int nFlags, 
 	*src = iValue; // Needs to be done before creating the CVar due to default overriding
 	const string name(sName);
 	pCVar = new CXConsoleVariableIntRef(this, name, *src, nFlags, help, true);
-	RegisterOwnedVar(name, static_cast<CXConsoleVariableBase*>(pCVar), pChangeFunc); // Code Modification - Engine Default Values
+	RegisterOwnedVar(name, static_cast<CXConsoleVariableBase*>(pCVar), pChangeFunc); // Engine Default Values
 	return pCVar;
 }
 
@@ -1048,7 +1047,7 @@ ICVar* CXConsole::RegisterCVarGroup(const char* szName, const char* szFileName)
 
 	pCVar = pCVarGroup;
 
-	RegisterOwnedVar(name, pCVarGroup, CXConsoleVariableCVarGroup::OnCVarChangeFunc); // Code Modification - Engine Default Values
+	RegisterOwnedVar(name, pCVarGroup, CXConsoleVariableCVarGroup::OnCVarChangeFunc); // Engine Default Values
 
 	return pCVar;
 }
@@ -1078,7 +1077,7 @@ ICVar* CXConsole::Register(const char* sName, float* src, float fValue, int nFla
 	*src = fValue; // Needs to be done before creating the CVar due to default overriding
 	const string name(sName);
 	pCVar = new CXConsoleVariableFloatRef(this, name, *src, nFlags, help, true);
-	RegisterOwnedVar(name, static_cast<CXConsoleVariableBase*>(pCVar), pChangeFunc); // Code Modification - Engine Default Values
+	RegisterOwnedVar(name, static_cast<CXConsoleVariableBase*>(pCVar), pChangeFunc); // Engine Default Values
 	return pCVar;
 }
 
@@ -1106,7 +1105,7 @@ ICVar* CXConsole::Register(const char* sName, const char** src, const char* defa
 		nFlags |= VF_CONST_CVAR;
 	const string name(sName);
 	pCVar = new CXConsoleVariableStringRef(this, name, *src, defaultValue, nFlags, help, true);
-	RegisterOwnedVar(name, static_cast<CXConsoleVariableBase*>(pCVar), pChangeFunc); // Code Modification - Engine Default Values
+	RegisterOwnedVar(name, static_cast<CXConsoleVariableBase*>(pCVar), pChangeFunc); // Engine Default Values
 	return pCVar;
 }
 
@@ -1126,7 +1125,7 @@ ICVar* CXConsole::RegisterString(const char* sName, const char* sValue, int nFla
 
 	const string name(sName);
 	pCVar = new CXConsoleVariableString(this, name, sValue, nFlags, help, true);
-	RegisterOwnedVar(name, static_cast<CXConsoleVariableBase*>(pCVar), pChangeFunc); // Code Modification - Engine Default Values
+	RegisterOwnedVar(name, static_cast<CXConsoleVariableBase*>(pCVar), pChangeFunc); // Engine Default Values
 	return pCVar;
 }
 
@@ -1146,7 +1145,7 @@ ICVar* CXConsole::RegisterFloat(const char* sName, float fValue, int nFlags, con
 
 	const string name(sName);
 	pCVar = new CXConsoleVariableFloat(this, name, fValue, nFlags, help, true);
-	RegisterOwnedVar(name, static_cast<CXConsoleVariableBase*>(pCVar), pChangeFunc); // Code Modification - Engine Default Values
+	RegisterOwnedVar(name, static_cast<CXConsoleVariableBase*>(pCVar), pChangeFunc); // Engine Default Values
 	return pCVar;
 }
 
@@ -1166,7 +1165,7 @@ ICVar* CXConsole::RegisterInt(const char* sName, int iValue, int nFlags, const c
 
 	const string name(sName);
 	pCVar = new CXConsoleVariableInt(this, name, iValue, nFlags, help, true);
-	RegisterOwnedVar(name, static_cast<CXConsoleVariableBase*>(pCVar), pChangeFunc); // Code Modification - Engine Default Values
+	RegisterOwnedVar(name, static_cast<CXConsoleVariableBase*>(pCVar), pChangeFunc); // Engine Default Values
 	return pCVar;
 }
 
@@ -1186,7 +1185,7 @@ ICVar* CXConsole::RegisterInt64(const char* sName, int64 iValue, int nFlags, con
 
 	const string name(sName);
 	pCVar = new CXConsoleVariableInt64(this, name, iValue, nFlags, help, true);
-	RegisterOwnedVar(name, static_cast<CXConsoleVariableBase*>(pCVar), pChangeFunc); // Code Modification - Engine Default Values
+	RegisterOwnedVar(name, static_cast<CXConsoleVariableBase*>(pCVar), pChangeFunc); // Engine Default Values
 	return pCVar;
 }
 

@@ -345,11 +345,10 @@ class CMergedMeshRenderNode final
 
 	// Are spines active and present in memory?
 	bool m_SpinesActive : 1;
-	// Code Modification - DLSS Velocity Distance: True when the last dynamic mesh update wrote the velocity stream, so
+	// DLSS Velocity Distance: True when the last dynamic mesh update wrote the velocity stream, so
 	// a node that left the near range (r_DLSS_VegetationVelocity 2) is not routed into the velocity pass with a stale stream.
 	bool m_VelocityWritten : 1;
-	// End of Code Modification - DLSS Velocity Distance
-	// Code Modification - Merged Mesh Rebuild Skip: State of the e_MergedMeshesReuseUnchanged path (main thread only).
+	// Merged Mesh Rebuild Skip: State of the e_MergedMeshesReuseUnchanged path (main thread only).
 	// True when the current dynamic meshes come from a complete merge that followed a tracked cull.
 	bool m_DynamicMeshReusable : 1;
 	// The dynamic meshes were kept alive at dispatch time; PostRender either reuses or deletes them.
@@ -358,11 +357,9 @@ class CMergedMeshRenderNode final
 	bool m_DynamicMergeUsedSpines : 1;
 	// Whether the pending cull was started with the spine simulation enabled.
 	bool m_DynamicCullUsedSpines : 1;
-	// Code Modification - Merged Mesh Rebuild Check Ordering: The pending dynamic cull was armed for the check and has not
+	// Merged Mesh Rebuild Check Ordering: The pending dynamic cull was armed for the check and has not
 	// been consumed by a merge or a reuse yet.
 	bool m_DynamicCullTracked : 1;
-	// End of Code Modification - Merged Mesh Rebuild Check Ordering
-	// End of Code Modification - Merged Mesh Rebuild Skip
 
 	// Debug visualization (gets the lod passed the rendernode has selected in)
 	void DebugRender(int nLod);
@@ -370,12 +367,10 @@ class CMergedMeshRenderNode final
 	// Checks if a member of a group requests to cast shadows
 	bool GroupsCastShadows(RENDERMESH_UPDATE_TYPE type);
 
-	// Code Modification - DLSS Detail Recovery: True while the renderer wants vegetation motion vectors (DLSS only).
+	// DLSS Detail Recovery: True while the renderer wants vegetation motion vectors (DLSS only).
 	static bool IsVegetationVelocityRequested();
-	// Code Modification - DLSS Velocity Distance: Whether this node writes grass motion vectors in its next dynamic update.
+	// DLSS Velocity Distance: Whether this node writes grass motion vectors in its next dynamic update.
 	bool WantsVegetationVelocity(const SRenderingPassInfo& passInfo) const;
-	// End of Code Modification - DLSS Velocity Distance
-	// End of Code Modification - DLSS Detail Recovery
 
 	// Submits the merged rendermesh to the renderer
 	void RenderRenderMesh(
@@ -393,14 +388,13 @@ class CMergedMeshRenderNode final
 	// The zap parameter actually frees the memory of the std vectors in flight
 	bool DeleteRenderMesh(RENDERMESH_UPDATE_TYPE, bool block = true, bool zap = false);
 
-	// Code Modification - Merged Mesh Rebuild Skip: Marks the dynamic groups for the unchanged-rebuild check before their
+	// Merged Mesh Rebuild Skip: Marks the dynamic groups for the unchanged-rebuild check before their
 	// cull jobs start; returns true when the current dynamic meshes may be kept until PostRender decides.
 	bool PrepareDynamicRebuildCheck();
 	// True when the dynamic merge prepared this frame would bake exactly the current dynamic meshes.
 	bool CanReuseDynamicMesh(const SRenderingPassInfo& passInfo);
 	// Runs the spine time bookkeeping of the skipped dynamic merge.
 	void AdvanceSkippedDynamicMerge();
-	// End of Code Modification - Merged Mesh Rebuild Skip
 
 	// Print the state to the screen
 	void PrintState(float&);
@@ -511,9 +505,9 @@ public:
 	void UpdateStreamingPriority(const SUpdateStreamingPriorityContext& streamingContext) override;
 
 	Vec3 GetSamplePos(size_t, size_t) const;
-	// Code Modification - BVH Auto-Merged Vegetation: Share the placement used by the merged mesh renderer.
+	// BVH Auto-Merged Vegetation: Share the placement used by the merged mesh renderer.
 	bool GetSampleTransform(size_t group, size_t sample, Matrix34& transform) const;
-	// Code Modification - BVH Auto Merge Physics: Read only completed spine simulation state.
+	// BVH Auto Merge Physics: Read only completed spine simulation state.
 	bool GetSampleSpinePose(size_t group, size_t sample, const Matrix34& transform, std::vector<DualQuat>& pose) const;
 	AABB GetSampleAABB(size_t, size_t) const;
 
@@ -659,9 +653,8 @@ class CMergedMeshesManager
 	NodeArrayT       m_StreamedOutNodes;
 	NodeArrayT       m_VisibleNodes;
 	NodeArrayT       m_PostRenderNodes;
-	// Code Modification - Auto Merge Shadows: Keep caster submissions separate from the simulation queue.
+	// Auto Merge Shadows: Keep caster submissions separate from the simulation queue.
 	std::vector<std::pair<CMergedMeshRenderNode*, SRenderingPassInfo>> m_DeferredShadowCasters;
-	// End of Code Modification - Auto Merge Shadows
 	ProjectileArrayT m_Projectiles;
 	InstanceSectors  m_InstanceSectors;
 	volatile int     m_ProjectileLock;
@@ -734,10 +727,9 @@ public:
 
 	void                   PostRenderMeshes(const SRenderingPassInfo& passInfo);
 	void                   RegisterForPostRender(CMergedMeshRenderNode*);
-	// Code Modification - Auto Merge: Share fixed-step modes and queue the original shadow view.
+	// Auto Merge: Share fixed-step modes and queue the original shadow view.
 	static float           GetFixedSimulationStep();
 	void                   RegisterShadowCaster(CMergedMeshRenderNode* node, const SRenderingPassInfo& passInfo);
-	// End of Code Modification - Auto Merge
 
 	// Called once a frame
 	void   Update(const SRenderingPassInfo& passInfo);

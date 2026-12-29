@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Bridge Export Tool Shared Compile: The part of a Bridge Export Tool export that does not need the
+// Bridge Export Tool Shared Compile: The part of a Bridge Export Tool export that does not need the
 // editor: request layout, mesh building, material file, collision source and texture copies. The Sandbox plugin (live
 // export through the pipe) and the Resource Compiler converter (export with no Sandbox open) both compile this file, so
 // both produce the same .cgf and .mtl from the same request. No Qt and no editor types.
@@ -12,9 +12,8 @@
 
 #include <Cry3DEngine/IIndexedMesh.h>
 #include <CrySystem/XML/IXml.h>
-// Code Modification - Bridge Export Tool Characters: CSkinningInfo for the character functions below.
+// Bridge Export Tool Characters: CSkinningInfo for the character functions below.
 #include <Cry3DEngine/CGF/CGFContent.h>
-// End of Code Modification - Bridge Export Tool Characters
 #include <vector>
 
 namespace BridgeCompile
@@ -57,11 +56,10 @@ bool BuildMesh(const BridgeJson::SValue& object, const uint8* pBlob, size_t blob
 
 //! Fills a "Material" root node with one sub-material per DCC material. Texture slots stay empty: the Texture Toolkit
 //! fills them after converting the copied sources, so the conversion rules live in one place only.
-// Code Modification - Bridge Export Tool Character Materials: Characters pick a shader per part ("shader" field set by
+// Bridge Export Tool Character Materials: Characters pick a shader per part ("shader" field set by
 // the DCC: HumanSkin, Hair, Eye or Illum) and an untextured part gets the engine's white map, so its colour shows
 // instead of the engine's missing-texture default. Props pass false and keep the original material exactly.
 void FillMaterialXml(XmlNodeRef root, const std::vector<const BridgeJson::SValue*>& materials, bool characterMaterials = false);
-// End of Code Modification - Bridge Export Tool Character Materials
 
 //! Welded positions and triangles of one part, for the collision generators.
 bool BuildCollisionSource(const BridgeJson::SValue& object, const uint8* pBlob, size_t blobSize,
@@ -86,7 +84,7 @@ string AbsolutePath(const string& path); // '/' separators
 //! The placeholder mesh a "$physics_proxy" part carries; the loader never draws it.
 const CMesh& ProxyPlaceholderMesh();
 
-// Code Modification - Bridge Export Tool Characters: Character requests (cmd "send_character") turned into engine
+// Bridge Export Tool Characters: Character requests (cmd "send_character") turned into engine
 // structs: skeleton, skinning info, skinned mesh, bone report and character definition. Only CryCommon types are used,
 // so the Sandbox plugin can validate a request at once; writing and compiling the .chr/.skin stays in the Resource
 // Compiler, which owns the uncompiled-chunk saver and the skinning compiler.
@@ -149,6 +147,4 @@ struct SCdfSkin
 
 //! Character definition text, in the format Sandbox's importer writes.
 string CharacterDefinitionXml(const string& chrGamePath, const std::vector<SCdfSkin>& skins);
-// End of Code Modification - Bridge Export Tool Characters
 } // namespace BridgeCompile
-// End of Code Modification - Bridge Export Tool Shared Compile

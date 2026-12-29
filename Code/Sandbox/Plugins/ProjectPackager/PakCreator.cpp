@@ -150,7 +150,7 @@ bool CPakCreator::MatchesAnyPattern(const QString& relativePath, const QStringLi
 // include/exclude patterns, and writes them. Returns file count.
 // Empty archives are skipped.
 // =========================================================================
-// Code Modification - Project Packager: Write classic ZIP PAKs through Qt so Unicode destinations and write failures are handled.
+// Project Packager: Write classic ZIP PAKs through Qt so Unicode destinations and write failures are handled.
 int CPakCreator::CreatePakFile(
 	const QString& outputPakPath, const SFileMap& sources, const QStringList& includePatterns,
 	const QStringList& excludePatterns, ECompression compression, const QAtomicInt* pCancelFlag)
@@ -226,7 +226,6 @@ int CPakCreator::CreatePakFile(
 		reinterpret_cast<LPCWSTR>(nativeOutput.utf16()), MOVEFILE_REPLACE_EXISTING) != FALSE, outputPakPath);
 	return selected.size();
 }
-// End of Code Modification - Project Packager
 
 // =========================================================================
 // CreateSplitPaks

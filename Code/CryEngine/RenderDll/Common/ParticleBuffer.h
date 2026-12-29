@@ -97,7 +97,7 @@ private:
 		}
 		inline void Lock(uint id) { Lock(id, m_offset[id]); }
 
-		// Code Modification - Planar Reflection Particle Multi-View: Snapshot only valid
+		// Planar Reflection Particle Multi-View: Snapshot only valid
 		// mapped ranges, then restore the exact offsets after a safe render-thread remap.
 		inline void Preserve(uint id)
 		{
@@ -118,7 +118,6 @@ private:
 				m_offset[id] = count;
 			}
 		}
-		// End of Code Modification - Planar Reflection Particle Multi-View
 
 		inline void Unlock(uint id, uint32 offset)
 		{

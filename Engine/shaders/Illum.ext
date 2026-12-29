@@ -77,7 +77,7 @@ Property
   Description (Rotate geometry towards camera)
 }
 
-// Code Modification - LOD Generator Impostor: Camera-facing quad that shows the nearest view of a baked view atlas.
+// LOD Generator Impostor: Camera-facing quad that shows the nearest view of a baked view atlas.
 Property
 {
   Name = %IMPOSTOR
@@ -85,7 +85,6 @@ Property
   Property    (Impostor)
   Description (Camera-facing view-atlas impostor baked by the LOD Generator)
 }
-// End of Code Modification - LOD Generator Impostor
 
 Property
 {

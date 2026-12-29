@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Texture Toolkit Material Linking: Propose and apply texture slots of a material.
+// Texture Toolkit Material Linking: Propose and apply texture slots of a material.
 #include "StdAfx.h"
 #include "MaterialLinker.h"
 #include "NameAliasLibrary.h"
@@ -907,4 +907,3 @@ QJsonObject LinkResultToJson(const SLinkResult& result)
 	return json;
 }
 }
-// End of Code Modification - Texture Toolkit Material Linking

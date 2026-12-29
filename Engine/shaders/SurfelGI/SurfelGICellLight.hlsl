@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Surfel GI Cell Irradiance: Per-cell directional summary of the surfel lighting, read by every
+// Surfel GI Cell Irradiance: Per-cell directional summary of the surfel lighting, read by every
 // ray hit for the multi-bounce term. Scanning a cell's surfel list (with the depth-moment test) once per ray cost
 // most of the trace pass; summarising each cell once per frame makes the hit lookup a single read.
 //
@@ -70,4 +70,3 @@ void BuildCellLightCS(uint3 thread : SV_DispatchThreadID)
         SGCellLightOutput[cell * 6u + outputBin] = SGPackCellBin(mean, weights[outputBin]);
     }
 }
-// End of Code Modification - Surfel GI Cell Irradiance

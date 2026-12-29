@@ -39,17 +39,15 @@ struct ShadowMapFrustum : public CMultiThreadRefCount
 		e_HeightMapAO        = 3,
 		e_Nearest            = 4,
 		e_PerObject          = 5,
-		// Code Modification - DrawNear Local Light Shadows: Appended type preserves every existing sort value while distinguishing local perspective depth from the sun nearest map.
+		// DrawNear Local Light Shadows: Appended type preserves every existing sort value while distinguishing local perspective depth from the sun nearest map.
 		e_NearestLocal       = 6,
-		// End of Code Modification - DrawNear Local Light Shadows
 
 		e_NumTypes
 	};
 
-	// Code Modification - DrawNear Local Light Shadows: Upper bound shared by light selection, depth-target slots and mask primitives,
+	// DrawNear Local Light Shadows: Upper bound shared by light selection, depth-target slots and mask primitives,
 	// so a selected local light can never index past the dedicated nearest-local resources.
 	static constexpr int MaxNearestLocalShadowMaps = 4;
-	// End of Code Modification - DrawNear Local Light Shadows
 
 	struct ShadowCacheData
 	{
@@ -248,7 +246,7 @@ public:
 		}
 		else
 		{
-			// Code Modification - DrawNear Local Light Shadows: The targeted first-person projection owns
+			// DrawNear Local Light Shadows: The targeted first-person projection owns
 			// the complete standalone texture instead of a 3x2 cubemap sub-rectangle.
 			if (m_eFrustumType == e_NearestLocal)
 			{
@@ -262,7 +260,6 @@ public:
 				pOffset[0] = 1.0f / 3.0f * (nSide % 3);
 				pOffset[1] = 1.0f / 2.0f * (nSide / 3);
 			}
-			// End of Code Modification - DrawNear Local Light Shadows
 		}
 	}
 

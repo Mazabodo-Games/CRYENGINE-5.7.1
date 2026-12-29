@@ -352,9 +352,8 @@ void CMainWindow::OnCloseAsset()
 
 void CMainWindow::OnInitialize()
 {
-	// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar.
+	// UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar.
 	EnableMenuBar();
-	// End of Code Modification - UI Menu Bar
 
 	RegisterDockableWidget("Script Browser", [&]() { return CreateScriptBrowserWidget(); }, true, false);
 	RegisterDockableWidget("Graph View", [&]() { return CreateGraphViewWidget(); }, true, false);

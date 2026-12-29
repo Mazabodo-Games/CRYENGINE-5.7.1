@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Ocean Wetness: Whole file is new.
+// Ocean Wetness: Whole file is new.
 // Surfaces touched by the ocean stay wet for a while, like a decal applied to the GBuffer. The level the water
 // reached is tracked where it really happened: a world-space map around the camera remembers, per column, the highest
 // surface of the animated ocean (open-ocean chop, shoreline waves, breakers and the simulated box), and each nearby
@@ -27,7 +27,7 @@ public:
 		Vec4                 oceanParams0;    // y = wind speed, w = FFT tiling (waves amount)
 		Vec4                 oceanParams1;    // x = FFT waves size, w = water level
 		Vec4                 shoreFieldParams;
-		Vec4                 shoreWaveParams[5]; // Code Modification - Ocean Shore Swash: [4] = swash and wave sets.
+		Vec4                 shoreWaveParams[5]; // Ocean Shore Swash: [4] = swash and wave sets.
 		Vec4                 localSimParams0;
 		Vec4                 localSimParams1;
 		_smart_ptr<CTexture> pShoreField;
@@ -63,7 +63,7 @@ private:
 		Vec4 oceanParams0;
 		Vec4 oceanParams1;
 		Vec4 shoreField;
-		Vec4 shoreWave[5]; // Code Modification - Ocean Shore Swash: Must follow wetShoreWave in OceanWetnessUpdate.cfx.
+		Vec4 shoreWave[5]; // Ocean Shore Swash: Must follow wetShoreWave in OceanWetnessUpdate.cfx.
 		Vec4 localSim0;
 		Vec4 localSim1;
 		Vec4 camera;     // xy = camera position, z = animation time (s), w = 1 when the FFT displacement is bound
@@ -96,4 +96,3 @@ private:
 	bool                                  m_bMapValid = false;
 	bool                                  m_bResourcesReady = false;
 };
-// End of Code Modification - Ocean Wetness

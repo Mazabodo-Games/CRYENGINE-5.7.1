@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Water Reflections: Screen depth trace used by the "Depth Trace SSR" water mode.
+// Water Reflections: Screen depth trace used by the "Depth Trace SSR" water mode.
 // It follows the opaque screen depth trace of the indirect lighting (fixed step budget along the reflected
 // ray, a depth crossing inside a thickness window, a short binary refinement, previous-frame radiance through
 // reprojection) but reads no voxel or GI resource, so it runs with every GI method disabled. The water is drawn
@@ -124,4 +124,3 @@ half4 WaterDepthTrace(
 
 	return half4(0.0h, 0.0h, 0.0h, 0.0h);
 }
-// End of Code Modification - Water Reflections

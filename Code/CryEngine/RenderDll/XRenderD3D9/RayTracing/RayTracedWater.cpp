@@ -4,7 +4,7 @@
 // Ray Trace mode of the ocean and water volume reflections, and the ray dispatch it shares with the object RT
 // reflections. Member functions of CSvoRenderer declared in D3D_SVO.h, moved here unchanged from D3D_SVO.cpp.
 
-// Code Modification - Ray Tracing File Layout: The water RT reflection code lived in D3D_SVO.cpp; it has its own translation unit now.
+// Ray Tracing File Layout: The water RT reflection code lived in D3D_SVO.cpp; it has its own translation unit now.
 #include "StdAfx.h"
 
 #if defined(FEATURE_SVO_GI)
@@ -22,9 +22,8 @@
 	#include "../GraphicsPipeline/DLSS/StreamlineDLSS.h"
 	#include "../GraphicsPipeline/PostAA.h"
 	#include "SvoRendererInternal.h"
-// End of Code Modification - Ray Tracing File Layout
 
-// Code Modification - Water Reflections: Ray Trace mode of the ocean and water volume reflections.
+// Water Reflections: Ray Trace mode of the ocean and water volume reflections.
 CTexture* CSvoRenderer::GetWaterReflectionTrace(int family, const CRenderView* pRenderView) const
 {
 	if (family < 0 || family >= eWaterReflection_Count || !pRenderView)
@@ -59,7 +58,7 @@ void CSvoRenderer::UpdateWaterReflectionRayTrace(CRenderView* pRenderView)
 	const bool bCanTrace = m_bvhGpu.bReady && m_pShader && e_svoTI_Active && e_svoTI_Apply && e_svoRender
 		&& !m_texInfo.bSvoFreeze && bSceneReady;
 
-	m_bWaterReflectionShaderWaiting = false; // Code Modification - Water Reflections RT Prewarm
+	m_bWaterReflectionShaderWaiting = false; // Water Reflections RT Prewarm
 	for (int family = 0; family < eWaterReflection_Count; ++family)
 	{
 		if (!requested[family])
@@ -72,17 +71,15 @@ void CSvoRenderer::UpdateWaterReflectionRayTrace(CRenderView* pRenderView)
 		if (bCanTrace && visible[family])
 		{
 			PROFILE_LABEL_SCOPE("TI_WATER_RT");
-			// Code Modification - Water Reflections RT Shared: the shared hits when the object search carried them, otherwise the own ray pass.
+			// Water Reflections RT Shared: the shared hits when the object search carried them, otherwise the own ray pass.
 			const bool bSharedFamily = m_waterReflectionShared.bActive
 				&& (family == eWaterReflection_Ocean ? m_waterReflectionShared.mask.y : m_waterReflectionShared.mask.z) > 0.5f;
-			// Code Modification - Water Reflections RT Prewarm: A visible water surface whose trace did not shade is waiting for its
+			// Water Reflections RT Prewarm: A visible water surface whose trace did not shade is waiting for its
 			// shader; the prewarm then holds its next submission, so the water's own permutation is not queued behind opaque variants.
 			bool bShaded = bSharedFamily && ShadeWaterReflectionShared(pRenderView, family, m_waterReflectionShared.planes[family]);
 			if (!bShaded)
 				bShaded = TraceWaterReflection(pRenderView, family, planes[family]);
 			m_bWaterReflectionShaderWaiting |= !bShaded;
-			// End of Code Modification - Water Reflections RT Prewarm
-			// End of Code Modification - Water Reflections RT Shared
 		}
 	}
 }
@@ -135,7 +132,7 @@ bool CSvoRenderer::TraceWaterReflection(CRenderView* pRenderView, int family, co
 	m_bTracingWaterReflection = true;
 	m_waterReflectionPlane = plane;
 	m_waterReflectionSettings = Vec4(float(geometry), bSearch ? 1.0f : 0.0f, float(gi), shadows > 0 ? 1.0f : 0.0f);
-	m_bWaterReflectionHitMaterial = (bOcean ? CRenderer::CV_r_oceanreflections_rt_hit_material : CRenderer::CV_r_watervolumereflections_rt_hit_material) > 0; // Code Modification - Water Reflections RT Hit Material
+	m_bWaterReflectionHitMaterial = (bOcean ? CRenderer::CV_r_oceanreflections_rt_hit_material : CRenderer::CV_r_watervolumereflections_rt_hit_material) > 0; // Water Reflections RT Hit Material
 	m_pPasses.swap(trace.pPasses);
 
 	bool bShaded = false;
@@ -195,9 +192,8 @@ bool CSvoRenderer::TraceWaterReflection(CRenderView* pRenderView, int family, co
 	}
 	return bShaded;
 }
-// End of Code Modification - Water Reflections
 
-// Code Modification - Water Reflections RT Shared: Shared ray dispatch of the object RT reflections and the water Ray Trace mode.
+// Water Reflections RT Shared: Shared ray dispatch of the object RT reflections and the water Ray Trace mode.
 void CSvoRenderer::PrepareWaterReflectionShared(CRenderView* pRenderView)
 {
 	SWaterReflectionShared& shared = m_waterReflectionShared;
@@ -270,7 +266,7 @@ bool CSvoRenderer::ShadeWaterReflectionShared(CRenderView* pRenderView, int fami
 	m_waterReflectionSharedFamily = family;
 	m_waterReflectionPlane = plane;
 	m_waterReflectionSettings = Vec4(float(geometry), 1.0f, float(gi), shadows > 0 ? 1.0f : 0.0f);
-	m_bWaterReflectionHitMaterial = (bOcean ? CRenderer::CV_r_oceanreflections_rt_hit_material : CRenderer::CV_r_watervolumereflections_rt_hit_material) > 0; // Code Modification - Water Reflections RT Hit Material
+	m_bWaterReflectionHitMaterial = (bOcean ? CRenderer::CV_r_oceanreflections_rt_hit_material : CRenderer::CV_r_watervolumereflections_rt_hit_material) > 0; // Water Reflections RT Hit Material
 	m_pPasses.swap(trace.pPasses);
 	bool bShaded;
 	{
@@ -288,8 +284,6 @@ bool CSvoRenderer::ShadeWaterReflectionShared(CRenderView* pRenderView, int fami
 	}
 	return bShaded;
 }
-// End of Code Modification - Water Reflections RT Shared
 
-// Code Modification - Ray Tracing File Layout: Closes the FEATURE_SVO_GI guard opened at the top of this file.
+// Ray Tracing File Layout: Closes the FEATURE_SVO_GI guard opened at the top of this file.
 #endif
-// End of Code Modification - Ray Tracing File Layout

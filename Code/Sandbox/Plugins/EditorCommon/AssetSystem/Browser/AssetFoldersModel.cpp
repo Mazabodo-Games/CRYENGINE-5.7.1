@@ -156,7 +156,7 @@ QVariant CAssetFoldersModel::data(const QModelIndex& index, int role) const
 				return folder->m_name;
 		case Qt::DecorationRole:
 		{
-			// Code Modification - Asset Browser Tree: Use the Sandbox folder icons for closed and open branches.
+			// Asset Browser Tree: Use the Sandbox folder icons for closed and open branches.
 			static const QIcon treeIcon = []()
 			{
 				QIcon icon;
@@ -646,13 +646,12 @@ QModelIndex CAssetFoldersModel::FindIndexForFolder(const QString& folder, Roles 
 		adjustedFolder = adjustedFolder.right(adjustedFolder.length() - 1);
 	}
 
-	// Code Modification - Asset Browser Navigation: Use the same case-insensitive folder lookup as the asset tree.
+	// Asset Browser Navigation: Use the same case-insensitive folder lookup as the asset tree.
 	if (role == Roles::FolderPathRole)
 	{
 		const auto* resolved = GetFolder(adjustedFolder.toUtf8().constData());
 		return resolved ? ToIndex(resolved) : QModelIndex();
 	}
-	// End of Code Modification - Asset Browser Navigation
 	matches = match(index(0, 0, QModelIndex()), (int)role, adjustedFolder, 1, Qt::MatchExactly | Qt::MatchRecursive);
 
 	if (matches.size() == 1)
@@ -738,7 +737,7 @@ void CAssetFoldersModel::DeleteFolder(const QString& folderPath)
 	}
 }
 
-// Code Modification - Asset Browser Navigation: The display path is a breadcrumb, so resolve a physical directory for the shell.
+// Asset Browser Navigation: The display path is a breadcrumb, so resolve a physical directory for the shell.
 void CAssetFoldersModel::OpenFolderWithShell(const QString& folderPath)
 {
 	QString root = QtUtil::ToQString(PathUtil::GetGameProjectAssetsPath());
@@ -761,7 +760,6 @@ void CAssetFoldersModel::OpenFolderWithShell(const QString& folderPath)
 	if (QFileInfo(absolutePath).isDir())
 		QDesktopServices::openUrl(QUrl::fromLocalFile(absolutePath));
 }
-// End of Code Modification - Asset Browser Navigation
 
 bool CAssetFoldersModel::IsEmptyFolder(const QString& folderPath) const
 {

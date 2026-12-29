@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Texture Toolkit DDS Export: Turn compiled textures, also from packages, into editable TIFFs.
+// Texture Toolkit DDS Export: Turn compiled textures, also from packages, into editable TIFFs.
 #include "StdAfx.h"
 #include "DdsExport.h"
 #include "ImageIo.h"
@@ -285,4 +285,3 @@ QJsonObject DdsExportToJson(const SDdsExportResult& result)
 	return json;
 }
 }
-// End of Code Modification - Texture Toolkit DDS Export

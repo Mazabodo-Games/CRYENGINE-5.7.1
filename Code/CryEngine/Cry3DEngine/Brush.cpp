@@ -835,14 +835,13 @@ void CBrush::Render(const CLodValue& lodValue, const SRenderingPassInfo& passInf
 	const uint8 nMaterialLayers = IRenderNode::GetMaterialLayers();
 	Matrix34 transformMatrix = m_Matrix;
 	const Vec3 vCamPos = passInfo.GetCamera().GetPosition();
-	// Code Modification - DrawNear Attachment Shadows: Nearest brush attachments must use their camera-relative
+	// DrawNear Attachment Shadows: Nearest brush attachments must use their camera-relative
 	// transform while dynamic GSM items are collected because those items are later reused by the nearest shadow pass.
 	const bool isNearestObject = (GetRndFlags() & ERF_FOB_NEAREST) != 0;
 	if (isNearestObject)
 	{
 		CalcNearestTransform(transformMatrix, passInfo);
 	}
-	// End of Code Modification - DrawNear Attachment Shadows
 
 	auto pTempData = m_pTempData;
 	if (!pTempData)

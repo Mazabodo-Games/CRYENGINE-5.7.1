@@ -9,7 +9,7 @@
 
 namespace WaterVolumePlanarReflections
 {
-// Code Modification - Water Volume Planar Reflections Transition: Keep pending-owner
+// Water Volume Planar Reflections Transition: Keep pending-owner
 // reset logic with the transition runtime so selection and fade state do not have to
 // duplicate default plane/candidate values.
 void ResetPendingState(STransitionState& state)
@@ -29,9 +29,8 @@ void ResetVisibilityCandidateState(STransitionState& state)
 	state.visibilityCandidateStartTime = 0.0f;
 	state.hasVisibilityCandidate = false;
 }
-// End of Code Modification - Water Volume Planar Reflections Transition
 
-// Code Modification - Water Volume Planar Reflection Surface Visibility: Clear planar
+// Water Volume Planar Reflection Surface Visibility: Clear planar
 // ownership when the surface disappears so the shader selects SSR/fallback.
 void ResetVisibilityState(STransitionState& state)
 {
@@ -48,7 +47,6 @@ void ResetVisibilityState(STransitionState& state)
 	ResetPendingState(state);
 	ResetVisibilityCandidateState(state);
 }
-// End of Code Modification - Water Volume Planar Reflection Surface Visibility
 
 bool ConfirmVisibleCandidate(STransitionState& state, const Plane& candidatePlane, const int32 candidateIndex, const float currTime)
 {
@@ -71,7 +69,7 @@ bool IsCurrentWinner(const STransitionState& state, const Plane& candidatePlane,
 	return state.hasCurrentPlane && IsSameSelectionOwner(state.currentPlane, state.currentCandidateIndex, candidatePlane, candidateIndex);
 }
 
-// Code Modification - Water Volume Planar Reflections Transition: Keep the sampled
+// Water Volume Planar Reflections Transition: Keep the sampled
 // owner handoff state machine outside Water.cpp so the render submission path only
 // decides what to render, while this helper owns the temporal rules that prevent one
 // water volume from briefly displaying another volume's planar target.
@@ -127,7 +125,7 @@ STransitionUpdateResult UpdateTransitionState(
 		return result;
 	}
 
-	// Code Modification - Water Volume Planar Reflection Surface Visibility: A single
+	// Water Volume Planar Reflection Surface Visibility: A single
 	// unoccluded sample can appear while turning near cover. Require the same temporal
 	// confirmation used for first activation before reversing fallback fade-out.
 	if (bWinnerIsCurrent && state.transitionPhase == eTransitionPhase_FadingOut && !state.hasPendingPlane)
@@ -141,17 +139,15 @@ STransitionUpdateResult UpdateTransitionState(
 			ResetVisibilityCandidateState(state);
 		}
 	}
-	// End of Code Modification - Water Volume Planar Reflection Surface Visibility
 
 	if (!state.hasCurrentPlane)
 	{
 		state.currentPlane = dominantPlane;
 		state.currentCandidateIndex = selectionDebugInfo.candidateIndex;
 		state.hasCurrentPlane = true;
-		// Code Modification - Water Volume Planar Reflection Surface Visibility: New visibility fades in instead of snapping from SSR to planar.
+		// Water Volume Planar Reflection Surface Visibility: New visibility fades in instead of snapping from SSR to planar.
 		state.transitionPhase = eTransitionPhase_FadingIn;
 		state.planarBlend = 0.0f;
-		// End of Code Modification - Water Volume Planar Reflection Surface Visibility
 		state.phaseStartTime = currTime;
 		state.lastStableTime = currTime;
 		ResetPendingState(state);
@@ -161,14 +157,13 @@ STransitionUpdateResult UpdateTransitionState(
 	{
 		if (bWinnerIsCurrent)
 		{
-			// Code Modification - Water Volume Planar Reflections Transition: Keep the
+			// Water Volume Planar Reflections Transition: Keep the
 			// active owner plane live during fade phases too. Sandbox transforms and
 			// FlowGraph movement can change Z while a fade is already running, and the
 			// recursive camera must follow that new plane instead of finishing with stale
 			// height data.
 			state.currentPlane = dominantPlane;
 			state.currentCandidateIndex = selectionDebugInfo.candidateIndex;
-			// End of Code Modification - Water Volume Planar Reflections Transition
 		}
 
 		switch (state.transitionPhase)
@@ -253,9 +248,8 @@ STransitionUpdateResult UpdateTransitionState(
 	result.planarBlend = state.planarBlend;
 	return result;
 }
-// End of Code Modification - Water Volume Planar Reflections Transition
 
-// Code Modification - Water Volume Planar Reflection Visibility: Missing screen
+// Water Volume Planar Reflection Visibility: Missing screen
 // samples are debounced before fading the current owner to fallback. This rejects
 // transient depth/physics misses without retaining a planar target for occluded water.
 STransitionUpdateResult UpdateTransitionStateWithoutVisibleCandidate(
@@ -309,6 +303,5 @@ STransitionUpdateResult UpdateTransitionStateWithoutVisibleCandidate(
 
 	return result;
 }
-// End of Code Modification - Water Volume Planar Reflection Visibility
 }
 

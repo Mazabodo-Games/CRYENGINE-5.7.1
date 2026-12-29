@@ -182,7 +182,7 @@ public:
 	}
 };
 
-// Code Modification - Sandbox Background Launch: Keep non-modal tool windows behind the user's active application.
+// Sandbox Background Launch: Keep non-modal tool windows behind the user's active application.
 class CBackgroundStartupActivation
 {
 public:
@@ -191,10 +191,9 @@ public:
 		if (bEnabled)
 		{
 			m_startupHook = SetWindowsHookExW(WH_CBT, FilterStartupActivation, nullptr, GetCurrentThreadId());
-			// Code Modification - Sandbox Startup User Activation: A click on an editor window while it loads is the user asking for it.
+			// Sandbox Startup User Activation: A click on an editor window while it loads is the user asking for it.
 			m_mouseHook = SetWindowsHookExW(WH_MOUSE, WatchStartupClicks, nullptr, GetCurrentThreadId());
 			s_pInstance = this;
-			// End of Code Modification - Sandbox Startup User Activation
 		}
 	}
 
@@ -210,7 +209,7 @@ public:
 			UnhookWindowsHookEx(m_startupHook);
 			m_startupHook = nullptr;
 		}
-		// Code Modification - Sandbox Startup User Activation
+		// Sandbox Startup User Activation
 		if (m_mouseHook)
 		{
 			UnhookWindowsHookEx(m_mouseHook);
@@ -218,17 +217,15 @@ public:
 		}
 		if (s_pInstance == this)
 			s_pInstance = nullptr;
-		// End of Code Modification - Sandbox Startup User Activation
 	}
 
-	// Code Modification - Sandbox Startup User Activation: Called once, on the GUI thread, when the user brings the editor forward
+	// Sandbox Startup User Activation: Called once, on the GUI thread, when the user brings the editor forward
 	// while it is still loading; main() ends the startup protection there and activates the main window. Returns false when there is
 	// no main window yet, so a later click can try again.
 	std::function<bool()> onUserActivation;
-	// End of Code Modification - Sandbox Startup User Activation
 
 private:
-	// Code Modification - Sandbox Startup User Activation: The protection rejected every activation that was not a click inside the
+	// Sandbox Startup User Activation: The protection rejected every activation that was not a click inside the
 	// window, and the main window refused clicks as well (WS_EX_NOACTIVATE), so the taskbar button, its thumbnail and Alt+Tab could
 	// not bring the loading editor forward. A request is the user's when the user has just given input to the shell's switcher
 	// (taskbar, thumbnail, Alt+Tab) or to the editor itself; activation the editor requests by itself still never steals the focus.
@@ -322,15 +319,14 @@ private:
 		}
 		return CallNextHookEx(nullptr, code, wParam, lParam);
 	}
-	// End of Code Modification - Sandbox Startup User Activation
 
 	static LRESULT CALLBACK FilterStartupActivation(int code, WPARAM wParam, LPARAM lParam)
 	{
 		// MFC and native renderer windows can activate without emitting a QWidget show event.
-		// Code Modification - Sandbox Startup Focus: Reject programmatic activation while the startup hook is installed.
+		// Sandbox Startup Focus: Reject programmatic activation while the startup hook is installed.
 		if (code == HCBT_ACTIVATE && lParam && !reinterpret_cast<const CBTACTIVATESTRUCT*>(lParam)->fMouse)
 		{
-			// Code Modification - Sandbox Startup User Activation: Let the taskbar, its thumbnails and Alt+Tab through.
+			// Sandbox Startup User Activation: Let the taskbar, its thumbnails and Alt+Tab through.
 			const bool bUserSwitch = IsShellSwitchInProgress();
 			LogStartupActivation(reinterpret_cast<HWND>(wParam), bUserSwitch);
 			if (bUserSwitch)
@@ -338,23 +334,19 @@ private:
 				RequestUserActivation();
 				return CallNextHookEx(nullptr, code, wParam, lParam);
 			}
-			// End of Code Modification - Sandbox Startup User Activation
 			return 1;
 		}
-		// End of Code Modification - Sandbox Startup Focus
 		return CallNextHookEx(nullptr, code, wParam, lParam);
 	}
 
 	HHOOK m_startupHook = nullptr;
-	// Code Modification - Sandbox Startup User Activation
+	// Sandbox Startup User Activation
 	HHOOK m_mouseHook = nullptr;
 	bool  m_userActivationQueued = false;
 	static CBackgroundStartupActivation* s_pInstance;
-	// End of Code Modification - Sandbox Startup User Activation
 };
-// Code Modification - Sandbox Startup User Activation
+// Sandbox Startup User Activation
 CBackgroundStartupActivation* CBackgroundStartupActivation::s_pInstance = nullptr;
-// End of Code Modification - Sandbox Startup User Activation
 
 class CBackgroundWindowFilter final : public QObject
 {
@@ -363,11 +355,11 @@ class CBackgroundWindowFilter final : public QObject
 		if (pEvent->type() == QEvent::Show && QApplication::applicationState() != Qt::ApplicationActive)
 		{
 			QWidget* const pWindow = qobject_cast<QWidget*>(pObject);
-			// Code Modification - Sandbox Startup Focus: Level-loading progress dialogs also stay behind the foreground app.
+			// Sandbox Startup Focus: Level-loading progress dialogs also stay behind the foreground app.
 			if (pWindow && pWindow->isWindow() && (!pWindow->isModal() || qApp->property("crySandboxStartupPending").toBool()))
 			{
 				pWindow->setAttribute(Qt::WA_ShowWithoutActivating);
-				// Code Modification - Sandbox Startup Focus: Lower the window after its native show completes.
+				// Sandbox Startup Focus: Lower the window after its native show completes.
 				QTimer::singleShot(0, pWindow, [pWindow]()
 				{
 					if (pWindow->isVisible() && QApplication::applicationState() != Qt::ApplicationActive)
@@ -379,7 +371,6 @@ class CBackgroundWindowFilter final : public QObject
 	}
 
 };
-// End of Code Modification - Sandbox Background Launch
 
 int main(int argc, char* argv[])
 {
@@ -408,7 +399,7 @@ int main(int argc, char* argv[])
 		for (int i = 0; i < argc; i++)
 			arglist.append(QString::fromLocal8Bit(argv[i]));
 
-		// Code Modification - Sandbox Background Launch: Opt in so interactive launches retain their normal focus behavior.
+		// Sandbox Background Launch: Opt in so interactive launches retain their normal focus behavior.
 		bBackgroundLaunch = arglist.contains("-background", Qt::CaseInsensitive);
 
 		//Handles sleeping at the beginning of execution to wait for debugger, parameter is integer in seconds
@@ -435,7 +426,7 @@ int main(int argc, char* argv[])
 	QMfcApp::mfc_argc = argc;
 	QMfcApp::mfc_argv = argv;
 	QMfcApp qMfcApp(&mfcApp, QMfcApp::mfc_argc, QMfcApp::mfc_argv);
-	// Code Modification - Sandbox Startup Options: Read the persisted policies before creating any editor windows.
+	// Sandbox Startup Options: Read the persisted policies before creating any editor windows.
 	const bool fadeOnStartup = !bBackgroundLaunch && GetSandboxStartupCVar("ed_startupFade") != 0;
 	const bool protectStartupFocus = bBackgroundLaunch || GetSandboxStartupCVar("ed_startupPreventFocusSteal") != 0;
 	CBackgroundStartupActivation backgroundStartupActivation(protectStartupFocus);
@@ -446,8 +437,7 @@ int main(int argc, char* argv[])
 	qMfcApp.setProperty("crySandboxStartupPending", true);
 	if (protectStartupFocus)
 		qMfcApp.installEventFilter(&backgroundWindowFilter);
-	// End of Code Modification - Sandbox Startup Options
-	// Code Modification - Sandbox Startup User Activation: When the user clicks the loading editor, its taskbar button, its thumbnail
+	// Sandbox Startup User Activation: When the user clicks the loading editor, its taskbar button, its thumbnail
 	// or picks it with Alt+Tab, drop the startup protection at once and bring the editor forward: the main window, or the splash
 	// while the main window does not exist yet. Clearing the property lets the main window, created later, open activatable.
 	backgroundStartupActivation.onUserActivation = [&]() -> bool
@@ -489,7 +479,6 @@ int main(int argc, char* argv[])
 		CryLogAlways("Sandbox startup activation: main window brought forward (foreground %s)", bForeground ? "granted" : "refused");
 		return true;
 	};
-	// End of Code Modification - Sandbox Startup User Activation
 
 	// Make sure to load stylesheets before creating the mainframe. If not, any Qt widgets created before the mainframe
 	// might be created with erroneous style
@@ -503,13 +492,13 @@ int main(int argc, char* argv[])
 
 	QPixmap pixmap(":/splash.png");
 	SplashScreen splash(pixmap);
-	// Code Modification - Sandbox Startup Focus: The progress splash is informational and never accepts focus.
+	// Sandbox Startup Focus: The progress splash is informational and never accepts focus.
 	if (protectStartupFocus)
 	{
 		splash.setWindowFlag(Qt::WindowDoesNotAcceptFocus);
 		splash.setAttribute(Qt::WA_ShowWithoutActivating);
 	}
-	// Code Modification - Sandbox Background Launch: The loading splash is unnecessary for scripted sessions.
+	// Sandbox Background Launch: The loading splash is unnecessary for scripted sessions.
 	if (!bBackgroundLaunch)
 		splash.show();
 	qApp->processEvents();
@@ -557,7 +546,7 @@ int main(int argc, char* argv[])
 	mainFrame->PostLoad();
 
 	theApp.PostInit();
-	// Code Modification - Sandbox Startup Transition: Reveal the main window after the asset scan and restored level are ready.
+	// Sandbox Startup Transition: Reveal the main window after the asset scan and restored level are ready.
 	QTimer startupReady;
 	QObject::connect(&startupReady, &QTimer::timeout, mainFrame, [&]()
 	{
@@ -574,7 +563,7 @@ int main(int argc, char* argv[])
 		startupReady.stop();
 		splash.close();
 
-		// Code Modification - Sandbox Startup Options: Let native activation messages settle through the window transition.
+		// Sandbox Startup Options: Let native activation messages settle through the window transition.
 		auto* window = mainFrame->window();
 		const auto finishStartup = [&, window]()
 		{
@@ -592,7 +581,7 @@ int main(int argc, char* argv[])
 		if (fadeOnStartup)
 		{
 			auto* fade = new QPropertyAnimation(window, "windowOpacity", window);
-			// Code Modification - Sandbox Startup Transition: Give the main window a gradual reveal after loading.
+			// Sandbox Startup Transition: Give the main window a gradual reveal after loading.
 			fade->setDuration(2500);
 			fade->setStartValue(0.0);
 			fade->setEndValue(1.0);
@@ -604,10 +593,8 @@ int main(int argc, char* argv[])
 		{
 			QTimer::singleShot(0, window, finishStartup);
 		}
-		// End of Code Modification - Sandbox Startup Options
 	});
 	startupReady.start(40);
-	// End of Code Modification - Sandbox Startup Transition
 
 	QMfcApp::run(&mfcApp);
 

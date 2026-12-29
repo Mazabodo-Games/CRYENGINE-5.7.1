@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - SVOGI Triangle Reflections Hardware Trace: Resolve primary reflection rays with inline DXR queries.
+// SVOGI Triangle Reflections Hardware Trace: Resolve primary reflection rays with inline DXR queries.
 // BvhReflectionRayGenPS supplies the rays and BvhReflectionShadeHardwarePS shades the resulting hits.
 // The DXR BLASes are built from the same packed triangle buffer used by software traversal, so a DXR primitive
 // index selects the corresponding triangle slot within the mesh. Secondary reflection traversal lives in CryFX.
@@ -36,7 +36,7 @@ struct SSvoBvhMaterial
 	float4 emissiveAndSlice;
 	// rgb = specular colour, a = smoothness: the reflection a reflected surface shows itself.
 	float4 specularAndSmoothness;
-	float4 diffuseUvScaleOffset; // Code Modification - BVH Hair Texture Coordinates: Shared with the software material record.
+	float4 diffuseUvScaleOffset; // BVH Hair Texture Coordinates: Shared with the software material record.
 };
 
 RaytracingAccelerationStructure   g_scene         : register(t0);
@@ -91,7 +91,7 @@ bool AlphaTestPasses(uint nInstance, uint nPrimitive, float2 vBarycentrics)
 
 	uint nCode = (uint)material.emissiveAndSlice.a;
 	uint nArray = (nCode >> 10) & 3u;
-	// Code Modification - BVH Hair Texture Coordinates: Match the material UV used by the software alpha test.
+	// BVH Hair Texture Coordinates: Match the material UV used by the software alpha test.
 	vUV = vUV * material.diffuseUvScaleOffset.xy + material.diffuseUvScaleOffset.zw;
 	float3 vTC = float3(vUV, float(nCode & 1023u));
 	// Finer mips of a slice may not have streamed in yet (see SvoBvhSampleMaterialAtlas).
@@ -113,12 +113,11 @@ void TraceCS(uint3 vThread : SV_DispatchThreadID)
 		return;
 
 	float4 vOrigin = g_rayOrigin[vThread.xy];
-	// Code Modification - RT Reflections Skip No-Ray Pixels: A pixel without a ray (w = 0, or a negative hole weight) is never
+	// RT Reflections Skip No-Ray Pixels: A pixel without a ray (w = 0, or a negative hole weight) is never
 	// read back: the hit shading, the lightweight shading and the water shading only load the hit of pixels whose ray
 	// generation wrote w above 0, so neither the direction nor the hit and ids writes are needed. Traced pixels are unchanged.
 	if (!(vOrigin.w > 0.0f))
 		return;
-	// End of Code Modification - RT Reflections Skip No-Ray Pixels
 	float4 vDirection = g_rayDirection[vThread.xy];
 
 	float4 vHit = float4(-1.0f, 0.0f, 0.0f, 1.0f);
@@ -134,14 +133,12 @@ void TraceCS(uint3 vThread : SV_DispatchThreadID)
 
 		// Instances whose subsets are all opaque are flagged FORCE_OPAQUE when the top level structure is built, so the
 		// loop below only runs for candidates that really need the alpha test.
-		// Code Modification - RT Reflections Query Flags: The scene holds triangles only, so the procedural candidate handling
+		// RT Reflections Query Flags: The scene holds triangles only, so the procedural candidate handling
 		// is compiled out of both queries.
 		RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
-		// End of Code Modification - RT Reflections Query Flags
-		// Code Modification - RT Player Body: Reflection rays leave out the meshes tagged shadow only (eSvoBvhHardwareMask_ShadowOnly
+		// RT Player Body: Reflection rays leave out the meshes tagged shadow only (eSvoBvhHardwareMask_ShadowOnly
 		// 0x20), which cast shadows but are hidden from recursive passes. Without such tags the mask reaches every instance, as 0xFF did.
 		query.TraceRayInline(g_scene, RAY_FLAG_NONE, 0xFFu & ~0x20u, ray);
-		// End of Code Modification - RT Player Body
 		while (query.Proceed())
 		{
 			if (query.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
@@ -159,7 +156,7 @@ void TraceCS(uint3 vThread : SV_DispatchThreadID)
 			vHit.yz = query.CommittedTriangleBarycentrics();
 			vIds = float2(nInstance, g_instances[nInstance].triOffset + query.CommittedPrimitiveIndex());
 
-			// Code Modification - RT Reflection Sun Backface Skip: A shadow ray toward the back of the hit surface crosses that
+			// RT Reflection Sun Backface Skip: A shadow ray toward the back of the hit surface crosses that
 			// surface right away, so a back-facing hit is shadowed without tracing. Alpha-tested materials keep the ray,
 			// because the ray may leave through a cut-out hole.
 			bool bSunBackface = false;
@@ -183,13 +180,12 @@ void TraceCS(uint3 vThread : SV_DispatchThreadID)
 			if (bSunBackface)
 				vHit.w = 0.0f;
 			else
-			// End of Code Modification - RT Reflection Sun Backface Skip
 			if (g_sunDirection.w > 0.0f)
 			{
 				// Shadow ray from just in front of the hit, on the side the reflection ray arrived from.
 				RayDesc shadowRay;
 				shadowRay.Origin = ray.Origin + ray.Direction * t - ray.Direction * (0.01f + 0.002f * t);
-				// Code Modification - RT Reflections Vegetation Translucency: From the ray side a back-lit leaf always shadows itself.
+				// RT Reflections Vegetation Translucency: From the ray side a back-lit leaf always shadows itself.
 				// Starting just past it on the sun side, the visibility is whether sun light reaches the back of the leaf, which the
 				// hit shading uses for the light passing through leaves and grass. It is written as 2 + visibility: the front of such
 				// a card keeps its original self-shadow (0), which the hit shading decodes (SvoBvhDecodeSunVisibility).
@@ -212,16 +208,14 @@ void TraceCS(uint3 vThread : SV_DispatchThreadID)
 						bSunSideShadow = true;
 					}
 				}
-				// End of Code Modification - RT Reflections Vegetation Translucency
 				shadowRay.Direction = g_sunDirection.xyz;
 				shadowRay.TMin = 0.0f;
 				shadowRay.TMax = vDirection.w;
 
-				RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> shadowQuery; // Code Modification - RT Reflections Query Flags
-				// Code Modification - RT Player Body: The sun shadow ray at a reflection hit follows the shadow caster rule, as the RT sun
+				RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> shadowQuery; // RT Reflections Query Flags
+				// RT Player Body: The sun shadow ray at a reflection hit follows the shadow caster rule, as the RT sun
 				// shadows do: it leaves out the meshes tagged reflection only (eSvoBvhHardwareMask_ReflectionOnly 0x40).
 				shadowQuery.TraceRayInline(g_scene, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xFFu & ~0x40u, shadowRay);
-				// End of Code Modification - RT Player Body
 				while (shadowQuery.Proceed())
 				{
 					if (shadowQuery.CandidateType() == CANDIDATE_NON_OPAQUE_TRIANGLE)
@@ -231,7 +225,7 @@ void TraceCS(uint3 vThread : SV_DispatchThreadID)
 					}
 				}
 				vHit.w = shadowQuery.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? 0.0f : 1.0f;
-				vHit.w += bSunSideShadow ? 2.0f : 0.0f; // Code Modification - RT Reflections Vegetation Translucency
+				vHit.w += bSunSideShadow ? 2.0f : 0.0f; // RT Reflections Vegetation Translucency
 			}
 		}
 	}
@@ -239,4 +233,3 @@ void TraceCS(uint3 vThread : SV_DispatchThreadID)
 	g_outHit[vThread.xy] = vHit;
 	g_outIds[vThread.xy] = vIds;
 }
-// End of Code Modification - SVOGI Triangle Reflections Hardware Trace

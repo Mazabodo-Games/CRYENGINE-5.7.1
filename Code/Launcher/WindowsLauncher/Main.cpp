@@ -6,13 +6,12 @@
 // Insert your headers here
 #include <CryCore/Platform/CryWindows.h>
 #include <ShellAPI.h> // requires <windows.h>
-// Code Modification - Launcher Project Picker: Win32 file dialog and the libraries used by the picker window.
+// Launcher Project Picker: Win32 file dialog and the libraries used by the picker window.
 #include <commdlg.h>
 #pragma comment(lib, "comdlg32.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
-// End of Code Modification - Launcher Project Picker
 
 // We need shell api for Current Root Extraction.
 #include "shlwapi.h"
@@ -21,9 +20,8 @@
 #include <CryCore/Platform/CryLibrary.h>
 
 #include <CrySystem/SystemInitParams.h>
-// Code Modification - Engine Project List: Identity shared with Sandbox.
+// Engine Project List: Identity shared with Sandbox.
 #include <CrySystem/EngineProjectListId.h>
-// End of Code Modification - Engine Project List
 #include <CrySystem/IConsole.h>
 #include <CrySystem/File/ICryPak.h>
 
@@ -31,12 +29,11 @@
 #include <CryString/CryWinStringUtils.h>
 #include <CryString/StringUtils.h>
 
-// Code Modification - Launcher Project Picker: Containers and file reading for the remembered project list.
+// Launcher Project Picker: Containers and file reading for the remembered project list.
 #include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
-// End of Code Modification - Launcher Project Picker
 
 // Advise notebook graphics drivers to prefer discrete GPU when no explicit application profile exists
 extern "C"
@@ -47,16 +44,15 @@ extern "C"
 	__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 }
 
-// Code Modification - Launcher Project Picker: Ported from the custom 5.5.2 WindowsLauncher. When the launcher starts
+// Launcher Project Picker: Ported from the custom 5.5.2 WindowsLauncher. When the launcher starts
 // without a project, show a small window listing remembered projects plus a Browse button for any .cryproject.
 // Release (shipping) builds never choose a project at startup; without -project or sys_project they keep the stock engine error.
 #if !defined(_RELEASE)
 namespace
 {
-// Code Modification - Engine Project List: Shared key used before each engine copy had its own list; read once
+// Engine Project List: Shared key used before each engine copy had its own list; read once
 // to import the old list when this engine copy has no key yet.
 const wchar_t* kLauncherSharedProjectRegistryKey = L"Software\\CRYENGINE\\GameLauncher57";
-// End of Code Modification - Engine Project List
 const wchar_t* kLauncherProjectRegistryValue = L"RecentProjects";
 const wchar_t* kLauncherProjectPickerClassName = L"CryGameLauncherProjectPicker";
 const int kLauncherProjectListId = 100;
@@ -193,7 +189,7 @@ bool LauncherHasImplicitProject()
 	return false;
 }
 
-// Code Modification - Engine Project List: The key is named after the engine root (the folder holding
+// Engine Project List: The key is named after the engine root (the folder holding
 // cryengine.cryengine), computed exactly like Sandbox's list folder, so every engine copy remembers its own projects.
 const wchar_t* LauncherGetProjectRegistryKey()
 {
@@ -231,7 +227,6 @@ const wchar_t* LauncherGetProjectRegistryKey()
 	}
 	return registryKey.c_str();
 }
-// End of Code Modification - Engine Project List
 
 bool LauncherIsCryProjectFile(const wchar_t* szProjectPath)
 {
@@ -241,14 +236,13 @@ bool LauncherIsCryProjectFile(const wchar_t* szProjectPath)
 void LauncherLoadRecentProjects(std::vector<std::wstring>& recentProjects)
 {
 	HKEY hKey = nullptr;
-	// Code Modification - Engine Project List: Every save creates the engine-owned key, even when the list is cleared,
+	// Engine Project List: Every save creates the engine-owned key, even when the list is cleared,
 	// so the shared key is read only on the very first run to import the old list once.
 	if (RegOpenKeyExW(HKEY_CURRENT_USER, LauncherGetProjectRegistryKey(), 0, KEY_READ, &hKey) != ERROR_SUCCESS
 	    && RegOpenKeyExW(HKEY_CURRENT_USER, kLauncherSharedProjectRegistryKey, 0, KEY_READ, &hKey) != ERROR_SUCCESS)
 	{
 		return;
 	}
-	// End of Code Modification - Engine Project List
 
 	DWORD valueType = 0;
 	DWORD valueSize = 0;
@@ -594,7 +588,6 @@ void LauncherAppendProjectToCommandLine(string& commandLine, const wchar_t* szPr
 }
 }
 #endif // !defined(_RELEASE)
-// End of Code Modification - Launcher Project Picker
 
 int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine, int nCmdShow)
 {
@@ -603,7 +596,7 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
 
 	// Note: lpCmdLine does not contain the filename.
 	string cmdLine = CryStringUtils::ANSIToUTF8(GetCommandLineA());
-	// Code Modification - Launcher Project Picker: Without -project the stock 5.7 runtime fails with "Attempting to start
+	// Launcher Project Picker: Without -project the stock 5.7 runtime fails with "Attempting to start
 	// the engine without a project" (e.g. F5 from Visual Studio on the engine solution). Ask for a .cryproject instead.
 	// An explicit -project is never touched, and packaged games (sys_project in system.cfg or game.cryproject on disk)
 	// keep starting directly. -project_picker forces the window even in those cases.
@@ -622,7 +615,6 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLi
 		LauncherAppendProjectToCommandLine(cmdLine, szProjectPath);
 	}
 #endif
-	// End of Code Modification - Launcher Project Picker
 	cry_strcpy(startupParams.szSystemCmdLine, cmdLine.c_str());
 
 	return CryInitializeEngine(startupParams) ? EXIT_SUCCESS : EXIT_FAILURE;

@@ -2102,7 +2102,7 @@ bool SDiskShaderCache::OpenCacheFile(const char* szName, cacheSource src)
 	bool bValidRO = false;
 	bool bValidUser = true;
 
-	// Code Modification - Shader Cache Builder: Editing can opt into a CRC-checked engine cache fallback.
+	// Shader Cache Builder: Editing can opt into a CRC-checked engine cache fallback.
 	if (src == cacheSource::readonly
 	    && (!CRenderer::CV_r_shadersediting || CRendererCVars::CV_r_ShadersUseEngineCacheWhenEditing))
 	{
@@ -2120,7 +2120,7 @@ bool SDiskShaderCache::OpenCacheFile(const char* szName, cacheSource src)
 	return (bValidRO || bValidUser);
 }
 
-// Code Modification - Shader Cache Builder: A validated disk entry can be checked without a graphics device.
+// Shader Cache Builder: A validated disk entry can be checked without a graphics device.
 SDeviceShaderEntry CHWShader_D3D::mfGetCacheItem(CShader* pFX, const char* name, SDiskShaderCache* cache, uint32& nFlags, bool* offlineHit)
 {
 	if (!cache || !cache->m_pRes)
@@ -3580,26 +3580,24 @@ bool CHWShader_D3D::mfActivate(CShader* pSH, uint32 nFlags)
 			std::vector<cacheSource> cacheTypes = { cacheSource::readonly };
 			if (CRendererCVars::CV_r_shadersAllowCompilation)
 				cacheTypes = { cacheSource::user, cacheSource::readonly };
-			// Code Modification - Shader Cache Builder: Verification selects its cache explicitly while preserving the normal editing policy.
+			// Shader Cache Builder: Verification selects its cache explicitly while preserving the normal editing policy.
 			if (gRenDev->IsShaderCacheGenMode())
 				cacheTypes = { CRendererCVars::CV_r_ShaderCacheGenUseReadOnly ? cacheSource::readonly : cacheSource::user };
 			else if (CRendererCVars::CV_r_shadersediting && !CRendererCVars::CV_r_ShadersUseEngineCacheWhenEditing)
 				cacheTypes = { cacheSource::user };
 			else if (CRendererCVars::CV_r_shadersediting)
 				cacheTypes = { cacheSource::user, cacheSource::readonly };
-			// End of Code Modification - Shader Cache Builder
 
 			for (const auto& cacheType : cacheTypes)
 			{
 				auto cache = QueryDiskCache(cacheType);
-				// Code Modification - Shader Cache Builder: Successfully decoded offline entries must not enter the GPU shader map.
+				// Shader Cache Builder: Successfully decoded offline entries must not enter the GPU shader map.
 				bool offlineHit = false;
 				const bool offline = gRenDev->IsShaderCacheGenMode() && CParserBin::m_nPlatform == SF_D3D11
 				                     && gRenDev->m_cEF.m_nCombinationsProcess >= 0;
 				auto newEntry = mfGetCacheItem(pSH, name, cache, nFlags, offline ? &offlineHit : nullptr);
 				if (offlineHit)
 					return true;
-				// End of Code Modification - Shader Cache Builder
 				if (newEntry)
 				{
 					CryLog("CHWShader_D3D::mfActivate(): Shader '%s' not found in device cache but found in disk cache.", m_Name.c_str());
@@ -3639,7 +3637,7 @@ bool CHWShader_D3D::mfActivate(CShader* pSH, uint32 nFlags)
 
 		TArray<char> newScr;
 
-		// Code Modification - Shader Cache Builder: Verification misses never count as compilation requests.
+		// Shader Cache Builder: Verification misses never count as compilation requests.
 		if ((nFlags & HWSF_PRECACHE) && (!gRenDev->IsShaderCacheGenMode() || CRendererCVars::CV_r_shadersAllowCompilation))
 			gRenDev->m_cEF.m_nCombinationsCompiled++;
 

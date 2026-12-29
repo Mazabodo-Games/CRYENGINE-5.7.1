@@ -9,32 +9,31 @@
 
 #include "../ProbeGI.h"
 #include <memory>
-#include <cstdio>  // Code Modification - GI Shader Disk Cache
-#include <cstring> // Code Modification - GI Shader Disk Cache
-#include <mutex>   // Code Modification - GI Shader Disk Cache
-#include <unordered_map> // Code Modification - GI Shader Disk Cache
-#include <algorithm>  // Code Modification - GI Shader Prewarm Parallel
-#include <atomic>     // Code Modification - GI Shader Prewarm Parallel
-#include <functional> // Code Modification - GI Shader Prewarm Parallel
-#include <string>     // Code Modification - GI Shader Prewarm Parallel
-#include <thread>     // Code Modification - GI Shader Prewarm Parallel
-#include <vector>     // Code Modification - GI Shader Prewarm Parallel
-#include <chrono>     // Code Modification - GI Shader Prewarm Parallel
-#include <condition_variable> // Code Modification - GI Shader Prewarm Parallel
-#include <deque>      // Code Modification - GI Shader Prewarm Parallel
+#include <cstdio>  // GI Shader Disk Cache
+#include <cstring> // GI Shader Disk Cache
+#include <mutex>   // GI Shader Disk Cache
+#include <unordered_map> // GI Shader Disk Cache
+#include <algorithm>  // GI Shader Prewarm Parallel
+#include <atomic>     // GI Shader Prewarm Parallel
+#include <functional> // GI Shader Prewarm Parallel
+#include <string>     // GI Shader Prewarm Parallel
+#include <thread>     // GI Shader Prewarm Parallel
+#include <vector>     // GI Shader Prewarm Parallel
+#include <chrono>     // GI Shader Prewarm Parallel
+#include <condition_variable> // GI Shader Prewarm Parallel
+#include <deque>      // GI Shader Prewarm Parallel
 
 #if !defined(_WIN32)
 #error The native backend requires Windows and Direct3D 11.
 #endif
-// Code Modification - Probe GI DX12: The renderer provides its own resource types for D3D12.
+// Probe GI DX12: The renderer provides its own resource types for D3D12.
 #if !defined(CRY_RENDERER_DIRECT3D) || CRY_RENDERER_DIRECT3D != 120
 #include <d3d11.h>
 #endif
-// End of Code Modification - Probe GI DX12
 
 namespace ProbeGI { namespace DX11 {
 
-constexpr uint32_t MaxProbeLights = 256; // Code Modification - Probe Light Budget: Shared by selection and buffer allocation.
+constexpr uint32_t MaxProbeLights = 256; // Probe Light Budget: Shared by selection and buffer allocation.
 
 struct alignas(16) Light
 {
@@ -43,7 +42,7 @@ struct alignas(16) Light
     float color[3] = {1, 1, 1}; float intensity = 1;
     float cosInner = 0.9f, cosOuter = 0.7f;
     uint32_t castsShadow = 1;
-    float attenuationBulbSize = 0.0f; // Code Modification - Probe Light Attenuation: Negative selects linear falloff.
+    float attenuationBulbSize = 0.0f; // Probe Light Attenuation: Negative selects linear falloff.
 };
 static_assert(sizeof(Light) == 64, "Light GPU layout changed");
 
@@ -56,23 +55,21 @@ struct SceneBindings
     ID3D11ShaderResourceView* attributes = nullptr;
     ID3D11ShaderResourceView* materials = nullptr;
     ID3D11ShaderResourceView* materialAtlas = nullptr;
-    ID3D11ShaderResourceView* hitMaterialMaps = nullptr; // Code Modification - Probe GI Emission Maps: Optional table of per-material map slices; null keeps uniform emission.
+    ID3D11ShaderResourceView* hitMaterialMaps = nullptr; // Probe GI Emission Maps: Optional table of per-material map slices; null keeps uniform emission.
     uint32_t tlasCount = 0, instanceCount = 0, materialTextureSize = 1;
     Vec3 coverageCenter;
     float coverageRadius = 0;
     // This assertion includes residency, pending builds, triangle/instance budgets,
     // alpha textures, excluded geometry, and the entire tested ray segment.
     bool coverageComplete = false;
-    bool allowTraceUpdates = true; // Code Modification - Probe GI BVH Continuity: Preserve gather during scene rebuilds.
+    bool allowTraceUpdates = true; // Probe GI BVH Continuity: Preserve gather during scene rebuilds.
     bool skyMissAllowed = false;
-    // Code Modification - Probe GI Live Sky: An optional HDR source for verified open-sky misses.
+    // Probe GI Live Sky: An optional HDR source for verified open-sky misses.
     ID3D11ShaderResourceView* skyEnvironment = nullptr;
     float skyEnvironmentScale = 0.0f;
-    // End of Code Modification - Probe GI Live Sky
-    // Code Modification - Probe GI Wide BVH: Set only when every tree of the snapshot has its four-wide copy.
+    // Probe GI Wide BVH: Set only when every tree of the snapshot has its four-wide copy.
     bool wideNodes = false;
     float wideNodeRanges[4] = {}; // first wide BLAS node, first wide TLAS node, wide TLAS node count, unused
-    // End of Code Modification - Probe GI Wide BVH
 };
 
 struct Lighting
@@ -86,7 +83,7 @@ struct Lighting
     // Increment for continuous motion or gradual changes. Valid samples stay
     // available while the budgeted update converges toward the new lighting.
     uint64_t refreshRevision = 0;
-    uint32_t localEpochs[2] = { 1, 1 }; // Code Modification - Probe Local Lighting Groups: One validity token per atlas.
+    uint32_t localEpochs[2] = { 1, 1 }; // Probe Local Lighting Groups: One validity token per atlas.
 };
 
 struct ViewInputs
@@ -99,85 +96,82 @@ struct ViewInputs
     ID3D11ShaderResourceView* diffuseAlbedo = nullptr;
     uint32_t width = 0, height = 0;
     Vec3 cameraPosition;
-    Vec3 updateViewDirection; // Code Modification - Probe Update Priority: Zero preserves the distance-only schedule.
-    uint32_t updateBudgetLimit = 0; // Code Modification - Probe GI Performance: Probes updated this frame at most; 0 uses the configured budget.
+    Vec3 updateViewDirection; // Probe Update Priority: Zero preserves the distance-only schedule.
+    uint32_t updateBudgetLimit = 0; // Probe GI Performance: Probes updated this frame at most; 0 uses the configured budget.
     float preExposure = 1.0f;
     bool applyAlbedo = false;
-    bool surfacePlacement = false; // Code Modification - Probe Surface Placement
-    bool probeRelocation = false; // Code Modification - Probe GI Relocation: Move probes out of geometry using their own rays.
-    bool probeClassification = false; // Code Modification - Probe GI Classification: Refresh stuck and empty probes only on age turns.
-    bool smoothProbeWeights = false; // Code Modification - Probe GI Smooth Weights: About ten overlapping probes instead of trilinear.
-    bool probeFireflyClamp = false; // Code Modification - Probe GI Firefly Clamp: Limit single-update spikes within a lighting epoch.
-    bool debugVisibleProbes = false; // Code Modification - Probe Demand Debug: Collect marks without changing scheduling.
-    bool debugSurfaceAnchors = false; // Code Modification - Surface Radiosity Debug: Capture the actual anchors used by the surface pass.
-    bool screenProbeGather = false; // Code Modification - Screen Probe Gather: Use the screen probe layout independently of screen tracing.
-    bool surfaceScreenTraces = false; // Code Modification - Screen-Space Probe Gather
-    bool adaptiveScreenProbes = false; // Code Modification - Adaptive Screen Probes
-    uint32_t screenProbeTilePixels = 6; // Code Modification - Screen Probe Full Resolution Gather: 12 when the gather runs at full resolution.
-    bool bounceCoverage = false; // Code Modification - Probe Bounce Coverage: Warm sparse field samples at indirect hits.
-    uint32_t surfaceRays = 8; // Code Modification - Surface Ray Budget: Independent from the spherical field samples.
-    // Code Modification - Probe GI Surface Stability: Zero values select the original anchors and accumulation.
+    bool surfacePlacement = false; // Probe Surface Placement
+    bool probeRelocation = false; // Probe GI Relocation: Move probes out of geometry using their own rays.
+    bool probeClassification = false; // Probe GI Classification: Refresh stuck and empty probes only on age turns.
+    bool smoothProbeWeights = false; // Probe GI Smooth Weights: About ten overlapping probes instead of trilinear.
+    bool probeFireflyClamp = false; // Probe GI Firefly Clamp: Limit single-update spikes within a lighting epoch.
+    bool debugVisibleProbes = false; // Probe Demand Debug: Collect marks without changing scheduling.
+    bool debugSurfaceAnchors = false; // Surface Radiosity Debug: Capture the actual anchors used by the surface pass.
+    bool screenProbeGather = false; // Screen Probe Gather: Use the screen probe layout independently of screen tracing.
+    bool surfaceScreenTraces = false; // Screen-Space Probe Gather
+    bool adaptiveScreenProbes = false; // Adaptive Screen Probes
+    uint32_t screenProbeTilePixels = 6; // Screen Probe Full Resolution Gather: 12 when the gather runs at full resolution.
+    bool bounceCoverage = false; // Probe Bounce Coverage: Warm sparse field samples at indirect hits.
+    uint32_t surfaceRays = 8; // Surface Ray Budget: Independent from the spherical field samples.
+    // Probe GI Surface Stability: Zero values select the original anchors and accumulation.
     uint32_t surfaceAnchorMode = 0;
     float surfaceAnchorSpacing = 0.25f;
     uint32_t surfaceHistoryFrames = 0;
     float surfaceFireflyRatio = 0.0f;
-    // End of Code Modification - Probe GI Surface Stability
-    // Code Modification - Screen Probe Filtering: 0 keeps the shared world-cell history, 1 fresh probes with spatial filter, 2 adds temporal reprojection.
+    // Screen Probe Filtering: 0 keeps the shared world-cell history, 1 fresh probes with spatial filter, 2 adds temporal reprojection.
     uint32_t screenProbeFiltering = 0;
     float screenProbeTemporalFrames = 8.0f;
-    // End of Code Modification - Screen Probe Filtering
-    float surfaceRayGuiding = 0.0f; // Code Modification - Surface Ray Guiding: Fraction of rays steered by last update's bright directions.
-    bool surfaceGuideStratification = false; // Code Modification - Surface Guide Stratification: Low-discrepancy placement inside each guided bin.
-    float surfaceSpatialFilter = 0.0f; // Code Modification - Surface Spatial Filter: Weight of accumulated same-plane neighbors.
-    bool surfaceGrazingCoverage = false; // Code Modification - Surface Grazing Coverage: Keep projected-grid lighting on surfaces seen at grazing angles.
-    bool screenProbeJitter = false; // Code Modification - Screen Probe Jitter: Move screen probes inside their tile from frame to frame.
-    bool screenProbeHistorySupport = false; // Code Modification - Screen Probe History Support: Count history frames by surface agreement only.
-    bool screenProbeLightSampling = false; // Code Modification - Screen Probe Light Sampling: One local shadow ray per hit (RIS).
-    bool screenProbeOwnsSky = false; // Code Modification - Screen Probe Sky: Screen probe rays that leave the scene see the sky.
-    bool screenProbeLongHistory = false; // Code Modification - Screen Probe Long History: Up to 96 frames, history clamped to this frame's 3x3 neighbourhood.
-    uint32_t screenProbeDebugView = 0; // Code Modification - Screen Probe Debug Views: 0 off, 1 to 9 (see PG_SCREEN_DEBUG_* in the shaders).
-    bool screenProbeNearField = false; // Code Modification - Screen Probe Near Field: Short BVH rays, world probe field beyond them.
-    bool screenProbeCheckerboard = false; // Code Modification - Screen Probe Checkerboard: Trace half of the probes per frame.
-    bool passTiming = false; // Code Modification - Probe GI Pass Timing: Timestamp each pass and log the averages (-gipasslog).
-    bool screenProbeDirectional = false; // Code Modification - Screen Probe Directional Lighting: Evaluate each probe with the receiver normal.
-    bool screenProbeAtrous = false; // Code Modification - Screen Probe A-Trous Filter: Two edge-aware wavelet passes over the accumulated probes.
-    bool surfaceWideUpsample = false; // Code Modification - Surface Wide Upsample: Search a wider tile ring for receivers the nearest tiles cannot support.
-    bool gatherSkipCoveredField = false; // Code Modification - Frame Cost Reduction: Skip the field lookup where the screen probes carry the full weight.
-    bool gatherProfileBound = false; // Code Modification - Gather Profile Bound: Skip the thin profile search where a per-tile brightness bound proves it changes nothing.
-    bool fieldTraceRayGroups = false; // Code Modification - Field Trace Ray Groups: Trace each field probe ray in its own thread.
-    // Code Modification - Probe GI Direct Gather Output: The host's RGBA32F gather target (UAV capable). When set, the gather writes into
+    float surfaceRayGuiding = 0.0f; // Surface Ray Guiding: Fraction of rays steered by last update's bright directions.
+    bool surfaceGuideStratification = false; // Surface Guide Stratification: Low-discrepancy placement inside each guided bin.
+    float surfaceSpatialFilter = 0.0f; // Surface Spatial Filter: Weight of accumulated same-plane neighbors.
+    bool surfaceGrazingCoverage = false; // Surface Grazing Coverage: Keep projected-grid lighting on surfaces seen at grazing angles.
+    bool screenProbeJitter = false; // Screen Probe Jitter: Move screen probes inside their tile from frame to frame.
+    bool screenProbeHistorySupport = false; // Screen Probe History Support: Count history frames by surface agreement only.
+    bool screenProbeLightSampling = false; // Screen Probe Light Sampling: One local shadow ray per hit (RIS).
+    bool screenProbeOwnsSky = false; // Screen Probe Sky: Screen probe rays that leave the scene see the sky.
+    bool screenProbeLongHistory = false; // Screen Probe Long History: Up to 96 frames, history clamped to this frame's 3x3 neighbourhood.
+    uint32_t screenProbeDebugView = 0; // Screen Probe Debug Views: 0 off, 1 to 9 (see PG_SCREEN_DEBUG_* in the shaders).
+    bool screenProbeNearField = false; // Screen Probe Near Field: Short BVH rays, world probe field beyond them.
+    bool screenProbeCheckerboard = false; // Screen Probe Checkerboard: Trace half of the probes per frame.
+    bool passTiming = false; // Probe GI Pass Timing: Timestamp each pass and log the averages (-gipasslog).
+    bool screenProbeDirectional = false; // Screen Probe Directional Lighting: Evaluate each probe with the receiver normal.
+    bool screenProbeAtrous = false; // Screen Probe A-Trous Filter: Two edge-aware wavelet passes over the accumulated probes.
+    bool surfaceWideUpsample = false; // Surface Wide Upsample: Search a wider tile ring for receivers the nearest tiles cannot support.
+    bool gatherSkipCoveredField = false; // Frame Cost Reduction: Skip the field lookup where the screen probes carry the full weight.
+    bool gatherProfileBound = false; // Gather Profile Bound: Skip the thin profile search where a per-tile brightness bound proves it changes nothing.
+    bool fieldTraceRayGroups = false; // Field Trace Ray Groups: Trace each field probe ray in its own thread.
+    // Probe GI Direct Gather Output: The host's RGBA32F gather target (UAV capable). When set, the gather writes into
     // it and the renderer releases its own output, so the host skips the full-resolution copy (r_GIGatherSkipFullResCopy). Null keeps the copy.
     ID3D11Texture2D* gatherOutputTexture = nullptr;
-    // End of Code Modification - Probe GI Direct Gather Output
     float worldToClip[16] = {};
 };
 
 struct Tuning
 {
-    float clipmapBlendCells = 1.0f; // Code Modification - Probe Cascade Transition
-    bool distanceBlend = false; // Code Modification - Probe Distance Transition
-    uint32_t filterMatchedVisibility = 0; // Code Modification - Probe Visibility Outliers: Keep both matched-grid filters selectable.
+    float clipmapBlendCells = 1.0f; // Probe Cascade Transition
+    bool distanceBlend = false; // Probe Distance Transition
+    uint32_t filterMatchedVisibility = 0; // Probe Visibility Outliers: Keep both matched-grid filters selectable.
     float rayBias = 0.005f;
     float normalBias = 0.2f, viewBias = 0.2f;
-    float recurrentSaturation = 1.0f; // Code Modification - Probe Bounce Chroma
-    float surfaceGather = 0.0f; // Code Modification - Probe Surface Gather
-    uint32_t publicationFadeFrames = 0; // Code Modification - Probe Publication Fade
-    float farViewBias = 0.0f; // Code Modification - Probe Distant Sampling
+    float recurrentSaturation = 1.0f; // Probe Bounce Chroma
+    float surfaceGather = 0.0f; // Probe Surface Gather
+    uint32_t publicationFadeFrames = 0; // Probe Publication Fade
+    float farViewBias = 0.0f; // Probe Distant Sampling
     float visibilityFloor = 0.05f, minVariance = 1.0e-5f;
     float feedbackGain = 0.95f, radianceClamp = 64.0f;
     float occlusionExponent = 32.0f, backfaceThreshold = 0.1f;
     float minFrontfaceDistance = 0.01f;
     float spatialFilterStrength = 0.0f;
     float emissionScale = 1.0f;
-    uint32_t feedbackCoverage = 0; // Code Modification - Probe GI Surface Stability: 1 renormalizes partial field support at ray hits.
+    uint32_t feedbackCoverage = 0; // Probe GI Surface Stability: 1 renormalizes partial field support at ray hits.
 };
 
 struct FrameStats
 {
     uint32_t scheduled = 0, completed = 0, unknown = 0, invalid = 0;
-    uint32_t visibleScheduled = 0; // Code Modification - Probe Surface Priority
-    uint32_t visiblePrioritized = 0; // Code Modification - Probe Surface Priority
-    uint32_t visibilityDispatches = 0; // Code Modification - Probe Surface Priority: Cumulative for the current renderer.
+    uint32_t visibleScheduled = 0; // Probe Surface Priority
+    uint32_t visiblePrioritized = 0; // Probe Surface Priority
+    uint32_t visibilityDispatches = 0; // Probe Surface Priority: Cumulative for the current renderer.
     uint64_t primaryRays = 0;
     Statistics field;
 };
@@ -196,10 +190,10 @@ struct FieldResources
 
 // Call only on the immediate render context, between passes. Shader bindings
 // are restored on return so native dispatches preserve the host's state cache.
-// Code Modification - Probe GI Packaged Shaders: Keep the compute backend independent of the engine filesystem.
+// Probe GI Packaged Shaders: Keep the compute backend independent of the engine filesystem.
 using ShaderSourceReader = bool (*)(const std::wstring& path, std::vector<char>& source);
 
-// Code Modification - Raw HLSL Effect Flags: the shared CryFX includes (CommonSVOBvh.cfi) may select code with effect
+// Raw HLSL Effect Flags: the shared CryFX includes (CommonSVOBvh.cfi) may select code with effect
 // runtime flags such as "#if %_RT_DEBUG2", which only the effect parser understands. The raw D3DCompile builds of the
 // Probe GI, Split Radiance Cascades and Surfel GI passes failed on them (X1500 unexpected token '%'), leaving their trace
 // shaders missing. These passes set no effect flags, so every %_RT_ token reads as 0 (the flag's off state), padded with
@@ -217,9 +211,8 @@ inline void ClearEffectRuntimeFlags(char* text, size_t size)
         i = j - 1;
     }
 }
-// End of Code Modification - Raw HLSL Effect Flags
 
-// Code Modification - GI Shader Disk Cache: The first switch to a GI method compiled its compute shaders with full optimization
+// GI Shader Disk Cache: The first switch to a GI method compiled its compute shaders with full optimization
 // on the render thread, freezing the frame for 4 to 38 seconds in every session. Bytecode is kept per expanded source: on disk
 // (r_GI_ShaderDiskCache) so a later session loads it, and in a process-wide store (r_GI_ShaderPrewarm, r_GI_AsyncModeSwitch)
 // that background compile threads fill for the render thread. With both off the settings stay empty and every backend takes
@@ -228,7 +221,7 @@ struct ShaderBytecodeCacheSettings
 {
     std::mutex mutex;
     std::wstring diskDirectory;  // Empty: no disk cache.
-    std::wstring shippedDirectory; // Code Modification - GI Shader Shipped Cache: read-only cache distributed with the engine; empty: none.
+    std::wstring shippedDirectory; // GI Shader Shipped Cache: read-only cache distributed with the engine; empty: none.
     bool sharedStore = false;    // Background compiles hand their bytecode to the render thread through this store.
     std::unordered_map<uint64_t, std::vector<char>> shared;
 };
@@ -240,12 +233,12 @@ inline ShaderBytecodeCacheSettings& ShaderBytecodeCache()
 
 // Called by the host on the render thread; compile threads only read the settings under the same lock.
 inline void ConfigureShaderBytecodeCache(const std::wstring& diskDirectory, bool sharedStore,
-    const std::wstring& shippedDirectory = std::wstring()) // Code Modification - GI Shader Shipped Cache
+    const std::wstring& shippedDirectory = std::wstring()) // GI Shader Shipped Cache
 {
     ShaderBytecodeCacheSettings& cache = ShaderBytecodeCache();
     std::lock_guard<std::mutex> lock(cache.mutex);
     cache.diskDirectory = diskDirectory;
-    cache.shippedDirectory = shippedDirectory; // Code Modification - GI Shader Shipped Cache
+    cache.shippedDirectory = shippedDirectory; // GI Shader Shipped Cache
     cache.sharedStore = sharedStore;
     if (!sharedStore)
         cache.shared.clear();
@@ -255,10 +248,10 @@ inline bool ShaderBytecodeCacheActive()
 {
     ShaderBytecodeCacheSettings& cache = ShaderBytecodeCache();
     std::lock_guard<std::mutex> lock(cache.mutex);
-    return cache.sharedStore || !cache.diskDirectory.empty() || !cache.shippedDirectory.empty(); // Code Modification - GI Shader Shipped Cache
+    return cache.sharedStore || !cache.diskDirectory.empty() || !cache.shippedDirectory.empty(); // GI Shader Shipped Cache
 }
 
-// Code Modification - GI Shader Disk Cache Compiler Key: A different d3dcompiler build can produce different bytecode for the same
+// GI Shader Disk Cache Compiler Key: A different d3dcompiler build can produce different bytecode for the same
 // source, so the loaded compiler's file version and size are part of every key. Path and date are left out, so a cache built on
 // one PC is valid on any PC with the same compiler (the shipped cache in Engine/Shaders/Cache/GICompute relies on this).
 inline const std::wstring& ShaderCompilerIdentity()
@@ -291,7 +284,6 @@ inline const std::wstring& ShaderCompilerIdentity()
     }();
     return identity;
 }
-// End of Code Modification - GI Shader Disk Cache Compiler Key
 inline uint64_t ShaderBytecodeKey(const void* source, size_t size, const std::string& key, const char* options)
 {
     uint64_t hash = 14695981039346656037ull;
@@ -303,7 +295,7 @@ inline uint64_t ShaderBytecodeKey(const void* source, size_t size, const std::st
     mix(source, size);
     mix(key.data(), key.size());
     mix(options, std::strlen(options));
-    mix(ShaderCompilerIdentity().data(), ShaderCompilerIdentity().size() * sizeof(wchar_t)); // Code Modification - GI Shader Disk Cache Compiler Key
+    mix(ShaderCompilerIdentity().data(), ShaderCompilerIdentity().size() * sizeof(wchar_t)); // GI Shader Disk Cache Compiler Key
     return hash;
 }
 
@@ -319,7 +311,7 @@ inline bool FindCachedShaderBytecode(uint64_t key, std::vector<char>& bytecode)
 {
     ShaderBytecodeCacheSettings& cache = ShaderBytecodeCache();
     std::wstring directory;
-    std::wstring shipped; // Code Modification - GI Shader Shipped Cache
+    std::wstring shipped; // GI Shader Shipped Cache
     {
         std::lock_guard<std::mutex> lock(cache.mutex);
         if (cache.sharedStore)
@@ -332,17 +324,16 @@ inline bool FindCachedShaderBytecode(uint64_t key, std::vector<char>& bytecode)
             }
         }
         directory = cache.diskDirectory;
-        shipped = cache.shippedDirectory; // Code Modification - GI Shader Shipped Cache
+        shipped = cache.shippedDirectory; // GI Shader Shipped Cache
     }
     FILE* file = nullptr;
-    // Code Modification - GI Shader Shipped Cache: The user cache first, then the read-only cache distributed with the engine.
+    // GI Shader Shipped Cache: The user cache first, then the read-only cache distributed with the engine.
     if (directory.empty() || _wfopen_s(&file, ShaderDiskCachePath(directory, key).c_str(), L"rb") != 0 || !file)
     {
         file = nullptr;
         if (shipped.empty() || _wfopen_s(&file, ShaderDiskCachePath(shipped, key).c_str(), L"rb") != 0 || !file)
             return false;
     }
-    // End of Code Modification - GI Shader Shipped Cache
     fseek(file, 0, SEEK_END);
     const long size = ftell(file);
     fseek(file, 0, SEEK_SET);
@@ -381,17 +372,15 @@ inline void StoreCachedShaderBytecode(uint64_t key, const void* bytecode, size_t
     if (!written || !MoveFileExW(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING))
         _wremove(temporary.c_str());
 }
-// End of Code Modification - GI Shader Disk Cache
-// Code Modification - GI Shader Compile Log: Set by the host with -probegistabilitylog; reports every compute shader request
+// GI Shader Compile Log: Set by the host with -probegistabilitylog; reports every compute shader request
 // with its source (thread cache, shared cache, compiled) and duration, so a slow mode switch can be attributed to a shader.
 inline void (*&ShaderCompileLog())(const char*)
 {
     static void (*log)(const char*) = nullptr;
     return log;
 }
-// End of Code Modification - GI Shader Compile Log
 
-// Code Modification - GI Shader Prewarm Parallel: One thread compiling a backend's shaders in sequence needed longer than the
+// GI Shader Prewarm Parallel: One thread compiling a backend's shaders in sequence needed longer than the
 // original blocking switch (D3DCompile is single threaded). All prewarm jobs share one pool of cores - 2 below-normal-priority
 // threads, so the game and the PC keep two cores and the jobs never oversubscribe the CPU. Shaders run in the order they were
 // queued, which lets the host queue the current GI mode first.
@@ -513,19 +502,16 @@ inline bool CompileInParallel(size_t count, const std::function<bool(size_t, std
         error = batch->error;
     return batch->remaining == 0 && !batch->failed && !(cancel && *cancel);
 }
-// End of Code Modification - GI Shader Prewarm Parallel
 
-// Code Modification - GI Shader Prewarm: Compiles every compute shader of this backend into the bytecode cache without a device.
+// GI Shader Prewarm: Compiles every compute shader of this backend into the bytecode cache without a device.
 // Safe on a worker thread; cancel is polled between shaders.
-// Code Modification - GI Shader Prewarm Sets: The surface tracing shaders take longer than the whole Volumetric set, so each
+// GI Shader Prewarm Sets: The surface tracing shaders take longer than the whole Volumetric set, so each
 // method waits only for the shaders it creates.
 enum EPrewarmShaderSet : unsigned { PrewarmFieldShaders = 1, PrewarmSurfaceShaders = 2, PrewarmScreenTraceShaders = 4,
-    PrewarmWideBvhTraceShaders = 8 }; // Code Modification - Probe GI Wide BVH: also the wide variant of the selected trace shaders
-// End of Code Modification - GI Shader Prewarm Sets
+    PrewarmWideBvhTraceShaders = 8 }; // Probe GI Wide BVH: also the wide variant of the selected trace shaders
 bool PrewarmShaders(const wchar_t* shaderDirectory, const wchar_t* bvhIncludeDirectory, bool secondaryLocalHistory,
                     ShaderSourceReader sourceReader, const volatile bool* cancel, std::string& error,
-                    unsigned shaderSets); // Code Modification - GI Shader Prewarm Sets
-// End of Code Modification - GI Shader Prewarm
+                    unsigned shaderSets); // GI Shader Prewarm Sets
 
 class Renderer
 {
@@ -538,25 +524,25 @@ public:
                     const Config& config, const wchar_t* shaderDirectory,
                     const wchar_t* bvhIncludeDirectory, std::string& error,
                     FieldBufferAllocator fieldAllocator = nullptr, void* allocatorContext = nullptr,
-                    ShaderSourceReader sourceReader = nullptr); // Code Modification - Probe GI Packaged Shaders
+                    ShaderSourceReader sourceReader = nullptr); // Probe GI Packaged Shaders
     void Shutdown();
     bool Render(const SceneBindings& scene, const Lighting& lighting,
                 const ViewInputs& view, uint64_t frame, std::string& error);
     void InvalidateLighting();
-    void ResetPlacement(); // Code Modification - Probe Surface Placement
+    void ResetPlacement(); // Probe Surface Placement
     void MarkLightingDirty();
     void InvalidateGeometry(const Bounds& changed, float influenceDistance);
     void InvalidateAllGeometry();
     void RefreshGeometry(const Bounds& changed, float influenceDistance);
     ID3D11ShaderResourceView* GetOutputSRV() const;
     ID3D11Texture2D* GetOutputTexture() const;
-    bool WroteGatherOutputTexture() const; // Code Modification - Probe GI Direct Gather Output: The last Render wrote ViewInputs::gatherOutputTexture.
-    ID3D11Buffer* GetSurfaceDebugSamples() const; // Code Modification - Surface Radiosity Debug
+    bool WroteGatherOutputTexture() const; // Probe GI Direct Gather Output: The last Render wrote ViewInputs::gatherOutputTexture.
+    ID3D11Buffer* GetSurfaceDebugSamples() const; // Surface Radiosity Debug
     const FrameStats& GetFrameStats() const;
     const Config& GetConfig() const;
     const Snapshot& GetProbeSnapshot() const;
-    bool GetProbeDebugInfo(uint32_t index, uint64_t& lastCompletion, uint8_t& backfaceRatio) const; // Code Modification - Probe GI Sphere Debug
-    const std::vector<uint32_t>* GetVisibleProbeMask() const; // Code Modification - Probe Demand Debug
+    bool GetProbeDebugInfo(uint32_t index, uint64_t& lastCompletion, uint8_t& backfaceRatio) const; // Probe GI Sphere Debug
+    const std::vector<uint32_t>* GetVisibleProbeMask() const; // Probe Demand Debug
     Tuning& GetTuning();
     FieldResources GetFieldResources() const;
 private:

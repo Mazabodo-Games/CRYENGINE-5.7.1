@@ -1062,7 +1062,7 @@ HRESULT CResource::MappedWriteToSubresource(UINT Subresource, const D3D12_RANGE*
 {
 	const D3D12_RANGE sNoRead = { 0, 0 }; // It is valid to specify the CPU won't read any data by passing a range where End is less than or equal to Begin
 
-	// Code Modification - DX12 Map Failure: A removed device leaves no CPU address to write to.
+	// DX12 Map Failure: A removed device leaves no CPU address to write to.
 	void* pOutData = nullptr;
 	const HRESULT result = GetD3D12Resource()->Map(Subresource, &sNoRead, &pOutData);
 	if (FAILED(result))
@@ -1072,7 +1072,6 @@ HRESULT CResource::MappedWriteToSubresource(UINT Subresource, const D3D12_RANGE*
 		GetD3D12Resource()->Unmap(Subresource, &sNoRead);
 		return E_FAIL;
 	}
-	// End of Code Modification - DX12 Map Failure
 	StreamBufferData(reinterpret_cast<uint8*>(pOutData) + Range->Begin, pInData, Range->End - Range->Begin);
 	GetD3D12Resource()->Unmap(Subresource, Range);
 
@@ -1083,7 +1082,7 @@ HRESULT CResource::MappedReadFromSubresource(UINT Subresource, const D3D12_RANGE
 {
 	const D3D12_RANGE sNoWrite = { 0, 0 }; // It is valid to specify the CPU won't read any data by passing a range where End is less than or equal to Begin
 
-	// Code Modification - DX12 Map Failure: Preserve the failure instead of copying from an unmapped resource.
+	// DX12 Map Failure: Preserve the failure instead of copying from an unmapped resource.
 	void* pInData = nullptr;
 	const HRESULT result = GetD3D12Resource()->Map(Subresource, Range, &pInData);
 	if (FAILED(result))
@@ -1093,7 +1092,6 @@ HRESULT CResource::MappedReadFromSubresource(UINT Subresource, const D3D12_RANGE
 		GetD3D12Resource()->Unmap(Subresource, &sNoWrite);
 		return E_FAIL;
 	}
-	// End of Code Modification - DX12 Map Failure
 	FetchBufferData(pOutData, reinterpret_cast<uint8*>(pInData) + Range->Begin, Range->End - Range->Begin);
 	GetD3D12Resource()->Unmap(Subresource, &sNoWrite);
 

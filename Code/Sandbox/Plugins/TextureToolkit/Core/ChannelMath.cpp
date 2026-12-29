@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Texture Toolkit Channel Math: Build the engine texture layout from the source maps.
+// Texture Toolkit Channel Math: Build the engine texture layout from the source maps.
 #include "ChannelMath.h"
 
 #include <algorithm>
@@ -260,7 +260,7 @@ void ProcessNormal(const SImage& normal, bool flipGreen, SImage& target)
 	}
 }
 
-// Code Modification - Texture Toolkit Normal From Height: Many libraries ship a height map without a normal map; the
+// Texture Toolkit Normal From Height: Many libraries ship a height map without a normal map; the
 // engine needs a normal map for the surface relief, so one is derived from the height slopes.
 // Sobel slopes with wrapped borders, because these textures tile and clamped borders would leave a seam.
 // The result uses the engine green direction (same as the DirectX convention): green grows toward the image bottom.
@@ -294,7 +294,6 @@ void BuildNormalFromHeight(const SImage& height, float strength, SImage& target)
 		}
 	}
 }
-// End of Code Modification - Texture Toolkit Normal From Height
 
 // Gloss as a single channel from whichever smoothness source exists.
 SImage BuildGloss(const SSetImages& images, const SConvertOptions& options)
@@ -479,18 +478,16 @@ std::vector<SBuiltImage> BuildOutputs(const SSetImages& input, const SConvertOpt
 		add(specularSuffix, "Reflectance", EMapType::Specular, BuildSpecular(images, options));
 
 	SImage gloss = BuildGloss(images, options);
-	// Code Modification - Texture Toolkit Normal From Height: A bump map already becomes a normal map in the compiler.
+	// Texture Toolkit Normal From Height: A bump map already becomes a normal map in the compiler.
 	const SImage* pReliefHeight = options.normalFromHeight && images.pNormal == nullptr && images.pBump == nullptr ? images.pHeight : nullptr;
 	if (images.pNormal != nullptr || gloss.IsValid() || pReliefHeight != nullptr)
-	// End of Code Modification - Texture Toolkit Normal From Height
 	{
 		const SImage* pNormal = images.pNormal;
-		// Code Modification - Texture Toolkit Normal From Height: The derived normal map takes the height map size.
+		// Texture Toolkit Normal From Height: The derived normal map takes the height map size.
 		const SImage* pSize = pNormal ? pNormal : pReliefHeight;
 		const int width = pSize ? pSize->width : gloss.width;
 		const int height = pSize ? pSize->height : gloss.height;
 		const int bits = pSize ? pSize->sourceBits : gloss.sourceBits;
-		// End of Code Modification - Texture Toolkit Normal From Height
 
 		// A normal map that already carries gloss in alpha keeps it when no other source exists.
 		if (!gloss.IsValid() && pNormal != nullptr && pNormal->channels == 4 && !IsChannelOpaque(*pNormal, 3))
@@ -503,13 +500,12 @@ std::vector<SBuiltImage> BuildOutputs(const SSetImages& input, const SConvertOpt
 			const bool flipGreen = options.greenFlip == EGreenFlip::On || (options.greenFlip == EGreenFlip::FromName && images.normalNeedsFlip);
 			ProcessNormal(*pNormal, flipGreen, normal);
 		}
-		// Code Modification - Texture Toolkit Normal From Height
+		// Texture Toolkit Normal From Height
 		else if (pReliefHeight != nullptr)
 		{
 			warnings.push_back("No normal map: the normal map was generated from the height map.");
 			BuildNormalFromHeight(*pReliefHeight, options.normalFromHeightStrength, normal);
 		}
-		// End of Code Modification - Texture Toolkit Normal From Height
 		else
 		{
 			warnings.push_back("Gloss without a normal map: a flat normal map was generated.");
@@ -566,4 +562,3 @@ std::vector<SBuiltImage> BuildOutputs(const SSetImages& input, const SConvertOpt
 	return outputs;
 }
 }
-// End of Code Modification - Texture Toolkit Channel Math

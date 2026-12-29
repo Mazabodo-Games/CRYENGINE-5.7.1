@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Surfel GI: Native compute backend of the persistent surfel cache (diffuse GI integration mode 5).
+// Surfel GI: Native compute backend of the persistent surfel cache (diffuse GI integration mode 5).
 // Included once by SurfelGIHost.inl. Shaders are HLSL sources compiled at runtime with FXC (cs_5_0), which the
 // DX11 device and the DX12 device layer both accept, exactly like the Probe GI backend.
 #include "SurfelGIDX11.h"
@@ -194,7 +194,7 @@ public:
             std::unique_ptr<char[]> memory(new char[source.size() + 1]);
             std::memcpy(memory.get(), source.data(), source.size());
             memory[source.size()] = 0;
-            ProbeGI::DX11::ClearEffectRuntimeFlags(memory.get(), source.size()); // Code Modification - Raw HLSL Effect Flags
+            ProbeGI::DX11::ClearEffectRuntimeFlags(memory.get(), source.size()); // Raw HLSL Effect Flags
             const void* pointer = memory.get();
             *data = pointer;
             *bytes = static_cast<UINT>(source.size());
@@ -244,7 +244,7 @@ inline bool Compile(ID3D11Device* device, const std::wstring& directory, const s
         std::memcmp(cached.source->GetBufferPointer(), preprocessed->GetBufferPointer(), preprocessed->GetBufferSize()) != 0)
     {
         ComPtr<ID3DBlob> bytecode;
-        // Code Modification - GI Shader Disk Cache: Use bytecode another thread or a previous session compiled from the same expanded source.
+        // GI Shader Disk Cache: Use bytecode another thread or a previous session compiled from the same expanded source.
         const bool bytecodeCache = ProbeGI::DX11::ShaderBytecodeCacheActive();
         const uint64_t bytecodeKey = bytecodeCache ? ProbeGI::DX11::ShaderBytecodeKey(preprocessed->GetBufferPointer(),
         	preprocessed->GetBufferSize(), std::string("Surfel:") + shader.entry, "cs_5_0 strict O3") : 0;
@@ -254,23 +254,20 @@ inline bool Compile(ID3D11Device* device, const std::wstring& directory, const s
         else
         {
             bytecode.Reset();
-        // End of Code Modification - GI Shader Disk Cache
         if (!checkCompiler(D3DCompile(preprocessed->GetBufferPointer(), preprocessed->GetBufferSize(), shader.entry,
             nullptr, nullptr, shader.entry, "cs_5_0", D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0,
             bytecode.GetAddressOf(), messages.ReleaseAndGetAddressOf())))
             return false;
-        // Code Modification - GI Shader Disk Cache
+        // GI Shader Disk Cache
             if (bytecodeCache)
                 ProbeGI::DX11::StoreCachedShaderBytecode(bytecodeKey, bytecode->GetBufferPointer(), bytecode->GetBufferSize());
         }
-        // End of Code Modification - GI Shader Disk Cache
         cached.source = std::move(preprocessed);
         cached.bytecode = std::move(bytecode);
     }
-    // Code Modification - GI Shader Prewarm: A background compile has no device; it only fills the bytecode cache.
+    // GI Shader Prewarm: A background compile has no device; it only fills the bytecode cache.
     if (!device)
         return true;
-    // End of Code Modification - GI Shader Prewarm
     return Check(device->CreateComputeShader(cached.bytecode->GetBufferPointer(), cached.bytecode->GetBufferSize(),
         nullptr, output.GetAddressOf()), shader.entry, error);
 }
@@ -325,20 +322,18 @@ inline void CopyVector(float (&target)[3], ProbeGI::Vec3 value)
 inline UINT Groups(uint32_t count, uint32_t size) { return static_cast<UINT>((count + size - 1) / size); }
 } // namespace Detail
 
-// Code Modification - GI Shader Prewarm: Every Surfel GI compute shader compiled into the bytecode cache without a device, so a
+// GI Shader Prewarm: Every Surfel GI compute shader compiled into the bytecode cache without a device, so a
 // background thread can do the slow part and the render thread only creates the shader objects.
 inline bool PrewarmShaders(const wchar_t* shaderDirectory, const wchar_t* bvhIncludeDirectory,
                            ProbeGI::DX11::ShaderSourceReader sourceReader, const volatile bool* cancel, std::string& error)
 {
-    // Code Modification - GI Shader Prewarm Parallel
+    // GI Shader Prewarm Parallel
     return ProbeGI::DX11::CompileInParallel(size_t(Detail::Shader_Total), [&](size_t index, std::string& message)
     {
         Detail::ComPtr<ID3D11ComputeShader> unused;
         return Detail::Compile(nullptr, shaderDirectory, bvhIncludeDirectory, Detail::s_shaders[index], sourceReader, unused, message);
     }, cancel, error);
-    // End of Code Modification - GI Shader Prewarm Parallel
 }
-// End of Code Modification - GI Shader Prewarm
 
 struct Renderer::Impl
 {
@@ -367,18 +362,16 @@ struct Renderer::Impl
     uint32_t outputWidth = 0, outputHeight = 0;
     uint32_t refCapacity = 0;
     uint32_t frame = 0;
-    // Code Modification - Surfel Reflection Field: grid of the last summary built, for reflection hits.
+    // Surfel Reflection Field: grid of the last summary built, for reflection hits.
     float gridCamera[3] = {};
     bool cellLightBuilt = false;
-    // Code Modification - Surfel GI Performance Level 4: An even number of filter passes ends in the gather texture, which is
+    // Surfel GI Performance Level 4: An even number of filter passes ends in the gather texture, which is
     // then the published one; the original three passes always publish the output texture.
     bool publishGather = false;
     // Frames since creation, and the cascade placement of the last maintenance frame: the frames that only reconstruct
     // must index the cell lists with the placement they were built with.
     uint32_t renderCount = 0;
     int32_t maintenanceOrigin[MaxCascades][4] = {};
-    // End of Code Modification - Surfel GI Performance Level 4
-    // End of Code Modification - Surfel Reflection Field
     bool needsReset = true;
     bool initialized = false;
 
@@ -473,11 +466,10 @@ struct Renderer::Impl
 Renderer::Renderer() : m(new Impl) {}
 Renderer::~Renderer() = default;
 void Renderer::Reset() { m->needsReset = true; }
-// Code Modification - Surfel GI Performance Level 4: The texture the last filter pass wrote.
+// Surfel GI Performance Level 4: The texture the last filter pass wrote.
 ID3D11Texture2D* Renderer::GetOutputTexture() const { return m->publishGather ? m->gather.Get() : m->output.Get(); }
-// End of Code Modification - Surfel GI Performance Level 4
 const Statistics& Renderer::GetStatistics() const { return m->statistics; }
-// Code Modification - Surfel Reflection Field: adopt a host-owned buffer for the per-cell irradiance summary.
+// Surfel Reflection Field: adopt a host-owned buffer for the per-cell irradiance summary.
 bool Renderer::UseCellLightBuffer(ID3D11Buffer* buffer, std::string& error)
 {
     if (!buffer || !m->device)
@@ -511,7 +503,6 @@ bool Renderer::GetReflectionGrid(ReflectionGrid& grid) const
     grid.cascadeCount = m->layout.cascadeCount;
     return true;
 }
-// End of Code Modification - Surfel Reflection Field
 
 bool Renderer::Initialize(ID3D11Device* device, ID3D11DeviceContext* context, const Layout& layout,
                           const wchar_t* shaderDirectory, const wchar_t* bvhIncludeDirectory,
@@ -546,9 +537,8 @@ bool Renderer::Initialize(ID3D11Device* device, ID3D11DeviceContext* context, co
         !MakeBuffer(device, layout.capacity, 4, true, false, m->freeList, error) ||
         !MakeBuffer(device, CounterCount, 4, true, false, m->counters, error) ||
         !MakeBuffer(device, layout.updateCapacity, 4, true, false, m->updateList, error) ||
-        // Code Modification - Surfel GI Ray Parallel Trace: one radiance record per ray (traced one thread per ray).
+        // Surfel GI Ray Parallel Trace: one radiance record per ray (traced one thread per ray).
         !MakeBuffer(device, layout.updateCapacity * MaxRaysPerSurfel, 16, true, false, m->rayResults, error) ||
-        // End of Code Modification - Surfel GI Ray Parallel Trace
         !MakeBuffer(device, layout.updateCapacity * MaxRaysPerSurfel, 16, true, false, m->rayHits, error) ||
         !MakeBuffer(device, layout.capacity * MomentTexels, 8, true, false, m->moments, error) ||
         !MakeBuffer(device, layout.capacity * GuideBins, 4, true, true, m->guide, error) ||
@@ -560,9 +550,8 @@ bool Renderer::Initialize(ID3D11Device* device, ID3D11DeviceContext* context, co
         !MakeBuffer(device, cells, 4, true, true, m->cellFill, error) ||
         !MakeBuffer(device, m->refCapacity, 4, true, false, m->cellRefs, error) ||
         !MakeBuffer(device, ProbeGI::DX11::MaxProbeLights, UINT(sizeof(ProbeGI::DX11::Light)), false, false, m->sceneLights, error) ||
-        // Code Modification - RT Reflections Blend Layer: SSvoBvhHitMaterialMaps grew from 64 to 112 bytes with the blend layer fields.
-        !MakeBuffer(device, 1, 112, false, false, m->emptyHitMaterialMaps, error)) // Code Modification - RT Reflections Vegetation Translucency
-        // End of Code Modification - RT Reflections Blend Layer
+        // RT Reflections Blend Layer: SSvoBvhHitMaterialMaps grew from 64 to 112 bytes with the blend layer fields.
+        !MakeBuffer(device, 1, 112, false, false, m->emptyHitMaterialMaps, error)) // RT Reflections Vegetation Translucency
         return false;
 
     D3D11_BUFFER_DESC cb = {};
@@ -645,14 +634,13 @@ bool Renderer::Render(const ProbeGI::DX11::SceneBindings& scene, const ProbeGI::
     m->ReadStatistics();
 
     const Layout& layout = m->layout;
-    // Code Modification - Surfel GI Performance Level 4: The surfel frame counter only advances on maintenance frames, so the
+    // Surfel GI Performance Level 4: The surfel frame counter only advances on maintenance frames, so the
     // per-frame staggering of the lifetime and scheduling rules (slot + frame) still covers every slot.
     const uint32_t maintenanceInterval = std::max(settings.maintenanceInterval, 1u);
     const bool maintain = m->needsReset || maintenanceInterval <= 1 || (m->renderCount % maintenanceInterval) == 0;
     ++m->renderCount;
     if (maintain)
         ++m->frame;
-    // End of Code Modification - Surfel GI Performance Level 4
     Constants cb = {};
     cb.capacity = layout.capacity;
     cb.frame = m->frame;
@@ -714,7 +702,7 @@ bool Renderer::Render(const ProbeGI::DX11::SceneBindings& scene, const ProbeGI::
             cb.cascadeOrigin[cascade][axis] = int32_t(std::floor(coordinates[axis] / size)) - int32_t(GridResolution / 2);
         cb.cascadeOrigin[cascade][3] = 0;
     }
-    // Code Modification - Surfel GI Performance Level 4: A reconstruct-only frame reads the cell lists of the last maintenance
+    // Surfel GI Performance Level 4: A reconstruct-only frame reads the cell lists of the last maintenance
     // frame with their placement, and does not spawn: without a rebuilt grid it would not see what it spawned and spawn again.
     if (maintain)
         std::memcpy(m->maintenanceOrigin, cb.cascadeOrigin, sizeof(m->maintenanceOrigin));
@@ -723,7 +711,6 @@ bool Renderer::Render(const ProbeGI::DX11::SceneBindings& scene, const ProbeGI::
         std::memcpy(cb.cascadeOrigin, m->maintenanceOrigin, sizeof(m->maintenanceOrigin));
         cb.coverageTarget = 0.0f;
     }
-    // End of Code Modification - Surfel GI Performance Level 4
 
     ScopedComputeState saved(m->context.Get());
     ID3D11DeviceContext* context = m->context.Get();
@@ -756,9 +743,8 @@ bool Renderer::Render(const ProbeGI::DX11::SceneBindings& scene, const ProbeGI::
     };
     const UINT zero[4] = {};
     const UINT surfelGroups = Groups(layout.capacity, 64);
-    // Code Modification - Surfel GI Performance Level 4: Timestamp marks between groups of passes, only when the host asks (-gipasslog).
+    // Surfel GI Performance Level 4: Timestamp marks between groups of passes, only when the host asks (-gipasslog).
     const auto mark = [&settings](const char* name) { if (settings.passMarker) settings.passMarker(name); };
-    // End of Code Modification - Surfel GI Performance Level 4
     const UINT cells = layout.cascadeCount * CellsPerCascade;
 
     if (m->needsReset)
@@ -777,14 +763,14 @@ bool Renderer::Render(const ProbeGI::DX11::SceneBindings& scene, const ProbeGI::
         m->needsReset = false;
     }
 
-    // Code Modification - Surfel GI Performance Level 4: Lifetime, cell lists, tracing and integration only on maintenance frames.
+    // Surfel GI Performance Level 4: Lifetime, cell lists, tracing and integration only on maintenance frames.
     if (maintain)
     {
         // Lifetime: recycle, resize and schedule updates against last frame's cell lists.
         bindCommon();
         m->BindUAV(2, m->counters.uav.Get());
         m->Dispatch(Shader_BeginFrame, 1);
-        mark("SURFEL_SETUP"); // Code Modification - Surfel GI Performance Level 4
+        mark("SURFEL_SETUP"); // Surfel GI Performance Level 4
         bindCommon();
         m->BindSRV(2, m->cellCount.srv.Get());
         m->BindSRV(3, m->cellOffset.srv.Get());
@@ -798,7 +784,7 @@ bool Renderer::Render(const ProbeGI::DX11::SceneBindings& scene, const ProbeGI::
         m->BindUAV(4, m->lastSeen.uav.Get());
         m->BindUAV(5, m->lights.uav.Get());
         m->Dispatch(Shader_Update, surfelGroups);
-        mark("SURFEL_UPDATE"); // Code Modification - Surfel GI Performance Level 4
+        mark("SURFEL_UPDATE"); // Surfel GI Performance Level 4
 
         // Cell lists for this frame.
         context->ClearUnorderedAccessViewUint(m->cellCount.clearUAV.Get(), zero);
@@ -826,9 +812,9 @@ bool Renderer::Render(const ProbeGI::DX11::SceneBindings& scene, const ProbeGI::
         m->BindUAV(4, m->cellRefs.uav.Get());
         m->BindUAV(5, m->counters.uav.Get());
         m->Dispatch(Shader_Fill, surfelGroups);
-        mark("SURFEL_GRID"); // Code Modification - Surfel GI Performance Level 4
+        mark("SURFEL_GRID"); // Surfel GI Performance Level 4
 
-        // Code Modification - Surfel GI Cell Irradiance: per-cell summary of last frame's surfel lighting for the ray
+        // Surfel GI Cell Irradiance: per-cell summary of last frame's surfel lighting for the ray
         // hits; only needed by the multi-bounce lookup when the exact per-surfel scan is not selected.
         if (canTrace && settings.multiBounce && !settings.exactHitLookup)
         {
@@ -840,15 +826,13 @@ bool Renderer::Render(const ProbeGI::DX11::SceneBindings& scene, const ProbeGI::
             m->BindSRV(4, m->cellRefs.srv.Get());
             m->BindUAV(0, m->cellLight.uav.Get());
             m->Dispatch(Shader_CellLight, Groups(cells, 64));
-            // Code Modification - Surfel Reflection Field: the summary now matches this frame's cascade placement.
+            // Surfel Reflection Field: the summary now matches this frame's cascade placement.
             m->gridCamera[0] = view.cameraPosition.x;
             m->gridCamera[1] = view.cameraPosition.y;
             m->gridCamera[2] = view.cameraPosition.z;
             m->cellLightBuilt = true;
-            // End of Code Modification - Surfel Reflection Field
-            mark("SURFEL_CELL_LIGHT"); // Code Modification - Surfel GI Performance Level 4
+            mark("SURFEL_CELL_LIGHT"); // Surfel GI Performance Level 4
         }
-        // End of Code Modification - Surfel GI Cell Irradiance
 
         if (canTrace)
         {
@@ -869,10 +853,9 @@ bool Renderer::Render(const ProbeGI::DX11::SceneBindings& scene, const ProbeGI::
             context->CSSetShaderResources(50, 8, geometry);
             m->BindUAV(0, m->rayResults.uav.Get());
             m->BindUAV(1, m->rayHits.uav.Get());
-            // Code Modification - Surfel GI Ray Parallel Trace: ray-major thread order, one thread per ray.
+            // Surfel GI Ray Parallel Trace: ray-major thread order, one thread per ray.
             m->Dispatch(Shader_Trace, Groups(layout.updateCapacity * MaxRaysPerSurfel, 64));
-            // End of Code Modification - Surfel GI Ray Parallel Trace
-            mark("SURFEL_TRACE"); // Code Modification - Surfel GI Performance Level 4
+            mark("SURFEL_TRACE"); // Surfel GI Performance Level 4
 
             bindCommon();
             m->BindSRV(9, m->updateList.srv.Get());
@@ -886,7 +869,7 @@ bool Renderer::Render(const ProbeGI::DX11::SceneBindings& scene, const ProbeGI::
             m->BindUAV(5, m->spawnCandidates.uav.Get()); // Ray spawn candidates, one per update.
             m->Dispatch(Shader_Integrate, Groups(layout.updateCapacity, 64));
 
-            // Code Modification - Surfel GI Ray Spawn: surfels at unsupported ray hits; skipped entirely when disabled.
+            // Surfel GI Ray Spawn: surfels at unsupported ray hits; skipped entirely when disabled.
             if (settings.raySpawnRate > 0.0f && settings.multiBounce)
             {
                 bindCommon();
@@ -902,7 +885,6 @@ bool Renderer::Render(const ProbeGI::DX11::SceneBindings& scene, const ProbeGI::
                 m->BindUAV(6, m->moments.uav.Get());
                 m->Dispatch(Shader_RaySpawn, Groups(layout.updateCapacity, 64));
             }
-            // End of Code Modification - Surfel GI Ray Spawn
         }
         mark("SURFEL_INTEGRATE");
     }
@@ -917,7 +899,6 @@ bool Renderer::Render(const ProbeGI::DX11::SceneBindings& scene, const ProbeGI::
             mark("SURFEL_TRACE");
         mark("SURFEL_INTEGRATE");
     }
-    // End of Code Modification - Surfel GI Performance Level 4
     // Reconstruction, visibility marks and spawning.
     bindCommon();
     m->BindSRV(2, m->cellCount.srv.Get());
@@ -933,17 +914,16 @@ bool Renderer::Render(const ProbeGI::DX11::SceneBindings& scene, const ProbeGI::
     m->BindUAV(5, m->lastSeen.uav.Get());
     m->BindUAV(6, m->moments.uav.Get());
     m->Dispatch(Shader_Apply, Groups(view.width, 16), Groups(view.height, 16));
-    mark("SURFEL_APPLY"); // Code Modification - Surfel GI Performance Level 4
+    mark("SURFEL_APPLY"); // Surfel GI Performance Level 4
 
     // Edge-aware a-trous cleanup, steps 1, 2 and 4: gather -> output -> gather -> output (published).
-    // Code Modification - Surfel GI Performance Level 4: Two passes keep the widest reach (steps 1 and 4) and publish the gather.
+    // Surfel GI Performance Level 4: Two passes keep the widest reach (steps 1 and 4) and publish the gather.
     const int filterPasses = int(std::min(std::max(settings.filterPasses, 1u), 3u));
     static const int s_twoPassSteps[2] = { 0, 2 };
     for (int pass = 0; pass < filterPasses; ++pass)
     {
         const bool fromGather = (pass & 1) == 0;
         ID3D11Buffer* passConstants = m->filterConstants[filterPasses == 2 ? s_twoPassSteps[pass] : pass].Get();
-    // End of Code Modification - Surfel GI Performance Level 4
         context->CSSetConstantBuffers(0, 1, &passConstants);
         context->CSSetSamplers(0, 1, &samplerState);
         m->BindSRV(6, view.worldPosition);
@@ -952,17 +932,15 @@ bool Renderer::Render(const ProbeGI::DX11::SceneBindings& scene, const ProbeGI::
         m->BindUAV(0, fromGather ? m->outputUAV.Get() : m->gatherUAV.Get());
         m->Dispatch(Shader_Filter, Groups(view.width, 8), Groups(view.height, 8));
     }
-    // Code Modification - Surfel GI Performance Level 4
+    // Surfel GI Performance Level 4
     m->publishGather = (filterPasses & 1) == 0;
     mark("SURFEL_FILTER");
-    // End of Code Modification - Surfel GI Performance Level 4
 
-    // Code Modification - Surfel GI Performance Level 4: The counters only change on maintenance frames.
+    // Surfel GI Performance Level 4: The counters only change on maintenance frames.
     for (Impl::Readback& readback : m->readbacks)
     {
         if (readback.pending || !maintain)
             continue;
-        // End of Code Modification - Surfel GI Performance Level 4
         context->CopyResource(readback.staging.Get(), m->counters.resource.Get());
         context->End(readback.ready.Get());
         readback.frame = m->frame;
@@ -973,4 +951,3 @@ bool Renderer::Render(const ProbeGI::DX11::SceneBindings& scene, const ProbeGI::
 }
 
 }}
-// End of Code Modification - Surfel GI

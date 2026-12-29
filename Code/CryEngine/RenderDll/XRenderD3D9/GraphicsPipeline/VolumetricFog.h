@@ -49,7 +49,7 @@ public:
 		return (size / scale) + ((size % scale) > 0 ? 1 : 0);
 	}
 
-	// Code Modification - Volumetric Fog Grid Pixel Cap: Shared by the fog and clip volume stages so the clip volume stencil volume always matches the fog grid.
+	// Volumetric Fog Grid Pixel Cap: Shared by the fog and clip volume stages so the clip volume stencil volume always matches the fog grid.
 	// With the cap off this returns exactly the original per-axis sizes. With it on, the render size is
 	// scaled uniformly (aspect kept) to fit 1920x1080 before the froxel size division, so the grid above 1080p
 	// stays the 1080p grid and each froxel covers more screen pixels. Returns true when the cap reduced the grid.
@@ -76,7 +76,6 @@ public:
 		// Only report a cap when the grid really became smaller, so callers keep the original path otherwise.
 		return bCapped && (outWidth != GetVolumeTextureSize(renderWidth, scale) || outHeight != GetVolumeTextureSize(renderHeight, scale));
 	}
-	// End of Code Modification - Volumetric Fog Grid Pixel Cap
 
 	static inline float GetDepthTexcoordFromLinearDepthScaled(float linearDepthScaled, float raymarchStart, float invRaymarchDistance, float depthSlicesNum)
 	{
@@ -103,12 +102,10 @@ public:
 	bool UpdateRenderPasses() final;
 
 	void Execute();
-	// Code Modification - Pipeline-Local Volumetric Fog Output: Recursive planar pipelines must not overwrite the root camera's global fog volume.
+	// Pipeline-Local Volumetric Fog Output: Recursive planar pipelines must not overwrite the root camera's global fog volume.
 	void SetUsePipelineLocalOutput(bool enable) { m_usePipelineLocalOutput = enable; }
-	// End of Code Modification - Pipeline-Local Volumetric Fog Output
-	// Code Modification - Ocean Planar Reflection Depth Bridge: Mode 2 drives fog injection from a regular-projection reflected depth field.
+	// Ocean Planar Reflection Depth Bridge: Mode 2 drives fog injection from a regular-projection reflected depth field.
 	void SetOceanPlanarDepthOverride(CTexture* pDepthTarget) { m_pOceanPlanarDepthOverride = pDepthTarget; }
-	// End of Code Modification - Ocean Planar Reflection Depth Bridge
 
 	bool CreatePipelineState(const SGraphicsPipelineStateDescription& desc, CDeviceGraphicsPSOPtr& outPSO) const;
 
@@ -123,7 +120,7 @@ public:
 	CTexture*   GetGlobalEnvProbeTex1() const;
 	void        ResetFrame();
 
-	// Code Modification - Water Fog Froxels: Value 2 of r_WaterVolumeFogShadows / r_OceanFogShadows puts the water
+	// Water Fog Froxels: Value 2 of r_WaterVolumeFogShadows / r_OceanFogShadows puts the water
 	// medium into the froxel grid. The selection is made once per frame, before the water stage fills its constants and
 	// before the render elements compile, so the legacy water fog draw, the surface absorption and the froxels always
 	// agree on which medium the froxels own. Media not selected keep the value 1 path.
@@ -132,7 +129,6 @@ public:
 	bool        IsWaterFogFroxelActive() const { return m_bWaterFogFroxelActive; }
 	bool        IsOceanFroxelSelected() const;
 	bool        IsWaterFogFroxelSelected(const void* pWaterParams, int frameId) const;
-	// End of Code Modification - Water Fog Froxels
 
 private:
 	static const int32 MaxFrameNum = 4;
@@ -150,18 +146,16 @@ private:
 	CTexture* GetPrevInscatterTex() const;
 	CTexture* GetDensityTex() const;
 	CTexture* GetPrevDensityTex() const;
-	// Code Modification - Pipeline-Local Volumetric Fog Output: Select the isolated output owned by a recursive pipeline when requested.
+	// Pipeline-Local Volumetric Fog Output: Select the isolated output owned by a recursive pipeline when requested.
 	CTexture* GetVolumetricFogOutputTexture() const;
-	// End of Code Modification - Pipeline-Local Volumetric Fog Output
 
 	void      GenerateLightList();
 	void      GenerateFogVolumeList();
-	// Code Modification - Water Fog Froxels: Gather, resources and state of the water medium in the froxels.
+	// Water Fog Froxels: Gather, resources and state of the water medium in the froxels.
 	bool      IsWaterFogFroxelEligible(bool bOcean) const;
 	void      GenerateWaterVolumeFogList();
 	bool      EnsureWaterFogResources();
 	void      ClearWaterFogFroxelState();
-	// End of Code Modification - Water Fog Froxels
 
 	bool      ReplaceShadowMapWithStaticShadowMap(CShadowUtils::SShadowCascades& shadowCascades, uint32 shadowCascadeSlot) const;
 
@@ -182,10 +176,9 @@ private:
 	_smart_ptr<CTexture>     m_pVolFogBufDensity;
 	_smart_ptr<CTexture>     m_pVolFogBufEmissive;
 	_smart_ptr<CTexture>     m_pInscatteringVolume;
-	// Code Modification - Pipeline-Local Volumetric Fog Output: Preserve the main camera volume while ocean reflections generate their own fog.
+	// Pipeline-Local Volumetric Fog Output: Preserve the main camera volume while ocean reflections generate their own fog.
 	_smart_ptr<CTexture>     m_pPipelineLocalVolumetricFog;
 	bool                     m_usePipelineLocalOutput = false;
-	// End of Code Modification - Pipeline-Local Volumetric Fog Output
 	_smart_ptr<CTexture>     m_pFogInscatteringVolume[2];
 	_smart_ptr<CTexture>     m_pFogDensityVolume[2];
 	_smart_ptr<CTexture>     m_pMaxDepth;
@@ -203,7 +196,7 @@ private:
 	CGpuBuffer               m_lightCountBuf;
 	CGpuBuffer               m_fogVolumeCullInfoBuf;
 	CGpuBuffer               m_fogVolumeInjectInfoBuf;
-	// Code Modification - Water Fog Froxels: Created on the first frame value 2 is eligible, never for values 0 and 1.
+	// Water Fog Froxels: Created on the first frame value 2 is eligible, never for values 0 and 1.
 	// Media: rgb = fog color * density, a = density. Lighting: x = density * Fog Shadowing, y = density * light switch.
 	struct SWaterFogScratch;
 	_smart_ptr<CTexture>     m_pWaterFogMedia;
@@ -214,7 +207,6 @@ private:
 	CGpuBuffer               m_waterFogGridCellRangeBuf;
 	CGpuBuffer               m_waterFogGridTriangleIndexBuf;
 	std::unique_ptr<SWaterFogScratch> m_pWaterFogScratch;
-	// End of Code Modification - Water Fog Froxels
 
 	CFullscreenPass          m_passDownscaleShadowmap[ShadowCascadeNum];
 	CFullscreenPass          m_passDownscaleShadowmap2[ShadowCascadeNum];
@@ -230,10 +222,9 @@ private:
 	CComputeRenderPass       m_passBlurInscatteringVertical[2];
 	CComputeRenderPass       m_passTemporalReprojection[2];
 	CComputeRenderPass       m_passRaymarch[2];
-	// Code Modification - Ocean Planar Reflection Depth Bridge: Downsample the optional raw depth into this pipeline's existing fog depth chain.
+	// Ocean Planar Reflection Depth Bridge: Downsample the optional raw depth into this pipeline's existing fog depth chain.
 	CTexture*                m_pOceanPlanarDepthOverride = nullptr;
 	CDepthDownsamplePass     m_oceanPlanarDepthDownsamplePass;
-	// End of Code Modification - Ocean Planar Reflection Depth Bridge
 
 	Vec4                     m_globalEnvProbeParam0;
 	Vec4                     m_globalEnvProbeParam1;
@@ -251,7 +242,7 @@ private:
 	int32                    m_tick = 0;
 
 	bool                     m_seperateDensity = false;
-	// Code Modification - Water Fog Froxels: Per-frame selection of the water medium in the froxels.
+	// Water Fog Froxels: Per-frame selection of the water medium in the froxels.
 	const void*              m_waterFogSelectedParams[MaxWaterFogFroxelVolumes] = {};
 	uint32                   m_numWaterFogSelectedParams = 0;
 	uint32                   m_numWaterFogVolumes = 0;
@@ -261,8 +252,6 @@ private:
 	uint32                   m_waterFogPassBindingMask = 0;
 	bool                     m_bWaterFogFroxelActive = false;
 	bool                     m_bOceanFroxelSelected = false;
-	// End of Code Modification - Water Fog Froxels
-	// Code Modification - Volumetric Fog Grid Pixel Cap: The max-depth vertical pass must use the real height ratio once the grid no longer follows the screen size.
+	// Volumetric Fog Grid Pixel Cap: The max-depth vertical pass must use the real height ratio once the grid no longer follows the screen size.
 	bool                     m_gridPixelCapApplied = false;
-	// End of Code Modification - Volumetric Fog Grid Pixel Cap
 };

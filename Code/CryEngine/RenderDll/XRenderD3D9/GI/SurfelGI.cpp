@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - GI File Layout: Surfel GI host and the GI shader prewarm/background compile entry points, moved unchanged
+// GI File Layout: Surfel GI host and the GI shader prewarm/background compile entry points, moved unchanged
 // out of D3D_SVO.cpp, which used to #include it. Today these are CSvoRenderer member functions compiled in their own file.
 // Planned next step: an own class, CSurfelGIRenderer, that owns SSurfelGIHostState and its targets and exposes Init/Render/Release.
 // It would receive the common passes and constants (camera, depth, normals, the SetupCommon* data) as parameters, and CSvoRenderer
@@ -30,13 +30,12 @@
 	#include "../GraphicsPipeline/PostAA.h"
 	#include "../RayTracing/SvoRendererInternal.h"
 	#include "GIHostShared.h"
-// End of Code Modification - GI File Layout
 
-// Code Modification - Surfel GI: Bridge between the deferred view and the native surfel cache (diffuse GI integration mode 5).
+// Surfel GI: Bridge between the deferred view and the native surfel cache (diffuse GI integration mode 5).
 #if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D == 110 || CRY_RENDERER_DIRECT3D == 120)
 
 #include "../SurfelGI/SurfelGIDX11.inl"
-#include "../GIPassTimer.h" // Code Modification - GI Pass Timing
+#include "../GIPassTimer.h" // GI Pass Timing
 
 namespace SurfelGIHost
 {
@@ -84,7 +83,7 @@ inline bool ReadPackagedSource(const std::wstring& path, std::vector<char>& sour
     return loaded;
 }
 
-// Code Modification - GI Shader Prewarm: The background work for the Surfel GI backend, set up on the render thread.
+// GI Shader Prewarm: The background work for the Surfel GI backend, set up on the render thread.
 inline ProbeGIHost::ShaderPrewarmWork ShaderPrewarmWork()
 {
     std::wstring shaderDirectory, bvhDirectory;
@@ -100,43 +99,40 @@ inline ProbeGIHost::ShaderPrewarmWork ShaderPrewarmWork()
         return SurfelGI::DX11::PrewarmShaders(shaderDirectory.c_str(), bvhDirectory.c_str(), reader, cancel, error);
     };
 }
-// End of Code Modification - GI Shader Prewarm
 }
 
 bool CSvoRenderer::UpdateSurfelGI()
 {
     using namespace ProbeGIHost;
-    const ProbeGIHost::SGIAsyncCryFXCompileScope asyncCryFXCompile; // Code Modification - GI Shader Prewarm
+    const ProbeGIHost::SGIAsyncCryFXCompileScope asyncCryFXCompile; // GI Shader Prewarm
     if (m_bTracingWaterVolume || !m_pRenderView || m_pRenderView->IsRecursive())
         return false;
     if (!m_texInfo.pProbeGILights || !m_texInfo.pProbeGILights->surfelGI)
     {
-        // Code Modification - Surfel Reflection Field: drop the reflection binding before its buffer is released. Both the
+        // Surfel Reflection Field: drop the reflection binding before its buffer is released. Both the
         // software trace pass and the hardware shade pass bind the summary.
         if (m_surfelGiHost && m_pPasses)
         {
             m_pPasses->m_passBvhTrace.ClearProbeGIReflectionBindings();
-            m_pPasses->m_passBvhTraceRays.ClearProbeGIReflectionBindings(); // Code Modification - BVH Split Trace: same bindings as the fused trace pass
+            m_pPasses->m_passBvhTraceRays.ClearProbeGIReflectionBindings(); // BVH Split Trace: same bindings as the fused trace pass
             m_pPasses->m_passBvhShadeHardware.ClearProbeGIReflectionBindings();
         }
-        // End of Code Modification - Surfel Reflection Field
         m_surfelGiHost.reset();
         return false;
     }
     PROFILE_LABEL_SCOPE("TI_SURFEL_GI");
-    UpdateShaderBytecodeCache(); // Code Modification - GI Shader Disk Cache: before any backend compiles this frame.
+    UpdateShaderBytecodeCache(); // GI Shader Disk Cache: before any backend compiles this frame.
     CGraphicsPipeline* pipeline = m_pRenderView->GetGraphicsPipeline().get();
     if (!m_surfelGiHost || m_surfelGiHost->pipeline != pipeline)
     {
-        // Code Modification - Surfel Reflection Field: drop the reflection binding before its buffer is released. Both the
+        // Surfel Reflection Field: drop the reflection binding before its buffer is released. Both the
         // software trace pass and the hardware shade pass bind the summary.
         if (m_surfelGiHost && m_pPasses)
         {
             m_pPasses->m_passBvhTrace.ClearProbeGIReflectionBindings();
-            m_pPasses->m_passBvhTraceRays.ClearProbeGIReflectionBindings(); // Code Modification - BVH Split Trace: same bindings as the fused trace pass
+            m_pPasses->m_passBvhTraceRays.ClearProbeGIReflectionBindings(); // BVH Split Trace: same bindings as the fused trace pass
             m_pPasses->m_passBvhShadeHardware.ClearProbeGIReflectionBindings();
         }
-        // End of Code Modification - Surfel Reflection Field
         m_surfelGiHost.reset(new SSurfelGIHostState(pipeline));
     }
     SSurfelGIHostState& host = *m_surfelGiHost;
@@ -169,25 +165,22 @@ bool CSvoRenderer::UpdateSurfelGI()
 
     SurfelGI::DX11::Layout layout;
     layout.capacity = uint32(clamp_tpl(Integer("e_ti_SurfelGI_MaxSurfels", 131072), 4096, 1 << 20));
-    // Code Modification - Surfel GI Performance: Level 2 and above halve both the rays of an update and the frame's ray budget, so
+    // Surfel GI Performance: Level 2 and above halve both the rays of an update and the frame's ray budget, so
     // the same surfels are refreshed with half the rays and the cache layout (updates per frame) does not change.
-    // Code Modification - Surfel GI Performance Level 4: Level 4 divides both by 4 (2 rays per update by default), keeping the
+    // Surfel GI Performance Level 4: Level 4 divides both by 4 (2 rays per update by default), keeping the
     // updates per frame of levels 2 and 3 so the cache layout stays the same.
     const int performance = clamp_tpl(Integer("e_ti_SurfelGI_Performance", 0), 0, 4);
     const int rayDivisor = performance >= 4 ? 4 : performance >= 2 ? 2 : 1;
-    // End of Code Modification - Surfel GI Performance Level 4
     const int raysPerSurfel = max(clamp_tpl(Integer("e_ti_SurfelGI_RaysPerSurfel", 8), 1, 64) / rayDivisor, 1);
     const int rayBudget = max(clamp_tpl(Integer("e_ti_SurfelGI_RayBudget", 65536), 1024, 1 << 20) / rayDivisor, 512);
-    // End of Code Modification - Surfel GI Performance
     layout.updateCapacity = uint32(clamp_tpl(rayBudget / raysPerSurfel, 64, 65536));
     layout.cascadeCount = uint32(clamp_tpl(Integer("e_ti_SurfelGI_GridCascades", 6), 1, int(SurfelGI::DX11::MaxCascades)));
     layout.cellSize = clamp_tpl(ReadFloatCVar("e_ti_SurfelGI_GridCellSize", 0.5f), 0.1f, 8.0f);
     const bool layoutChanged = !host.renderer || memcmp(&layout, &host.layout, sizeof(layout)) != 0;
-    // Code Modification - GI Shader Prewarm: A first switch to Surfel GI waits here, without GI, while its shaders compile in the
+    // GI Shader Prewarm: A first switch to Surfel GI waits here, without GI, while its shaders compile in the
     // background (r_GI_AsyncModeSwitch); a layout change of a running cache is never held back.
     if (!host.renderer && !ShaderPrewarmAllowsCreation(ShaderPrewarm_Surfel, &SurfelGIHost::ShaderPrewarmWork))
         return fail("Compiling the Surfel GI shaders in the background.");
-    // End of Code Modification - GI Shader Prewarm
     if (layoutChanged)
     {
         std::wstring shaderDirectory, bvhDirectory;
@@ -203,7 +196,7 @@ bool CSvoRenderer::UpdateSurfelGI()
         if (!candidate->Initialize(gcpRendD3D->GetDevice(), gcpRendD3D->GetDeviceContext(), layout,
             shaderDirectory.c_str(), bvhDirectory.c_str(), sourceReader, error))
             return fail(error);
-        // Code Modification - Surfel Reflection Field: the summary lives in an engine buffer the reflection pass can bind
+        // Surfel Reflection Field: the summary lives in an engine buffer the reflection pass can bind
         // (6 bins of 8 bytes per cell). The previous binding refers to the buffer released below.
         std::unique_ptr<CGpuBuffer> cellLight(new CGpuBuffer);
         cellLight->Create(layout.cascadeCount * SurfelGI::DX11::GridResolution * SurfelGI::DX11::GridResolution * SurfelGI::DX11::GridResolution * 6, 8,
@@ -215,11 +208,10 @@ bool CSvoRenderer::UpdateSurfelGI()
         if (m_pPasses)
         {
             m_pPasses->m_passBvhTrace.ClearProbeGIReflectionBindings();
-            m_pPasses->m_passBvhTraceRays.ClearProbeGIReflectionBindings(); // Code Modification - BVH Split Trace: same bindings as the fused trace pass
+            m_pPasses->m_passBvhTraceRays.ClearProbeGIReflectionBindings(); // BVH Split Trace: same bindings as the fused trace pass
             m_pPasses->m_passBvhShadeHardware.ClearProbeGIReflectionBindings();
         }
         host.cellLight.swap(cellLight);
-        // End of Code Modification - Surfel Reflection Field
         host.renderer.swap(candidate);
         host.layout = layout;
         host.dispatched = false;
@@ -235,7 +227,7 @@ bool CSvoRenderer::UpdateSurfelGI()
     const int width = CRendererResources::s_renderWidth, height = CRendererResources::s_renderHeight;
     if (width <= 0 || height <= 0)
         return false;
-    // Code Modification - Surfel GI Auto Downsample: the gather and Apply cost scale with the gather pixel count, and a
+    // Surfel GI Auto Downsample: the gather and Apply cost scale with the gather pixel count, and a
     // 360-line gather is visually indistinguishable from 540 lines at native 1080p (P95 2/255), so 0 picks the smallest
     // divisor that keeps the gather at or below 360 lines. Explicit values 1..4 keep the fixed divisor as before.
     const int requestedDownsample = Integer("e_ti_SurfelGI_Downsample", 0);
@@ -246,12 +238,10 @@ bool CSvoRenderer::UpdateSurfelGI()
         while (downsample < 4 && (height + downsample - 1) / downsample > 360)
             ++downsample;
     }
-    // End of Code Modification - Surfel GI Auto Downsample
-    // Code Modification - Surfel GI Performance: Level 3 gathers one divisor coarser (the upsample is unchanged).
+    // Surfel GI Performance: Level 3 gathers one divisor coarser (the upsample is unchanged).
     if (Integer("e_ti_SurfelGI_Performance", 0) >= 3)
         downsample = min(downsample + 1, 4);
-    // End of Code Modification - Surfel GI Performance
-    // Code Modification - Surfel GI Performance Level 4: At 4K the automatic divisor already reaches 4, so level 3 cannot go
+    // Surfel GI Performance Level 4: At 4K the automatic divisor already reaches 4, so level 3 cannot go
     // coarser there. Level 4 allows divisors up to 6: one step coarser than the other levels and at most 360 gather lines
     // (2160 / 6), which the depth-aware upsample turns back into full resolution.
     if (performance >= 4)
@@ -261,7 +251,6 @@ bool CSvoRenderer::UpdateSurfelGI()
             ++coarse;
         downsample = min(coarse, 6);
     }
-    // End of Code Modification - Surfel GI Performance Level 4
     const int gatherWidth = (width + downsample - 1) / downsample;
     const int gatherHeight = (height + downsample - 1) / downsample;
     CheckCreateUpdateRT(host.position, gatherWidth, gatherHeight, eTF_R32G32B32A32F, eTT_2D, FT_STATE_CLAMP, "SurfelGI_Position");
@@ -293,15 +282,14 @@ bool CSvoRenderer::UpdateSurfelGI()
     prepare.BeginConstantUpdate();
     prepare.SetConstant(depthTargetRes, depthDimensions);
     // Contact occlusion stays with the native AO preset, as for Probe GI.
-    // Code Modification - Independent Screen AO: the GI adds no screen-space contact occlusion of its own; the screen-space AO
+    // Independent Screen AO: the GI adds no screen-space contact occlusion of its own; the screen-space AO
     // (r_ssdo*) is the only one. 0 skips the contact taps.
     const bool useContactGather = false;
-    // End of Code Modification - Independent Screen AO
     prepare.SetConstant(CCryNameR("ProbeGIContactParams"), Vec4(
         useContactGather ? clamp_tpl(ReadFloatCVar("e_ti_ProbeGI_ContactOcclusion", 0.65f), 0.0f, 1.0f) : 0.0f,
         clamp_tpl(ReadFloatCVar("e_ti_ProbeGI_ContactRadiusPixels", 32.0f), 2.0f, 64.0f),
         clamp_tpl(ReadFloatCVar("e_ti_ProbeGI_ContactMaxDistance", 0.65f), 0.02f, 2.0f),
-        Integer("e_ti_ProbeGI_TranslucentGather", 0) != 0 ? 1.0f : 0.0f)); // Code Modification - Probe GI Translucent Gather: w fades contact on transmittance pixels.
+        Integer("e_ti_ProbeGI_TranslucentGather", 0) != 0 ? 1.0f : 0.0f)); // Probe GI Translucent Gather: w fades contact on transmittance pixels.
     if (!prepare.Execute())
         return fail("Input preparation shader is not ready.");
 
@@ -425,20 +413,18 @@ bool CSvoRenderer::UpdateSurfelGI()
     settings.unseenFrames = uint32(clamp_tpl(Integer("e_ti_SurfelGI_UnseenFrames", 120), 2, 100000));
     settings.coverageTarget = clamp_tpl(ReadFloatCVar("e_ti_SurfelGI_CoverageTarget", 1.5f), 0.05f, 4.0f);
     settings.maxCoverage = clamp_tpl(ReadFloatCVar("e_ti_SurfelGI_MaxCoverage", 4.0f), 0.1f, 16.0f);
-    // Code Modification - Surfel GI Surfel Size: same default as the console variable (24 gather pixels).
+    // Surfel GI Surfel Size: same default as the console variable (24 gather pixels).
     settings.pixelRadius = clamp_tpl(ReadFloatCVar("e_ti_SurfelGI_SurfelPixelRadius", 24.0f), 2.0f, 64.0f);
-    // End of Code Modification - Surfel GI Surfel Size
     settings.minRadius = clamp_tpl(ReadFloatCVar("e_ti_SurfelGI_MinRadius", 0.04f), 0.005f, 1.0f);
     settings.recycleOccupancy = clamp_tpl(ReadFloatCVar("e_ti_SurfelGI_RecycleOccupancy", 0.8f), 0.0f, 1.0f);
     settings.raySpawnRate = clamp_tpl(ReadFloatCVar("e_ti_SurfelGI_RaySpawn", 0.125f), 0.0f, 1.0f);
     settings.exactHitLookup = Integer("e_ti_SurfelGI_ExactHitLookup", 0) != 0;
     settings.inViewInterval = uint32(clamp_tpl(Integer("e_ti_SurfelGI_InViewInterval", 2), 1, 16));
-    // Code Modification - Surfel GI Performance: From level 1 a visible surfel is refreshed half as often; a converged cache looks
+    // Surfel GI Performance: From level 1 a visible surfel is refreshed half as often; a converged cache looks
     // the same, a change of lighting settles more slowly.
     if (performance >= 1)
         settings.inViewInterval = min(settings.inViewInterval * 2u, 16u);
-    // End of Code Modification - Surfel GI Performance
-    // Code Modification - Surfel GI Performance Level 4: Two a-trous passes (steps 1 and 4) instead of three; the coarser gather
+    // Surfel GI Performance Level 4: Two a-trous passes (steps 1 and 4) instead of three; the coarser gather
     // already averages more surface per pixel.
     // Maintenance (lifetime, grid, trace) on every other frame; with the doubled in-view interval above, visible surfels are
     // still refreshed every 8 frames.
@@ -447,7 +433,6 @@ bool CSvoRenderer::UpdateSurfelGI()
         settings.filterPasses = 2;
         settings.maintenanceInterval = 2;
     }
-    // End of Code Modification - Surfel GI Performance Level 4
     settings.multiBounce = Integer("e_ti_SurfelGI_MultiBounce", 1) != 0 && (debugLighting == 0 || debugLighting == 4);
     settings.feedbackGain = 0.95f;
     settings.traceDistance = traceDistance;
@@ -476,7 +461,7 @@ bool CSvoRenderer::UpdateSurfelGI()
     command.GetGraphicsInterface()->ClearState(false);
     command.Reset();
     std::string error;
-    // Code Modification - Surfel GI DX12 Compute Batch: the emulated DX12 context submits the graphics and the compute
+    // Surfel GI DX12 Compute Batch: the emulated DX12 context submits the graphics and the compute
     // command lists on every Dispatch and runs the dispatch on the compute queue, so the ~17 dependent passes cost ~34
     // submissions and a cross-queue wait each. The batch records them in order on the graphics list instead.
     // e_ti_SurfelGI_DX12Batch 0 returns to the per-dispatch submission path for A/B comparisons.
@@ -490,31 +475,27 @@ bool CSvoRenderer::UpdateSurfelGI()
     if (useComputeBatch)
         pBatchContext->BeginComputeBatch();
 #endif
-    // Code Modification - GI Pass Timing: With -gipasslog, timestamp queries on the backend's context measure its whole frame, on
+    // GI Pass Timing: With -gipasslog, timestamp queries on the backend's context measure its whole frame, on
     // the same scale as the Probe GI per-pass timing (the engine profiler sections do not bracket this context under D3D12).
     static const bool passTimingLog = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Pre, "gipasslog") != nullptr;
     static GIPassTiming::PassTimer passTimer;
     const bool passTiming = passTimingLog && passTimer.Begin(gcpRendD3D->GetDevice(), gcpRendD3D->GetDeviceContext(), "Surfel GI");
-    // End of Code Modification - GI Pass Timing
-    // Code Modification - Surfel GI Performance Level 4: Per pass group timing under -gipasslog; the stamps go on the same context.
+    // Surfel GI Performance Level 4: Per pass group timing under -gipasslog; the stamps go on the same context.
     if (passTiming)
         settings.passMarker = [](const char* name) { passTimer.Mark(gcpRendD3D->GetDeviceContext(), name); };
-    // End of Code Modification - Surfel GI Performance Level 4
     const bool rendered = host.renderer->Render(scene, lighting, view, settings, error);
-    // Code Modification - GI Pass Timing
+    // GI Pass Timing
     if (passTiming)
     {
-        passTimer.Mark(gcpRendD3D->GetDeviceContext(), "SURFEL_OUTPUT"); // Code Modification - Surfel GI Performance Level 4: the passes before it now have their own marks; total= still sums the whole frame.
+        passTimer.Mark(gcpRendD3D->GetDeviceContext(), "SURFEL_OUTPUT"); // Surfel GI Performance Level 4: the passes before it now have their own marks; total= still sums the whole frame.
         passTimer.End(gcpRendD3D->GetDeviceContext());
     }
-    // End of Code Modification - GI Pass Timing
     if (rendered)
         gcpRendD3D->GetDeviceContext()->CopyResource(host.gather->GetDevTexture()->GetBaseTexture(), host.renderer->GetOutputTexture());
 #if CRY_RENDERER_DIRECT3D >= 120
     if (useComputeBatch)
         pBatchContext->EndComputeBatch();
 #endif
-    // End of Code Modification - Surfel GI DX12 Compute Batch
     command.Reset();
     if (!rendered)
         return fail(error);
@@ -583,7 +564,7 @@ bool CSvoRenderer::UpdateSurfelGI()
     SetupCommonSamplers(compose);
     compose.BeginConstantUpdate();
     compose.SetConstant(depthTargetRes, depthDimensions);
-    // Code Modification - Probe GI Translucent Gather: Off keeps the original upsample for every pixel.
+    // Probe GI Translucent Gather: Off keeps the original upsample for every pixel.
     compose.SetConstant(CCryNameR("ProbeGIComposeParams"), Vec4(Integer("e_ti_ProbeGI_TranslucentGather", 0) != 0 ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f));
     if (!compose.Execute())
         return fail("Diffuse composition shader is not ready.");
@@ -603,14 +584,14 @@ bool CSvoRenderer::UpdateSurfelGI()
         const auto& stats = host.renderer->GetStatistics();
         CryLogAlways("Surfel GI stats: frame=%d alive=%u free=%u spawned=%u recycled=%u updates=%u refs=%u dropped=%u performance=%d rays=%u inView=%u gather=%dx%d",
             m_pRenderView->GetFrameId(), stats.alive, stats.free, stats.spawned, stats.recycled, stats.updates, stats.refs, stats.droppedRefs,
-            performance, settings.raysPerSurfel, settings.inViewInterval, gatherWidth, gatherHeight); // Code Modification - Surfel GI Performance: The work of the level, checkable in the log.
+            performance, settings.raysPerSurfel, settings.inViewInterval, gatherWidth, gatherHeight); // Surfel GI Performance: The work of the level, checkable in the log.
         host.lastStatisticsFrame = m_pRenderView->GetFrameId();
     }
     if (!geometryWait)
         host.lastError.clear();
     return true;
 }
-// Code Modification - GI Shader Prewarm: Called every frame before the GI hosts. r_GI_ShaderPrewarm 1 compiles every GI backend in
+// GI Shader Prewarm: Called every frame before the GI hosts. r_GI_ShaderPrewarm 1 compiles every GI backend in
 // the background from the first frame of the level, 2 only the backends the current GI selection uses; 0 starts nothing here.
 void CSvoRenderer::UpdateShaderPrewarm()
 {
@@ -618,11 +599,10 @@ void CSvoRenderer::UpdateShaderPrewarm()
     UpdateShaderBytecodeCache();
     ReportShaderPrewarm();
     int prewarm = Integer("r_GI_ShaderPrewarm", 0);
-    // Code Modification - GI Shader Prewarm Sets: A background switch starts every shader set of the new selection at once; started
+    // GI Shader Prewarm Sets: A background switch starts every shader set of the new selection at once; started
     // one after another by each gate, the field and surface sets took the sum of their compile times instead of the longest.
     if (prewarm <= 0 && Integer("r_GI_AsyncModeSwitch", 0) != 0)
         prewarm = 2;
-    // End of Code Modification - GI Shader Prewarm Sets
     if (prewarm <= 0)
         return;
     const auto* lights = m_texInfo.pProbeGILights.get();
@@ -633,7 +613,7 @@ void CSvoRenderer::UpdateShaderPrewarm()
         if (ShaderPrewarmJobs()[backend].state.load() == SShaderPrewarmJob::NotStarted)
             StartShaderPrewarm(backend, makeWork());
     };
-    // Code Modification - GI Shader Prewarm Sets: The jobs share one queue of compile threads, so the start order is the order the
+    // GI Shader Prewarm Sets: The jobs share one queue of compile threads, so the start order is the order the
     // shaders compile in: the sets of the current selection first, then the remaining modes in the order users most often pick them.
     const bool screenTraces = lights && lights->screenProbeGather && Integer("e_ti_ProbeGI_ScreenTraces", 0) != 0;
     if (lights)
@@ -650,7 +630,7 @@ void CSvoRenderer::UpdateShaderPrewarm()
                     screenTraces ? &ProbeScreenTraceShaderPrewarmWork : &ProbeSurfaceShaderPrewarmWork);
         }
     }
-    // Code Modification - GI Shader Shipped Cache: 3 also compiles the variants the defaults never select (the second local
+    // GI Shader Shipped Cache: 3 also compiles the variants the defaults never select (the second local
     // lighting group and every Split Radiance Cascades performance level), to fill a cache that ships with the engine.
     if (prewarm == 3)
     {
@@ -681,8 +661,7 @@ void CSvoRenderer::UpdateShaderPrewarm()
             });
         }
     }
-    // End of Code Modification - GI Shader Shipped Cache
-    if (all || prewarm == 3) // Code Modification - GI Shader Shipped Cache: 3 includes every mode of 1.
+    if (all || prewarm == 3) // GI Shader Shipped Cache: 3 includes every mode of 1.
     {
         start(ShaderPrewarm_Probe, &ProbeFieldShaderPrewarmWork);                      // Volumetric Probes
         start(ShaderPrewarm_SplitCascades, &SplitCascadesShaderPrewarmWork);          // Split Radiance Cascades
@@ -690,7 +669,6 @@ void CSvoRenderer::UpdateShaderPrewarm()
         start(ShaderPrewarm_ProbeSurface, &ProbeSurfaceShaderPrewarmWork);            // Surface Radiosity
         start(ShaderPrewarm_ProbeScreenTraces, &ProbeScreenTraceShaderPrewarmWork);   // Screen Probe Gather with screen traces
     }
-    // End of Code Modification - GI Shader Prewarm Sets
 }
 
 // Called from Release, before the renderer module can unload: a compile in flight stops after its current shader.
@@ -712,7 +690,7 @@ void CSvoRenderer::StopShaderPrewarm()
         if (named.second->worker.joinable())
             named.second->worker.join();
     }
-    ProbeGI::DX11::StopShaderCompilePool(); // Code Modification - GI Shader Prewarm Parallel
+    ProbeGI::DX11::StopShaderCompilePool(); // GI Shader Prewarm Parallel
     // Release also runs between levels: a job stopped here did not finish its shaders, so it may start again later. A finished
     // job keeps its state, because its bytecode stays in the shared store.
     const auto rearm = [](ProbeGIHost::SShaderPrewarmJob& job)
@@ -747,8 +725,6 @@ CSvoRenderer::EBackgroundShaderWorkState CSvoRenderer::GetBackgroundShaderWorkSt
     const auto found = jobs.find(name);
     return found == jobs.end() ? eBackgroundShaderWork_NotQueued : EBackgroundShaderWorkState(found->second->state.load());
 }
-// End of Code Modification - GI Shader Prewarm
 #endif
-// End of Code Modification - Surfel GI
 
 #endif // FEATURE_SVO_GI

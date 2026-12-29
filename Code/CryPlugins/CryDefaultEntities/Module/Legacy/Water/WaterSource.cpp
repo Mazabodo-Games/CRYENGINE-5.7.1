@@ -5,7 +5,7 @@
 
 #include <Cry3DEngine/I3DEngine.h>
 
-// Code Modification - Ocean Local Simulation Source: Whole file is new.
+// Ocean Local Simulation Source: Whole file is new.
 class CWaterSourceRegistrator : public IEntityRegistrator
 {
 	virtual void Register() override
@@ -76,7 +76,7 @@ void CWaterSourceEntity::UpdateSource()
 	desc.position = GetEntity()->GetWorldPos();
 	desc.radius = m_radius;
 	desc.flowRate = m_flowRate;
-	desc.volumeLimit = m_volumeLimit; // Code Modification - Ocean Local Simulation Source Limit
+	desc.volumeLimit = m_volumeLimit; // Ocean Local Simulation Source Limit
 	gEnv->p3DEngine->SetOceanWaterSource(GetEntityId(), desc);
 	m_bRegistered = true;
 }
@@ -87,4 +87,3 @@ void CWaterSourceEntity::RemoveSource()
 		gEnv->p3DEngine->RemoveOceanWaterSource(GetEntityId());
 	m_bRegistered = false;
 }
-// End of Code Modification - Ocean Local Simulation Source

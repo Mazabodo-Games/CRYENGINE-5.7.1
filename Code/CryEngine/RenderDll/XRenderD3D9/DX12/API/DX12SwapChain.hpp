@@ -38,7 +38,7 @@ public:
 		if (!m_bChangedBackBufferIndex)
 			return m_nCurrentBackBufferIndex;
 
-		// Code Modification - DX12 Swap Chain Present: The index changes only when this chain's present returns.
+		// DX12 Swap Chain Present: The index changes only when this chain's present returns.
 		WaitForPendingPresents();
 #if CRY_PLATFORM_DURANGO
 		m_nCurrentBackBufferIndex = 0;
@@ -60,7 +60,7 @@ public:
 
 	ILINE bool IsPresentScheduled() const
 	{
-		// Code Modification - DX12 Swap Chain Present: Other chains on the queue do not own this backbuffer.
+		// DX12 Swap Chain Present: Other chains on the queue do not own this backbuffer.
 		return m_presentPending.load(std::memory_order_acquire);
 	}
 
@@ -68,22 +68,21 @@ public:
 	// Instead defer acquiring the next index to the next call of GetCurrentBackbufferIndex().
 	void Present(UINT SyncInterval, UINT Flags)
 	{
-		// Code Modification - DX12 Swap Chain Present: Only one present for this chain may be outstanding.
+		// DX12 Swap Chain Present: Only one present for this chain may be outstanding.
 		WaitForPendingPresents();
 		m_asyncQueue.Present(m_pDXGISwapChain, m_PresentResult, SyncInterval, Flags, m_Desc, m_presentPending);
-		// End of Code Modification - DX12 Swap Chain Present
 		m_bChangedBackBufferIndex = true;
 	}
 	
 	ILINE HRESULT SetFullscreenState(BOOL Fullscreen, IDXGIOutput4ToCall* pTarget)
 	{
-		// Code Modification - DX12 Swap Chain Resize: A queued present reads m_Desc.Windowed.
+		// DX12 Swap Chain Resize: A queued present reads m_Desc.Windowed.
 		WaitForPendingPresents();
 		m_Desc.Windowed = !Fullscreen;
 		return m_pDXGISwapChain->SetFullscreenState(Fullscreen, pTarget);
 	}
 
-	// Code Modification - DX12 Swap Chain Present: Reading this value must not wait for the queued presentation.
+	// DX12 Swap Chain Present: Reading this value must not wait for the queued presentation.
 	HRESULT GetLastPresentReturnValue() const { return m_PresentResult.load(std::memory_order_relaxed); }
 
 	HRESULT ResizeTarget(const DXGI_MODE_DESC* pNewTargetParameters);
@@ -96,7 +95,7 @@ public:
 	void    FlushAndWaitForBuffers();
 
 private:
-	// Code Modification - DX12 Swap Chain Resize: Drain the CPU-side DXGI calls before mutating the chain.
+	// DX12 Swap Chain Resize: Drain the CPU-side DXGI calls before mutating the chain.
 	void WaitForPendingPresents() const;
 
 	CAsyncCommandQueue&  m_asyncQueue;
@@ -106,7 +105,7 @@ private:
 	mutable bool         m_bChangedBackBufferIndex;
 	mutable UINT         m_nCurrentBackBufferIndex;
 
-	// Code Modification - DX12 Swap Chain Present: Track the task that borrows this chain's descriptor and result.
+	// DX12 Swap Chain Present: Track the task that borrows this chain's descriptor and result.
 	std::atomic<HRESULT>  m_PresentResult;
 	std::atomic<bool>     m_presentPending{ false };
 	DX12_PTR(IDXGISwapChain3ToCall) m_pDXGISwapChain;

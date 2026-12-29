@@ -81,7 +81,7 @@ half PomDisplacement
 	float UIMax = 0.05;
   float UIStep = 0.001;
 > = 0.025;
-// Code Modification - Terrain POM Relief Normal: Allow terrain layers to derive their
+// Terrain POM Relief Normal: Allow terrain layers to derive their
 // lighting normal from the displaced height field with the same control used by Illum.
 half PomNormalStrength
 <
@@ -93,9 +93,8 @@ half PomNormalStrength
 	float UIMax = 2.0;
 	float UIStep = 0.01;
 > = 0.0;
-// End of Code Modification - Terrain POM Relief Normal
 
-// Code Modification - Terrain POM Step Control: Use a material-uniform ray-march
+// Terrain POM Step Control: Use a material-uniform ray-march
 // count so large terrain patches do not expose per-pixel integer step boundaries.
 half PomSteps
 <
@@ -107,7 +106,6 @@ half PomSteps
 	float UIMax = 128.0;
 	float UIStep = 1.0;
 > = 24.0;
-// End of Code Modification - Terrain POM Step Control
 #endif
 
 #if %OFFSET_BUMP_MAPPING || %PARALLAX_OCCLUSION_MAPPING
@@ -371,7 +369,7 @@ vert2fragTerrain TerrainVS(app2vertGeneral IN_common)
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Code Modification - Local Light Material Self Shadows: Terrain uses the same POM/OBM
+// Local Light Material Self Shadows: Terrain uses the same POM/OBM
 // height-ray policy for the Sun and both selected Light Entities.
 half ComputeTerrainHeightSelfShadow(float2 uv, float2 lightDelta, int mdQuality, half selfShadowStrength)
 {
@@ -398,30 +396,27 @@ half ComputeTerrainHeightSelfShadow(float2 uv, float2 lightDelta, int mdQuality,
 
 	return saturate((h - h0) * selfShadowStrength);
 }
-// End of Code Modification - Local Light Material Self Shadows
 void GatherMaterialAttribs(in half3x3 mTangentToWS, in float2 baseTC, in float2 basesectorTC,
                            in float3 worldPos, in float weight, in bool bAllowPomModel, inout MaterialAttribsCommon attribs)
 {
 	attribs = MaterialAttribsDefault();
 	
-	// Code Modification - Terrain POM Relief Normal State: Preserve the weighted displacement
+	// Terrain POM Relief Normal State: Preserve the weighted displacement
 	// selected by the terrain layer so the later height gradient uses the identical relief scale.
 #if %PARALLAX_OCCLUSION_MAPPING
 	half terrainPomDisplacement = 0;
 #endif
-	// End of Code Modification - Terrain POM Relief Normal State
 
 	// POM
 	{
 		int mdQuality;
 		half mdDisplacement;
-		// Code Modification - Terrain Material Self-Shadow Inputs: Resolve the authored bias
+		// Terrain Material Self-Shadow Inputs: Resolve the authored bias
 		// and strength with the active micro-detail mode before any terrain relief work.
 		half mdHeightBias;
 		half mdSelfShadowStrength;
 		GetMicroDetailParams(mdQuality, mdDisplacement, mdHeightBias, mdSelfShadowStrength);
-		// End of Code Modification - Terrain Material Self-Shadow Inputs
-		// Code Modification - Terrain Zero Displacement Fast Path: Preserve the selected
+		// Terrain Zero Displacement Fast Path: Preserve the selected
 		// material mode while bypassing its ray setup and height traversal at zero.
 		const bool bHasMicroDisplacement = mdDisplacement != 0.0h;
 
@@ -459,26 +454,23 @@ void GatherMaterialAttribs(in half3x3 mTangentToWS, in float2 baseTC, in float2 
 		else if(bHasMicroDisplacement && mdQuality == MICRO_DETAIL_QUALITY_POM)
 		{
 	#if %PARALLAX_OCCLUSION_MAPPING
-			// Code Modification - DLSS Detail Recovery: Explicit material LOD follows the DLSS mip bias.
+			// DLSS Detail Recovery: Explicit material LOD follows the DLSS mip bias.
 			const float lod = ComputeMaterialTextureLOD(baseTC.xy, normalTexRes.xy);
-			// End of Code Modification - DLSS Detail Recovery
-			// Code Modification - Terrain POM Step Control: Keep the selected integer
+			// Terrain POM Step Control: Keep the selected integer
 			// count identical for every pixel in this terrain material.
 			const int pomStepCount = CV_TerrainInfo.z > 0.5f ? GetTerrainPomStepCount(PomSteps) : 15;
 			const float3 offsetBest = ParallaxOcclusionMap(baseTC.xy, lod, vViewTS, pomStepCount, mdDisplacement, mdHeightBias, 0, 0);
-			// End of Code Modification - Terrain POM Step Control
 			baseTC.xy = offsetBest.xy;
 	#endif
 		}
 		
 		// Self shadowing
-		// Code Modification - Planar Reflection Terrain Self Shadows: The per-view Terrain
+		// Planar Reflection Terrain Self Shadows: The per-view Terrain
 		// constant is declared before this shared material function and is valid in every FXC
 		// permutation. Its w component is set for WaterVolume, Ocean, and Mirror when their
 		// height-ray optimization is disabled; primary and ordinary secondary views keep zero.
 		const bool bAllowTerrainHeightSelfShadows = CV_TerrainInfo.w < 0.5f;
-		// End of Code Modification - Planar Reflection Terrain Self Shadows
-		// Code Modification - Terrain POM Self-Shadow Fast Path: A disabled planar policy or
+		// Terrain POM Self-Shadow Fast Path: A disabled planar policy or
 		// zero material strength bypasses the Sun and local-light height rays without changing
 		// enabled rendering.
 		[branch]
@@ -504,8 +496,6 @@ void GatherMaterialAttribs(in half3x3 mTangentToWS, in float2 baseTC, in float2 
 					mdQuality, mdSelfShadowStrength);
 			}
 		}
-		// End of Code Modification - Terrain POM Self-Shadow Fast Path
-		// End of Code Modification - Terrain Zero Displacement Fast Path
 	}
 	
 	attribs.Albedo = GetDiffuseTex(diffuseTex, baseTC.xy).rgb;
@@ -557,7 +547,7 @@ void GatherMaterialAttribs(in half3x3 mTangentToWS, in float2 baseTC, in float2 
 #if %NORMAL_MAP
 	normalTS = lerp(float3(0, 0, 1), normalTS, NormalMapBumpiness);
 #endif
-	// Code Modification - Terrain POM Relief Normal: Four central-difference samples at the
+	// Terrain POM Relief Normal: Four central-difference samples at the
 	// displaced UV reconstruct the height-field slope. Zero strength keeps a uniform fast path.
 #if %PARALLAX_OCCLUSION_MAPPING
 	[branch]
@@ -566,9 +556,8 @@ void GatherMaterialAttribs(in half3x3 mTangentToWS, in float2 baseTC, in float2 
 		float2 pomHeightTexRes;
 		heightTex.GetDimensions(pomHeightTexRes.x, pomHeightTexRes.y);
 		const float maxPomHeightLod = log2(max(pomHeightTexRes.x, pomHeightTexRes.y));
-		// Code Modification - DLSS Detail Recovery: Explicit material LOD follows the DLSS mip bias.
+		// DLSS Detail Recovery: Explicit material LOD follows the DLSS mip bias.
 		const float pomHeightLod = clamp(ComputeMaterialTextureLOD(baseTC.xy, pomHeightTexRes), 0, maxPomHeightLod);
-		// End of Code Modification - DLSS Detail Recovery
 		const float2 pomHeightTexelSize = rcp(pomHeightTexRes) * exp2(pomHeightLod);
 
 		const float heightLeft = GetHeightTexLod(heightTex, float4(
@@ -597,7 +586,6 @@ void GatherMaterialAttribs(in half3x3 mTangentToWS, in float2 baseTC, in float2 
 #elif %NORMAL_MAP
 	attribs.NormalWorld = normalize(mul(normalTS, mTangentToWS));
 #endif
-	// End of Code Modification - Terrain POM Relief Normal
 
 	attribs.LightingModel = LIGHTINGMODEL_POM_SS;
 
@@ -667,7 +655,7 @@ pixout TerrainPS(vert2fragTerrain IN)
 
 	OUT.Color = half4(vColor.xyz, 1);
 
-	// Code Modification - Water Volume Planar Terrain Fog: The base terrain pass is separate
+	// Water Volume Planar Terrain Fog: The base terrain pass is separate
 	// from TerrainLayerPS, so clip mode 1 planar reflections need the same forward fog hook
 	// here, otherwise volumetric fog lands only on the detail layers and the terrain base in
 	// the reflection stays unfogged while everything around it is fogged.
@@ -679,7 +667,6 @@ pixout TerrainPS(vert2fragTerrain IN)
 		Fwd_ApplyFog(worldPos, cameraToWorldPos, IN.WPos, OUT.Color.rgb);
 	}
 #endif
-	// End of Code Modification - Water Volume Planar Terrain Fog
 
 	return OUT;
 }
@@ -714,9 +701,8 @@ pixout TerrainLayerPS(vert2fragTerrain IN)
 #else
 	const bool bSunShadows = false; // recursive forward pass
 #endif
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 	Fwd_StandardOpaqueShading(commonAttribs, fwdAttribs, diffuseAcc, specularAcc, bSunShadows, CV_TerrainInfo.z * half3(commonAttribs.SelfShadowingSun, commonAttribs.SelfShadowingLocal));
-// End of Code Modification - Overlay POM
 
 	OUT.Color.rgb = diffuseAcc + specularAcc;
 
@@ -787,7 +773,7 @@ technique Layer
 
 pixout_gbuffer TerrainGBufferPS(vert2fragTerrain IN)
 {
-	// Code Modification - Planar Reflection Terrain Clipping: Terrain has its own GBuffer
+	// Planar Reflection Terrain Clipping: Terrain has its own GBuffer
 	// shader, so it needs the same world-plane cut as mesh GBuffer pixels. Without it the
 	// terrain below the reflection plane survives in depth and normals and keeps feeding GI,
 	// ambient occlusion and fog. The clip runs before encoding so the voxel GI receives a
@@ -796,7 +782,6 @@ pixout_gbuffer TerrainGBufferPS(vert2fragTerrain IN)
 	{
 		clip(dot(CP_PlanarReflectionClipPlane.xyz, IN.worldPos.xyz + GetWorldViewPos()) - CP_PlanarReflectionClipPlane.w + 0.001f);
 	}
-	// End of Code Modification - Planar Reflection Terrain Clipping
 
 	MaterialAttribsCommon commonAttribs;
 	
@@ -820,7 +805,7 @@ pixout_gbuffer TerrainGBufferPS(vert2fragTerrain IN)
 #if %_RT_SAMPLE0
 	EncodeMicroGBuffer(commonAttribs, OUT.GBufferA, IN.WPos.xy);
 #else	
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 #if %_RT_ALPHABLEND && !%_RT_MOTION_BLUR
 	OUT.SelfShadowRT = half4(commonAttribs.SelfShadowingSun, commonAttribs.SelfShadowingLocal, 0);
 	if (CV_TerrainInfo.z > 0.5f)
@@ -829,7 +814,6 @@ pixout_gbuffer TerrainGBufferPS(vert2fragTerrain IN)
 		commonAttribs.SelfShadowingSun = 0;
 	}
 #endif
-// End of Code Modification - Overlay POM
 	EncodeGBuffer(commonAttribs, OUT.GBufferA, OUT.GBufferB, OUT.GBufferC);
 #endif
 	
@@ -839,11 +823,10 @@ pixout_gbuffer TerrainGBufferPS(vert2fragTerrain IN)
 	OUT.GBufferA.w = alpha;
 #else	
 	SetGBufferBlending(OUT.GBufferA, OUT.GBufferB, OUT.GBufferC, alpha, alpha, alpha);
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 #if !%_RT_MOTION_BLUR
 	OUT.SelfShadowRT.w = alpha;
 #endif
-// End of Code Modification - Overlay POM
 #endif
 #endif
 

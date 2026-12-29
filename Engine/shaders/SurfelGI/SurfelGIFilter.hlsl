@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Surfel GI: Edge-aware a-trous cleanup of the gather before the depth-aware upsample, as in
+// Surfel GI: Edge-aware a-trous cleanup of the gather before the depth-aware upsample, as in
 // the reference surfel GI denoiser: B3-spline 5x5 taps spread by the pass step (1, 2, 4 over three passes), normal
 // weight pow 32 and a plane-distance weight of 5% of the view distance, no luminance term. It has no temporal
 // state, so a still camera keeps a still image; it removes the residual unevenness between overlapping surfels.
@@ -57,4 +57,3 @@ void FilterSurfelsCS(uint3 pixel : SV_DispatchThreadID)
     float4 filtered = float4(sum / max(weightSum, 1.0e-6f), alphaSum / max(alphaWeight, 1.0e-6f));
     SGFilteredOutput[pixel.xy] = all(isfinite(filtered)) ? filtered : float4(0, 0, 0, 0);
 }
-// End of Code Modification - Surfel GI

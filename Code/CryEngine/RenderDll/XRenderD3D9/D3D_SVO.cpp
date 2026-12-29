@@ -12,37 +12,32 @@
 #if defined(FEATURE_SVO_GI)
 
 	#include <Cry3DEngine/I3DEngine.h>
-	#include <Cry3DEngine/ITimeOfDay.h> // Code Modification - Independent Indirect Lighting
-	// Code Modification - BVH Backend Diagnostics: Read the opt-in render log flag.
+	#include <Cry3DEngine/ITimeOfDay.h> // Independent Indirect Lighting
+	// BVH Backend Diagnostics: Read the opt-in render log flag.
 	#include <CrySystem/ICmdLine.h>
 	#include "D3DPostProcess.h"
 	#include "D3D_SVO.h"
 	#include "Common/RenderView.h"
 	#include "GraphicsPipeline/TiledLightVolumes.h"
 	#include "GraphicsPipeline/ShadowMap.h"
-	// Code Modification - SVOGI Dynamic Sky Environment: The cube is owned by the clouds stage.
+	// SVOGI Dynamic Sky Environment: The cube is owned by the clouds stage.
 	#include "GraphicsPipeline/VolumetricClouds.h"
-	// Code Modification - SVOGI Reflection Fog: The reflection fog reads the fog volume of this stage.
+	// SVOGI Reflection Fog: The reflection fog reads the fog volume of this stage.
 	#include "GraphicsPipeline/VolumetricFog.h"
-	// End of Code Modification - SVOGI Reflection Fog
-	// End of Code Modification - SVOGI Dynamic Sky Environment
-	// Code Modification - RT Reflections Ray Reconstruction: The reflections hand their guides to DLSS Ray Reconstruction
+	// RT Reflections Ray Reconstruction: The reflections hand their guides to DLSS Ray Reconstruction
 	// and borrow the G-buffer guides of the post AA stage (diffuse albedo, specular albedo, normal + roughness).
 	#include "GraphicsPipeline/DLSS/StreamlineDLSS.h"
 	#include "GraphicsPipeline/PostAA.h"
-	// Code Modification - Ray Tracing File Layout: The two renderer CVars are read by the reflection and denoiser files as well, so they have
+	// Ray Tracing File Layout: The two renderer CVars are read by the reflection and denoiser files as well, so they have
 	// external linkage now (declared in RayTracing/SvoRendererInternal.h).
 	#include "RayTracing/SvoRendererInternal.h"
-	// End of Code Modification - Ray Tracing File Layout
 // r_RT_Reflections_RRGuides: 1 = the reflections publish their hit distance guide to Ray Reconstruction (default),
 // 0 = Ray Reconstruction keeps its G-buffer fallback (no hit distance). Registered by the renderer, not the 3D engine,
 // because only the renderer reads it.
 int s_rtReflectionsRRGuides = 1;
-// Code Modification - RT Reflections Shader Prewarm: r_RT_Reflections_ShaderPrewarm, registered by the renderer for the same reason.
+// RT Reflections Shader Prewarm: r_RT_Reflections_ShaderPrewarm, registered by the renderer for the same reason.
 // On by default, so a reflection setting switches without waiting for a compile; 0 keeps the original on-demand compiles.
 int s_rtReflectionsShaderPrewarm = 1;
-// End of Code Modification - RT Reflections Shader Prewarm
-	// End of Code Modification - RT Reflections Ray Reconstruction
 
 _smart_ptr<CTexture> CSvoRenderer::s_pRsmColorMap;
 _smart_ptr<CTexture> CSvoRenderer::s_pRsmNormlMap;
@@ -65,32 +60,30 @@ SSvoPrimitivePasses::SSvoPrimitivePasses(CGraphicsPipeline* pGraphicsPipeline)
 	, m_passPropagateLighting_1to2(pGraphicsPipeline)
 	, m_passPropagateLighting_2to3(pGraphicsPipeline)
 	, m_passTroposphere(pGraphicsPipeline)
-	// Code Modification - SVOGI Triangle Reflections Passes
+	// SVOGI Triangle Reflections Passes
 	, m_passBvhTrace(pGraphicsPipeline)
 	, m_passBvhCompose(pGraphicsPipeline)
-	, m_passScreenDepthSpecular(pGraphicsPipeline) // Code Modification - Independent Indirect Lighting
-	// Code Modification - BVH Reflection Denoiser: Run reconstruction independently of composition.
+	, m_passScreenDepthSpecular(pGraphicsPipeline) // Independent Indirect Lighting
+	// BVH Reflection Denoiser: Run reconstruction independently of composition.
 	, m_passBvhReconstruct(pGraphicsPipeline)
 	, m_passBvhTemporal(pGraphicsPipeline)
-	// Code Modification - BVH Rough Reflection Blur: Both passes use the owning view's graphics pipeline.
+	// BVH Rough Reflection Blur: Both passes use the owning view's graphics pipeline.
 	, m_passBvhRoughBlur{ { pGraphicsPipeline }, { pGraphicsPipeline } }
 	, m_passGlossyBlur{ { pGraphicsPipeline, pGraphicsPipeline, pGraphicsPipeline, pGraphicsPipeline },
-	                    { pGraphicsPipeline, pGraphicsPipeline, pGraphicsPipeline, pGraphicsPipeline } } // Code Modification - RT Reflection Glossy Blur
+	                    { pGraphicsPipeline, pGraphicsPipeline, pGraphicsPipeline, pGraphicsPipeline } } // RT Reflection Glossy Blur
 	, m_passBvhRayGen(pGraphicsPipeline)
 	, m_passBvhShadeHardware(pGraphicsPipeline)
-	, m_passBvhTraceRays(pGraphicsPipeline) // Code Modification - BVH Split Trace
+	, m_passBvhTraceRays(pGraphicsPipeline) // BVH Split Trace
 	, m_passBvhAppendNodes(pGraphicsPipeline)
 	, m_passBvhAppendTriangles(pGraphicsPipeline)
 	, m_passBvhAppendAttributes(pGraphicsPipeline)
 	, m_passBvhAtlasBlit(pGraphicsPipeline)
 	, m_passBvhAtlasMips(pGraphicsPipeline)
-	// End of Code Modification - SVOGI Triangle Reflections Passes
-	// Code Modification - RT Reflections NRD Denoiser
+	// RT Reflections NRD Denoiser
 	, m_passBvhNrdPrepare(pGraphicsPipeline)
 	, m_passBvhNrdResolve(pGraphicsPipeline)
-	, m_passBvhNrdConfidence(pGraphicsPipeline) // Code Modification - RT Reflection NRD Moving Hit History
-	// End of Code Modification - RT Reflections NRD Denoiser
-	, m_passBvhRRHitDistance(pGraphicsPipeline) // Code Modification - RT Reflections Ray Reconstruction
+	, m_passBvhNrdConfidence(pGraphicsPipeline) // RT Reflection NRD Moving Hit History
+	, m_passBvhRRHitDistance(pGraphicsPipeline) // RT Reflections Ray Reconstruction
 	, currentKey(pGraphicsPipeline->GetKey())
 {
 }
@@ -111,7 +104,7 @@ CSvoRenderer::CSvoRenderer()
 	ZeroStruct(m_arrNodesForUpdate);
 	ZeroStruct(m_nCurPropagationPassID);
 
-	// Code Modification - RT Reflections Ray Reconstruction: The instance can be recreated; the CVar is registered once.
+	// RT Reflections Ray Reconstruction: The instance can be recreated; the CVar is registered once.
 	if (gEnv->pConsole && !gEnv->pConsole->GetCVar("r_RT_Reflections_RRGuides"))
 	{
 		REGISTER_CVAR2("r_RT_Reflections_RRGuides", &s_rtReflectionsRRGuides, 1, VF_NULL,
@@ -124,8 +117,7 @@ CSvoRenderer::CSvoRenderer()
 		               "In both cases the reflections skip their own denoiser\n"
 		               "while Ray Reconstruction runs.");
 	}
-	// End of Code Modification - RT Reflections Ray Reconstruction
-	// Code Modification - RT Reflections Shader Prewarm: Registered once, like the guides switch above.
+	// RT Reflections Shader Prewarm: Registered once, like the guides switch above.
 	if (gEnv->pConsole && !gEnv->pConsole->GetCVar("r_RT_Reflections_ShaderPrewarm"))
 	{
 		REGISTER_CVAR2("r_RT_Reflections_ShaderPrewarm", &s_rtReflectionsShaderPrewarm, 1, VF_NULL,
@@ -140,7 +132,6 @@ CSvoRenderer::CSvoRenderer()
 		               "0 = reflection shaders compile when a setting first needs them\n"
 		               "    (original behaviour).");
 	}
-	// End of Code Modification - RT Reflections Shader Prewarm
 }
 
 CSvoRenderer* CSvoRenderer::GetInstance(bool bCheckAlloce)
@@ -153,11 +144,10 @@ CSvoRenderer* CSvoRenderer::GetInstance(bool bCheckAlloce)
 
 void CSvoRenderer::Release()
 {
-	// Code Modification - GI Shader Prewarm: Background compiles must end before the renderer module can unload.
+	// GI Shader Prewarm: Background compiles must end before the renderer module can unload.
 #if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D == 110 || CRY_RENDERER_DIRECT3D == 120)
 	StopShaderPrewarm();
 #endif
-	// End of Code Modification - GI Shader Prewarm
 	SAFE_DELETE(s_pInstance);
 
 	s_pRsmColorMap.reset();
@@ -175,29 +165,26 @@ void CSvoRenderer::UpdateCompute(CRenderView* pRenderView)
 {
 	FUNCTION_PROFILER_RENDERER();
 
-	// Code Modification - Render Thread Query Cache: The values are copied every frame either way; only the name lookups
+	// Render Thread Query Cache: The values are copied every frame either way; only the name lookups
 	// are skipped, so every consumer sees exactly the same settings as with the original path.
 	if (CRendererCVars::CV_r_SvoCachedCVarLookup)
 		InitCVarValuesCachedLookup();
 	else
 		InitCVarValues();
-	// End of Code Modification - Render Thread Query Cache
 
 #if (CRY_RENDERER_DIRECT3D >= 120)
-	// Code Modification - Independent Indirect Lighting: Clean up DXR even when voxel compute stops running.
+	// Independent Indirect Lighting: Clean up DXR even when voxel compute stops running.
 	if (m_bvhHardwareScene.HasSceneAllocations() || m_bvhHardwareScene.HasRetiredResources())
 	{
-		// Code Modification - RTAO: The ambient occlusion rays keep the structures while they use the hardware backend.
+		// RTAO: The ambient occlusion rays keep the structures while they use the hardware backend.
 		const int rtaoBackend = CRendererCVars::CV_r_RTAO_Backend < 0 ? e_svoTI_BVH_Backend : CRendererCVars::CV_r_RTAO_Backend;
 		const bool bAOKeepsScene = IsRayTracedAORequested() && rtaoBackend == 1 && e_svoEnabled && e_svoRender;
-		// Code Modification - Water Reflections: The water Ray Trace mode keeps the hardware scene too.
+		// Water Reflections: The water Ray Trace mode keeps the hardware scene too.
 		const bool bWaterKeepsScene = CRenderer::IsWaterReflectionRayTraceRequested() && e_svoTI_BVH_Backend == 1 && e_svoEnabled && e_svoRender;
-		// Code Modification - RT Sun Shadows: The sun shadow rays keep the structures while they use the hardware backend.
+		// RT Sun Shadows: The sun shadow rays keep the structures while they use the hardware backend.
 		const bool bShadowKeepsScene = IsRayTracedSunShadowRequested() && rtaoBackend == 1 && e_svoEnabled && e_svoRender;
-		// End of Code Modification - RT Sun Shadows
-		if (!bAOKeepsScene && !bWaterKeepsScene && !bShadowKeepsScene /* Code Modification - RT Sun Shadows */ && (!e_svoEnabled || !e_svoRender || !e_svoTI_Apply || !e_svoTI_Active
+		if (!bAOKeepsScene && !bWaterKeepsScene && !bShadowKeepsScene /* RT Sun Shadows */ && (!e_svoEnabled || !e_svoRender || !e_svoTI_Apply || !e_svoTI_Active
 		    || e_svoTI_BVH_Backend != 1 || !IsBvhReflectionRequested()))
-		// End of Code Modification - RTAO
 		{
 			if (m_bvhHardwareScene.HasSceneAllocations())
 			{
@@ -214,7 +201,6 @@ void CSvoRenderer::UpdateCompute(CRenderView* pRenderView)
 				CryLogAlways("SVO DXR scene released after graphics fence completion");
 		}
 	}
-	// End of Code Modification - Independent Indirect Lighting
 #endif
 
 	if (!e_svoEnabled)
@@ -228,29 +214,27 @@ void CSvoRenderer::UpdateCompute(CRenderView* pRenderView)
 		return;
 	nTI_Compute_FrameId = gRenDev->GetRenderFrameID();
 
-	// Code Modification - BVH CPU Profiling: Render thread spikes inside UpdateCompute are told apart by these sections.
+	// BVH CPU Profiling: Render thread spikes inside UpdateCompute are told apart by these sections.
 	{
 		CRY_PROFILE_SECTION(PROFILE_RENDERER, "CSvoRenderer::GetSvoStaticTextures");
 		if (!gEnv->p3DEngine->GetSvoStaticTextures(m_texInfo, &m_arrLightsStatic, &m_arrLightsDynamic))
 			return;
 	}
 
-	// Code Modification - SVOGI Triangle Reflections GPU Scene
+	// SVOGI Triangle Reflections GPU Scene
 	{
 		CRY_PROFILE_SECTION(PROFILE_RENDERER, "CSvoRenderer::UpdateBvhGpuScene");
 		UpdateBvhGpuScene();
 	}
-	// End of Code Modification - SVOGI Triangle Reflections GPU Scene
-	// End of Code Modification - BVH CPU Profiling
 
 	m_pRenderView = pRenderView;
 
-	// Code Modification - Water Volume Planar SVOGI Sun Injection: The reflected view
+	// Water Volume Planar SVOGI Sun Injection: The reflected view
 	// runs before the main shadow pass and can lack a sun frustum of its own.
 	m_pWaterVolumeSunDepth = nullptr;
 	m_pWaterVolumeSunColor = nullptr;
 	m_pWaterVolumeSunNormals = nullptr;
-	if (!pRenderView->IsRecursive() && CRenderer::GetWaterVolumePlanarReflectionLevel() > 0 && // Code Modification - Water Reflections: Planar mode only.
+	if (!pRenderView->IsRecursive() && CRenderer::GetWaterVolumePlanarReflectionLevel() > 0 && // Water Reflections: Planar mode only.
 	    CRenderer::CV_r_watervolumeplanarreflection_svogi > 0)
 	{
 		if (const ShadowMapFrustum* pSun = GetRsmSunFrustum(pRenderView))
@@ -267,16 +251,15 @@ void CSvoRenderer::UpdateCompute(CRenderView* pRenderView)
 			}
 		}
 	}
-	// End of Code Modification - Water Volume Planar SVOGI Sun Injection
 
 	m_arrNodesForUpdateIncr.Clear();
 	m_arrNodesForUpdateNear.Clear();
 
 	#ifdef FEATURE_SVO_GI_ALLOW_HQ
 
-	// Code Modification - Independent Indirect Lighting: Mode 0 can inject lighting solely for voxel specular.
+	// Independent Indirect Lighting: Mode 0 can inject lighting solely for voxel specular.
 	const bool bUpdateVoxelLighting = m_texInfo.pProbeGILights
-	    ? IsVoxelReflectionRequested() : (GetIntegratioMode() || UsesSpecularOnlyVoxelRadiance()); // Code Modification - Probe GI
+	    ? IsVoxelReflectionRequested() : (GetIntegratioMode() || UsesSpecularOnlyVoxelRadiance()); // Probe GI
 	if (bUpdateVoxelLighting)
 	{
 		gEnv->p3DEngine->GetSvoBricksForUpdate(m_arrNodeInfo, (float)0, &m_arrVerts);
@@ -448,7 +431,7 @@ void CSvoRenderer::ExecuteComputeShader(const char* szTechFinalName, CSvoCompute
 			rp.SetOutputUAV(7, vp_OPAC.pTex);
 
 		rp.SetTexture(15, m_pNoiseTex);
-		// Code Modification - SVOGI DX12 Resource States: Keep the atmosphere output pools out of the SRV table.
+		// SVOGI DX12 Resource States: Keep the atmosphere output pools out of the SRV table.
 		SetupSvoTexturesForRead(m_texInfo, rp, -1, 1);
 		SetupCommonSamplers(rp);
 
@@ -467,7 +450,7 @@ void CSvoRenderer::ExecuteComputeShader(const char* szTechFinalName, CSvoCompute
 		if (vp_DYNL.pUAV)
 			rp.SetOutputUAV(6, vp_DYNL.pTex);
 
-		// Code Modification - SVOGI DX12 Resource States: The injection shader reads RGB0 through UAV 2.
+		// SVOGI DX12 Resource States: The injection shader reads RGB0 through UAV 2.
 		SetupSvoTexturesForRead(m_texInfo, rp, -1);
 		SetupRsmSunTextures(rp);
 		SetupCommonSamplers(rp);
@@ -496,7 +479,7 @@ void CSvoRenderer::ExecuteComputeShader(const char* szTechFinalName, CSvoCompute
 		rp.SetOutputUAV(5, vp_DYNL.pTex);
 		rp.SetTexture(15, m_pNoiseTex);
 
-		// Code Modification - SVOGI DX12 Resource States: Keep RGB0 writable without a conflicting SRV.
+		// SVOGI DX12 Resource States: Keep RGB0 writable without a conflicting SRV.
 		SetupSvoTexturesForRead(m_texInfo, rp, -1);
 		SetupRsmSunTextures(rp);
 		SetupCommonSamplers(rp);
@@ -511,7 +494,7 @@ void CSvoRenderer::ExecuteComputeShader(const char* szTechFinalName, CSvoCompute
 	else if (&rp == &m_pPasses->m_passPropagateLighting_1to2)
 	{
 		// update RGB2
-		// Code Modification - SVOGI DX12 Resource States: Propagation reads albedo through the existing SRV.
+		// SVOGI DX12 Resource States: Propagation reads albedo through the existing SRV.
 		SetupSvoTexturesForRead(m_texInfo, rp, 1); // input
 		if (vp_RGB2.pUAV)
 			rp.SetOutputUAV(5, vp_RGB2.pTex);
@@ -530,12 +513,11 @@ void CSvoRenderer::ExecuteComputeShader(const char* szTechFinalName, CSvoCompute
 	}
 	else if (&rp == &m_pPasses->m_passPropagateLighting_2to3)
 	{
-		// Code Modification - SVOGI DX12 Compute Bindings: Only the second propagation pass reads the direct pool as a UAV.
+		// SVOGI DX12 Compute Bindings: Only the second propagation pass reads the direct pool as a UAV.
 		uint64 flags = GetRunTimeFlags(true, false);
 		if (vp_RGB1.pUAV && !e_svoTI_Diffuse_Cache)
 			flags |= g_HWSR_MaskBit[HWSR_REVERSE_DEPTH];
 		rp.SetTechnique(m_pShader, szTechFinalName, flags);
-		// End of Code Modification - SVOGI DX12 Compute Bindings
 		// update RGB3
 		if (vp_RGB1.pUAV)
 			rp.SetOutputUAV(1, vp_RGB1.pTex);
@@ -555,7 +537,7 @@ void CSvoRenderer::ExecuteComputeShader(const char* szTechFinalName, CSvoCompute
 	}
 	else if (&rp == &m_pPasses->m_passClearBricks)
 	{
-		// Code Modification - SVOGI DX12 Compute Bindings: Each clear permutation declares only the allocated pools.
+		// SVOGI DX12 Compute Bindings: Each clear permutation declares only the allocated pools.
 		uint64 flags = 0;
 		if (vp_RGB1.pUAV) flags |= g_HWSR_MaskBit[HWSR_SAMPLE0];
 		if (vp_RGB2.pUAV) flags |= g_HWSR_MaskBit[HWSR_SAMPLE1];
@@ -563,7 +545,6 @@ void CSvoRenderer::ExecuteComputeShader(const char* szTechFinalName, CSvoCompute
 		if (vp_ALDI.pUAV) flags |= g_HWSR_MaskBit[HWSR_SAMPLE3];
 		if (vp_RGB4.pUAV && vp_OPAC.pUAV) flags |= g_HWSR_MaskBit[HWSR_SAMPLE4];
 		rp.SetTechnique(m_pShader, szTechFinalName, flags);
-		// End of Code Modification - SVOGI DX12 Compute Bindings
 		if (vp_RGB4.pUAV)
 			rp.SetOutputUAV(3, vp_RGB4.pTex);
 		if (vp_OPAC.pUAV)
@@ -705,7 +686,7 @@ void CSvoRenderer::SetupGBufferTextures(CSvoFullscreenPass& rp)
 	rp.SetTexture(7, GetGBuffer(pipelineResources, 2));
 }
 
-// Code Modification - SVOGI Screen Depth Trace History: Reject stale HDR across view changes and resize.
+// SVOGI Screen Depth Trace History: Reject stale HDR across view changes and resize.
 CTexture* CSvoRenderer::GetScreenDepthTraceHistory() const
 {
 	if (e_svoTI_SSDepthTrace <= 0.0f || m_bTracingWaterVolume || RenderView()->IsRecursive())
@@ -721,9 +702,8 @@ CTexture* CSvoRenderer::GetScreenDepthTraceHistory() const
 		return nullptr;
 	return pHistory;
 }
-// End of Code Modification - SVOGI Screen Depth Trace History
 
-// Code Modification - SVOGI Distant Terrain: Share root atlas bindings between cone and triangle reflection misses.
+// SVOGI Distant Terrain: Share root atlas bindings between cone and triangle reflection misses.
 void CSvoRenderer::BindDistantTerrain(CSvoFullscreenPass& rp, bool enabled, Vec4& color, Vec4& height)
 {
 	color = Vec4(ZERO);
@@ -744,7 +724,6 @@ void CSvoRenderer::BindDistantTerrain(CSvoFullscreenPass& rp, bool enabled, Vec4
 	color = m_texInfo.terrainReflectionColor;
 	height = m_texInfo.terrainReflectionHeight;
 }
-// End of Code Modification - SVOGI Distant Terrain
 
 void CSvoRenderer::ConeTracePass(SSvoTargetsSet* pTS)
 {
@@ -752,25 +731,22 @@ void CSvoRenderer::ConeTracePass(SSvoTargetsSet* pTS)
 
 	CheckAllocateRT(pTS == &m_pPasses->m_tsSpec);
 
-	// Code Modification - Independent Indirect Lighting: Keep tracing Basic opacity during a specular layout switch.
+	// Independent Indirect Lighting: Keep tracing Basic opacity during a specular layout switch.
 	const bool bDiffuse = pTS == &m_pPasses->m_tsDiff;
 	const bool useBasicDiffuseTree = bDiffuse && m_texInfo.pBasicDiffuseTree;
 	if (!e_svoTI_Active || !e_svoTI_Apply || !e_svoRender || !m_pShader || m_texInfo.bSvoFreeze || (!m_texInfo.pTexTree && !useBasicDiffuseTree))
 		return;
-	// End of Code Modification - Independent Indirect Lighting
 
 	const char* szTechFinalName = "ConeTracePass";
 	const bool bColorTrace = GetIntegratioMode() || (!bDiffuse && UsesSpecularOnlyVoxelRadiance());
 	const bool bBindDynamicLights = !bColorTrace && e_svoTI_InjectionMultiplier && m_arrLightsDynamic.Count();
 
-	// Code Modification - SVOGI Reflection Fog: Only the specular cone trace of modes 2 and 3 gets the fog permutation.
+	// SVOGI Reflection Fog: Only the specular cone trace of modes 2 and 3 gets the fog permutation.
 	const bool bReflectionFog = (pTS == &m_pPasses->m_tsSpec) && IsReflectionFogActive();
-	// Code Modification - SVOGI Screen Depth Trace History: Do not occlude or reflect from an uninitialised screen buffer.
+	// SVOGI Screen Depth Trace History: Do not occlude or reflect from an uninitialised screen buffer.
 	CTexture* pScreenHistory = GetScreenDepthTraceHistory();
 	const uint64 screenTraceMask = pScreenHistory ? 0 : g_HWSR_MaskBit[HWSR_BLEND_WITH_TERRAIN_COLOR];
 	rp.SetTechnique(m_pShader, szTechFinalName, (GetRunTimeFlags(pTS == &m_pPasses->m_tsDiff) & ~screenTraceMask) | GetReflectionFogFlags(bReflectionFog));
-	// End of Code Modification - SVOGI Screen Depth Trace History
-	// End of Code Modification - SVOGI Reflection Fog
 	rp.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_PS);
 	rp.SetState(GS_NODEPTHTEST);
 
@@ -781,17 +757,14 @@ void CSvoRenderer::ConeTracePass(SSvoTargetsSet* pTS)
 
 	SetupRsmSunTextures(rp);
 
-	SetupSvoTexturesForRead(m_texInfo, rp, (e_svoTI_Active ? e_svoTI_NumberOfBounces : 0), 0, 0, useBasicDiffuseTree); // Code Modification - Independent Indirect Lighting
+	SetupSvoTexturesForRead(m_texInfo, rp, (e_svoTI_Active ? e_svoTI_NumberOfBounces : 0), 0, 0, useBasicDiffuseTree); // Independent Indirect Lighting
 
-	// Code Modification - SVOGI Dynamic Sky Environment: Specular misses read the live sky; diffuse keeps the probe.
+	// SVOGI Dynamic Sky Environment: Specular misses read the live sky; diffuse keeps the probe.
 	BindSkyEnvironment(rp, pTS == &m_pPasses->m_tsDiff);
-	// End of Code Modification - SVOGI Dynamic Sky Environment
-	// Code Modification - SVOGI Reflection Fog
+	// SVOGI Reflection Fog
 	BindReflectionFogTextures(rp, bReflectionFog);
-	// End of Code Modification - SVOGI Reflection Fog
-	// Code Modification - SVOGI Volumetric Cloud Shadows
+	// SVOGI Volumetric Cloud Shadows
 	BindVolumetricCloudShadow(rp, !bDiffuse);
-	// End of Code Modification - SVOGI Volumetric Cloud Shadows
 
 	rp.SetTexture(10, pTS->pRT_ALD_1);
 	rp.SetTexture(11, pTS->pRT_RGB_1);
@@ -809,17 +782,15 @@ void CSvoRenderer::ConeTracePass(SSvoTargetsSet* pTS)
 
 	if (bBindDynamicLights)
 	{
-		// Code Modification - Independent Indirect Lighting: Keep Basic diffuse projector inputs independent of the selected specular producer.
+		// Independent Indirect Lighting: Keep Basic diffuse projector inputs independent of the selected specular producer.
 		const bool useReflectiveShadowMaps = !bDiffuse || GetIntegratioMode() != 0
 			|| e_svoTI_ReflectionMethod < 0 || e_svoTI_LegacyReflectionComposition;
 		BindTiledLights(m_arrLightsDynamic, (CFullscreenPass&)rp, useReflectiveShadowMaps);
-		// End of Code Modification - Independent Indirect Lighting
 	}
 
-	// Code Modification - SVOGI Screen Depth Trace History
+	// SVOGI Screen Depth Trace History
 	if (pScreenHistory && bColorTrace)
 		rp.SetTexture(12, pScreenHistory);
-	// End of Code Modification - SVOGI Screen Depth Trace History
 
 	{
 		const bool setupCloudShadows = gcpRendD3D->m_bShadowsEnabled && gcpRendD3D->m_bCloudShadowsEnabled;
@@ -841,7 +812,7 @@ void CSvoRenderer::ConeTracePass(SSvoTargetsSet* pTS)
 
 	SetupCommonSamplers(rp);
 
-	// Code Modification - SVOGI Distant Terrain: Fill uncovered terrain only in the specular cone pass.
+	// SVOGI Distant Terrain: Fill uncovered terrain only in the specular cone pass.
 	Vec4 distantColor, distantHeight;
 	BindDistantTerrain(rp, pTS == &m_pPasses->m_tsSpec, distantColor, distantHeight); // always on: a fix, not an option
 	rp.BeginConstantUpdate();
@@ -850,31 +821,26 @@ void CSvoRenderer::ConeTracePass(SSvoTargetsSet* pTS)
 	rp.SetConstantArray(CCryNameR("SVO_DistantTerrainColor"), &distantColor, 1);
 	rp.SetConstantArray(CCryNameR("SVO_DistantTerrainHeight"), &distantHeight, 1);
 	{
-		// Code Modification - RT Reflection Distant Terrain Ceiling: x = highest terrain point, y = 1 when it is known.
+		// RT Reflection Distant Terrain Ceiling: x = highest terrain point, y = 1 when it is known.
 		const Vec4 terrainCeiling(m_texInfo.terrainReflectionMaxHeight, m_texInfo.bTerrainReflectionMaxHeightValid && e_svoTI_BVH_DistantTerrainCeiling ? 1.0f : 0.0f, 0.0f, 0.0f);
 		rp.SetConstantArray(CCryNameR("SVO_DistantTerrainCeiling"), &terrainCeiling, 1);
-		// End of Code Modification - RT Reflection Distant Terrain Ceiling
 	}
-	// End of Code Modification - SVOGI Distant Terrain
-	// Code Modification - SVOGI Reflection Fog
+	// SVOGI Reflection Fog
 	SetupReflectionFogConstants(rp, bReflectionFog);
-	// End of Code Modification - SVOGI Reflection Fog
-	// Code Modification - SVOGI Volumetric Cloud Shadows
+	// SVOGI Volumetric Cloud Shadows
 	SetupVolumetricCloudShadowConstants(rp);
-	// End of Code Modification - SVOGI Volumetric Cloud Shadows
 
 	if (bBindDynamicLights)
 	{
 		SetupLightSources(m_arrLightsDynamic, rp);
 	}
 
-	// Code Modification - Independent Indirect Lighting: Report only a specular pass that received valid history.
+	// Independent Indirect Lighting: Report only a specular pass that received valid history.
 	const bool bExecuted = rp.Execute();
 	if (pTS == &m_pPasses->m_tsSpec)
 		m_pPasses->bVoxelDepthTraceDispatched = bExecuted && pScreenHistory && bColorTrace;
 	if (pTS == &m_pPasses->m_tsDiff)
-		m_pPasses->bVoxelDiffuseReady = bExecuted; // Code Modification - BVH Raster Diffuse
-	// End of Code Modification - Independent Indirect Lighting
+		m_pPasses->bVoxelDiffuseReady = bExecuted; // BVH Raster Diffuse
 }
 
 template<class T>
@@ -892,12 +858,11 @@ void CSvoRenderer::SetupCommonConstants(SSvoTargetsSet* pTS, T& rp, CTexture* pR
 	{
 		static CCryNameR paramName("SVO_ReprojectionMatrix");
 
-		// Code Modification - RT Reflections Reprojection: The matrix was updated only by the voxel diffuse cone trace, which GI Off,
+		// RT Reflections Reprojection: The matrix was updated only by the voxel diffuse cone trace, which GI Off,
 		// Probe GI and Surfel GI skip; the reflection history then stayed fixed on screen (trails, a doubled reflection while
 		// walking). Any pass of the main view now updates it once per frame; water and recursive views keep their own cameras out.
 		const bool bMainView = !pRenderView->IsRecursive() && !m_bTracingWaterVolume && !m_bTracingWaterReflection;
 		if ((pTS == &m_pPasses->m_tsDiff || bMainView) && m_pPasses->reprojectionFrame != pRenderView->GetFrameId())
-		// End of Code Modification - RT Reflections Reprojection
 		{
 			const bool bFirstView = m_pPasses->reprojectionFrame < 0;
 			m_pPasses->reprojectionFrame = pRenderView->GetFrameId();
@@ -1044,11 +1009,10 @@ void CSvoRenderer::SetupCommonConstants(SSvoTargetsSet* pTS, T& rp, CTexture* pR
 	}
 
 	{
-		// Code Modification - SVOGI View Resolution: Match the depth buffers bound for this view.
+		// SVOGI View Resolution: Match the depth buffers bound for this view.
 		static CCryNameR paramName("SVO_DepthTargetRes");
 		Vec4 vData(float(renderWidth), float(renderHeight), 0, 0);
 		rp.SetConstantArray(paramName, (Vec4*)&vData, 1);
-		// End of Code Modification - SVOGI View Resolution
 	}
 }
 
@@ -1060,7 +1024,7 @@ void CSvoRenderer::SetupCommonSamplers(T& rp)
 	rp.SetSampler(2, EDefaultSamplerStates::LinearWrap);
 }
 
-// Code Modification - Independent Indirect Lighting: Reuse the SVOGI depth crossing test without a voxel specular pass.
+// Independent Indirect Lighting: Reuse the SVOGI depth crossing test without a voxel specular pass.
 void CSvoRenderer::ScreenDepthSpecularPass()
 {
 	auto& passes = *m_pPasses;
@@ -1068,7 +1032,7 @@ void CSvoRenderer::ScreenDepthSpecularPass()
 	const bool requested = !m_bTracingWaterVolume && e_svoTI_ReflectionMethod == int(ITimeOfDay::EReflectionMethod::Default)
 		&& !e_svoTI_LegacyReflectionComposition && e_svoTI_SSDepthTrace > 0.0f
 		&& e_svoTI_Active && e_svoTI_Apply && e_svoRender && m_pShader
-		&& !m_texInfo.bGIReflectionsOff; // Code Modification - GI Reflections Off: The depth-traced specular is GI specular.
+		&& !m_texInfo.bGIReflectionsOff; // GI Reflections Off: The depth-traced specular is GI specular.
 	auto& pass = passes.m_passScreenDepthSpecular;
 	if (!requested)
 	{
@@ -1077,7 +1041,7 @@ void CSvoRenderer::ScreenDepthSpecularPass()
 			pass.ResetPrimitive();
 			pass.SetRenderTarget(0, nullptr);
 			passes.pRT_SCREEN_DEPTH_SPECULAR.reset();
-			// Code Modification - RT Reflection Glossy Blur: The depth trace levels go with it.
+			// RT Reflection Glossy Blur: The depth trace levels go with it.
 			for (int i = 0; i < 4; ++i)
 			{
 				passes.m_passGlossyBlur[1][i].ResetPrimitive();
@@ -1085,7 +1049,6 @@ void CSvoRenderer::ScreenDepthSpecularPass()
 				passes.pRT_GLOSSY_BLUR[1][i].reset();
 			}
 			passes.pScreenDepthSpecularOut = nullptr;
-			// End of Code Modification - RT Reflection Glossy Blur
 		}
 		return;
 	}
@@ -1113,23 +1076,20 @@ void CSvoRenderer::ScreenDepthSpecularPass()
 	pass.BeginConstantUpdate();
 	SetupCommonConstants(nullptr, pass, passes.pRT_SCREEN_DEPTH_SPECULAR);
 	passes.bScreenDepthSpecularReady = pass.Execute();
-	// Code Modification - RT Reflection Glossy Blur: The depth trace follows one mirror ray whatever the roughness, so rough
+	// RT Reflection Glossy Blur: The depth trace follows one mirror ray whatever the roughness, so rough
 	// receivers showed a sharp, streaky reflection. It is blurred by roughness from a perfect mirror down, always. Its output
 	// is already premultiplied by coverage.
 	passes.pScreenDepthSpecularOut = passes.bScreenDepthSpecularReady ? GlossyBlurPass(1, passes.pRT_SCREEN_DEPTH_SPECULAR.get(), false, 1.0f) : nullptr;
-	// End of Code Modification - RT Reflection Glossy Blur
 }
 
-// Code Modification - RT Reflections Denoiser Status: appliedDenoiser is the mode that composed this frame.
+// RT Reflections Denoiser Status: appliedDenoiser is the mode that composed this frame.
 void CSvoRenderer::PublishReflectionStatus(bool bComposedHardware, int appliedDenoiser)
-// End of Code Modification - RT Reflections Denoiser Status
 {
 	const auto* pView = RenderView();
 	if (m_bTracingWaterVolume || pView->IsRecursive() || pView->GetCurrentEye() != CCamera::eEye_Left)
 		return;
-	// Code Modification - RT Reflections Denoiser Status
+	// RT Reflections Denoiser Status
 	LogBvhReflectionDenoiserStatus(appliedDenoiser);
-	// End of Code Modification - RT Reflections Denoiser Status
 
 	const auto method = ITimeOfDay::ResolveReflectionMethod(e_svoTI_ReflectionMethod, e_svoTI_IntegrationMode);
 	const bool bActive = e_svoTI_Active && e_svoTI_Apply && e_svoRender && m_pShader;
@@ -1203,15 +1163,14 @@ void CSvoRenderer::ReleaseUnusedSpecularTargets(bool bVoxelSpecular, bool bTrian
 			&passes.pRT_BVH_HISTORY[0], &passes.pRT_BVH_HISTORY[1], &passes.pRT_BVH_HISTORY_GUIDE[0], &passes.pRT_BVH_HISTORY_GUIDE[1],
 			&passes.pRT_BVH_ROUGH_BLUR[0], &passes.pRT_BVH_ROUGH_BLUR[1], &passes.pRT_BVH_FIN_OUT,
 			&passes.pRT_BVH_RAY_ORIGIN, &passes.pRT_BVH_RAY_DIRECTION, &passes.pRT_BVH_HIT, &passes.pRT_BVH_IDS,
-			&passes.pRT_BVH_RECEIVER_DEPTH, &passes.pRT_BVH_RECEIVER_GBUFFER }) // Code Modification - RT Reflections Receiver Key
+			&passes.pRT_BVH_RECEIVER_DEPTH, &passes.pRT_BVH_RECEIVER_GBUFFER }) // RT Reflections Receiver Key
 			pTarget->reset();
 		passes.bvhHistoryFrame = -1;
-		passes.bvhReceiverKeyFrame = -1; // Code Modification - RT Reflections Receiver Key
+		passes.bvhReceiverKeyFrame = -1; // RT Reflections Receiver Key
 	}
 }
-// End of Code Modification - Independent Indirect Lighting
 
-// Code Modification - GI Off Mode: The diffuse cone trace keeps several screen-sized targets; GI Off does not run that pass, so they are returned until a mode needs them.
+// GI Off Mode: The diffuse cone trace keeps several screen-sized targets; GI Off does not run that pass, so they are returned until a mode needs them.
 void CSvoRenderer::ReleaseDiffuseTargets()
 {
 	if (!m_pPasses || m_bTracingWaterVolume)
@@ -1232,17 +1191,13 @@ void CSvoRenderer::ReleaseDiffuseTargets()
 		&diffuse.pRT_FIN_OUT_0, &diffuse.pRT_FIN_OUT_1 })
 		pTarget->reset();
 }
-// End of Code Modification - GI Off Mode
 
-// Code Modification - Ray Tracing File Layout: The RTAO host moved to RayTracing/ but stays in this translation unit (it reads
+// Ray Tracing File Layout: The RTAO host moved to RayTracing/ but stays in this translation unit (it reads
 // s_rtReflectionsShaderPrewarm); the hardware scene it shares now lives in RayTracing/RayTracingScene.cpp.
-// End of Code Modification - Ray Tracing File Layout
-// Code Modification - RTAO: Ray traced ambient occlusion, sharing the acceleration structures above.
+// RTAO: Ray traced ambient occlusion, sharing the acceleration structures above.
 #include "RayTracing/RayTracedAO.inl"
-// End of Code Modification - RTAO
-// Code Modification - RT Sun Shadows: Sun shadow rays, sharing the acceleration structures and the AO pass class.
+// RT Sun Shadows: Sun shadow rays, sharing the acceleration structures and the AO pass class.
 #include "RayTracing/RayTracedShadows.inl"
-// End of Code Modification - RT Sun Shadows
 
 void CSvoRenderer::DrawPonts(PodArray<SVF_P3F_C4B_T2F>& arrVerts)
 {
@@ -1256,7 +1211,7 @@ void CSvoRenderer::DrawPonts(PodArray<SVF_P3F_C4B_T2F>& arrVerts)
 	//gRenDev->DrawPrimitivesInternal(&strip, arrVerts.Count() / max(1, e_svoRender), eptPointList);
 }
 
-// Code Modification - Water Volume Planar SVOGI: Reuse the voxel scene, then trace the reflected GBuffer into independent screen-space targets.
+// Water Volume Planar SVOGI: Reuse the voxel scene, then trace the reflected GBuffer into independent screen-space targets.
 void CSvoRenderer::UpdateWaterVolumePlanar(CRenderView* pRenderView)
 {
 	m_pWaterVolumeOutputView = nullptr;
@@ -1264,7 +1219,7 @@ void CSvoRenderer::UpdateWaterVolumePlanar(CRenderView* pRenderView)
 	m_bWaterVolumeDiffuseReady = false;
 	if (!e_svoEnabled || !e_svoTI_Active || !e_svoTI_Apply || !e_svoRender ||
 	    !m_pShader || !m_texInfo.bSvoReady || m_texInfo.bSvoFreeze || !m_texInfo.pTexTree
-	    || m_texInfo.bDiffuseGIOff) // Code Modification - GI Off Mode: The water view traces only diffuse GI; it keeps its probes.
+	    || m_texInfo.bDiffuseGIOff) // GI Off Mode: The water view traces only diffuse GI; it keeps its probes.
 		return;
 
 	auto pPipeline = pRenderView->GetGraphicsPipeline();
@@ -1293,21 +1248,19 @@ CTexture* CSvoRenderer::GetWaterVolumePlanarSpecular(const CRenderView* pRenderV
 	return m_bWaterVolumeSpecularReady && GetWaterVolumePlanarDiffuse(pRenderView)
 		? m_pWaterVolumePasses->m_tsSpec.pRT_FIN_OUT_0.get() : nullptr;
 }
-// End of Code Modification - Water Volume Planar SVOGI
 
 void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 {
 	FUNCTION_PROFILER_RENDERER();
 
 	m_pRenderView = pRenderView;
-	// Code Modification - SVOGI Voxel History: Equal-sized targets can contain history from a different voxel tree.
+	// SVOGI Voxel History: Equal-sized targets can contain history from a different voxel tree.
 	auto& passes = *m_pPasses;
-	// Code Modification - Independent Indirect Lighting: Invalidate temporal history at the opacity handoff.
+	// Independent Indirect Lighting: Invalidate temporal history at the opacity handoff.
 	const ITexture* pDiffuseTree = m_texInfo.pBasicDiffuseTree ? m_texInfo.pBasicDiffuseTree.get() : m_texInfo.pTexTree.get();
 	const int treeTextureId = pDiffuseTree ? pDiffuseTree->GetTextureID() : 0;
 	const bool treeReady = treeTextureId != 0 && (m_texInfo.bSvoReady || m_texInfo.pBasicDiffuseTree) && !m_texInfo.bSvoFreeze
 		&& e_svoTI_Active && e_svoTI_Apply && e_svoRender;
-	// End of Code Modification - Independent Indirect Lighting
 	if (passes.historyTreeTextureId != treeTextureId || passes.historyDiffuseMode != GetIntegratioMode()
 	    || passes.historyTreeReady != treeReady)
 	{
@@ -1323,60 +1276,54 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 		passes.historyDiffuseMode = GetIntegratioMode();
 		passes.historyTreeReady = treeReady;
 	}
-	// End of Code Modification - SVOGI Voxel History
-	// Code Modification - Independent Indirect Lighting: A standalone trace leaves uncovered pixels to the environment probes.
+	// Independent Indirect Lighting: A standalone trace leaves uncovered pixels to the environment probes.
 	const bool bTraceReflections = !m_bTracingWaterVolume && IsBvhReflectionRequested();
 	const bool bVoxelSpecular = IsVoxelSpecularRequired()
 		&& (GetIntegratioMode() || (m_texInfo.bSvoReady && !m_texInfo.bSvoFreeze));
 	ReleaseUnusedSpecularTargets(IsVoxelSpecularRequired(), bTraceReflections);
-	UpdateBvhReflectionDenoiserMode(); // Code Modification - RT Reflections NRD Denoiser: resolve the mode once so every pass of this view agrees
-	// Code Modification - RT Reflections Shader Prewarm: Before the Sandbox switch to synchronous compiles below, so the
+	UpdateBvhReflectionDenoiserMode(); // RT Reflections NRD Denoiser: resolve the mode once so every pass of this view agrees
+	// RT Reflections Shader Prewarm: Before the Sandbox switch to synchronous compiles below, so the
 	// requests stay asynchronous in the editor too.
 	if (bTraceReflections)
 		UpdateBvhReflectionShaderPrewarm();
-	// End of Code Modification - RT Reflections Shader Prewarm
 	m_pPasses->bVoxelSpecularReady = false;
-	m_pPasses->bVoxelDiffuseReady = false; // Code Modification - BVH Raster Diffuse
+	m_pPasses->bVoxelDiffuseReady = false; // BVH Raster Diffuse
 	m_pPasses->bVoxelDepthTraceDispatched = false;
 	m_pPasses->bBvhDepthTraceDispatched = false;
-	// End of Code Modification - Independent Indirect Lighting
 	int nPrevAsync = CRenderer::CV_r_shadersasynccompiling;
 	if (gEnv->IsEditor())
 		CRenderer::CV_r_shadersasynccompiling = 0;
 
-	// Code Modification - Probe GI: Keep legacy diffuse passes only when used for fallback or by legacy consumers.
+	// Probe GI: Keep legacy diffuse passes only when used for fallback or by legacy consumers.
 #if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D == 110 || CRY_RENDERER_DIRECT3D == 120)
-	// Code Modification - GI Shader Prewarm: Cache settings and background compiles are updated before any GI host runs.
+	// GI Shader Prewarm: Cache settings and background compiles are updated before any GI host runs.
 	if (!m_bTracingWaterVolume)
 		UpdateShaderPrewarm();
-	// End of Code Modification - GI Shader Prewarm
-	// Code Modification - GI Off Mode: No diffuse producer runs and none keeps its resources; the 3D engine publishes no probe snapshot
+	// GI Off Mode: No diffuse producer runs and none keeps its resources; the 3D engine publishes no probe snapshot
 	// in this mode, but the hosts are released here explicitly so a leftover never dispatches.
 	if (m_texInfo.bDiffuseGIOff)
 	{
 		if (!m_bTracingWaterVolume)
 		{
-			ReleaseSRCReflectionCache(); // Code Modification - SRC Reflection Field: also drops the hardware shade pass binding.
+			ReleaseSRCReflectionCache(); // SRC Reflection Field: also drops the hardware shade pass binding.
 			if ((m_probeGiHost || m_surfelGiHost) && m_pPasses)
 				m_pPasses->m_passBvhTrace.ClearProbeGIReflectionBindings();
-				m_pPasses->m_passBvhTraceRays.ClearProbeGIReflectionBindings(); // Code Modification - BVH Split Trace: same bindings as the fused trace pass
-			// Code Modification - Surfel Reflection Field: the hardware shade pass may also hold the Surfel summary.
+				m_pPasses->m_passBvhTraceRays.ClearProbeGIReflectionBindings(); // BVH Split Trace: same bindings as the fused trace pass
+			// Surfel Reflection Field: the hardware shade pass may also hold the Surfel summary.
 			if (m_surfelGiHost && m_pPasses)
 				m_pPasses->m_passBvhShadeHardware.ClearProbeGIReflectionBindings();
-			// End of Code Modification - Surfel Reflection Field
 			m_probeGiHost.reset();
 			m_surfelGiHost.reset();
 		}
 	}
 	else
-	// End of Code Modification - GI Off Mode
-	// Code Modification - Surfel GI: Method 4 owns the diffuse output; release the probe field so none of its work runs.
+	// Surfel GI: Method 4 owns the diffuse output; release the probe field so none of its work runs.
 	if (m_texInfo.pProbeGILights && m_texInfo.pProbeGILights->surfelGI && !m_bTracingWaterVolume)
 	{
-		ReleaseSRCReflectionCache(); // Code Modification - SRC Reflection Field: also drops the hardware shade pass binding.
+		ReleaseSRCReflectionCache(); // SRC Reflection Field: also drops the hardware shade pass binding.
 		if (m_probeGiHost && m_pPasses)
 			m_pPasses->m_passBvhTrace.ClearProbeGIReflectionBindings();
-			m_pPasses->m_passBvhTraceRays.ClearProbeGIReflectionBindings(); // Code Modification - BVH Split Trace: same bindings as the fused trace pass
+			m_pPasses->m_passBvhTraceRays.ClearProbeGIReflectionBindings(); // BVH Split Trace: same bindings as the fused trace pass
 		m_probeGiHost.reset();
 		UpdateSurfelGI();
 	}
@@ -1384,27 +1331,23 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 	{
 		if (!m_bTracingWaterVolume)
 		{
-			// Code Modification - Surfel Reflection Field: drop the reflection binding before the Surfel buffer is released
+			// Surfel Reflection Field: drop the reflection binding before the Surfel buffer is released
 			// (software trace pass and hardware shade pass).
 			if (m_surfelGiHost && m_pPasses)
 			{
 				m_pPasses->m_passBvhTrace.ClearProbeGIReflectionBindings();
-				m_pPasses->m_passBvhTraceRays.ClearProbeGIReflectionBindings(); // Code Modification - BVH Split Trace: same bindings as the fused trace pass
+				m_pPasses->m_passBvhTraceRays.ClearProbeGIReflectionBindings(); // BVH Split Trace: same bindings as the fused trace pass
 				m_pPasses->m_passBvhShadeHardware.ClearProbeGIReflectionBindings();
 			}
-			// End of Code Modification - Surfel Reflection Field
 			m_surfelGiHost.reset();
 		}
 		UpdateProbeGI();
 	}
-	// End of Code Modification - Surfel GI
 #endif
-	const bool needLegacyDiffuse = !m_texInfo.pProbeGILights && !m_texInfo.bDiffuseGIOff; // Code Modification - GI Off Mode
-	// End of Code Modification - Probe GI
-	// Code Modification - GI Off Mode: Return the voxel diffuse targets while no diffuse pass uses them.
+	const bool needLegacyDiffuse = !m_texInfo.pProbeGILights && !m_texInfo.bDiffuseGIOff; // GI Off Mode
+	// GI Off Mode: Return the voxel diffuse targets while no diffuse pass uses them.
 	if (m_texInfo.bDiffuseGIOff)
 		ReleaseDiffuseTargets();
-	// End of Code Modification - GI Off Mode
 
 	#ifdef FEATURE_SVO_GI_ALLOW_HQ
 	if (!m_bTracingWaterVolume && e_svoEnabled && e_svoTI_Active && e_svoTI_Apply && m_texInfo.bSvoReady && e_svoTI_Troposphere_Active && m_pRT_AIR_MIN)
@@ -1415,10 +1358,9 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 			TropospherePass();
 	}
 
-	// Code Modification - GI Off Mode: The traced sun shadows feed only the diffuse cone trace (see GetRunTimeFlags).
+	// GI Off Mode: The traced sun shadows feed only the diffuse cone trace (see GetRunTimeFlags).
 	if (!m_bTracingWaterVolume && e_svoEnabled && e_svoTI_Active && e_svoTI_Apply && m_texInfo.bSvoReady && e_svoTI_ShadowsFromSun && m_pRT_SHAD_MIN_MAX
 	    && !m_texInfo.bDiffuseGIOff)
-	// End of Code Modification - GI Off Mode
 	{
 		PROFILE_LABEL_SCOPE("TI_GEN_SHAD");
 
@@ -1432,7 +1374,7 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 
 		ConeTracePass(&m_pPasses->m_tsDiff);
 	}
-	// Code Modification - SVOGI Triangle Reflections Mode: Mode 3 runs the voxel specular exactly like mode 2; the
+	// SVOGI Triangle Reflections Mode: Mode 3 runs the voxel specular exactly like mode 2; the
 	// triangle reflections are laid over it afterwards.
 	if (bVoxelSpecular && e_svoTI_SpecularAmplifier)
 	{
@@ -1447,7 +1389,7 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 
 		DemosaicPass(&m_pPasses->m_tsDiff);
 	}
-	// Code Modification - SVOGI Triangle Reflections Mode: Mode 3 runs the voxel specular exactly like mode 2; the
+	// SVOGI Triangle Reflections Mode: Mode 3 runs the voxel specular exactly like mode 2; the
 	// triangle reflections are laid over it afterwards.
 	if (bVoxelSpecular && e_svoTI_SpecularAmplifier)
 	{
@@ -1462,7 +1404,7 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 
 		UpscalePass(&m_pPasses->m_tsDiff);
 	}
-	// Code Modification - SVOGI Triangle Reflections Mode: Mode 3 runs the voxel specular exactly like mode 2; the
+	// SVOGI Triangle Reflections Mode: Mode 3 runs the voxel specular exactly like mode 2; the
 	// triangle reflections are laid over it afterwards.
 	if (bVoxelSpecular && e_svoTI_SpecularAmplifier && !IsSpecularFromDiffuseRequired())
 	{
@@ -1471,13 +1413,12 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 		UpscalePass(&m_pPasses->m_tsSpec);
 	}
 
-	// Code Modification - BVH Shader Compilation: Keep the voxel passes synchronous in Sandbox, then restore
+	// BVH Shader Compilation: Keep the voxel passes synchronous in Sandbox, then restore
 	// the selected compile mode so a missing triangle permutation can use the voxel result while compiling.
 	if (gEnv->IsEditor())
 		CRenderer::CV_r_shadersasynccompiling = nPrevAsync;
-	// End of Code Modification - BVH Shader Compilation
 
-	// Code Modification - RT Reflections Shader Prewarm: A reflection permutation first needed by a setting switch (denoiser,
+	// RT Reflections Shader Prewarm: A reflection permutation first needed by a setting switch (denoiser,
 	// r_GI, r_GI_Reflections) compiled synchronously when the global compile mode read 0 at that moment, which froze the
 	// frame for up to 90 s on the large trace and reconstruction shaders. With the prewarm on, the triangle reflection
 	// passes always compile in the background: a pass whose shader is not ready reports that it did not run and the
@@ -1486,27 +1427,24 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 	const bool bBvhForceAsyncCompiling = s_rtReflectionsShaderPrewarm && bvhPrevAsyncCompiling <= 0;
 	if (bBvhForceAsyncCompiling)
 		CRenderer::CV_r_shadersasynccompiling = 2;
-	// End of Code Modification - RT Reflections Shader Prewarm
 
-	// Code Modification - SVOGI Triangle Reflections Passes: Mode 3 only, main view only. The reflected view of a water
+	// SVOGI Triangle Reflections Passes: Mode 3 only, main view only. The reflected view of a water
 	// volume keeps the voxel specular, as in mode 2. If the triangle set is not ready the flag stays false and
 	// GetSpecularFinRT hands out the voxel result, so there is never a frame without a specular target.
 	m_pPasses->bBvhSpecularReady = false;
-	// Code Modification - RT Reflections Compose In Shading: A skip decided last frame never carries over.
+	// RT Reflections Compose In Shading: A skip decided last frame never carries over.
 	m_pPasses->pBvhComposeSource = nullptr;
 	m_pPasses->pBvhComposeView = nullptr;
 	m_pPasses->bBvhComposePending = false;
 	m_pPasses->bBvhComposedInShading = false;
-	// End of Code Modification - RT Reflections Compose In Shading
-	m_bvhProbeDropComposed = false; // Code Modification - RT Reflections Hold
-	// Code Modification - BVH Backend Diagnostics: Classify the result that actually reaches composition.
+	m_bvhProbeDropComposed = false; // RT Reflections Hold
+	// BVH Backend Diagnostics: Classify the result that actually reaches composition.
 	bool bComposedHardware = false;
-	bool bRRTraceValid = false; // Code Modification - RT Reflections Ray Reconstruction
+	bool bRRTraceValid = false; // RT Reflections Ray Reconstruction
 	int appliedDenoiser = 0;
-	// End of Code Modification - BVH Backend Diagnostics
-	// Code Modification - BVH Rough Reflection Blur: Drop the optional targets after switching it off.
-	const bool useDenoiser = IsBvhReflectionRequested() && GetBvhReflectionDenoiser() > 0 && e_svoTI_BVH_Debug == 0; // Code Modification - RT Reflections NRD Denoiser: effective mode
-	if ((!useDenoiser || UsesRayReconstructionReflections()) && m_pPasses->pRT_BVH_ROUGH_BLUR[0] && !m_bTracingWaterVolume) // Code Modification - RT Reflections Ray Reconstruction: RR never runs the blur
+	// BVH Rough Reflection Blur: Drop the optional targets after switching it off.
+	const bool useDenoiser = IsBvhReflectionRequested() && GetBvhReflectionDenoiser() > 0 && e_svoTI_BVH_Debug == 0; // RT Reflections NRD Denoiser: effective mode
+	if ((!useDenoiser || UsesRayReconstructionReflections()) && m_pPasses->pRT_BVH_ROUGH_BLUR[0] && !m_bTracingWaterVolume) // RT Reflections Ray Reconstruction: RR never runs the blur
 	{
 		for (int axis = 0; axis < 2; ++axis)
 		{
@@ -1515,9 +1453,8 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 			m_pPasses->pRT_BVH_ROUGH_BLUR[axis].reset();
 		}
 	}
-	// End of Code Modification - BVH Rough Reflection Blur
-	// Code Modification - RT Reflection Glossy Blur: Drop the ray traced levels after switching it off.
-	if ((!useDenoiser || !UsesGlossyBlur()) && m_pPasses->pRT_GLOSSY_BLUR[0][0] && !m_bTracingWaterVolume) // Code Modification - RT Reflection Glossy Blur Denoiser Scope
+	// RT Reflection Glossy Blur: Drop the ray traced levels after switching it off.
+	if ((!useDenoiser || !UsesGlossyBlur()) && m_pPasses->pRT_GLOSSY_BLUR[0][0] && !m_bTracingWaterVolume) // RT Reflection Glossy Blur Denoiser Scope
 	{
 		for (int i = 0; i < 4; ++i)
 		{
@@ -1526,29 +1463,25 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 			m_pPasses->pRT_GLOSSY_BLUR[0][i].reset();
 		}
 	}
-	// End of Code Modification - RT Reflection Glossy Blur
-	// Code Modification - Independent Indirect Lighting: A null base resolves against the probe lighting in the consumer.
+	// Independent Indirect Lighting: A null base resolves against the probe lighting in the consumer.
 	const bool bLegacyComposition = e_svoTI_ReflectionMethod < 0 || e_svoTI_LegacyReflectionComposition;
 	CTexture* pVoxelBase = bVoxelSpecular && (bLegacyComposition || m_pPasses->bVoxelSpecularReady)
 		? m_pPasses->m_tsSpec.pRT_FIN_OUT_0.get() : nullptr;
-	// Code Modification - Probe GI Reflections: The triangle scene is complete without a voxel tree in this mode.
-	// Code Modification - GI Off Mode: With GI off the triangle-only scene has no probe snapshot either, and is still complete.
+	// Probe GI Reflections: The triangle scene is complete without a voxel tree in this mode.
+	// GI Off Mode: With GI off the triangle-only scene has no probe snapshot either, and is still complete.
 	const bool bReflectionSceneReady = m_texInfo.pTexTree || ((m_texInfo.pProbeGILights || m_texInfo.bDiffuseGIOff) && !m_bTracingWaterVolume);
-	// End of Code Modification - GI Off Mode
-	PrepareWaterReflectionShared(pRenderView); // Code Modification - Water Reflections RT Shared: before the object ray generation
-	// Code Modification - RT Reflections Voxel Readiness: With a zero hit gain (SvoParams3.w) the trace composes black and was recorded
+	PrepareWaterReflectionShared(pRenderView); // Water Reflections RT Shared: before the object ray generation
+	// RT Reflections Voxel Readiness: With a zero hit gain (SvoParams3.w) the trace composes black and was recorded
 	// as a valid composition, so the hold could not keep the last good reflection. Such a frame is not traced; this mirrors the gain.
 	const bool bReflectionGainValid = m_bTracingWaterVolume || m_texInfo.pProbeGILights || m_texInfo.bDiffuseGIOff
 		|| (m_texInfo.bSvoReady && e_svoTI_NumberOfBounces) || IsBvhReflectionVoxelWarming();
-	// End of Code Modification - RT Reflections Voxel Readiness
-	if (bTraceReflections && m_bvhGpu.bReady && e_svoTI_SpecularAmplifier && bReflectionGainValid // Code Modification - RT Reflections Voxel Readiness
+	if (bTraceReflections && m_bvhGpu.bReady && e_svoTI_SpecularAmplifier && bReflectionGainValid // RT Reflections Voxel Readiness
 	    && e_svoTI_Active && e_svoTI_Apply && e_svoRender && m_pShader && !m_texInfo.bSvoFreeze && bReflectionSceneReady
 	    && (!bLegacyComposition || !bVoxelSpecular || pVoxelBase))
-	// End of Code Modification - Probe GI Reflections
 	{
 		PROFILE_LABEL_SCOPE("TI_BVH_REFLECTIONS");
 
-		// Code Modification - RT Reflections GI Switch History: The NRD history only reset on camera cuts and failures, so after a GI
+		// RT Reflections GI Switch History: The NRD history only reset on camera cuts and failures, so after a GI
 		// mode switch it kept frames lit by the previous mode (or black ones) and the reflection crept back over many frames.
 		if (!m_bTracingWaterVolume && !pRenderView->IsRecursive())
 		{
@@ -1558,11 +1491,9 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 				m_bNrdResetHistory = true;
 			m_bvhGIStateKey = giStateKey;
 		}
-		// End of Code Modification - RT Reflections GI Switch History
 
-		// Code Modification - SVOGI View Resolution: The Sandbox render view can resize independently of the main window.
+		// SVOGI View Resolution: The Sandbox render view can resize independently of the main window.
 		const Vec2i screenResolution(pRenderView->GetRenderResolution());
-		// End of Code Modification - SVOGI View Resolution
 		// e_svoTI_BVH_ResScale is the fraction of the screen the trace covers: 1 = every pixel, 0.5 = half each way.
 		const float scale = clamp_tpl(e_svoTI_BVH_ResScale, 0.25f, 1.0f);
 		CheckCreateUpdateRT(m_pPasses->pRT_BVH_TRACE, max(int(screenResolution.x * scale), 1), max(int(screenResolution.y * scale), 1), eTF_R16G16B16A16F, eTT_2D, FT_STATE_CLAMP, "SVO_BVH_TRACE");
@@ -1570,14 +1501,13 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 
 		if (m_pPasses->pRT_BVH_TRACE && m_pPasses->pRT_BVH_FIN_OUT)
 		{
-			// Code Modification - BVH Reflection Denoiser: Keep raw tracing free of denoiser passes and targets.
+			// BVH Reflection Denoiser: Keep raw tracing free of denoiser passes and targets.
 			CTexture* pMetadata = nullptr;
-			// Code Modification - Instant Denoiser Switch: Until the raw passes are compiled, the raw mode traces with the
+			// Instant Denoiser Switch: Until the raw passes are compiled, the raw mode traces with the
 			// running filtered passes and composes their colour without reconstruction.
 			const bool bRawThroughFiltered = !useDenoiser && s_rtReflectionsShaderPrewarm && e_svoTI_BVH_Debug == 0
 				&& !m_bTracingWaterVolume && !pRenderView->IsRecursive() && !IsBvhDenoiserSwitchReady(false);
 			if (useDenoiser || bRawThroughFiltered)
-			// End of Code Modification - Instant Denoiser Switch
 			{
 				const int width = m_pPasses->pRT_BVH_TRACE->GetWidth();
 				const int height = m_pPasses->pRT_BVH_TRACE->GetHeight();
@@ -1587,7 +1517,7 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 				    && m_pPasses->pRT_BVH_TRACE_META && m_pPasses->pRT_BVH_TRACE_META->GetDevTexture())
 					pMetadata = m_pPasses->pRT_BVH_TRACE_META;
 			}
-			// Code Modification - Ray Tracing Warmup: Keep composing the available fallback while DXR shaders compile.
+			// Ray Tracing Warmup: Keep composing the available fallback while DXR shaders compile.
 			// Request software BVH only when the selected hardware pass cannot run.
 			const auto hardware = BvhReflectionHardwarePasses(pMetadata);
 			const bool bHardware = hardware == EBvhHardwareResult::Rendered;
@@ -1596,38 +1526,32 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 				? BvhReflectionHardwarePasses(nullptr) : hardware;
 			const bool bHardwareRetry = !bHardware && hardwareRetry == EBvhHardwareResult::Rendered;
 			if (bTraced || bHardwareRetry || (pMetadata && hardwareRetry == EBvhHardwareResult::Unavailable && BvhReflectionTracePass(nullptr)))
-			// End of Code Modification - Ray Tracing Warmup
 			{
-				// Code Modification - BVH Progressive Glossy Sampling: Match the phase after hardware or software selection.
-				const bool bReconstructed = bTraced && pMetadata && useDenoiser && BvhReflectionReconstructPass(pMetadata, bHardware); // Code Modification - Instant Denoiser Switch: useDenoiser
+				// BVH Progressive Glossy Sampling: Match the phase after hardware or software selection.
+				const bool bReconstructed = bTraced && pMetadata && useDenoiser && BvhReflectionReconstructPass(pMetadata, bHardware); // Instant Denoiser Switch: useDenoiser
 				CTexture* pReconstruction = bReconstructed ? m_pPasses->pRT_BVH_RECON.get() : nullptr;
-				// Code Modification - RT Reflections NRD Denoiser: NRD replaces the temporal pass and the rough blur. If it
+				// RT Reflections NRD Denoiser: NRD replaces the temporal pass and the rough blur. If it
 				// cannot run this frame, the mode 2 chain below filters the same reconstruction instead.
 				CTexture* pNrdResult = pReconstruction && UsesNrdReflectionDenoiser() ? BvhReflectionNrdPass(bHardware) : nullptr;
-				// Code Modification - RT Reflections Ray Reconstruction: RR denoises the reconstruction; no temporal pass.
+				// RT Reflections Ray Reconstruction: RR denoises the reconstruction; no temporal pass.
 				if (pReconstruction && !pNrdResult && !UsesRayReconstructionReflections())
-				// End of Code Modification - RT Reflections Ray Reconstruction
-				// End of Code Modification - RT Reflections NRD Denoiser
 				{
 					if (CTexture* pHistory = BvhReflectionTemporalPass(bHardware))
 						pReconstruction = pHistory;
 				}
-				// Code Modification - BVH Rough Reflection Blur: Keep the resolved denoiser mode independent of the final spatial filter.
-				// Code Modification - RT Reflections Ray Reconstruction: No rough blur on the noisy reconstruction under RR.
-				// Code Modification - Frame Cost Reduction: With glossy blur the receivers trace at a smoothness of at least 0.86, so
+				// BVH Rough Reflection Blur: Keep the resolved denoiser mode independent of the final spatial filter.
+				// RT Reflections Ray Reconstruction: No rough blur on the noisy reconstruction under RR.
+				// Frame Cost Reduction: With glossy blur the receivers trace at a smoothness of at least 0.86, so
 				// the rough blur weight smoothstep(0.14, 0.40, roughness) is zero and, without the motion denoise, both blur passes
 				// return each RGBA16F texel unchanged. Skipping them gives the same image.
 				const bool skipIdentityRoughBlur = CRendererCVars::CV_r_RTReflectionsGlossySkipRoughBlur != 0 && UsesGlossyBlur()
 					&& !e_svoTI_BVH_MotionDenoise && clamp_tpl(e_svoTI_BVH_GlossyBlurSmoothness, 0.5f, 1.0f) >= 0.86f;
-				// End of Code Modification - Frame Cost Reduction
 				CTexture* pResolved = pNrdResult ? pNrdResult : (pReconstruction
-					? ((UsesRayReconstructionReflections() || skipIdentityRoughBlur) ? pReconstruction : BvhReflectionRoughBlurPass(pReconstruction)) : nullptr); // Code Modification - RT Reflections NRD Denoiser: NRD output is final
-				// Code Modification - RT Reflection Glossy Blur: The trace used the polished lobe; the roughness comes back as blur.
-				if (pResolved && UsesGlossyBlur()) // Code Modification - RT Reflection Glossy Blur Denoiser Scope
+					? ((UsesRayReconstructionReflections() || skipIdentityRoughBlur) ? pReconstruction : BvhReflectionRoughBlurPass(pReconstruction)) : nullptr); // RT Reflections NRD Denoiser: NRD output is final
+				// RT Reflection Glossy Blur: The trace used the polished lobe; the roughness comes back as blur.
+				if (pResolved && UsesGlossyBlur()) // RT Reflection Glossy Blur Denoiser Scope
 					pResolved = GlossyBlurPass(0, pResolved, true, e_svoTI_BVH_GlossyBlurSmoothness);
-				// End of Code Modification - RT Reflection Glossy Blur
-				// End of Code Modification - RT Reflections Ray Reconstruction
-				// Code Modification - RT Reflections Compose In Shading: When tiled shading is the only reader, it upsamples the
+				// RT Reflections Compose In Shading: When tiled shading is the only reader, it upsamples the
 				// trace resolution result itself. The chain ran, so the reflection counts as ready; if tiled shading cannot take
 				// the upsample this frame it runs this compose late, with the same inputs.
 				if (CanComposeBvhSpecularInShading(pResolved, pVoxelBase))
@@ -1643,89 +1567,75 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 					m_pPasses->bBvhUsesProbeBase = true;
 				}
 				else
-				// End of Code Modification - RT Reflections Compose In Shading
 				BvhReflectionComposePass(pResolved, pVoxelBase);
-				// Code Modification - RT Reflections Ray Reconstruction: The hit distance is valid when this frame's trace composed.
+				// RT Reflections Ray Reconstruction: The hit distance is valid when this frame's trace composed.
 				bRRTraceValid = pReconstruction && m_pPasses->bBvhSpecularReady;
-				// End of Code Modification - RT Reflections Ray Reconstruction
-				// End of Code Modification - BVH Rough Reflection Blur
-				// Code Modification - BVH Backend Diagnostics: Report spatial or temporal only when its output composes.
+				// BVH Backend Diagnostics: Report spatial or temporal only when its output composes.
 				bComposedHardware = bHardware || bHardwareRetry;
 				if (pReconstruction && m_pPasses->bBvhSpecularReady)
-					appliedDenoiser = pNrdResult ? 3 : (pReconstruction == m_pPasses->pRT_BVH_RECON ? 1 : GetBvhReflectionDenoiser()); // Code Modification - RT Reflections NRD Denoiser: effective mode
-				// End of Code Modification - BVH Backend Diagnostics
+					appliedDenoiser = pNrdResult ? 3 : (pReconstruction == m_pPasses->pRT_BVH_RECON ? 1 : GetBvhReflectionDenoiser()); // RT Reflections NRD Denoiser: effective mode
 				if (pReconstruction && !m_pPasses->bBvhSpecularReady)
 					BvhReflectionComposePass(nullptr, pVoxelBase);
 			}
-			// End of Code Modification - BVH Reflection Denoiser
 		}
 	}
-	// End of Code Modification - SVOGI Triangle Reflections Passes
-	// Code Modification - Water Reflections: Inside the forced background compile, so a new water permutation never stalls the frame.
+	// Water Reflections: Inside the forced background compile, so a new water permutation never stalls the frame.
 	if (!m_bTracingWaterVolume && !pRenderView->IsRecursive())
 		UpdateWaterReflectionRayTrace(pRenderView);
-	// End of Code Modification - Water Reflections
-	// Code Modification - RT Reflections Hold: A frame that composed records where; a frame whose trace could not run keeps
+	// RT Reflections Hold: A frame that composed records where; a frame whose trace could not run keeps
 	// the previous composition when HoldBvhReflection allows it. The prewarm off path does neither.
 	if (s_rtReflectionsShaderPrewarm && !m_bTracingWaterVolume && !pRenderView->IsRecursive())
 	{
-		// Code Modification - RT Reflections Shader Prewarm Queue: A reflection that should trace but did not (or ran without
+		// RT Reflections Shader Prewarm Queue: A reflection that should trace but did not (or ran without
 		// its Probe permutation) is waiting for its own shader; the prewarm holds its next submission.
 		m_bvhReflectionShaderWaiting = (bTraceReflections && m_bvhGpu.bReady && (!m_pPasses->bBvhSpecularReady || m_bvhProbeDropComposed)
-			&& bReflectionGainValid) // Code Modification - RT Reflections Voxel Readiness: a trace skipped for its zero gain waits for no shader
-			|| m_bWaterReflectionShaderWaiting; // Code Modification - Water Reflections RT Prewarm: the visible water's own shader waits too
-		// End of Code Modification - RT Reflections Shader Prewarm Queue
+			&& bReflectionGainValid) // RT Reflections Voxel Readiness: a trace skipped for its zero gain waits for no shader
+			|| m_bWaterReflectionShaderWaiting; // Water Reflections RT Prewarm: the visible water's own shader waits too
 		if (m_pPasses->bBvhSpecularReady && m_bvhProbeDropComposed)
 			m_bvhHoldFrame = -1; // a degraded composition replaces the kept one and is not kept itself
-		// Code Modification - RT Reflections Compose In Shading: A skipped compose leaves no full resolution target to hold;
+		// RT Reflections Compose In Shading: A skipped compose leaves no full resolution target to hold;
 		// ComposePendingBvhSpecular records it again if the compose runs late.
 		else if (m_pPasses->bBvhSpecularReady && m_pPasses->bBvhComposePending)
 		{
 			NoteBvhReflectionComposed(pRenderView);
 			m_bvhHoldFrame = -1;
 		}
-		// End of Code Modification - RT Reflections Compose In Shading
 		else if (m_pPasses->bBvhSpecularReady)
 			NoteBvhReflectionComposed(pRenderView);
 		else if (bTraceReflections && HoldBvhReflection(pRenderView))
 			m_pPasses->bBvhSpecularReady = true;
 	}
-	// End of Code Modification - RT Reflections Hold
-	// Code Modification - RT Reflections Ray Reconstruction: Every frame of the RR view, also when the trace did not run.
+	// RT Reflections Ray Reconstruction: Every frame of the RR view, also when the trace did not run.
 	if (bTraceReflections)
 		BvhReflectionRayReconstructionGuides(bRRTraceValid);
-	// End of Code Modification - RT Reflections Ray Reconstruction
-	// Code Modification - RT Reflections Shader Prewarm: Restore the compile mode after the triangle reflection passes.
+	// RT Reflections Shader Prewarm: Restore the compile mode after the triangle reflection passes.
 	if (bBvhForceAsyncCompiling)
 		CRenderer::CV_r_shadersasynccompiling = bvhPrevAsyncCompiling;
-	// End of Code Modification - RT Reflections Shader Prewarm
-	ScreenDepthSpecularPass(); // Code Modification - Independent Indirect Lighting
-	PublishReflectionStatus(bComposedHardware, appliedDenoiser); // Code Modification - Independent Indirect Lighting (RT Reflections Denoiser Status: applied mode)
+	ScreenDepthSpecularPass(); // Independent Indirect Lighting
+	PublishReflectionStatus(bComposedHardware, appliedDenoiser); // Independent Indirect Lighting (RT Reflections Denoiser Status: applied mode)
 
-	// Code Modification - BVH Backend Diagnostics: Log only on request so regular profiling excludes the I/O.
+	// BVH Backend Diagnostics: Log only on request so regular profiling excludes the I/O.
 	static const bool bLogBvhBackend = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Pre, "bvhreflectionbackendlog") != nullptr;
 	if (bLogBvhBackend && !m_bTracingWaterVolume && !pRenderView->IsRecursive() && IsBvhReflectionRequested())
 	{
 		const char* backend = m_pPasses->bBvhSpecularReady ? (bComposedHardware ? "DXR" : "software") : (pVoxelBase ? "voxel" : "probes");
-		if (m_bvhHolding) // Code Modification - RT Reflections Hold: the previous composition is shown again
+		if (m_bvhHolding) // RT Reflections Hold: the previous composition is shown again
 			backend = "held";
 		const auto viewSize = pRenderView->GetRenderResolution();
 		const auto* pTraceTarget = m_pPasses->pRT_BVH_TRACE.get();
 		CryLogAlways("SVO BVH frame: render=%d view=%d backend=%s denoiser=%d viewSize=%ux%u traceSize=%dx%d",
 			gRenDev->GetRenderFrameID(), pRenderView->GetFrameId(), backend, appliedDenoiser,
 			viewSize.x, viewSize.y, pTraceTarget ? pTraceTarget->GetWidth() : 0, pTraceTarget ? pTraceTarget->GetHeight() : 0);
-		// Code Modification - BVH Backend Diagnostics: Record scene readiness separately from pass composition.
+		// BVH Backend Diagnostics: Record scene readiness separately from pass composition.
 		if ((pRenderView->GetFrameId() % 120) == 0)
 			CryLogAlways("SVO BVH readiness: gpu=%d uploads=%u/%zu scene=%d specular=%g output=%d active=%d depthTrace=%g history=%d tree=%d freeze=%d shader=%d",
 				m_bvhGpu.bReady, m_bvhGpu.numUploadedMeshes, m_texInfo.pBvhGeometry ? m_texInfo.pBvhGeometry->meshes.size() : size_t(0),
 				m_texInfo.pBvhInstances != nullptr, e_svoTI_SpecularAmplifier, !!m_pPasses->m_tsSpec.pRT_FIN_OUT_0, e_svoTI_Active,
 				e_svoTI_SSDepthTrace, GetScreenDepthTraceHistory() != nullptr, !!m_texInfo.pTexTree, m_texInfo.bSvoFreeze, m_pShader != nullptr);
-		// End of Code Modification - BVH Backend Diagnostics
 	}
-	// End of Code Modification - BVH Backend Diagnostics
 
 	const SRenderViewInfo& viewInfo = pRenderView->GetViewInfo(CCamera::eEye_Left);
-	// Code Modification - BVH Reflection Temporal History: A skipped, disabled, or failed frame cannot seed history.
+	// BVH Reflection Temporal History: A skipped, disabled, or failed frame cannot seed history.
 	if (!m_bTracingWaterVolume && m_pPasses->bvhHistoryFrame != pRenderView->GetFrameId())
 		m_pPasses->bvhHistoryFrame = -1;
 
@@ -1733,35 +1643,32 @@ void CSvoRenderer::UpdateRender(CRenderView* pRenderView)
 		m_pPasses->previousViewProjection = viewInfo.cameraProjMatrix;
 		m_pPasses->previousViewProjection.Transpose();
 	}
-	// Code Modification - RT Reflections NRD Denoiser: NRD motion vectors must not contain the projection jitter.
+	// RT Reflections NRD Denoiser: NRD motion vectors must not contain the projection jitter.
 	if (!m_bTracingWaterVolume && !pRenderView->IsRecursive())
 	{
 		m_nrdPreviousViewProjection = viewInfo.viewMatrix * viewInfo.unjitteredProjMatrix;
 		m_nrdPreviousViewProjection.Transpose();
 	}
-	// End of Code Modification - RT Reflections NRD Denoiser
 
 	m_pRenderView = nullptr;
 }
 
 void CSvoRenderer::DemosaicPass(SSvoTargetsSet* pTS)
 {
-	// Code Modification - BVH Raster Diffuse: An incomplete diffuse chain must not reuse a previous frame.
+	// BVH Raster Diffuse: An incomplete diffuse chain must not reuse a previous frame.
 	const bool isDiffuse = pTS == &m_pPasses->m_tsDiff;
 	const bool diffuseSourceReady = m_pPasses->bVoxelDiffuseReady;
 	if (isDiffuse)
 		m_pPasses->bVoxelDiffuseReady = false;
-	// End of Code Modification - BVH Raster Diffuse
 	CSvoFullscreenPass& rp = pTS->passDemosaic;
 
 	const char* szTechFinalName = "DemosaicPass";
 
-	// Code Modification - Independent Indirect Lighting: Use the same opacity source as the diffuse cone pass.
+	// Independent Indirect Lighting: Use the same opacity source as the diffuse cone pass.
 	const bool useBasicDiffuseTree = pTS == &m_pPasses->m_tsDiff && m_texInfo.pBasicDiffuseTree;
 	if (!e_svoTI_Active || !e_svoTI_Apply || !e_svoRender || !m_pShader || !pTS->pRT_ALD_0 || m_texInfo.bSvoFreeze
 	    || (!m_texInfo.pTexTree && !useBasicDiffuseTree))
 		return;
-	// End of Code Modification - Independent Indirect Lighting
 
 	rp.SetTechnique(m_pShader, szTechFinalName, GetRunTimeFlags(pTS == &m_pPasses->m_tsDiff));
 	rp.SetPrimitiveFlags(CRenderPrimitive::eFlags_ReflectShaderConstants_PS);
@@ -1776,7 +1683,7 @@ void CSvoRenderer::DemosaicPass(SSvoTargetsSet* pTS)
 
 	SetupCommonSamplers(rp);
 
-	SetupSvoTexturesForRead(m_texInfo, rp, (e_svoTI_Active ? e_svoTI_NumberOfBounces : 0), 0, 0, useBasicDiffuseTree); // Code Modification - Independent Indirect Lighting
+	SetupSvoTexturesForRead(m_texInfo, rp, (e_svoTI_Active ? e_svoTI_NumberOfBounces : 0), 0, 0, useBasicDiffuseTree); // Independent Indirect Lighting
 
 	SetupGBufferTextures(rp);
 
@@ -1796,7 +1703,7 @@ void CSvoRenderer::DemosaicPass(SSvoTargetsSet* pTS)
 
 	const bool bExecuted = rp.Execute();
 	if (isDiffuse)
-		m_pPasses->bVoxelDiffuseReady = diffuseSourceReady && bExecuted; // Code Modification - BVH Raster Diffuse
+		m_pPasses->bVoxelDiffuseReady = diffuseSourceReady && bExecuted; // BVH Raster Diffuse
 }
 
 template<class T>
@@ -1879,9 +1786,9 @@ void CSvoRenderer::SetupNodesForUpdate(int& nNodesForUpdateStartIndex, PodArray<
 }
 
 template<class T>
-void CSvoRenderer::SetupSvoTexturesForRead(I3DEngine::SSvoStaticTexInfo& texInfo, T& rp, int nStage, int nStageOpa, int nStageNorm, bool useBasicDiffuseTree) // Code Modification - Independent Indirect Lighting
+void CSvoRenderer::SetupSvoTexturesForRead(I3DEngine::SSvoStaticTexInfo& texInfo, T& rp, int nStage, int nStageOpa, int nStageNorm, bool useBasicDiffuseTree) // Independent Indirect Lighting
 {
-	rp.SetTexture(0, static_cast<CTexture*>(useBasicDiffuseTree ? texInfo.pBasicDiffuseTree.get() : texInfo.pTexTree.get())); // Code Modification - Independent Indirect Lighting
+	rp.SetTexture(0, static_cast<CTexture*>(useBasicDiffuseTree ? texInfo.pBasicDiffuseTree.get() : texInfo.pTexTree.get())); // Independent Indirect Lighting
 
 	rp.SetTexture(1, CRendererResources::s_ptexWhite3D);
 
@@ -1906,7 +1813,7 @@ void CSvoRenderer::SetupSvoTexturesForRead(I3DEngine::SSvoStaticTexInfo& texInfo
 
 	if (nStageOpa == 0)
 	{
-		CTexture* pTexOpac = static_cast<CTexture*>(useBasicDiffuseTree ? texInfo.pBasicDiffuseOpacity.get() : texInfo.pTexOpac.get()); // Code Modification - Independent Indirect Lighting
+		CTexture* pTexOpac = static_cast<CTexture*>(useBasicDiffuseTree ? texInfo.pBasicDiffuseOpacity.get() : texInfo.pTexOpac.get()); // Independent Indirect Lighting
 		rp.SetTexture(3, !pTexOpac ? CRendererResources::s_ptexWhite3D : pTexOpac);
 	}
 	#ifdef FEATURE_SVO_GI_ALLOW_HQ
@@ -1924,10 +1831,10 @@ void CSvoRenderer::SetupSvoTexturesForRead(I3DEngine::SSvoStaticTexInfo& texInfo
 		rp.SetTexture(6, static_cast<CTexture*>(texInfo.pGlobalSpecCM.get()));
 
 	CTexture* pTexRgb0 = static_cast<CTexture*>(texInfo.pTexRgb0.get());
-	// Code Modification - SVOGI DX12 Resource States: A negative stage reserves RGB0 for UAV access.
+	// SVOGI DX12 Resource States: A negative stage reserves RGB0 for UAV access.
 	if (nStage >= 0)
 	{
-		// Code Modification - Independent Indirect Lighting: Replace the cached SRV when the opacity-only tree retires RGB0.
+		// Independent Indirect Lighting: Replace the cached SRV when the opacity-only tree retires RGB0.
 		rp.SetTexture(25, CTexture::IsTextureExist(pTexRgb0) ? pTexRgb0 : CRendererResources::s_ptexWhite3D);
 	}
 
@@ -1936,9 +1843,8 @@ void CSvoRenderer::SetupSvoTexturesForRead(I3DEngine::SSvoStaticTexInfo& texInfo
 
 void CSvoRenderer::CheckAllocateRT(bool bSpecPass)
 {
-	// Code Modification - SVOGI View Resolution: Keep voxel outputs and BVH inputs aligned to the same view.
+	// SVOGI View Resolution: Keep voxel outputs and BVH inputs aligned to the same view.
 	const Vec2i screenResolution(RenderView()->GetRenderResolution());
-	// End of Code Modification - SVOGI View Resolution
 	int nWidth = screenResolution.x;
 	int nHeight = screenResolution.y;
 
@@ -2165,7 +2071,7 @@ void CSvoRenderer::FillForwardParams(SForwardParams& svogiParams, bool enable) c
 			// GI replaces diffuse and modulates specular
 			fModeFin = 1.f;
 		}
-		// Code Modification - SVOGI Triangle Reflections Mode: For the lighting shaders mode 3 is mode 2: diffuse and
+		// SVOGI Triangle Reflections Mode: For the lighting shaders mode 3 is mode 2: diffuse and
 		// specular both come from the GI targets. Without this, mode 3 would fall through and switch the GI off.
 		else if (nModeGI >= 2)
 		{
@@ -2173,24 +2079,21 @@ void CSvoRenderer::FillForwardParams(SForwardParams& svogiParams, bool enable) c
 			fModeFin = 2.f;
 		}
 
-		// Code Modification - Independent Indirect Lighting: The integer part remains the existing diffuse integration mode.
-		// Code Modification - GI Off Mode: Mode 3 replaces diffuse only where the field reports coverage; GetDiffuseFinRT returns no
+		// Independent Indirect Lighting: The integer part remains the existing diffuse integration mode.
+		// GI Off Mode: Mode 3 replaces diffuse only where the field reports coverage; GetDiffuseFinRT returns no
 		// target with GI off, the black default has none, so the environment probe diffuse stays while specular follows the reflections.
 		if (m_texInfo.pProbeGILights || m_texInfo.bDiffuseGIOff)
-		// End of Code Modification - GI Off Mode
-			fModeFin = 3.0f; // Code Modification - Probe GI: Keep environment fallback where the field has no coverage.
+			fModeFin = 3.0f; // Probe GI: Keep environment fallback where the field has no coverage.
 		svogiParams.IntegrationMode.y = fModeFin + 0.25f * GetIndependentSpecularResolve();
 		svogiParams.IntegrationMode.z = e_svoDVR ? (float)e_svoDVR : ((m_texInfo.bSvoReady && e_svoTI_NumberOfBounces) ? e_svoTI_SpecularAmplifier : 0);
-		// Code Modification - RT Reflections Voxel Readiness: Same as the tiled pass (SvoParams4), for hair and forward surfaces.
+		// RT Reflections Voxel Readiness: Same as the tiled pass (SvoParams4), for hair and forward surfaces.
 		if (!e_svoDVR && IsBvhReflectionVoxelWarming())
 			svogiParams.IntegrationMode.z = e_svoTI_SpecularAmplifier;
-		// End of Code Modification - RT Reflections Voxel Readiness
-		// Code Modification - Probe GI Specular Occlusion: Forward passes (hair, transparents, eye) keep the original probe specular
+		// Probe GI Specular Occlusion: Forward passes (hair, transparents, eye) keep the original probe specular
 		// for now: mode 3 there leaves z at 0, so ApplyGI skips the occlusion and the GI base below. Only the tiled deferred pass
 		// (SvoParams4) sets them.
 		if (fModeFin == 3.0f)
 			svogiParams.IntegrationMode.z = 0.0f;
-		// End of Code Modification - Probe GI Specular Occlusion
 		svogiParams.IntegrationMode.w = e_svoTI_SkyColorMultiplier;
 	}
 	else
@@ -2274,11 +2177,10 @@ bool CSvoRenderer::SetShaderParameters(float*& pSrc, uint32 paramType, UFloat4* 
 	case ECGP_PB_SvoTreeSettings1:
 		{
 			sData[0].f[0] = pSR->e_svoMaxNodeSize;
-			// Code Modification - RT Reflection Glossy Blur: y = smoothness every ray traced receiver traces at least (0 = off). A
+			// RT Reflection Glossy Blur: y = smoothness every ray traced receiver traces at least (0 = off). A
 			// batch parameter, so the ray generation, hit shading and every denoiser pass read the same value.
-			// Code Modification - RT Reflection Glossy Blur Denoiser Scope: 0 under denoiser 3 so NRD keeps the real roughness.
+			// RT Reflection Glossy Blur Denoiser Scope: 0 under denoiser 3 so NRD keeps the real roughness.
 			sData[0].f[1] = pSR->UsesGlossyBlur() ? clamp_tpl(pSR->e_svoTI_BVH_GlossyBlurSmoothness, 0.5f, 1.0f) : 0.0f;
-			// End of Code Modification - RT Reflection Glossy Blur
 			sData[0].f[2] = pSR->e_svoTI_Troposphere_CloudGen_FreqStep;
 			sData[0].f[3] = pSR->e_svoTI_Troposphere_Density;
 			break;
@@ -2344,9 +2246,8 @@ bool CSvoRenderer::SetShaderParameters(float*& pSrc, uint32 paramType, UFloat4* 
 			sData[0].f[0] = 1.f / (pSR->e_svoTI_DiffuseConeWidth + 0.00001f);
 			sData[0].f[1] = pSR->e_svoTI_ConeMaxLength;
 			sData[0].f[2] = 1.f / max(pSR->e_svoTI_SSDepthTrace, 0.01f);
-			// Code Modification - Independent Indirect Lighting: Keep the diffuse weight during a compatible opacity handoff.
+			// Independent Indirect Lighting: Keep the diffuse weight during a compatible opacity handoff.
 			sData[0].f[3] = ((pSR->m_texInfo.bSvoReady || pSR->m_texInfo.pBasicDiffuseTree) && pSR->e_svoTI_NumberOfBounces) ? pSR->e_svoTI_DiffuseAmplifier : 0;
-			// End of Code Modification - Independent Indirect Lighting
 			break;
 		}
 
@@ -2366,17 +2267,15 @@ bool CSvoRenderer::SetShaderParameters(float*& pSrc, uint32 paramType, UFloat4* 
 			sData[0].f[0] = pSR->e_svoTI_Specular_Sev;
 			sData[0].f[1] = pSR->m_texInfo.vSkyColorTop.z;
 			sData[0].f[2] = pSR->e_svoTI_Troposphere_Brightness * pSR->e_svoTI_Troposphere_Active;
-			// Code Modification - Probe GI Reflections: Preserve the selected specular intensity without voxel radiance.
+			// Probe GI Reflections: Preserve the selected specular intensity without voxel radiance.
 			const bool probeGISelected = pSR->m_texInfo.pProbeGILights && !pSR->m_bTracingWaterVolume;
-			// Code Modification - RT Reflections GI Off: With diffuse GI off neither a probe field nor a voxel tree exists, but the
+			// RT Reflections GI Off: With diffuse GI off neither a probe field nor a voxel tree exists, but the
 			// triangle reflections still run and scale every hit, miss and sky sample by this multiplier. Without this term
 			// it was 0 and the reflection targets came out black.
 			const bool triangleOnlyWithoutGI = pSR->m_texInfo.bDiffuseGIOff && !pSR->m_bTracingWaterVolume;
 			sData[0].f[3] = (probeGISelected || triangleOnlyWithoutGI || (pSR->m_texInfo.bSvoReady && pSR->e_svoTI_NumberOfBounces)
-				|| pSR->IsBvhReflectionVoxelWarming()) // Code Modification - RT Reflections Voxel Readiness
+				|| pSR->IsBvhReflectionVoxelWarming()) // RT Reflections Voxel Readiness
 				? pSR->e_svoTI_SpecularAmplifier : 0;
-			// End of Code Modification - RT Reflections GI Off
-			// End of Code Modification - Probe GI Reflections
 			break;
 		}
 
@@ -2398,7 +2297,7 @@ bool CSvoRenderer::SetShaderParameters(float*& pSrc, uint32 paramType, UFloat4* 
 				// GI replaces diffuse and modulates specular
 				fModeFin = 1.f;
 			}
-			// Code Modification - SVOGI Triangle Reflections Mode: For the lighting shaders mode 3 is mode 2: diffuse and
+			// SVOGI Triangle Reflections Mode: For the lighting shaders mode 3 is mode 2: diffuse and
 			// specular both come from the GI targets. Without this, mode 3 would fall through and switch the GI off.
 			else if (nModeGI >= 2)
 			{
@@ -2406,23 +2305,21 @@ bool CSvoRenderer::SetShaderParameters(float*& pSrc, uint32 paramType, UFloat4* 
 				fModeFin = 2.f;
 			}
 
-			// Code Modification - Independent Indirect Lighting: Match the forward parameter layout for tiled deferred shading.
-			if (pSR->m_texInfo.pProbeGILights || pSR->m_texInfo.bDiffuseGIOff) // Code Modification - GI Off Mode: Same as FillForwardParams.
-				fModeFin = 3.0f; // Code Modification - Probe GI: Keep environment fallback where the field has no coverage.
+			// Independent Indirect Lighting: Match the forward parameter layout for tiled deferred shading.
+			if (pSR->m_texInfo.pProbeGILights || pSR->m_texInfo.bDiffuseGIOff) // GI Off Mode: Same as FillForwardParams.
+				fModeFin = 3.0f; // Probe GI: Keep environment fallback where the field has no coverage.
 			sData[0].f[1] = pSR->IsActive() ? fModeFin + 0.25f * pSR->GetIndependentSpecularResolve() : -1.f;
 			sData[0].f[2] = pSR->e_svoDVR ? (float)pSR->e_svoDVR : ((pSR->m_texInfo.bSvoReady && pSR->e_svoTI_NumberOfBounces) ? pSR->e_svoTI_SpecularAmplifier : 0);
-			// Code Modification - RT Reflections Voxel Readiness: In r_GI 2 the probe specular under the traced reflection is scaled
+			// RT Reflections Voxel Readiness: In r_GI 2 the probe specular under the traced reflection is scaled
 			// by this value, so while the tree streamed everything the trace did not cover (rough surfaces, held frames) was black.
 			if (!pSR->e_svoDVR && pSR->IsBvhReflectionVoxelWarming())
 				sData[0].f[2] = pSR->e_svoTI_SpecularAmplifier;
-			// End of Code Modification - RT Reflections Voxel Readiness
-			// Code Modification - Probe GI Specular Occlusion: Mode 3 never read z (the SVOGI specular amplifier of mode 1), so for the
+			// Probe GI Specular Occlusion: Mode 3 never read z (the SVOGI specular amplifier of mode 1), so for the
 			// tiled deferred pass it tells ApplyGI that a GI (r_GI 3-5) lights the pixel. Bit 1 occludes the environment probe specular
 			// by the GI diffuse; bit 2, read only with ray traced reflections resolved, puts the GI under the traced reflection and
 			// skips the cubemap sampling. Mode 3 with GI off (r_GI 0 with reflections) has no GI diffuse and keeps z at 0, the original.
 			if (fModeFin == 3.0f)
 				sData[0].f[2] = pSR->m_texInfo.pProbeGILights ? 3.0f : 0.0f;
-			// End of Code Modification - Probe GI Specular Occlusion
 			sData[0].f[3] = pSR->e_svoTI_SkyColorMultiplier;
 			break;
 		}
@@ -2460,7 +2357,7 @@ bool CSvoRenderer::SetShaderParameters(float*& pSrc, uint32 paramType, UFloat4* 
 			sData[0].f[0] = pSR->e_svoTI_VoxelOpacityMultiplier;
 			sData[0].f[1] = pSR->e_svoTI_SkyLightBottomMultiplier;
 			sData[0].f[2] = pSR->e_svoTI_PointLightsBias;
-			// Code Modification - Voxel Reflection Sky Horizon: Only the live voxel sky can fill the lower hemisphere.
+			// Voxel Reflection Sky Horizon: Only the live voxel sky can fill the lower hemisphere.
 			sData[0].f[3] = pSR->IsVoxelSpecularRequired() && pSR->GetDynamicSkyEnvironment(false) ? 1.0f : 0.0f;
 			break;
 		}
@@ -2511,7 +2408,7 @@ void CSvoRenderer::DebugDrawStats(const RPProfilerStats* pBasicStats, float& ypo
 	SVO_Draw2dLabel(eRPPSTATS_TI_UPSCALE_SPEC);
 }
 
-// Code Modification - SVOGI Dynamic Sky Environment: Slot 6 always gets a valid cube. SetupSvoTexturesForRead only
+// SVOGI Dynamic Sky Environment: Slot 6 always gets a valid cube. SetupSvoTexturesForRead only
 // binds the level probe when there is one, so without a probe the slot kept the sky cube of an earlier frame. Once the
 // feature was switched off that cube was released, the pass could no longer be built and stopped running, and the
 // specular target kept an old frame that no longer lined up with the camera.
@@ -2525,13 +2422,12 @@ void CSvoRenderer::BindSkyEnvironment(CSvoFullscreenPass& rp, bool bDiffuse)
 
 CTexture* CSvoRenderer::GetDynamicSkyEnvironment(bool bDiffuse, bool bHitEnvironment)
 {
-	// Code Modification - Independent Indirect Lighting: Ray Tracing uses the same sky with any diffuse mode.
+	// Independent Indirect Lighting: Ray Tracing uses the same sky with any diffuse mode.
 	const bool rayTracing = IsBvhReflectionRequested();
-	// Code Modification - RT Hit Environment: A reflected hit may request the atmosphere independently of clouds.
+	// RT Hit Environment: A reflected hit may request the atmosphere independently of clouds.
 	const bool skyRequested = e_svoTI_ReflectSkyClouds || (bHitEnvironment && rayTracing && r_RT_Reflections_HitEnvironmentFallback);
 	if (bDiffuse || !skyRequested || m_bTracingWaterVolume || (!rayTracing && !IsVoxelSpecularRequired()))
 		return nullptr;
-	// End of Code Modification - RT Hit Environment
 	CRenderView* pRenderView = RenderView();
 	if (!pRenderView || pRenderView->IsRecursive() || !pRenderView->GetGraphicsPipeline())
 		return nullptr;
@@ -2539,9 +2435,8 @@ CTexture* CSvoRenderer::GetDynamicSkyEnvironment(bool bDiffuse, bool bHitEnviron
 	CTexture* pTexture = pClouds ? pClouds->GetSvoSkyEnvironmentTexture() : nullptr;
 	return (pTexture && CTexture::IsTextureExist(pTexture)) ? pTexture : nullptr;
 }
-// End of Code Modification - SVOGI Dynamic Sky Environment
 
-// Code Modification - SVOGI Reflection Fog: The fog pass of the screen fogs the path from the camera to each pixel. A
+// SVOGI Reflection Fog: The fog pass of the screen fogs the path from the camera to each pixel. A
 // reflection adds a second path, from the reflecting surface to what it reflects, which no pass fogged: a far building
 // seen in a puddle stayed sharp and bright through fog that hid the same building on screen. The specular passes of
 // integration modes 2 and 3 now fog that second path in the shader (Total_Illumination.cfx, SvoReflectionFog*), with
@@ -2557,16 +2452,15 @@ CTexture* CSvoRenderer::GetDynamicSkyEnvironment(bool bDiffuse, bool bHitEnviron
 // keep their original permutation and bind nothing.
 bool CSvoRenderer::IsReflectionFogActive() const
 {
-	// Code Modification - Independent Indirect Lighting: The reflected fog path follows the specular producer.
+	// Independent Indirect Lighting: The reflected fog path follows the specular producer.
 	if (m_bTracingWaterVolume)
 		return false;
-	// Code Modification - Water Reflections RT Fog: The water Ray Trace mode fogs the path from the water to what it
+	// Water Reflections RT Fog: The water Ray Trace mode fogs the path from the water to what it
 	// reflects on its own, like the planar capture and the screen-space reflection do. It used to depend on the object
 	// reflection method and the level checkbox, so with object reflections left at Default the reflected mountains and
 	// sky had no haze and looked darker and more saturated than in the other water modes.
 	if (!m_bTracingWaterReflection && (!e_svoTI_ReflectFog || (!IsBvhReflectionRequested() && !IsVoxelSpecularRequired())))
 		return false;
-	// End of Code Modification - Water Reflections RT Fog
 	CRenderView* pRenderView = RenderView();
 	return pRenderView && !pRenderView->IsRecursive() && pRenderView->IsGlobalFogEnabled() && pRenderView->GetGraphicsPipeline();
 }
@@ -2613,15 +2507,14 @@ void CSvoRenderer::SetupReflectionFogConstants(CSvoFullscreenPass& rp, bool bAct
 
 	// x = the fog volume is bound, y = volumetric fog of the level is on (on screen it replaces the global fog, so it does
 	// in the reflections too), z = steps along a ray through the volumetric fog, w = 1 when the steps follow the ray length
-	// (Code Modification - RT Reflections Fog Adaptive Steps).
+	// (RT Reflections Fog Adaptive Steps).
 	static CCryNameR paramName("SVO_ReflectFogParams");
 	const Vec4 params(m_bReflectionFogVolume ? 1.0f : 0.0f, gcpRendD3D->m_bVolumetricFogEnabled ? 1.0f : 0.0f, 8.0f,
 		e_svoTI_BVH_FogAdaptiveSteps ? 1.0f : 0.0f);
 	rp.SetConstantArray(paramName, &params, 1);
 }
-// End of Code Modification - SVOGI Reflection Fog
 
-// Code Modification - SVOGI Volumetric Cloud Shadows: The volumetric clouds render a shadow volume (optical thickness
+// SVOGI Volumetric Cloud Shadows: The volumetric clouds render a shadow volume (optical thickness
 // along the sun) that the screen sun shadow reads (CSunShadows::PrepareCustomShadowsPrimitive). The cone trace and the
 // triangle reflection passes read the same volume, with the same function (GetVolumetricCloudShadow) and the same per
 // frame parameters, which the view constants already hold as SVO_CloudShadowParams / SVO_CloudShadowAnimParams whenever
@@ -2636,15 +2529,14 @@ void CSvoRenderer::BindVolumetricCloudShadow(CSvoFullscreenPass& rp, bool bVoxel
 {
 	m_bVolCloudShadowBound = false;
 	CTexture* pVolume = nullptr;
-	// Code Modification - Independent Indirect Lighting: The voxel reflection checkbox leaves the legacy diffuse shadow policy intact.
+	// Independent Indirect Lighting: The voxel reflection checkbox leaves the legacy diffuse shadow policy intact.
 	const bool independentVoxel = bVoxelSpecular && e_svoTI_ReflectionMethod >= 0 && IsVoxelReflectionRequested();
-	// Code Modification - RT Reflection Cloud Shadows: Ray traced hits are lit by the sun with any GI mode (GI Off included), so
+	// RT Reflection Cloud Shadows: Ray traced hits are lit by the sun with any GI mode (GI Off included), so
 	// the volumetric cloud shadow follows e_svoTI_VolumetricCloudShadows there instead of the full GI mode test.
 	const bool cloudShadows = bTriangleReflection ? e_svoTI_VolumetricCloudShadows > 0
 		: independentVoxel
 		? (e_svoTI_VoxelReflectionCloudShadows < 0 ? e_svoTI_VolumetricCloudShadows > 0 : e_svoTI_VoxelReflectionCloudShadows > 0)
 		: e_svoTI_VolumetricCloudShadows && IsFullGIMode();
-	// End of Code Modification - RT Reflection Cloud Shadows
 	if (cloudShadows && !m_bTracingWaterVolume && gcpRendD3D->m_bShadowsEnabled && gcpRendD3D->m_bVolumetricCloudsEnabled)
 	{
 		CRenderView* pRenderView = RenderView();
@@ -2671,7 +2563,6 @@ void CSvoRenderer::SetupVolumetricCloudShadowConstants(CSvoFullscreenPass& rp)
 	const Vec4 params(sunDir.x, sunDir.y, sunDir.z, m_bVolCloudShadowBound ? 1.0f : 0.0f);
 	rp.SetConstantArray(paramName, &params, 1);
 }
-// End of Code Modification - SVOGI Volumetric Cloud Shadows
 
 uint64 CSvoRenderer::GetRunTimeFlags(bool bDiffuseMode, bool bPixelShader, bool bTriangleReflection)
 {
@@ -2681,12 +2572,11 @@ uint64 CSvoRenderer::GetRunTimeFlags(bool bDiffuseMode, bool bPixelShader, bool 
 		rtFlags |= g_HWSR_MaskBit[HWSR_SAMPLE0];
 
 	#ifdef FEATURE_SVO_GI_ALLOW_HQ
-	// Code Modification - SVOGI Dynamic Sky Environment: The cube uses the existing environment branch of the shader, so it
+	// SVOGI Dynamic Sky Environment: The cube uses the existing environment branch of the shader, so it
 	// needs no new permutation.
 	if ((m_texInfo.pGlobalSpecCM || GetDynamicSkyEnvironment(bDiffuseMode))
-		&& (GetIntegratioMode() || (!bDiffuseMode && (IsBvhReflectionRequested() || UsesSpecularOnlyVoxelRadiance())))) // Code Modification - Independent Indirect Lighting
+		&& (GetIntegratioMode() || (!bDiffuseMode && (IsBvhReflectionRequested() || UsesSpecularOnlyVoxelRadiance())))) // Independent Indirect Lighting
 		rtFlags |= g_HWSR_MaskBit[HWSR_SAMPLE1];
-	// End of Code Modification - SVOGI Dynamic Sky Environment
 	#endif
 
 	if (e_svoTI_Troposphere_Active) // compute air lighting as well
@@ -2698,7 +2588,7 @@ uint64 CSvoRenderer::GetRunTimeFlags(bool bDiffuseMode, bool bPixelShader, bool 
 	if (bDiffuseMode) // diffuse or specular rendering
 		rtFlags |= g_HWSR_MaskBit[HWSR_SAMPLE4];
 
-	// Code Modification - Independent Indirect Lighting: Leave the diffuse pixel permutation of mode 0 untouched.
+	// Independent Indirect Lighting: Leave the diffuse pixel permutation of mode 0 untouched.
 	const bool bColorTrace = bTriangleReflection || GetIntegratioMode() || ((!bDiffuseMode || !bPixelShader) && UsesSpecularOnlyVoxelRadiance());
 	if (bColorTrace)
 		rtFlags |= g_HWSR_MaskBit[HWSR_SAMPLE5];
@@ -2712,11 +2602,10 @@ uint64 CSvoRenderer::GetRunTimeFlags(bool bDiffuseMode, bool bPixelShader, bool 
 	if (bPixelShader && !bColorTrace && e_svoTI_InjectionMultiplier && m_arrLightsDynamic.Count()) // use point lights and shadow maps during final cone tracing
 		rtFlags |= g_HWSR_MaskBit[HWSR_POINT_LIGHT];
 
-	// Code Modification - Instant Screen Depth Trace: Of the triangle reflection passes only the ones that light a hit read
+	// Instant Screen Depth Trace: Of the triangle reflection passes only the ones that light a hit read
 	// the screen colour, and they add the bit themselves. Keying the others on it made a toggle recompile the whole chain,
 	// and the reflection disappeared until that finished.
 	if (bPixelShader && e_svoTI_SSDepthTrace && !bTriangleReflection) // SS depth trace
-	// End of Code Modification - Instant Screen Depth Trace
 		rtFlags |= g_HWSR_MaskBit[HWSR_BLEND_WITH_TERRAIN_COLOR];
 
 	if (bPixelShader && e_svoTI_DualTracing && (gRenDev->GetActiveGPUCount() >= e_svoTI_DualTracing))
@@ -2768,7 +2657,7 @@ int CSvoRenderer::GetIntegratioMode() const
 	return e_svoTI_IntegrationMode;
 }
 
-// Code Modification - Independent Indirect Lighting: Use the same selection for geometry collection and shader dispatch.
+// Independent Indirect Lighting: Use the same selection for geometry collection and shader dispatch.
 bool CSvoRenderer::IsBvhReflectionRequested() const
 {
 	return ITimeOfDay::ResolveReflectionMethod(e_svoTI_ReflectionMethod, e_svoTI_IntegrationMode)
@@ -2785,24 +2674,22 @@ bool CSvoRenderer::IsVoxelSpecularRequired() const
 {
 	if (m_bTracingWaterVolume)
 		return IsFullGIMode();
-	// Code Modification - Basic GI Voxel Fallback: Share the Basic voxel producer once its radiance is available.
+	// Basic GI Voxel Fallback: Share the Basic voxel producer once its radiance is available.
 	if (e_svoTI_IntegrationMode == 0)
 		return UsesSpecularOnlyVoxelRadiance();
     if (m_texInfo.pProbeGILights)
-        return IsVoxelReflectionRequested(); // Code Modification - Probe GI: The ray traced method uses its own hit lighting.
+        return IsVoxelReflectionRequested(); // Probe GI: The ray traced method uses its own hit lighting.
 	return IsVoxelReflectionRequested()
 		|| (IsBvhReflectionRequested() && (e_svoTI_ReflectionMethod < 0
 			|| e_svoTI_LegacyReflectionComposition || e_svoTI_BVH_VoxelFallback > 0.0f));
-	// End of Code Modification - Basic GI Voxel Fallback
 }
 
 bool CSvoRenderer::UsesSpecularOnlyVoxelRadiance() const
 {
-	// Code Modification - Basic GI Voxel Fallback: Match the producer's on-demand radiance predicate.
+	// Basic GI Voxel Fallback: Match the producer's on-demand radiance predicate.
 	return e_svoTI_IntegrationMode == 0 && e_svoTI_SpecularAmplifier > 0.0f
 		&& (IsVoxelReflectionRequested() || (IsBvhReflectionRequested() && e_svoTI_BVH_VoxelFallback > 0.0f))
 		&& m_texInfo.pTexRgb1 && m_texInfo.pTexNorm;
-	// End of Code Modification - Basic GI Voxel Fallback
 }
 
 bool CSvoRenderer::IsSpecularFromDiffuseRequired() const
@@ -2810,11 +2697,10 @@ bool CSvoRenderer::IsSpecularFromDiffuseRequired() const
 	return !m_bTracingWaterVolume && !m_texInfo.pProbeGILights && e_svoTI_SpecularFromDiffuse
 		&& (e_svoTI_ReflectionMethod < 0 || IsVoxelSpecularRequired() || e_svoTI_LegacyReflectionComposition);
 }
-// End of Code Modification - Independent Indirect Lighting
 
 int CSvoRenderer::GetIntegratioMode(bool& bSpecTracingInUse) const
 {
-	// Code Modification - SVOGI Triangle Reflections Mode: The tiled shading stage asks here whether the GI specular
+	// SVOGI Triangle Reflections Mode: The tiled shading stage asks here whether the GI specular
 	// target replaces the probe specular. Mode 3 fills that target like mode 2 does, so it has to answer yes as well.
 	bSpecTracingInUse = e_svoTI_ReflectionMethod < 0 || e_svoTI_LegacyReflectionComposition
 		? (e_svoTI_IntegrationMode >= 2) || (e_svoTI_SpecularFromDiffuse != 0)
@@ -2822,16 +2708,15 @@ int CSvoRenderer::GetIntegratioMode(bool& bSpecTracingInUse) const
 	return e_svoTI_IntegrationMode;
 }
 
-// Code Modification - Independent Indirect Lighting: Encode only the specular override while keeping diffuse integration unchanged.
+// Independent Indirect Lighting: Encode only the specular override while keeping diffuse integration unchanged.
 int CSvoRenderer::GetIndependentSpecularResolve() const
 {
 	if (e_svoTI_ReflectionMethod < 0 || m_bTracingWaterVolume || !m_pPasses)
 		return 0;
-	// Code Modification - GI Reflections Off: 1 keeps the environment probe specular exactly as computed, so the diffuse GI neither
+	// GI Reflections Off: 1 keeps the environment probe specular exactly as computed, so the diffuse GI neither
 	// replaces nor scales it (ApplyGI restores it after the diffuse integration).
 	if (m_texInfo.bGIReflectionsOff)
 		return 1;
-	// End of Code Modification - GI Reflections Off
 	if (m_pPasses->bScreenDepthSpecularReady)
 		return 3;
 	if (IsBvhReflectionRequested() && m_pPasses->bBvhSpecularReady)
@@ -2840,14 +2725,13 @@ int CSvoRenderer::GetIndependentSpecularResolve() const
 		return IsFullGIMode() ? 0 : 2;
 	return IsFullGIMode() ? 1 : 0; // Keep probes while the standalone trace warms up.
 }
-// End of Code Modification - Independent Indirect Lighting
 
 bool CSvoRenderer::IsActive()
 {
 	return CSvoRenderer::s_pInstance && CSvoRenderer::s_pInstance->e_svoTI_Apply;
 }
 
-// Code Modification - RT Reflections Replace SSR: The ray traced reflection already resolves what is on screen, so the scene
+// RT Reflections Replace SSR: The ray traced reflection already resolves what is on screen, so the scene
 // screen space reflection must never be drawn over it. Same conditions as the ray traced state in PublishReflectionStatus,
 // read from this frame's settings so the switch takes effect in the frame the method changes. r_SSReflections keeps its
 // value: it comes back when another method is chosen, and the ocean, which reads it directly, keeps its own choice.
@@ -2860,7 +2744,6 @@ bool CSvoRenderer::ReplacesScreenSpaceReflections()
 	return ITimeOfDay::ResolveReflectionMethod(pSvo->e_svoTI_ReflectionMethod, pSvo->e_svoTI_IntegrationMode)
 		== ITimeOfDay::EReflectionMethod::RayTracing;
 }
-// End of Code Modification - RT Reflections Replace SSR
 
 void CSvoRenderer::InitCVarValues()
 {
@@ -2870,19 +2753,18 @@ void CSvoRenderer::InitCVarValues()
 	  else                                                          \
 	    _var = (_type)gEnv->pConsole->GetCVar( # _var)->GetIVal();  \
 
-	// Code Modification - Ray Tracing CVar Single Name: These options are registered under their public name only.
+	// Ray Tracing CVar Single Name: These options are registered under their public name only.
 	#define INIT_SVO_CVAR_PUBLIC(_type, _var, _public)              \
 	  if (strstr( # _type, "float"))                                \
 	    _var = (_type)gEnv->pConsole->GetCVar( # _public)->GetFVal(); \
 	  else                                                          \
 	    _var = (_type)gEnv->pConsole->GetCVar( # _public)->GetIVal();
-	// End of Code Modification - Ray Tracing CVar Single Name
 	INIT_ALL_SVO_CVARS;
 	#undef INIT_SVO_CVAR
-	#undef INIT_SVO_CVAR_PUBLIC // Code Modification - Ray Tracing CVar Single Name
+	#undef INIT_SVO_CVAR_PUBLIC // Ray Tracing CVar Single Name
 }
 
-// Code Modification - Render Thread Query Cache: InitCVarValues looks up ~170 console variables by name on every render
+// Render Thread Query Cache: InitCVarValues looks up ~170 console variables by name on every render
 // frame, even with GI off, and those string lookups are most of UpdateCompute's cost then. The variables are registered
 // once at startup and never unregistered while the renderer runs, so each ICVar pointer is found the first time and kept
 // in a function-local static (thread-safe initialization); the value is still read from it every frame, as before.
@@ -2910,7 +2792,6 @@ void CSvoRenderer::InitCVarValuesCachedLookup()
 	#undef INIT_SVO_CVAR
 	#undef INIT_SVO_CVAR_PUBLIC
 }
-// End of Code Modification - Render Thread Query Cache
 
 CTexture* CSvoRenderer::GetTroposphereMinRT()
 {
@@ -2948,7 +2829,7 @@ CTexture* CSvoRenderer::GetTracedSunShadowsRT()
 	return NULL;
 }
 
-// Code Modification - Probe GI Live Sky: Generate a cube only for a verified Probe GI consumer.
+// Probe GI Live Sky: Generate a cube only for a verified Probe GI consumer.
 bool CSvoRenderer::WantsProbeGILiveSky()
 {
 #if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D == 110 || CRY_RENDERER_DIRECT3D == 120)
@@ -2967,25 +2848,22 @@ bool CSvoRenderer::WantsProbeGILiveSky()
 	return false;
 #endif
 }
-// End of Code Modification - Probe GI Live Sky
 
-// Code Modification - Probe GI Ambient Occlusion: Reject secondary views and renderers using legacy diffuse.
+// Probe GI Ambient Occlusion: Reject secondary views and renderers using legacy diffuse.
 bool CSvoRenderer::UsesProbeGIView(const CRenderView* pView)
 {
 #if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D == 110 || CRY_RENDERER_DIRECT3D == 120)
 	// The diffuse pass releases its temporary render-view pointer before AO and tiled shading.
-	// Code Modification - Surfel GI: The surfel output stands in for the probe field output of the same view.
+	// Surfel GI: The surfel output stands in for the probe field output of the same view.
 	if (!m_bTracingWaterVolume && IsActive() && m_surfelGiHost && pView
 		&& m_surfelGiHost->outputView == pView && m_surfelGiHost->outputFrame == gRenDev->GetRenderFrameID())
 		return true;
-	// End of Code Modification - Surfel GI
 	return !m_bTracingWaterVolume && IsActive() && m_probeGiHost && pView
 		&& m_probeGiHost->outputView == pView && m_probeGiHost->outputFrame == gRenDev->GetRenderFrameID();
 #else
 	return false;
 #endif
 }
-// End of Code Modification - Probe GI Ambient Occlusion
 
 CTexture* CSvoRenderer::GetDiffuseFinRT(const CRenderView* pForView)
 {
@@ -2993,28 +2871,26 @@ CTexture* CSvoRenderer::GetDiffuseFinRT(const CRenderView* pForView)
 	if (!m_bTracingWaterVolume && m_probeGiHost && pForView && m_probeGiHost->outputView == pForView &&
 	    m_probeGiHost->outputFrame == gRenDev->GetRenderFrameID())
 		return m_probeGiHost->output;
-	// Code Modification - Surfel GI: Same contract as the probe field output.
+	// Surfel GI: Same contract as the probe field output.
 	if (!m_bTracingWaterVolume && m_surfelGiHost && pForView && m_surfelGiHost->outputView == pForView &&
 	    m_surfelGiHost->outputFrame == gRenDev->GetRenderFrameID())
 		return m_surfelGiHost->output;
-	// End of Code Modification - Surfel GI
 #endif
-	if (m_texInfo.pProbeGILights || m_texInfo.bDiffuseGIOff) // Code Modification - GI Off Mode: No diffuse GI target exists.
-		return nullptr; // Code Modification - Probe GI: Stale voxel diffuse targets are not a fallback.
+	if (m_texInfo.pProbeGILights || m_texInfo.bDiffuseGIOff) // GI Off Mode: No diffuse GI target exists.
+		return nullptr; // Probe GI: Stale voxel diffuse targets are not a fallback.
 	return m_pPasses->m_tsDiff.pRT_FIN_OUT_0;
 }
 
 CTexture* CSvoRenderer::GetSpecularFinRT()
 {
-	// Code Modification - Independent Indirect Lighting: Depth-traced radiance is premultiplied by coverage.
+	// Independent Indirect Lighting: Depth-traced radiance is premultiplied by coverage.
 	if (m_pPasses->bScreenDepthSpecularReady)
-		return m_pPasses->pScreenDepthSpecularOut ? m_pPasses->pScreenDepthSpecularOut : m_pPasses->pRT_SCREEN_DEPTH_SPECULAR.get(); // Code Modification - RT Reflection Glossy Blur
-	// Code Modification - SVOGI Triangle Reflections Passes: The lighting passes read the composed target only when
+		return m_pPasses->pScreenDepthSpecularOut ? m_pPasses->pScreenDepthSpecularOut : m_pPasses->pRT_SCREEN_DEPTH_SPECULAR.get(); // RT Reflection Glossy Blur
+	// SVOGI Triangle Reflections Passes: The lighting passes read the composed target only when
 	// this frame wrote it.
 	if (m_pPasses->bBvhSpecularReady && m_pPasses->pRT_BVH_FIN_OUT)
 		return m_pPasses->pRT_BVH_FIN_OUT;
-	// End of Code Modification - SVOGI Triangle Reflections Passes
-	// Code Modification - Independent Indirect Lighting: Do not expose an old voxel target after a live method switch.
+	// Independent Indirect Lighting: Do not expose an old voxel target after a live method switch.
 	if (e_svoTI_ReflectionMethod >= 0 && !e_svoTI_LegacyReflectionComposition
 		&& (!IsVoxelSpecularRequired() || !m_pPasses->bVoxelSpecularReady))
 		return nullptr;
@@ -3023,12 +2899,11 @@ CTexture* CSvoRenderer::GetSpecularFinRT()
 
 void CSvoRenderer::UpscalePass(SSvoTargetsSet* pTS)
 {
-	// Code Modification - BVH Raster Diffuse: Publish the completed cone, demosaic, and upscale chain.
+	// BVH Raster Diffuse: Publish the completed cone, demosaic, and upscale chain.
 	const bool isDiffuse = pTS == &m_pPasses->m_tsDiff;
 	const bool diffuseSourceReady = m_pPasses->bVoxelDiffuseReady;
 	if (isDiffuse)
 		m_pPasses->bVoxelDiffuseReady = false;
-	// End of Code Modification - BVH Raster Diffuse
 	CSvoFullscreenPass& rp = pTS->passUpscale;
 
 	const char* szTechFinalName = "UpScalePass";
@@ -3048,7 +2923,7 @@ void CSvoRenderer::UpscalePass(SSvoTargetsSet* pTS)
 	#endif
 
 	// compute specular form results of diffuse tracing
-	// Code Modification - Independent Indirect Lighting: Detach the optional output when switching back to probes.
+	// Independent Indirect Lighting: Detach the optional output when switching back to probes.
 	const bool bSpecularFromDiffuse = pTS == &m_pPasses->m_tsDiff && IsSpecularFromDiffuseRequired();
 	if (pTS == &m_pPasses->m_tsDiff)
 		rp.SetRenderTarget(2, bSpecularFromDiffuse ? m_pPasses->m_tsSpec.pRT_FIN_OUT_0.get() : nullptr);
@@ -3095,11 +2970,10 @@ void CSvoRenderer::UpscalePass(SSvoTargetsSet* pTS)
 
 	const bool bExecuted = rp.Execute();
 	if (isDiffuse)
-		m_pPasses->bVoxelDiffuseReady = diffuseSourceReady && bExecuted && pTS->pRT_FIN_OUT_0; // Code Modification - BVH Raster Diffuse
+		m_pPasses->bVoxelDiffuseReady = diffuseSourceReady && bExecuted && pTS->pRT_FIN_OUT_0; // BVH Raster Diffuse
 	if (pTS == &m_pPasses->m_tsSpec || bSpecularFromDiffuse)
 		m_pPasses->bVoxelSpecularReady = bExecuted && m_pPasses->m_tsSpec.pRT_FIN_OUT_0;
-	// End of Code Modification - Independent Indirect Lighting
-	// Code Modification - Water Volume Planar SVOGI: Keep probes active while the GI shaders compile.
+	// Water Volume Planar SVOGI: Keep probes active while the GI shaders compile.
 	if (m_bTracingWaterVolume)
 	{
 		if (pTS == &m_pPasses->m_tsDiff)
@@ -3107,7 +2981,6 @@ void CSvoRenderer::UpscalePass(SSvoTargetsSet* pTS)
 		else
 			m_bWaterVolumeSpecularReady = bExecuted;
 	}
-	// End of Code Modification - Water Volume Planar SVOGI
 }
 
 template<class T>
@@ -3121,7 +2994,7 @@ void CSvoRenderer::SetupRsmSunTextures(T& rp)
 	CTexture* pRsmColorMap = CRendererResources::s_ptexBlack;
 	CTexture* pRsmNormalMap = CRendererResources::s_ptexBlack;
 
-	// Code Modification - Water Volume Planar SVOGI Sun Injection: Use a matched depth,
+	// Water Volume Planar SVOGI Sun Injection: Use a matched depth,
 	// color and normal set from the main sun RSM if the recursive view has no RSM.
 	if (m_bTracingWaterVolume && m_pWaterVolumeSunDepth)
 	{
@@ -3143,7 +3016,6 @@ void CSvoRenderer::SetupRsmSunTextures(T& rp)
 			pRsmNormalMap = pNormalMap;
 	}
 
-	// End of Code Modification - Water Volume Planar SVOGI Sun Injection
 	rp.SetTexture(rsmDepthTexSlot, pRsmDepthMap);
 	rp.SetTexture(rsmColorTexSlot, pRsmColorMap);
 	rp.SetTexture(rsmNormlTexSlot, pRsmNormalMap);
@@ -3162,7 +3034,7 @@ void CSvoRenderer::SetupRsmSunConstants(T& rp)
 
 	const auto& viewInfo = RenderView()->GetViewInfo(CCamera::eEye_Left);
 
-	// Code Modification - Water Volume Planar SVOGI Sun Injection: Translate the
+	// Water Volume Planar SVOGI Sun Injection: Translate the
 	// world-space sun projection by the reflected camera origin used by cone tracing.
 	const bool bUseMainSun = m_bTracingWaterVolume && m_pWaterVolumeSunDepth;
 	if (bUseMainSun || (pRsmFrustum && GetRsmColorMap(*m_pRenderView->GetGraphicsPipeline(), *pRsmFrustum)))
@@ -3204,10 +3076,9 @@ ISvoRenderer* CD3D9Renderer::GetISvoRenderer()
 	return CSvoRenderer::GetInstance(true);
 }
 
-// End of Code Modification - Water Volume Planar SVOGI Sun Injection
 
 template<class T>
-void CSvoRenderer::BindTiledLights(PodArray<I3DEngine::SLightTI>& lightsTI, T& rp, bool useReflectiveShadowMaps) // Code Modification - Independent Indirect Lighting
+void CSvoRenderer::BindTiledLights(PodArray<I3DEngine::SLightTI>& lightsTI, T& rp, bool useReflectiveShadowMaps) // Independent Indirect Lighting
 {
 	std::shared_ptr<CGraphicsPipeline> pActivePipeline = m_pRenderView->GetGraphicsPipeline();
 	auto* tiledLights = pActivePipeline->GetStage<CTiledLightVolumesStage>();
@@ -3219,7 +3090,7 @@ void CSvoRenderer::BindTiledLights(PodArray<I3DEngine::SLightTI>& lightsTI, T& r
 
 	CTexture* ptexRsmCol = CRendererResources::s_ptexBlack;
 	CTexture* ptexRsmNor = CRendererResources::s_ptexBlack;
-	if (useReflectiveShadowMaps && IsActive() && GetSpecularFinRT()) // Code Modification - Independent Indirect Lighting
+	if (useReflectiveShadowMaps && IsActive() && GetSpecularFinRT()) // Independent Indirect Lighting
 	{
 		if (CTexture* pTexPoolCol = CSvoRenderer::GetInstance()->GetRsmPoolCol())
 		{
@@ -3271,7 +3142,7 @@ ShadowMapFrustum* CSvoRenderer::GetRsmSunFrustum(const CRenderView* pRenderView)
 	return nullptr;
 }
 
-// Code Modification - RT Reflection Unused RSM: The albedo and normal targets of the sun cascade only feed the light
+// RT Reflection Unused RSM: The albedo and normal targets of the sun cascade only feed the light
 // injection of the voxel tree. With GI off there is no tree and the light reflection shader traces its own sun shadow,
 // so the cascade is drawn as a plain shadow map (it cost about 0.05 ms of GPU at 4K). Lightweight 0 keeps the old path.
 bool CSvoRenderer::RsmConsumed()
@@ -3279,13 +3150,12 @@ bool CSvoRenderer::RsmConsumed()
 	const CSvoRenderer* pSvo = CSvoRenderer::GetInstance();
 	return !pSvo || !pSvo->e_svoTI_BVH_Lightweight || !pSvo->m_texInfo.bDiffuseGIOff || pSvo->m_texInfo.pTexTree || gEnv->IsEditor();
 }
-// End of Code Modification - RT Reflection Unused RSM
 
 CTexture* CSvoRenderer::GetRsmColorMap(CGraphicsPipeline& graphicsPipeline, const ShadowMapFrustum& rFr, bool bCheckUpdate)
 {
 #if defined(FEATURE_SVO_GI_ALLOW_HQ) || !CRY_PLATFORM_CONSOLE
 	auto* pShadowMapStage = graphicsPipeline.GetStage<CShadowMapStage>();
-	// Code Modification - RT Reflection Unused RSM: see RsmConsumed
+	// RT Reflection Unused RSM: see RsmConsumed
 	if (IsActive() && RsmConsumed() && (rFr.nShadowMapLod == CSvoRenderer::GetInstance()->e_svoTI_GsmCascadeLod) && CSvoRenderer::GetInstance()->e_svoTI_InjectionMultiplier && CSvoRenderer::GetInstance()->e_svoTI_RsmUseColors >= 0)
 	{
 		if (bCheckUpdate)
@@ -3294,7 +3164,7 @@ CTexture* CSvoRenderer::GetRsmColorMap(CGraphicsPipeline& graphicsPipeline, cons
 		return CTexture::IsTextureExist(s_pRsmColorMap) ? s_pRsmColorMap.get() : nullptr;
 	}
 
-	// Code Modification - RT Reflection Unused RSM: see RsmConsumed
+	// RT Reflection Unused RSM: see RsmConsumed
 	if (IsActive() && RsmConsumed() && rFr.bUseShadowsPool && CSvoRenderer::GetInstance()->e_svoTI_InjectionMultiplier && CSvoRenderer::GetInstance()->e_svoTI_RsmUseColors >= 0 && rFr.m_Flags & DLF_USE_FOR_SVOGI)
 	{
 		if (bCheckUpdate)
@@ -3310,7 +3180,7 @@ CTexture* CSvoRenderer::GetRsmNormlMap(CGraphicsPipeline& graphicsPipeline, cons
 {
 #if defined(FEATURE_SVO_GI_ALLOW_HQ) || !CRY_PLATFORM_CONSOLE
 	auto* pShadowMapStage = graphicsPipeline.GetStage<CShadowMapStage>();
-	// Code Modification - RT Reflection Unused RSM: see RsmConsumed
+	// RT Reflection Unused RSM: see RsmConsumed
 	if (IsActive() && RsmConsumed() && (rFr.nShadowMapLod == CSvoRenderer::GetInstance()->e_svoTI_GsmCascadeLod) && CSvoRenderer::GetInstance()->e_svoTI_InjectionMultiplier && CSvoRenderer::GetInstance()->e_svoTI_RsmUseColors >= 0)
 	{
 		if (bCheckUpdate)
@@ -3319,7 +3189,7 @@ CTexture* CSvoRenderer::GetRsmNormlMap(CGraphicsPipeline& graphicsPipeline, cons
 		return CTexture::IsTextureExist(s_pRsmNormlMap) ? s_pRsmNormlMap.get() : nullptr;
 	}
 
-	// Code Modification - RT Reflection Unused RSM: see RsmConsumed
+	// RT Reflection Unused RSM: see RsmConsumed
 	if (IsActive() && RsmConsumed() && rFr.bUseShadowsPool && CSvoRenderer::GetInstance()->e_svoTI_InjectionMultiplier && CSvoRenderer::GetInstance()->e_svoTI_RsmUseColors >= 0 && rFr.m_Flags & DLF_USE_FOR_SVOGI)
 	{
 		if (bCheckUpdate)
@@ -3378,16 +3248,15 @@ void CSvoRenderer::CheckCreateUpdateRT(_smart_ptr<CTexture>& pTex, int nWidth, i
 void CSvoRenderer::SVoxPool::Init(ITexture* _pTex)
 {
 	pTex = (CTexture*)_pTex;
-	// Code Modification - Independent Indirect Lighting: A layout switch can retire an entire radiance pool.
+	// Independent Indirect Lighting: A layout switch can retire an entire radiance pool.
 	nTexId = 0;
 	pUAV = nullptr;
 	pSRV = nullptr;
-	// End of Code Modification - Independent Indirect Lighting
 
 	if (CTexture::IsTextureExist(pTex))
 	{
 		if (CSvoRenderer::s_pInstance && (CSvoRenderer::s_pInstance->GetIntegratioMode()
-			|| CSvoRenderer::s_pInstance->UsesSpecularOnlyVoxelRadiance())) // Code Modification - Independent Indirect Lighting
+			|| CSvoRenderer::s_pInstance->UsesSpecularOnlyVoxelRadiance())) // Independent Indirect Lighting
 		{
 			if (pTex->GetFlags() & FT_USAGE_UAV_RWTEXTURE)
 				pUAV = pTex->GetDevTexture()->LookupUAV(EDefaultResourceViews::UnorderedAccess);
@@ -3402,7 +3271,7 @@ void CSvoRenderer::SVoxPool::Init(ITexture* _pTex)
 	#endif
 
 
-// Code Modification - Ray Tracing File Layout: The reflection and denoiser passes in RayTracing/ and Denoisers/ call these member templates with
+// Ray Tracing File Layout: The reflection and denoiser passes in RayTracing/ and Denoisers/ call these member templates with
 // CSvoFullscreenPass. Their definitions stay in this file, so the instantiations are emitted here.
 template void CSvoRenderer::SetupCommonSamplers<CSvoFullscreenPass>(CSvoFullscreenPass& rp);
 template void CSvoRenderer::SetupCommonConstants<CSvoFullscreenPass>(SSvoTargetsSet* pTS, CSvoFullscreenPass& rp, CTexture* pRT);
@@ -3410,6 +3279,5 @@ template void CSvoRenderer::SetupRsmSunTextures<CSvoFullscreenPass>(CSvoFullscre
 template void CSvoRenderer::SetupRsmSunConstants<CSvoFullscreenPass>(CSvoFullscreenPass& rp);
 template void CSvoRenderer::SetupSvoTexturesForRead<CSvoFullscreenPass>(I3DEngine::SSvoStaticTexInfo& texInfo, CSvoFullscreenPass& rp, int nStage, int nStageOpa, int nStageNorm, bool useBasicDiffuseTree);
 template void CSvoRenderer::SetupLightSources<CSvoFullscreenPass>(PodArray<I3DEngine::SLightTI>& lightsTI, CSvoFullscreenPass& rp);
-// End of Code Modification - Ray Tracing File Layout
 
 #endif

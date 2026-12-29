@@ -2,7 +2,7 @@
 // Anyone interested is welcome to use and improve it.
 #pragma once
 
-// Code Modification - Ocean Interaction Area Component: Whole file is new.
+// Ocean Interaction Area Component: Whole file is new.
 #include <CrySchematyc/ResourceTypes.h>
 #include <CrySchematyc/MathTypes.h>
 #include <CrySchematyc/Env/IEnvRegistrar.h>
@@ -118,4 +118,3 @@ protected:
 };
 }
 }
-// End of Code Modification - Ocean Interaction Area Component

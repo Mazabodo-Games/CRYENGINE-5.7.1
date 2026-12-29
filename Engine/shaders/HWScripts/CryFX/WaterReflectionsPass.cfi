@@ -1,9 +1,8 @@
 // Copyright 2012-2021 Crytek GmbH / Crytek Group. All rights reserved.
 
 #include "Reflection.cfi"
-// Code Modification - Water Reflections: Depth trace SSR for water volumes runs inside this reflection pass.
+// Water Reflections: Depth trace SSR for water volumes runs inside this reflection pass.
 #include "WaterDepthTrace.cfi"
-// End of Code Modification - Water Reflections
 
 // Adapted from DeferredShading.cfx SSRefl - todo: generalize for plane
 half4 ReflectionPassPS( v2f_hs IN, half4 vNormal )
@@ -33,13 +32,12 @@ half4 ReflectionPassPS( v2f_hs IN, half4 vNormal )
 		params.NormalWorld = vNormal.xyz;
 		params.Smoothness = vNormal.w;
 		params.Reproject = true;
-		// Code Modification - Water Volume Simple SSR Direction Fade: The reflection pass traces from a flat horizontal
+		// Water Volume Simple SSR Direction Fade: The reflection pass traces from a flat horizontal
 		// normal, so the meter-scale direction cutoff blanked the SSR when looking down; same mirror rule as the ocean.
 		params.PlanarReflector = 1.0f;
-		// End of Code Modification - Water Volume Simple SSR Direction Fade
 		params.ViewProjPrev = perPassParams.viewProjPrev;
 		params.ReprojectToPrev = perPassParams.reprojectToPrev;
-		// Code Modification - Water Reflections: Depth trace SSR replaces the simple trace in the same pass, so the
+		// Water Reflections: Depth trace SSR replaces the simple trace in the same pass, so the
 		// reflection texture, its mip chain and every consumer stay unchanged.
 		[branch] if (cbPerPassWater.waterVolumeSsrParams.x > 1.5f)
 		{
@@ -55,7 +53,7 @@ half4 ReflectionPassPS( v2f_hs IN, half4 vNormal )
 			[branch] if (cbPerPassWater.waterVolumeDepthTraceParams.w > 0.5f)
 				traced = WaterDepthTrace(linearDepthScaledTex, oceanSsrSceneNormalsTex, reflectionPrevTex, ssPointClamp, ssMaterialTrilinearClamp, traceParams);
 			// Same contract as the simple trace: premultiplied color in HDR range, coverage in alpha.
-			// Code Modification - Water Volume SSR Sky: Depth trace misses take the far raycast with the sky, like the ocean.
+			// Water Volume SSR Sky: Depth trace misses take the far raycast with the sky, like the ocean.
 			[branch] if (traced.a < 0.999h && cbPerPassWater.oceanSsrSkyParams.y > 0.5f && cbPerPassWater.oceanSsrSkyParams.z > 0.5f)
 			{
 				params.limitMask = FRUSTUM_NOCLIP_LEFT | FRUSTUM_NOCLIP_RIGHT;
@@ -68,10 +66,8 @@ half4 ReflectionPassPS( v2f_hs IN, half4 vNormal )
 				const half skyWeight = sky.a * pow(params.blendWeight, ssrBorderFadeExponent) * (1.0h - traced.a);
 				return half4(traced.rgb * PS_HDR_RANGE_ADAPT_MAX + sky.rgb * skyWeight, traced.a + skyWeight);
 			}
-			// End of Code Modification - Water Volume SSR Sky
 			return half4(traced.rgb * PS_HDR_RANGE_ADAPT_MAX, traced.a);
 		}
-		// End of Code Modification - Water Reflections
 		params.limitMask =
 			// Don't clip left and right because we use X-mirroring to hide the end-of-data seam
 			FRUSTUM_NOCLIP_LEFT | FRUSTUM_NOCLIP_RIGHT;
@@ -79,10 +75,9 @@ half4 ReflectionPassPS( v2f_hs IN, half4 vNormal )
 		// local reflections setup
 		{
 			params.bgMultiplier = 0.0f;
-			// Code Modification - Water Reflections: Water-volume SSR has its own distance and samples.
+			// Water Reflections: Water-volume SSR has its own distance and samples.
 			params.MaxDistance = cbPerPassWater.waterVolumeSsrParams.z * ssrDistanceAtt * ssrBorderSizeZ;
 			params.MaxSamples = cbPerPassWater.waterVolumeSsrParams.w * ssrSamplingAtt;
-			// End of Code Modification - Water Reflections
 			params.borderSize = float3(0.0f, ssrBorderSizeY, 1.0f);
 
 			half4 color = SSRRaytrace
@@ -104,13 +99,12 @@ half4 ReflectionPassPS( v2f_hs IN, half4 vNormal )
 		}
 
 		// far reflection setup (if no or partially hit only)
-		// Code Modification - Water Volume SSR Sky: Same rule as the ocean: only in the Cubemap + SSR mode (the planar and ray
+		// Water Volume SSR Sky: Same rule as the ocean: only in the Cubemap + SSR mode (the planar and ray
 		// trace bases carry their own sky) and only while r_WaterVolumeReflections_SSR_Sky is on.
 		[branch] if (specularPrec != 1.0f && cbPerPassWater.oceanSsrSkyParams.y > 0.5f && cbPerPassWater.oceanSsrSkyParams.z > 0.5f)
-		// End of Code Modification - Water Volume SSR Sky
 		{
 			params.bgMultiplier = ssrBGMultiplier;
-			params.MaxDistance = cbPerPassWater.waterVolumeSsrParams.z * ssrDistanceAtt; // Code Modification - Water Reflections: Own distance.
+			params.MaxDistance = cbPerPassWater.waterVolumeSsrParams.z * ssrDistanceAtt; // Water Reflections: Own distance.
 			params.MaxSamples = 1;
 			params.borderSize = float3(0.0f, ssrBorderSizeY, 1.0f);
 
@@ -183,11 +177,10 @@ pixout WaterReflPS(v2f_hs IN)
 	half3 reflectColor = cSSRefl.rgb;
 
 	// EnvCubeReflMul, RealtimeReflMul
-	// Code Modification - Water Reflections: As a layer over planar or ray trace the texture keeps only the SSR
+	// Water Reflections: As a layer over planar or ray trace the texture keeps only the SSR
 	// (premultiplied) and its coverage; the surface shader puts the base reflection under it.
 	const bool bSsrLayer = cbPerPassWater.waterVolumeSsrParams.y > 0.5f;
 	if (!bSsrLayer && cSSRefl.a != 1.0f)
-	// End of Code Modification - Water Reflections
 	{
 		half3 cCubeRefl = GatherCubemapSpecular(screenTC, IN.vPosWS.xyz - GetWorldViewPos(), vNormal, cSmoothness);
 
@@ -214,7 +207,7 @@ pixout WaterReflPS(v2f_hs IN)
 #endif
 
 	OUT.Color.rgb = reflectColor;
-	OUT.Color.a = bSsrLayer ? saturate(cSSRefl.a) : 1.0h; // Code Modification - Water Reflections: Coverage for the layer.
+	OUT.Color.a = bSsrLayer ? saturate(cSSRefl.a) : 1.0h; // Water Reflections: Coverage for the layer.
 
 	return OUT;
 }

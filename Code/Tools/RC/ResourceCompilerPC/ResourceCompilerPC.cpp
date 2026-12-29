@@ -13,9 +13,8 @@
 #include "FBX/FbxConverter.h"
 #include "Metadata/MetadataCompiler.h"
 #include "LuaCompiler.h"
-// Code Modification - Bridge Export Tool Offline Compile: Converter for packages exported with no Sandbox open.
+// Bridge Export Tool Offline Compile: Converter for packages exported with no Sandbox open.
 #include "BridgeExportCompiler.h"
-// End of Code Modification - Bridge Export Tool Offline Compile
 #include "../../CryXML/ICryXML.h"
 
 #include <CryCore/Platform/CryLibrary.h>
@@ -81,9 +80,8 @@ void __stdcall RegisterConverters(IResourceCompiler* const pRC)
 
 	pRC->RegisterConverter("LuaCompiler", new LuaCompiler());
 
-	// Code Modification - Bridge Export Tool Offline Compile: ".bridgeexport" packages from Blender and 3ds Max.
+	// Bridge Export Tool Offline Compile: ".bridgeexport" packages from Blender and 3ds Max.
 	pRC->RegisterConverter("BridgeExportCompiler", new CBridgeExportCompiler());
-	// End of Code Modification - Bridge Export Tool Offline Compile
 
 #ifdef TOOLS_ENABLE_FBX_SDK
 	pRC->RegisterConverter("FbxConverter", new CFbxConverter());

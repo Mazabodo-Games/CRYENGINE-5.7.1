@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Code Modification - Planar Reflection Independent Distance: SRenderingPassInfo derives the
+// Planar Reflection Independent Distance: SRenderingPassInfo derives the
 // recursive zoom factor from the global e_RecursionViewDistRatio inside the shared CryCommon
 // header and exposes no setter. Swapping the global only for the duration of the recursive
 // pass creation gives each planar family its own ratio without editing that header, which
@@ -48,4 +48,3 @@ inline float GetReflectionFarPlane(const float familyMaxViewDistance, const floa
 	return clamp_tpl(familyMaxViewDistance, 1.0f, max(worldMaxViewDistance, 1.0f));
 }
 }
-// End of Code Modification - Planar Reflection Independent Distance

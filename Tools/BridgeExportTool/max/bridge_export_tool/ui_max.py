@@ -15,16 +15,13 @@ from pymxs import runtime as rt
 import bridge_export_tool as tool
 from bridge_export_core import organize
 from bridge_export_core import targets
-# Code Modification - Bridge Export Tool LODs: every LOD label, range, tooltip and preset comes from the shared core.
+# Bridge Export Tool LODs: every LOD label, range, tooltip and preset comes from the shared core.
 from bridge_export_core import lods
-# End of Code Modification - Bridge Export Tool LODs
-# Code Modification - Bridge Export Tool Character Scene Fix: labels, tooltips and defaults shared with Blender.
+# Bridge Export Tool Character Scene Fix: labels, tooltips and defaults shared with Blender.
 from bridge_export_core import character_fix
-# End of Code Modification - Bridge Export Tool Character Scene Fix
-# Code Modification - Bridge Export Tool UI Parity: labels, tooltips and the project list are shared with Blender.
+# Bridge Export Tool UI Parity: labels, tooltips and the project list are shared with Blender.
 from bridge_export_core import projects
 from bridge_export_core.ui_layout import LABELS, TOOLTIPS, group_title
-# End of Code Modification - Bridge Export Tool UI Parity
 
 _window = [None]
 
@@ -70,14 +67,13 @@ class BridgeWindow(QtWidgets.QDialog):
         layout.addWidget(self.status)
         tool._listeners.append(self.status.setText)
 
-        # Code Modification - Bridge Export Tool Live Link: Live Link and Update on scene save callbacks exist only while
+        # Bridge Export Tool Live Link: Live Link and Update on scene save callbacks exist only while
         # their checkbox is on and this window is open (installed in showEvent, removed in closeEvent).
         from . import live_max
         self.live_sync = live_max.LiveSync(self.options, self)
         self.live_link.toggled.connect(lambda checked: self.live_sync.set_live(checked and self.isVisible()))
         self.update_on_save.toggled.connect(
             lambda checked: self.live_sync.set_update_on_save(checked and self.isVisible()))
-        # End of Code Modification - Bridge Export Tool Live Link
 
         self.refresh_target()
         self.refresh_skeletons()
@@ -138,19 +134,17 @@ class BridgeWindow(QtWidgets.QDialog):
 
     def showEvent(self, event):
         super(BridgeWindow, self).showEvent(event)
-        # Code Modification - Bridge Export Tool Live Link: reopening the window restores the callbacks still checked.
+        # Bridge Export Tool Live Link: reopening the window restores the callbacks still checked.
         self.live_sync.set_live(self.live_link.isChecked())
         self.live_sync.set_update_on_save(self.update_on_save.isChecked())
         if self.status.setText not in tool._listeners:
             tool._listeners.append(self.status.setText)
-        # End of Code Modification - Bridge Export Tool Live Link
 
     def closeEvent(self, event):
         if self.status.setText in tool._listeners:
             tool._listeners.remove(self.status.setText)
-        # Code Modification - Bridge Export Tool Live Link: a closed window leaves no callback behind in 3ds Max.
+        # Bridge Export Tool Live Link: a closed window leaves no callback behind in 3ds Max.
         self.live_sync.shutdown()
-        # End of Code Modification - Bridge Export Tool Live Link
         self.save_placement()
         super(BridgeWindow, self).closeEvent(event)
 
@@ -187,9 +181,8 @@ class BridgeWindow(QtWidgets.QDialog):
         self.destination_label = QtWidgets.QLabel()
         self.destination_label.setWordWrap(True)
         form.addWidget(self.destination_label)
-        # Code Modification - Bridge Export Tool LODs: same group as the Blender Props tab, built from lods.py.
+        # Bridge Export Tool LODs: same group as the Blender Props tab, built from lods.py.
         form.addWidget(self._lods_group())
-        # End of Code Modification - Bridge Export Tool LODs
         selected = QtWidgets.QPushButton(LABELS["export_selected"])
         selected.clicked.connect(lambda: self.on_export(False))
         everything = QtWidgets.QPushButton(LABELS["export_all"])
@@ -199,7 +192,7 @@ class BridgeWindow(QtWidgets.QDialog):
         form.addStretch(1)
         return page
 
-    # Code Modification - Bridge Export Tool LODs: the LODs group of the Props tab. Values live in the shared per-user
+    # Bridge Export Tool LODs: the LODs group of the Props tab. Values live in the shared per-user
     # settings (lods_enabled, lods_preset, lods_count, lods_levels, lods_lod_ratio) so Blender shows the same state.
     # Editing any level switches Preset to Custom, like the collision Quality presets.
     def _lods_group(self):
@@ -449,7 +442,6 @@ class BridgeWindow(QtWidgets.QDialog):
             self._update_lod_rows(lods.levels_for(organize.load_settings()))
         if not self._lod_jobs:
             self._lod_timer.stop()
-    # End of Code Modification - Bridge Export Tool LODs
 
     # Characters: same controls and wording as the Blender Characters tab. Characters always compile through the
     # engine's Resource Compiler (bridge_export_core.delivery.deliver_character).
@@ -483,14 +475,13 @@ class BridgeWindow(QtWidgets.QDialog):
 
         options = QtWidgets.QGroupBox("Options")
         options_box = QtWidgets.QFormLayout(options)
-        # Code Modification - Bridge Export Tool Character Name: same field as Blender; empty uses the scene file name,
+        # Bridge Export Tool Character Name: same field as Blender; empty uses the scene file name,
         # else the skeleton root name.
         self.character_name = QtWidgets.QLineEdit()
         self.character_name.setToolTip(TOOLTIPS["character_name"])
         self.character_name.textChanged.connect(lambda _text: self._show_skeleton_info())
         options_box.addRow(LABELS["character_name"], self.character_name)
         options_box.labelForField(self.character_name).setToolTip(TOOLTIPS["character_name"])
-        # End of Code Modification - Bridge Export Tool Character Name
         self.max_influences = QtWidgets.QComboBox()
         self.max_influences.addItem("4", 4)
         self.max_influences.addItem("8", 8)
@@ -500,10 +491,9 @@ class BridgeWindow(QtWidgets.QDialog):
         self.face_plus_y.setChecked(True)
         self.face_plus_y.setToolTip("The engine expects characters facing +Y; Max characters usually face -Y. "
                                     "Turns the skeleton and the meshes together.\n"
-                                    # Code Modification - Bridge Export Tool Character Scene Fix: same Face +Y note
+                                    # Bridge Export Tool Character Scene Fix: same Face +Y note
                                     # as Blender, on how the export turn combines with a scene turned by the fix.
                                     + character_fix.TOOLTIPS["face_plus_y"])
-                                    # End of Code Modification - Bridge Export Tool Character Scene Fix
         options_box.addRow(self.face_plus_y)
         self.rename_profile = QtWidgets.QComboBox()
         for key, label in tool.reader_max.RENAME_PROFILES:
@@ -520,9 +510,8 @@ class BridgeWindow(QtWidgets.QDialog):
         reference_row.addWidget(browse_reference)
         options_box.addRow(LABELS["reference_chr"], reference_row)
         form.addWidget(options)
-        # Code Modification - Bridge Export Tool Character Scene Fix: optional scene repair before the export.
+        # Bridge Export Tool Character Scene Fix: optional scene repair before the export.
         form.addWidget(self._scene_fix_group())
-        # End of Code Modification - Bridge Export Tool Character Scene Fix
 
         for kind, label in (("chr", LABELS["export_chr"]), ("skin", LABELS["export_skin"]),
                             ("character", LABELS["export_character"])):
@@ -541,7 +530,7 @@ class BridgeWindow(QtWidgets.QDialog):
         form.addWidget(self.character_report, 1)
         return page
 
-    # Code Modification - Bridge Export Tool Character Scene Fix: the only Characters control that changes the scene, so
+    # Bridge Export Tool Character Scene Fix: the only Characters control that changes the scene, so
     # it runs on its own button and saves a backup copy first (scene_fix_max.fix_character_scene).
     def _scene_fix_group(self):
         labels, tips, defaults = character_fix.LABELS, character_fix.TOOLTIPS, character_fix.DEFAULTS
@@ -610,12 +599,11 @@ class BridgeWindow(QtWidgets.QDialog):
         tool._listeners.append(lines.append)
         result = None
         try:
-            # Code Modification - Bridge Export Tool Live Link: the fix edits the scene; Live Link must not send it.
+            # Bridge Export Tool Live Link: the fix edits the scene; Live Link must not send it.
             with tool.tool_operation():
                 result = scene_fix_max.fix_character_scene(self._current_root(), list(rt.selection),
                                                            self.scene_fix_options(), self.rename_profile.currentData(),
                                                            log=tool.log)
-            # End of Code Modification - Bridge Export Tool Live Link
         except Exception as error:
             tool.log("Character Scene Fix: %s" % error)
         finally:
@@ -639,7 +627,6 @@ class BridgeWindow(QtWidgets.QDialog):
             box = QtWidgets.QMessageBox.information if result is not None else QtWidgets.QMessageBox.warning
             box(self, character_fix.LABELS["summary_title"], result["summary"] if result is not None else "\n".join(lines))
         return result
-    # End of Code Modification - Bridge Export Tool Character Scene Fix
 
     def _current_root(self):
         handle = self.skeleton_root.currentData()
@@ -700,9 +687,8 @@ class BridgeWindow(QtWidgets.QDialog):
                         "face_plus_y": self.face_plus_y.isChecked(),
                         "rename_profile": self.rename_profile.currentData(),
                         "reference_chr": self.reference_chr.text().strip(),
-                        # Code Modification - Bridge Export Tool Character Name: empty lets the tool pick the name.
+                        # Bridge Export Tool Character Name: empty lets the tool pick the name.
                         "character_name": self.character_name.text().strip()})
-                        # End of Code Modification - Bridge Export Tool Character Name
         return options
 
     def on_export_character(self, kind):
@@ -898,7 +884,7 @@ class BridgeWindow(QtWidgets.QDialog):
 
     # Engine and project: same fields and wording as the Blender Settings tab, stored per user and shared with it.
     # Empty Engine root means Auto; the detected values are shown under the fields.
-    # Code Modification - Bridge Export Tool Project List: the Project field lists Auto, the projects used before (with
+    # Bridge Export Tool Project List: the Project field lists Auto, the projects used before (with
     # the engine root and destination remembered for each) and the projects the engine already knows
     # (bridge_export_core.projects); Add... and Remove edit the remembered list.
     def _engine_group(self):
@@ -1033,7 +1019,6 @@ class BridgeWindow(QtWidgets.QDialog):
         organize.save_settings(settings)
         self._fill_projects(settings)
         self.refresh_target()
-    # End of Code Modification - Bridge Export Tool Project List
 
     def refresh_target(self):
         target = targets.resolve()
@@ -1047,9 +1032,8 @@ class BridgeWindow(QtWidgets.QDialog):
         self.character_destination_label.setText("Destination: %s%s<character>" % (base, "\\" if "\\" in base else "/"))
         self.connection_label.setText(targets.describe(target))
         self.connection_label.setWordWrap(True)
-        # Code Modification - Bridge Export Tool LODs: without an open Sandbox the LODs are built at its next start.
+        # Bridge Export Tool LODs: without an open Sandbox the LODs are built at its next start.
         self.lods_offline.setVisible(not target["server"])
-        # End of Code Modification - Bridge Export Tool LODs
         return target
 
     def on_browse_engine(self):
@@ -1076,12 +1060,11 @@ class BridgeWindow(QtWidgets.QDialog):
         except Exception as error:
             tool.log(str(error))
             return
-        # Code Modification - Bridge Export Tool LODs: follow the LOD jobs the send queued, for the switch distances.
+        # Bridge Export Tool LODs: follow the LOD jobs the send queued, for the switch distances.
         entries = [(result.get("name", ""), result["lods"]) for result in reply.get("results", []) if result.get("lods")]
         if entries:
             self.lods_status.setText("\n".join("%s: %s" % (name, lods.reply_summary(entry)) for name, entry in entries))
             self._track_lod_jobs(entries)
-        # End of Code Modification - Bridge Export Tool LODs
 
     def on_browse(self):
         folder = QtWidgets.QFileDialog.getExistingDirectory(self, "Texture folder", self.search_folder.text())

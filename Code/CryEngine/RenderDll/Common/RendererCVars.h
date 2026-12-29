@@ -24,7 +24,7 @@ public:
 		return std::min(CV_r_CustomResMaxSize, maxTextureSize ? maxTextureSize : INT_MAX);
 	}
 
-	// Code Modification - Internal Render Scale: Keep the legacy range unless extended scaling is explicitly selected.
+	// Internal Render Scale: Keep the legacy range unless extended scaling is explicitly selected.
 	static int ClampCustomResAxis(int requested, int displaySize, int maxTextureSize)
 	{
 		const int limit = GetMaxCustomResSize(maxTextureSize);
@@ -35,33 +35,28 @@ public:
 		const int maxSize = CV_r_CustomResExtendedRange ? displaySize * 2 : displaySize;
 		return std::min(std::max(requested, minSize), std::min(maxSize, limit));
 	}
-	// End of Code Modification - Internal Render Scale
 
 	static int GetCustomResWidth(bool custom = false, int maxTextureSize = 0, int textureWidth = 0)
 	{
-		// Code Modification - DLSS Streamline: While DLSS owns scaling, the main scalable output renders at the size
+		// DLSS Streamline: While DLSS owns scaling, the main scalable output renders at the size
 		// returned by the runtime. Matching the display width keeps auxiliary contexts on their own sizing.
 		if (custom && s_DLSSRenderWidth > 0 && textureWidth == s_DLSSDisplayWidth) return s_DLSSRenderWidth;
-		// End of Code Modification - DLSS Streamline
 
 		if (!CV_r_CustomResWidth || !custom) return textureWidth;
 
-		// Code Modification - Internal Render Scale: Use the same limits for both axes.
+		// Internal Render Scale: Use the same limits for both axes.
 		return ClampCustomResAxis(CV_r_CustomResWidth, textureWidth, maxTextureSize);
-		// End of Code Modification - Internal Render Scale
 	}
 
 	static int GetCustomResHeight(bool custom = false, int maxTextureSize = 0, int textureHeight = 0)
 	{
-		// Code Modification - DLSS Streamline: See GetCustomResWidth.
+		// DLSS Streamline: See GetCustomResWidth.
 		if (custom && s_DLSSRenderHeight > 0 && textureHeight == s_DLSSDisplayHeight) return s_DLSSRenderHeight;
-		// End of Code Modification - DLSS Streamline
 
 		if (!CV_r_CustomResHeight || !custom) return textureHeight;
 
-		// Code Modification - Internal Render Scale: Use the same limits for both axes.
+		// Internal Render Scale: Use the same limits for both axes.
 		return ClampCustomResAxis(CV_r_CustomResHeight, textureHeight, maxTextureSize);
-		// End of Code Modification - Internal Render Scale
 	}
 
 	static bool IsRainEnabled() { return CV_r_rain > 0; }
@@ -96,7 +91,7 @@ public:
 
 	//declare cvars differing on platforms
 	static int   CV_r_vsync;
-	static int   CV_r_SkipPresent; // Code Modification - Unpresented Frames: used by background measurements
+	static int   CV_r_SkipPresent; // Unpresented Frames: used by background measurements
 #if defined(SUPPORT_DEVICE_INFO_USER_DISPLAY_OVERRIDES)
 	static float CV_r_overrideRefreshRate;
 	static int   CV_r_overrideScanlineOrder;
@@ -119,7 +114,7 @@ public:
 	static int   CV_r_DeferredShadingTiledHairQuality;
 	static int   CV_r_DeferredShadingSSS;
 	static int   CV_r_DeferredShadingFilterGBuffer;
-	// Code Modification - Frame Cost Reduction: On/off switches for identical-image GPU savings; 0 keeps the original path.
+	// Frame Cost Reduction: On/off switches for identical-image GPU savings; 0 keeps the original path.
 	static int   CV_r_HDRHistoryFromToneMap;
 	static int   CV_r_D3D12SmallCopiesOnGraphicsQueue;
 	static int   CV_r_ProfilerShowCopyPasses;
@@ -130,15 +125,14 @@ public:
 	static int   CV_r_RTReflectionsGlossySkipRoughBlur;
 	static int   CV_r_GISunVisibilityFromShadowMap;
 	static int   CV_r_GIGatherSkipFullResCopy;
-	static int   CV_r_GIGatherHalfOutput; // Code Modification - Probe GI Half Gather Output: RGBA16F gather target
-	static int   CV_r_GIProbeWideBvh; // Code Modification - Probe GI Wide BVH: four-wide node walk for every Probe GI ray
-	static int   CV_r_GIFieldTraceRayGroups; // Code Modification - Field Trace Ray Groups: one field ray per thread
-	static int   CV_r_GIComposeInTemporal; // Code Modification - Probe GI Compose In Temporal: one host pass instead of two
+	static int   CV_r_GIGatherHalfOutput; // Probe GI Half Gather Output: RGBA16F gather target
+	static int   CV_r_GIProbeWideBvh; // Probe GI Wide BVH: four-wide node walk for every Probe GI ray
+	static int   CV_r_GIFieldTraceRayGroups; // Field Trace Ray Groups: one field ray per thread
+	static int   CV_r_GIComposeInTemporal; // Probe GI Compose In Temporal: one host pass instead of two
 	static int   CV_r_ssdoGTHalfRes;
 	static int   CV_r_MotionBlurStaticTileSkip;
 	static int   CV_r_DofCompositeBlend;
 	static int   CV_r_WaterReflectionSkipSceneCopy;
-	// End of Code Modification - Frame Cost Reduction
 
 	static int CV_r_MotionVectors;
 	static int   CV_r_MotionBlur;
@@ -182,10 +176,9 @@ public:
 	static int   CV_r_WaterUpdateThread;
 	static int   CV_r_watercaustics;
 	static int   CV_r_watervolumecaustics;
-	// Code Modification - Water Wireframe Debug: Per-type toggles for the water wireframe overlay.
+	// Water Wireframe Debug: Per-type toggles for the water wireframe overlay.
 	static int   CV_r_OceanWireframe;
 	static int   CV_r_WaterVolumeWireframe;
-	// End of Code Modification - Water Wireframe Debug
 	static int   CV_r_watervolumecausticsdensity;
 	static ICVar*       CV_r_ShaderTarget;
 	static uint         ShaderTargetFlag;
@@ -208,19 +201,16 @@ public:
 	static int CV_r_MeshPoolForceFreeAfterUpdate;
 	static int CV_r_multigpu;
 
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 	static int CV_r_POMSelfShadows;
-// End of Code Modification - Overlay POM
 	static int CV_r_nodrawnear;
-	// Code Modification - Local Light Material Self Shadows: Controls direction-correct POM/OBM self-shadowing from local Light Entities.
+	// Local Light Material Self Shadows: Controls direction-correct POM/OBM self-shadowing from local Light Entities.
 	static int CV_r_SelfShadowsLocalLights;
-	// End of Code Modification - Local Light Material Self Shadows
 	static int CV_r_DrawNearShadows;
-	// Code Modification - DrawNear Local Light Shadows: Opt-in controls keep the original sun-only path unchanged at zero.
+	// DrawNear Local Light Shadows: Opt-in controls keep the original sun-only path unchanged at zero.
 	static int CV_r_DrawNearShadowsLocalLights;
 	static int CV_r_DrawNearShadowsLocalLightsMax;
 	static float CV_r_DrawNearShadowsLocalLightsResolutionScale;
-	// End of Code Modification - DrawNear Local Light Shadows
 	static int CV_r_UseZPass;
 	static int CV_r_VegetationSpritesTexRes;
 	static int CV_r_ShowVideoMemoryStats;
@@ -255,7 +245,7 @@ public:
 	static int CV_r_durango_async_dips_sync;
 	static int CV_r_D3D12SubmissionThread;
 #if (CRY_RENDERER_DIRECT3D >= 120)
-	// Code Modification - DX12 Shadow Draw Recording: Allow shadow draws to use the core command list.
+	// DX12 Shadow Draw Recording: Allow shadow draws to use the core command list.
 	static int CV_r_D3D12ShadowDrawJobs;
 #endif
 	static int CV_r_D3D12WaitableSwapChain;
@@ -329,24 +319,21 @@ public:
 	static int   CV_r_ShadowsCache;
 	static int   CV_r_ShadowsCacheFormat;
 	static int   CV_r_ShadowsNearestMapResolution;
-	// Code Modification - DrawNear Shadow Bias: Expose nearest-shadow bias and filtering values for runtime visual tuning.
+	// DrawNear Shadow Bias: Expose nearest-shadow bias and filtering values for runtime visual tuning.
 	static float CV_r_DrawNearShadowsConstBias;
 	static float CV_r_DrawNearShadowsDepthTestBiasScale;
 	static float CV_r_DrawNearShadowsSlopeBiasScale;
 	static float CV_r_DrawNearShadowsKernelScale;
 	static float CV_r_DrawNearShadowsBoundsScale;
-	// End of Code Modification - DrawNear Shadow Bias
 	static int   CV_r_ShadowsScreenSpace;
 	static float CV_r_ShadowsScreenSpaceLength;
-	// Code Modification - Sun Shadow Mode: One switch selects the sun shadow mask technique; 0 keeps the original permutations.
+	// Sun Shadow Mode: One switch selects the sun shadow mask technique; 0 keeps the original permutations.
 	static int CV_r_ShadowsSunMode;
 	static int CV_r_ShadowsSunModeActiveState; // read-only: what really ran last frame
-	// End of Code Modification - Sun Shadow Mode
-	// Code Modification - RT Sun Shadows: Settings of r_ShadowsSunMode 2.
+	// RT Sun Shadows: Settings of r_ShadowsSunMode 2.
 	static int   CV_r_RTShadows_Quality;
 	static int   CV_r_RTShadows_FarFilter;
 	static float CV_r_RTShadows_MaxDistance;
-	// End of Code Modification - RT Sun Shadows
 	DeclareStaticConstIntCVar(CV_r_debuglights, 0);
 	static int CV_r_sunshafts;
 	DeclareStaticConstIntCVar(CV_r_SonarVision, 1);
@@ -364,10 +351,9 @@ public:
 	DeclareStaticConstIntCVar(CV_r_PostProcessHUD3DDebugView, 0);
 	DeclareStaticConstIntCVar(CV_r_PostProcessHUD3DStencilClear, 1);
 	static int CV_r_PostProcessHUD3DCache;
-	// Code Modification - Render Thread Query Cache: Optional removal of per-frame queries whose answers do not change.
+	// Render Thread Query Cache: Optional removal of per-frame queries whose answers do not change.
 	static int CV_r_DisplayChangeCachedBufferCount;
 	static int CV_r_SvoCachedCVarLookup;
-	// End of Code Modification - Render Thread Query Cache
 	DeclareStaticConstIntCVar(CV_r_PostProcessNanoGlassDebugView, 0);
 	static int CV_r_colorgrading;
 	DeclareStaticConstIntCVar(CV_r_colorgrading_levels, 1);
@@ -417,8 +403,8 @@ public:
 	DeclareStaticConstIntCVar(CV_r_waterreflections_use_min_offset, 1);
 	static int CV_r_waterreflections;
 	DeclareStaticConstIntCVar(CV_r_waterreflections_quality, WATERREFLQUAL_DEFAULT_VAL);
-	// Code Modification - Complete Planar Reflection CVars: Dedicated ocean and water-volume controls preserve the complete 5.5 feature policy in the 5.7 renderer.
-	// Code Modification - Water Reflections: One mode selector per water family replaces the planar
+	// Complete Planar Reflection CVars: Dedicated ocean and water-volume controls preserve the complete 5.5 feature policy in the 5.7 renderer.
+	// Water Reflections: One mode selector per water family replaces the planar
 	// on/off switch, so Planar and Ray Trace are chosen explicitly and graphics levels never select them.
 	// 0 = cubemap + SSR, 1 = planar, 2 = ray trace.
 	static int CV_r_oceanreflections;
@@ -429,15 +415,14 @@ public:
 	// -1 = automatic, 0 = off, 1 = simple SSR, 2 = depth trace SSR.
 	static int CV_r_oceanreflections_ssr;
 	static int CV_r_watervolumereflections_ssr;
-	// Code Modification - Water SSR Over Planar: 1 = the SSR also runs over the Planar mode.
+	// Water SSR Over Planar: 1 = the SSR also runs over the Planar mode.
 	static int CV_r_oceanreflections_ssr_over_planar;
 	static int CV_r_watervolumereflections_ssr_over_planar;
-	// End of Code Modification - Water SSR Over Planar
 	static float CV_r_oceanreflections_ssr_distance;
 	static int CV_r_oceanreflections_ssr_samples;
-	static int CV_r_oceanreflections_ssr_sky; // Code Modification - Ocean SSR Sky
-	static int CV_r_watervolumereflections_ssr_sky; // Code Modification - Water Volume SSR Sky
-	static int CV_r_watervolumereflections_smoothness_blur; // Code Modification - Water Reflection Smoothness Blur
+	static int CV_r_oceanreflections_ssr_sky; // Ocean SSR Sky
+	static int CV_r_watervolumereflections_ssr_sky; // Water Volume SSR Sky
+	static int CV_r_watervolumereflections_smoothness_blur; // Water Reflection Smoothness Blur
 	static float CV_r_watervolumereflections_ssr_distance;
 	static int CV_r_watervolumereflections_ssr_samples;
 	static int CV_r_oceanreflections_ssr_depthtrace_steps;
@@ -459,14 +444,12 @@ public:
 	static int CV_r_watervolumereflections_rt_shadows;
 	static int CV_r_watervolumereflections_rt_gi;
 	static int CV_r_watervolumereflections_rt_denoiser;
-	// Code Modification - Water Reflections RT Shared: 1 = the water rays ride in the ray dispatch of the object RT reflections.
+	// Water Reflections RT Shared: 1 = the water rays ride in the ray dispatch of the object RT reflections.
 	static int CV_r_oceanreflections_rt_shared;
 	static int CV_r_watervolumereflections_rt_shared;
-	// Code Modification - Water Reflections RT Hit Material: 1 = sharp maps, mirror bounce and environment specular at the water hits.
+	// Water Reflections RT Hit Material: 1 = sharp maps, mirror bounce and environment specular at the water hits.
 	static int CV_r_oceanreflections_rt_hit_material;
 	static int CV_r_watervolumereflections_rt_hit_material;
-	// End of Code Modification - Water Reflections RT Hit Material
-	// End of Code Modification - Water Reflections RT Shared
 
 	enum EWaterReflectionMode
 	{
@@ -494,7 +477,7 @@ public:
 
 	// Effective SSR overlay after resolving the automatic value: simple SSR in the cubemap mode,
 	// nothing over Planar or Ray Trace unless requested explicitly.
-	// Code Modification - Water SSR Over Planar: The SSR type is set on its own. Over the Planar mode it runs only when
+	// Water SSR Over Planar: The SSR type is set on its own. Over the Planar mode it runs only when
 	// *_SSR_OnTopOfPlanar is 1 (sky-only planar plus SSR objects); the Ray Trace mode keeps its own reflection.
 	static int ResolveWaterReflectionSSR(const int requested, const int mode, const int overPlanar)
 	{
@@ -506,7 +489,6 @@ public:
 	}
 	static int GetOceanReflectionSSR()       { return ResolveWaterReflectionSSR(CV_r_oceanreflections_ssr, GetOceanReflectionMode(), CV_r_oceanreflections_ssr_over_planar); }
 	static int GetWaterVolumeReflectionSSR() { return ResolveWaterReflectionSSR(CV_r_watervolumereflections_ssr, GetWaterVolumeReflectionMode(), CV_r_watervolumereflections_ssr_over_planar); }
-	// End of Code Modification - Water SSR Over Planar
 
 	// Planar geometry 0 is sky, fog and clouds only: with no scene geometry there is nothing for scene
 	// lighting, shadows, GI, AO, caustics or particles to work on, so the capture skips them.
@@ -518,11 +500,10 @@ public:
 	{
 		return GetOceanReflectionMode() == eWaterReflectionMode_RayTrace || GetWaterVolumeReflectionMode() == eWaterReflectionMode_RayTrace;
 	}
-	// End of Code Modification - Water Reflections
 	static float CV_r_watervolumeplanarreflection_resolution_scale;
 	static int CV_r_watervolumeplanarreflection_quality;
 	static int CV_r_watervolumeplanarreflection_update_rate;
-	static int CV_r_watervolumeplanarreflection_update_rate_mode; // Code Modification - Planar Reflection Scheduling: Choose cadence-only reuse.
+	static int CV_r_watervolumeplanarreflection_update_rate_mode; // Planar Reflection Scheduling: Choose cadence-only reuse.
 	static float CV_r_watervolumeplanarreflection_update_max_camera_distance;
 	static float CV_r_watervolumeplanarreflection_update_max_camera_angle;
 	static float CV_r_watervolumeplanarreflection_objects_max_distance;
@@ -551,7 +532,7 @@ public:
 	static float CV_r_oceanplanarreflection_camera_offset;
 	static int CV_r_oceanplanarreflection_quality;
 	static int CV_r_oceanplanarreflection_update_rate;
-	static int CV_r_oceanplanarreflection_update_rate_mode; // Code Modification - Planar Reflection Scheduling: Choose cadence-only reuse.
+	static int CV_r_oceanplanarreflection_update_rate_mode; // Planar Reflection Scheduling: Choose cadence-only reuse.
 	static float CV_r_oceanplanarreflection_update_max_camera_distance;
 	static float CV_r_oceanplanarreflection_update_max_camera_angle;
 	static float CV_r_oceanplanarreflection_objects_max_distance;
@@ -575,12 +556,10 @@ public:
 	static int CV_r_planarreflection_terrain_soft_depth;
 	static int CV_r_planarreflection_terrain_self_shadows;
 	static int CV_r_planarreflection_particles_multiview;
-	// End of Code Modification - Complete Planar Reflection CVars
-	// Code Modification - Water Reflections: The water-volume shadow switch is bound to the console
+	// Water Reflections: The water-volume shadow switch is bound to the console
 	// directly; the quality presets that used to write it were removed.
 	static int CV_r_watervolumeplanarreflection_shadows;
-	// End of Code Modification - Water Reflections
-	// Code Modification - Planar Reflection Independent Distance: Per-family distance controls.
+	// Planar Reflection Independent Distance: Per-family distance controls.
 	// They are read only by distance code and are never written by the graphics levels.
 	static float CV_r_oceanplanarreflection_view_dist_ratio;
 	static float CV_r_oceanplanarreflection_max_view_distance;
@@ -589,7 +568,6 @@ public:
 	static float CV_r_watervolumeplanarreflection_max_view_distance;
 	static int CV_r_watervolumeplanarreflection_objects_respect_view_dist;
 	static float CV_r_watervolumeplanarreflection_vegetation_view_dist_ratio;
-	// End of Code Modification - Planar Reflection Independent Distance
 	static int CV_r_water_godrays;
 	static int CV_r_reflections;
 	static int CV_r_reflections_quality;
@@ -606,20 +584,18 @@ public:
 	static int CV_r_shadersAllowCompilation;
 	DeclareStaticConstIntCVar(CV_r_shaderscompileautoactivate, 0);
 	DeclareStaticConstIntCVar(CV_r_shadersediting, 0);
-	// Code Modification - Global Shader Cache Builder: These opt-in policies capture cache hits and allow validated engine caches without disabling source editing globally.
+	// Global Shader Cache Builder: These opt-in policies capture cache hits and allow validated engine caches without disabling source editing globally.
 	static int CV_r_ShaderCacheBuilderCapture;
 	static int CV_r_ShaderCacheBuilderRenderPass;
 	static int CV_r_ShadersUseEngineCacheWhenEditing;
 	static int CV_r_ShaderCacheGenUseReadOnly;
-	// End of Code Modification - Global Shader Cache Builder
-	// Code Modification - Shader Async Compile Guard: Older passes lower r_ShadersAsyncCompiling to 0 and restore it without
+	// Shader Async Compile Guard: Older passes lower r_ShadersAsyncCompiling to 0 and restore it without
 	// synchronization between the main and render threads, so a restore can write back a 0 read mid-scope and leave every later
 	// character/material compile synchronous (first-view stalls in Sandbox and Ctrl+G). The guard keeps the value set by the
 	// console or a config file; 0 restores the original behavior.
 	static int CV_r_ShadersAsyncCompilingGuard;
 	static int CV_r_SandboxKeepShaderAsyncCompiling;
 	static int s_nShadersAsyncCompilingRequested; // Last value set through the console or a config file.
-	// End of Code Modification - Shader Async Compile Guard
 	DeclareStaticConstIntCVar(CV_r_shadersprecachealllights, 1);
 	DeclareStaticConstIntCVar(CV_r_ReflectTextureSlots, 1);
 	DeclareStaticConstIntCVar(CV_r_debugrendermode, 0);
@@ -652,10 +628,9 @@ public:
 	static int CV_r_rain;
 	static int CV_r_rain_ignore_nearest;
 	static int CV_r_snow;
-	// Code Modification - Ocean Wetness
+	// Ocean Wetness
 	static int CV_r_OceanWetness;
-	// End of Code Modification - Ocean Wetness
-	// Code Modification - Strand Hair CVars: Per-strand hair rendering; r_HairStrands 0 keeps the original frame.
+	// Strand Hair CVars: Per-strand hair rendering; r_HairStrands 0 keeps the original frame.
 	static int   CV_r_HairStrands;
 	static int   CV_r_HairStrands_KBuffer;
 	static int   CV_r_HairStrands_PPLLBudget;
@@ -670,21 +645,19 @@ public:
 	static int   CV_r_HairStrands_Simulation;
 	static int   CV_r_HairStrands_Tier;
 	static int   CV_r_HairStrands_LOD;
-	static int   CV_r_HairStrands_TiledRaster; // Code Modification - Strand Hair Tiled Raster
-	static int   CV_r_HairStrands_Raster; // Code Modification - Strand Hair Hardware Raster
-	static int   CV_r_HairStrands_SimulationBatch; // Code Modification - Strand Hair Simulation Single Dispatch
-	static int   CV_r_HairStrands_OpaqueCull; // Code Modification - Strand Hair Opaque Cull
-	// Code Modification - Strand Hair Scene Lighting: Environment probes, local lights and fog on the hair.
+	static int   CV_r_HairStrands_TiledRaster; // Strand Hair Tiled Raster
+	static int   CV_r_HairStrands_Raster; // Strand Hair Hardware Raster
+	static int   CV_r_HairStrands_SimulationBatch; // Strand Hair Simulation Single Dispatch
+	static int   CV_r_HairStrands_OpaqueCull; // Strand Hair Opaque Cull
+	// Strand Hair Scene Lighting: Environment probes, local lights and fog on the hair.
 	static int   CV_r_HairStrands_Probes;
 	static int   CV_r_HairStrands_LocalLights;
 	static int   CV_r_HairStrands_Fog;
-	// End of Code Modification - Strand Hair Scene Lighting
-	// End of Code Modification - Strand Hair CVars
 	DeclareStaticConstIntCVar(CV_r_snow_halfres, 0);
 	DeclareStaticConstIntCVar(CV_r_snow_displacement, 0);
 	DeclareStaticConstIntCVar(CV_r_snowFlakeClusters, 100);
 	DeclareStaticConstIntCVar(CV_r_customvisions, CUSTOMVISIONS_DEFAULT_VAL);
-	// Code Modification - Anime Outline Controls: Disabling the feature also disables render-list
+	// Anime Outline Controls: Disabling the feature also disables render-list
 	// collection, mask rendering, and the fullscreen resolve so only the CVar branch remains.
 	DeclareStaticConstIntCVar(CV_r_AnimeOutline, 1);
 	static float CV_r_AnimeOutlineThickness;
@@ -694,20 +667,18 @@ public:
 	static float CV_r_AnimeOutlineModelColorSaturation;
 	DeclareStaticConstIntCVar(CV_r_AnimeOutlineInternalOcclusion, 1);
 	static float CV_r_AnimeOutlineOcclusionThreshold;
-	// Code Modification - Anime Outline Edge Controls: Keep exterior dilation and internal feature
+	// Anime Outline Edge Controls: Keep exterior dilation and internal feature
 	// detection independently tunable because character silhouettes need a heavier line than facial,
 	// clothing, and hard-surface details.
 	static float CV_r_AnimeOutlineInternalThickness;
 	static float CV_r_AnimeOutlineNormalEdgeThreshold;
 	static float CV_r_AnimeOutlineViewAngleCompensation;
-	// Code Modification - Anime Internal Outline Distance Fade: Artists can preserve, soften, or
+	// Anime Internal Outline Distance Fade: Artists can preserve, soften, or
 	// completely remove secondary internal details as a character becomes small on screen.
 	static float CV_r_AnimeOutlineInternalFadeStart;
 	static float CV_r_AnimeOutlineInternalFadeEnd;
 	static float CV_r_AnimeOutlineInternalMinOpacity;
-	// End of Code Modification - Anime Internal Outline Distance Fade
-	// End of Code Modification - Anime Outline Edge Controls
-	// Code Modification - Anime Edge Highlight: Global finishing controls complement the two
+	// Anime Edge Highlight: Global finishing controls complement the two
 	// material multipliers without adding more per-material sliders or another render target.
 	DeclareStaticConstIntCVar(CV_r_AnimeEdgeHighlight, 1);
 	static float CV_r_AnimeEdgeHighlightWidth;
@@ -716,22 +687,17 @@ public:
 	static float CV_r_AnimeEdgeHighlightColorR;
 	static float CV_r_AnimeEdgeHighlightColorG;
 	static float CV_r_AnimeEdgeHighlightColorB;
-	// End of Code Modification - Anime Edge Highlight
-	// Code Modification - Anime Sharp Received Shadows: This material-only switch is
+	// Anime Sharp Received Shadows: This material-only switch is
 	// independent from the fullscreen outline pass so Anime can retain cel shadows
 	// while realistic/PBR scenes keep their original compiled shading path.
 	DeclareStaticConstIntCVar(CV_r_AnimeSharpReceivedShadows, 1);
-	// Code Modification - Anime Spatial Shadow Stability: A continuous 0..1 control reconstructs
+	// Anime Spatial Shadow Stability: A continuous 0..1 control reconstructs
 	// current-frame Anime coverage without allocating temporal history. Zero preserves the
 	// original shader path, and conventional PBR materials never consume this stabilization.
 	static float CV_r_AnimeShadowStability;
-	// End of Code Modification - Anime Spatial Shadow Stability
-	// End of Code Modification - Anime Sharp Received Shadows
-	// Code Modification - Anime Smooth Seams: A continuous amount preserves the established result
+	// Anime Smooth Seams: A continuous amount preserves the established result
 	// at zero while allowing artists to blend seam suppression instead of accepting a binary switch.
 	static float CV_r_AnimeOutlineSmoothSeams;
-	// End of Code Modification - Anime Smooth Seams
-	// End of Code Modification - Anime Outline Controls
 	DeclareStaticConstIntCVar(CV_r_DebugLayerEffect, 0);
 	DeclareStaticConstIntCVar(CV_r_VrProjectionType, 0);
 	DeclareStaticConstIntCVar(CV_r_VrProjectionPreset, 0);
@@ -908,63 +874,55 @@ public:
 	static float CV_r_AntialiasingTSAASubpixelDetection;
 	static float CV_r_AntialiasingTSAASmoothness;
 
-	// Code Modification - DLSS Streamline: Controls for DLSS Super Resolution/DLAA. r_DLSS_Enable 0 keeps the native AA and
+	// DLSS Streamline: Controls for DLSS Super Resolution/DLAA. r_DLSS_Enable 0 keeps the native AA and
 	// upscaler path unchanged; r_DLSS_Streamline 0 (default) does not even load the SDK.
 	static int   CV_r_DLSS_Streamline;
 	static int   CV_r_DLSS_AllowOTA;
-	// Code Modification - DLSS Default Mode
+	// DLSS Default Mode
 	static int   CV_r_DLSS_Enable;
 	static int   CV_r_DLSS_QualityPreset;
-	// End of Code Modification - DLSS Default Mode
 	static int   CV_r_DLSS_Preset;
-	// Code Modification - DLSS Model Generation: Player-facing model choice (DLSS 3 CNN / DLSS 4.5).
+	// DLSS Model Generation: Player-facing model choice (DLSS 3 CNN / DLSS 4.5).
 	static int   CV_r_DLSS_Model;
-	static int   CV_r_DLSS_ScalePercent; // Code Modification - DLSS Render Scale
-	// End of Code Modification - DLSS Model Generation
+	static int   CV_r_DLSS_ScalePercent; // DLSS Render Scale
 	static float CV_r_DLSS_MipBiasOffset;
-	// Code Modification - DLSS Detail Recovery: Texture detail, vegetation motion vector and sharpening controls for DLSS frames.
+	// DLSS Detail Recovery: Texture detail, vegetation motion vector and sharpening controls for DLSS frames.
 	static int   CV_r_DLSS_MipBiasCoverage;
 	static int   CV_r_DLSS_VegetationVelocity;
 	static int   CV_r_DLSS_VegetationVelocityActive;
-	static float CV_r_DLSS_VegetationVelocityDistance; // Code Modification - DLSS Velocity Distance: near range of mode 2
+	static float CV_r_DLSS_VegetationVelocityDistance; // DLSS Velocity Distance: near range of mode 2
 	static float CV_r_DLSS_Sharpness;
-	// End of Code Modification - DLSS Detail Recovery
 	static int   CV_r_DLSS_JitterSign;
 	static int   CV_r_DLSS_Reset;
 	static float CV_r_DLSS_ResetDistance;
 	static int   CV_r_DLSS_Log;
-	// Code Modification - DLSS Menu Contract: Read-only state a settings menu can query to show only valid options.
+	// DLSS Menu Contract: Read-only state a settings menu can query to show only valid options.
 	static int   CV_r_DLSS_Status;
 	static int   CV_r_DLSS_RenderWidth;
 	static int   CV_r_DLSS_RenderHeight;
 	static int   CV_r_DLSS_FrameGenMax;
-	// End of Code Modification - DLSS Menu Contract
-	// Code Modification - DLSS Reflex and Frame Generation: Latency and frame generation controls (Streamline Reflex/PCL
+	// DLSS Reflex and Frame Generation: Latency and frame generation controls (Streamline Reflex/PCL
 	// and DLSS-G). 0 keeps the original frame loop: no markers, no sleep, no SL swap chain.
 	static int   CV_r_DLSS_Reflex;
 	static int   CV_r_DLSS_ReflexFPSLimit;
 	static int   CV_r_DLSS_FG;
 	static float CV_r_DLSS_FG_TargetFPS;
-	// End of Code Modification - DLSS Reflex and Frame Generation
-	// Code Modification - DLSS Presented Frame Rate: written by the presenting thread while Frame Generation runs
+	// DLSS Presented Frame Rate: written by the presenting thread while Frame Generation runs
 	static float CV_r_DLSS_PresentedFPS;
-	static int   CV_r_DLSS_FG_Preload; // Code Modification - DLSS Frame Generation Preload
+	static int   CV_r_DLSS_FG_Preload; // DLSS Frame Generation Preload
 	static float CV_r_DLSS_RenderedFPS;
-	// End of Code Modification - DLSS Presented Frame Rate
-	static int   CV_r_DLSS_Editor; // Code Modification - DLSS Editor Viewports: DLSS in Sandbox perspective viewports
-	// Code Modification - DLSS HDR Evaluate: Evaluate before tone mapping (HDR input) and Ray Reconstruction. Both 0 by
+	static int   CV_r_DLSS_Editor; // DLSS Editor Viewports: DLSS in Sandbox perspective viewports
+	// DLSS HDR Evaluate: Evaluate before tone mapping (HDR input) and Ray Reconstruction. Both 0 by
 	// default, which keeps the LDR evaluate at the end of the pipeline.
 	static int   CV_r_DLSS_HDR;
 	static int   CV_r_DLSS_RR;
-	static int   CV_r_DLSS_TagLifecycle; // Code Modification - DLSS Performance: tag lifecycle of the evaluate inputs/output
-	static int   CV_r_DLSS_OutputCopy;   // Code Modification - DLSS Performance: resource copy of the output to the back buffer
-	// End of Code Modification - DLSS HDR Evaluate
+	static int   CV_r_DLSS_TagLifecycle; // DLSS Performance: tag lifecycle of the evaluate inputs/output
+	static int   CV_r_DLSS_OutputCopy;   // DLSS Performance: resource copy of the output to the back buffer
 	// Render size published by CStreamlineDLSS for the current display size (0 when DLSS does not own scaling).
 	static int   s_DLSSDisplayWidth;
 	static int   s_DLSSDisplayHeight;
 	static int   s_DLSSRenderWidth;
 	static int   s_DLSSRenderHeight;
-	// End of Code Modification - DLSS Streamline
 
 	static float CV_r_FogDepthTest;
 #if defined(VOLUMETRIC_FOG_SHADOWS)
@@ -972,15 +930,13 @@ public:
 	static int   CV_r_FogShadowsMode;
 #endif
 	static int   CV_r_FogShadowsWater;
-	// Code Modification - Water Fog Shadows: Separate switches for the water volume and ocean fog shadow march,
+	// Water Fog Shadows: Separate switches for the water volume and ocean fog shadow march,
 	// because the stock r_FogShadowsWater path only darkens the surface entry point and never forms light shafts.
 	static int   CV_r_WaterVolumeFogShadows;
 	static int   CV_r_OceanFogShadows;
-	// End of Code Modification - Water Fog Shadows
-	// Code Modification - Water Fog Lights: Light entities in-scatter into the water fog only while these are on.
+	// Water Fog Lights: Light entities in-scatter into the water fog only while these are on.
 	static int   CV_r_WaterVolumeFogLights;
 	static int   CV_r_OceanFogLights;
-	// End of Code Modification - Water Fog Lights
 
 	static float CV_r_rain_maxviewdist;
 	static float CV_r_rain_maxviewdist_deferred;
@@ -998,7 +954,7 @@ public:
 	static float CV_r_ssdoAmountDirect;
 	static float CV_r_ssdoAmountAmbient;
 	static float CV_r_ssdoAmountReflection;
-	// Code Modification - GTDO: Expose the method and its tuning to the SSDO stage.
+	// GTDO: Expose the method and its tuning to the SSDO stage.
 	static int   CV_r_ssdoMethod;
 	static int   CV_r_ssdoDebug;
 	static int   CV_r_ssdoGTQuality;
@@ -1007,46 +963,43 @@ public:
 	static int   CV_r_ssdoGTOverlap;
 	static int   CV_r_ssdoGTTemporal;
 	static int   CV_r_ssdoGTTemporalFrames;
-	static int   CV_r_ssdoCTAOStableHistory; // Code Modification - CTAO Stable History
-	static int   CV_r_ssdoGTMotionHistory; // Code Modification - Screen AO Motion History
-	static float CV_r_ssdoDirectLightAO; // Code Modification - Screen AO Direct Light
+	static int   CV_r_ssdoCTAOStableHistory; // CTAO Stable History
+	static int   CV_r_ssdoGTMotionHistory; // Screen AO Motion History
+	static float CV_r_ssdoDirectLightAO; // Screen AO Direct Light
 	static float CV_r_ssdoGTDetail;
 	static float CV_r_ssdoGTRadius;
 	static float CV_r_ssdoGTMaxScreenRadius;
-	static float CV_r_ssdoGTMinScreenRadius; // Code Modification - Screen AO Min Screen Radius
+	static float CV_r_ssdoGTMinScreenRadius; // Screen AO Min Screen Radius
 	static float CV_r_ssdoGTBackfaceBoost;
 	static float CV_r_ssdoRefThickness;
 	static int   CV_r_ssdoRefFrames;
-	// End of Code Modification - GTDO
-	// Code Modification - RTAO: Controls of the ray traced ambient occlusion (r_ssdoMethod 4).
+	// RTAO: Controls of the ray traced ambient occlusion (r_ssdoMethod 4).
 	static int   CV_r_RTAO_Quality;
 	static float CV_r_RTAO_Radius;
-	static float CV_r_RTAO_FarRadius; // Code Modification - RTAO Far Field
+	static float CV_r_RTAO_FarRadius; // RTAO Far Field
 	static int   CV_r_RTAO_ScreenTraces;
 	static int   CV_r_RTAO_Denoiser;
-	static int   CV_r_RTAO_AdaptiveRays; // Code Modification - RTAO Adaptive Rays
-	static int   CV_r_RTAO_ScreenDetail; // Code Modification - RTAO Screen Detail
-	static int   CV_r_RTAO_NormalDetail; // Code Modification - RTAO Normal Detail
-	static int   CV_r_RTAO_FarFallback; // Code Modification - RTAO Far Fallback
-	static float CV_r_RTAO_MaxDistance; // Code Modification - RTAO Max Distance
-	static float CV_r_RTAO_MaxDistanceFade; // Code Modification - RTAO Max Distance
-	// Code Modification - RTAO Panel Controls
+	static int   CV_r_RTAO_AdaptiveRays; // RTAO Adaptive Rays
+	static int   CV_r_RTAO_ScreenDetail; // RTAO Screen Detail
+	static int   CV_r_RTAO_NormalDetail; // RTAO Normal Detail
+	static int   CV_r_RTAO_FarFallback; // RTAO Far Fallback
+	static float CV_r_RTAO_MaxDistance; // RTAO Max Distance
+	static float CV_r_RTAO_MaxDistanceFade; // RTAO Max Distance
+	// RTAO Panel Controls
 	static float CV_r_RTAO_Power;
 	static float CV_r_RTAO_Bias;
 	static int   CV_r_RTAO_RaysPerPixel;
 	static int   CV_r_RTAO_TemporalFrames;
-	static int   CV_r_RTAO_MotionResponse; // Code Modification - RTAO Motion Response
+	static int   CV_r_RTAO_MotionResponse; // RTAO Motion Response
 	static float CV_r_RTAO_NormalDetailStrength;
 	static float CV_r_RTAO_CombinedStrength;
-	// End of Code Modification - RTAO Panel Controls
 	static int   CV_r_RTAO_Backend;
 	static int   CV_r_RTAO_ReleaseOnDisable;
-	static int   CV_r_RTAO_ActiveState; // Code Modification - Display Info Lighting Status: read-only, published by the render thread
+	static int   CV_r_RTAO_ActiveState; // Display Info Lighting Status: read-only, published by the render thread
 	static int   CV_r_RTAO_Debug;
-	// End of Code Modification - RTAO
 
 	static int   CV_r_CustomResMaxSize;
-	// Code Modification - Internal Render Scale: Expose the optional extended range to native plugins.
+	// Internal Render Scale: Expose the optional extended range to native plugins.
 	static int   CV_r_CustomResExtendedRange;
 	static int   CV_r_CustomResWidth;
 	static int   CV_r_CustomResHeight;
@@ -1079,9 +1032,8 @@ public:
 
 	static int    CV_r_VolumetricFogTexScale;
 	static int    CV_r_VolumetricFogTexDepth;
-	// Code Modification - Volumetric Fog Grid Pixel Cap: Keep the froxel XY grid at the 1080p size on larger render resolutions.
+	// Volumetric Fog Grid Pixel Cap: Keep the froxel XY grid at the 1080p size on larger render resolutions.
 	static int    CV_r_VolumetricFogGridPixelCap;
-	// End of Code Modification - Volumetric Fog Grid Pixel Cap
 	static float  CV_r_VolumetricFogReprojectionBlendFactor;
 	static int    CV_r_VolumetricFogSample;
 	static int    CV_r_VolumetricFogShadow;
@@ -1112,11 +1064,10 @@ public:
 	static int CV_r_VolumetricCloudsStereoReprojection;
 	static int CV_r_VolumetricCloudsTemporalReprojection;
 	static int CV_r_VolumetricCloudsShadowResolution;
-	// Code Modification - Volumetric Clouds Performance CVars: Optional cheaper cloud trace and reprojection paths; 0 keeps the original.
+	// Volumetric Clouds Performance CVars: Optional cheaper cloud trace and reprojection paths; 0 keeps the original.
 	static int CV_r_VolumetricCloudsSkipEmptyErode;
 	static int CV_r_VolumetricCloudsMergeReprojection;
 	static int CV_r_VolumetricCloudsInterleavedTrace;
-	// End of Code Modification - Volumetric Clouds Performance CVars
 	static int CV_r_GpuParticles;
 	static int CV_r_GpuParticlesGpuBoundingBox;
 	static int CV_r_GpuPhysicsFluidDynamicsDebug;

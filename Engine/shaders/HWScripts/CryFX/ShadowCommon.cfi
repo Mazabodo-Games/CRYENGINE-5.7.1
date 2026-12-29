@@ -325,7 +325,7 @@ void irregular_filter(Texture2D depthMap, float2 invShadowMapSize, ShadowSamplin
 	irregular_filter_impl(depthMap, samplingContext, filterKernel, p, rotMatr, kernelRadius, shadowTest, bContactHardening);
 }
 
-// Code Modification - Sun Shadow Mode Soft Filter: Contact-hardening sun filter. A blocker search on raw depth (Gather reads
+// Sun Shadow Mode Soft Filter: Contact-hardening sun filter. A blocker search on raw depth (Gather reads
 // 4 texels per tap, plus the centre texel so a thin occluder over this pixel is never missed) finds the mean occluder depth
 // inside the widest penumbra; the original rotated Poisson comparison taps are then spread over a radius proportional to the
 // occluder-receiver gap. Lit pixels return early; umbra pixels are filtered too, because sparse search taps can miss a lit
@@ -369,7 +369,6 @@ float SunSoftShadowFilter(Texture2D depthMap, ShadowSamplingContext samplingCont
 	irregular_filter_impl(depthMap, samplingContext, filterKernel, p, filterRotation, (2.0f * filterRadius).xx, shadowTest, false);
 	return shadowTest;
 }
-// End of Code Modification - Sun Shadow Mode Soft Filter
 
 float GetVolumetricCloudShadow(Texture3D volCloudShadowTex, SamplerState volCloudSState, float3 worldPos, float3 sunDir, float4 params, float4 animParams)
 {

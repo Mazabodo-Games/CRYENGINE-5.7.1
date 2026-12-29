@@ -6,7 +6,7 @@
 
 namespace WaterVolumePlanarReflections
 {
-// Code Modification - Water Volume Planar Reflections: Local look-at helper used by the
+// Water Volume Planar Reflections: Local look-at helper used by the
 // mirrored recursive camera setup in water-volume planar reflections.
 Matrix34 BuildMirrorLookAt(const Vec3& dir, const Vec3& up)
 {
@@ -45,9 +45,8 @@ Matrix34 BuildMirrorLookAt(const Vec3& dir, const Vec3& up)
 
 	return M;
 }
-// End of Code Modification - Water Volume Planar Reflections
 
-// Code Modification - Water Volume Planar Reflections: Build world-to-reflection UV projection
+// Water Volume Planar Reflections: Build world-to-reflection UV projection
 // matrix from the recursive mirrored camera and reflection target dimensions.
 Matrix44A BuildTexgenMatrix(const CCamera& reflectionCamera, const CTexture* pReflectionTarget)
 {
@@ -68,9 +67,8 @@ Matrix44A BuildTexgenMatrix(const CCamera& reflectionCamera, const CTexture* pRe
 
 	return viewMatrix * (projectionMatrix * scaleBiasMatrix);
 }
-// End of Code Modification - Water Volume Planar Reflections
 
-// Code Modification - Water Volume Planar Reflections Clip Plane: Build the same
+// Water Volume Planar Reflections Clip Plane: Build the same
 // view/projection pair that CRenderView::CalculateViewInfo uses for draw-to-texture
 // recursive passes. Using CCamera::CalculateRenderMatrices() here produces a
 // non-reversed symmetric projection, which makes the oblique clip drift with the
@@ -102,11 +100,10 @@ Matrix44A BuildRenderProjectionMatrix(const CCamera& camera)
 	mathMatrixPerspectiveOffCenterReverseDepth(&projectionMatrix, left, right, bottom, top, camera.GetNearPlane(), camera.GetFarPlane());
 	return projectionMatrix;
 }
-// End of Code Modification - Water Volume Planar Reflections Clip Plane
 
 bool BuildObliqueClipCoefficients(const CCamera& camera, const Plane& worldClipPlane, Plane& outClipCoefficients)
 {
-	// Code Modification - Water Volume Planar Reflections Clip Plane: This helper
+	// Water Volume Planar Reflections Clip Plane: This helper
 	// creates the oblique camera/projection form of the real water surface plane.
 	// It is not another water surface; it is only the projection-space representation
 	// required to clip the mirrored recursive camera.
@@ -141,7 +138,7 @@ bool BuildObliqueClipCoefficients(const CCamera& camera, const Plane& worldClipP
 	if (maxPlaneDistance <= 0.001f)
 		return false;
 
-	// Code Modification - Water Volume Planar Reflections Clip Plane: Reverse-depth
+	// Water Volume Planar Reflections Clip Plane: Reverse-depth
 	// oblique clipping must keep camera-depth ordering. The previous raw clip-plane
 	// coefficients made the depth buffer depend mostly on distance from the water
 	// plane, so reflected geometry looked alpha-blended and self-overlapped.
@@ -153,9 +150,8 @@ bool BuildObliqueClipCoefficients(const CCamera& camera, const Plane& worldClipP
 	outClipCoefficients = TransformPlane2(projectionMatrix.GetInverted(), reverseDepthObliquePlane);
 	return true;
 }
-// End of Code Modification - Water Volume Planar Reflections Clip Plane
 
-// Code Modification - Water Volume Planar Reflections Clip Plane: Applies a world-space
+// Water Volume Planar Reflections Clip Plane: Applies a world-space
 // water plane as an oblique clip plane for the mirrored recursive camera. This clips by
 // the water level itself instead of by camera distance, which prevents below-surface
 // geometry from leaking into the planar reflection.
@@ -173,7 +169,7 @@ bool ApplyClipPlane(CCamera& reflectionCamera, const Plane& waterPlane)
 	normalizedPlane.n = waterPlane.n / normalLength;
 	normalizedPlane.d = waterPlane.d / normalLength;
 
-	// Code Modification - Water Volume Planar Reflections Clip Plane: Reflection cameras are
+	// Water Volume Planar Reflections Clip Plane: Reflection cameras are
 	// mirrored to the opposite side of the water plane. Keep the half-space opposite to that
 	// mirrored camera so the clip is anchored to the water height instead of behaving like a
 	// camera-height cull. A wrong orientation cuts the visible reflected scene instead of only
@@ -184,7 +180,6 @@ bool ApplyClipPlane(CCamera& reflectionCamera, const Plane& waterPlane)
 		normalizedPlane.n = -normalizedPlane.n;
 		normalizedPlane.d = -normalizedPlane.d;
 	}
-	// End of Code Modification - Water Volume Planar Reflections Clip Plane
 
 	Plane equationPlane;
 	equationPlane.n = normalizedPlane.n;
@@ -201,9 +196,8 @@ bool ApplyClipPlane(CCamera& reflectionCamera, const Plane& waterPlane)
 	reflectionCamera.SetObliqueClipPlaneEnabled(true);
 	return true;
 }
-// End of Code Modification - Water Volume Planar Reflections Clip Plane
 
-// Code Modification - Water Volume Planar Reflections Camera: Keep the mirrored-camera
+// Water Volume Planar Reflections Camera: Keep the mirrored-camera
 // construction together with the planar projection helpers. The water stage still controls
 // when the recursive view is rendered, while this module owns how the view is mirrored.
 SMirroredCameraResult BuildMirroredCamera(CCamera& reflectionCamera, const Plane& dominantPlane, const int32 targetWidth, const int32 targetHeight, const float maxViewDistance, const float cameraOffsetScale)
@@ -212,7 +206,7 @@ SMirroredCameraResult BuildMirroredCamera(CCamera& reflectionCamera, const Plane
 	const Matrix44A recursiveViewMatrix = reflectionCamera.GetRenderViewMatrix();
 	const Vec3 previousPosition = reflectionCamera.GetPosition();
 
-	// Code Modification - Water Volume Planar Reflections Clip Plane: This is the
+	// Water Volume Planar Reflections Clip Plane: This is the
 	// real water-volume plane in world space. The oblique clip plane used later by
 	// ApplyClipPlane is derived from this plane and should not be treated as a
 	// separate visible water surface.
@@ -222,7 +216,6 @@ SMirroredCameraResult BuildMirroredCamera(CCamera& reflectionCamera, const Plane
 		reflectionPlane.d = -reflectionPlane.d;
 		reflectionPlane.n = -reflectionPlane.n;
 	}
-	// End of Code Modification - Water Volume Planar Reflections Clip Plane
 
 	const Vec3 previousDirection = Vec3(recursiveViewMatrix(0, 2), recursiveViewMatrix(1, 2), recursiveViewMatrix(2, 2));
 	const Vec3 previousUp = Vec3(recursiveViewMatrix(0, 1), recursiveViewMatrix(1, 1), recursiveViewMatrix(2, 1));
@@ -254,6 +247,5 @@ SMirroredCameraResult BuildMirroredCamera(CCamera& reflectionCamera, const Plane
 	result.sourceDirection = previousDirection.GetNormalizedSafe(Vec3(0.0f, 1.0f, 0.0f));
 	return result;
 }
-// End of Code Modification - Water Volume Planar Reflections Camera
 }
 

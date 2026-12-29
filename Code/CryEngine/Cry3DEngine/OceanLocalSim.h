@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Ocean Local Simulation: Whole file is new.
+// Ocean Local Simulation: Whole file is new.
 // A WaterInteractionArea box with SimulateWater turns the ocean inside it into a real shallow-water simulation while
 // the camera is near it. The ground of the box is read once from the terrain and the physics proxies of the static
 // objects (their simplified collision geometry), so the water runs up the beach, wraps around rocks and piers and is
@@ -10,9 +10,8 @@
 #pragma once
 
 #include "Cry3DEngineBase.h"
-// Code Modification - Ocean Local Simulation GPU: The GPU simulation is described to the renderer in the ocean parameters.
+// Ocean Local Simulation GPU: The GPU simulation is described to the renderer in the ocean parameters.
 #include <CryRenderer/RenderElements/CREWaterOcean.h>
-// End of Code Modification - Ocean Local Simulation GPU
 
 struct SOceanShoreWaveSettings;
 class COceanShoreField;
@@ -38,17 +37,15 @@ public:
 
 	void GetMemoryUsage(ICrySizer* pSizer) const;
 
-	// Code Modification - Ocean Local Simulation GPU: e_WaterOceanLocalSim 1 runs the solver on the GPU at a much finer
+	// Ocean Local Simulation GPU: e_WaterOceanLocalSim 1 runs the solver on the GPU at a much finer
 	// cell size; this side then only captures the ground, evaluates the ocean along the border and lists the objects.
 	//! Writes everything the renderer needs for this frame (GPU inputs, or the CPU texture, and the dense box mesh).
 	void FillOceanParam(CREWaterOcean::SWaterOceanParam& param) const;
-	// End of Code Modification - Ocean Local Simulation GPU
 
-	// Code Modification - Ocean Local Simulation River: A box with water of its own may lie far from any visible sea,
+	// Ocean Local Simulation River: A box with water of its own may lie far from any visible sea,
 	// where the occlusion test of the ocean would skip the render element that draws it.
 	//! True while the box near the camera simulates water independent of the ocean.
 	bool HasActiveIndependentWater() const;
-	// End of Code Modification - Ocean Local Simulation River
 
 private:
 	void  Reset(const SOceanInteractionAreaDesc& desc, uint32 areaId, float waterLevel);
@@ -67,29 +64,25 @@ private:
 
 	float BorderTargetHeight(const Vec2& worldXY, float time, const SOceanShoreWaveSettings& shore, const COceanShoreField& field, Vec2& waveDirection) const;
 
-	// Code Modification - Ocean Local Simulation GPU: Inputs of the GPU solver.
+	// Ocean Local Simulation GPU: Inputs of the GPU solver.
 	void  UploadGround();
 	void  PrepareCoarseBorder(const SOceanShoreWaveSettings& shore, const COceanShoreField* pShoreField, float time);
 	void  CollectObjects(float waterLevel);
-	// End of Code Modification - Ocean Local Simulation GPU
-	void  CollectSources(float pourTime); // Code Modification - Ocean Local Simulation Source: pourTime = simulated time of this frame (Source Limit).
+	void  CollectSources(float pourTime); // Ocean Local Simulation Source: pourTime = simulated time of this frame (Source Limit).
 
-	// Code Modification - Ocean Local Simulation Ground: Top of the visible solid meshes per column, see CaptureGround.
+	// Ocean Local Simulation Ground: Top of the visible solid meshes per column, see CaptureGround.
 	void  RasterizeVisibleGeometry(float bottom, float rayTop, std::vector<IPhysicalEntity*>& rasterizedPhysics);
 	void  RasterizeTriangle(const Vec3& v0, const Vec3& v1, const Vec3& v2, bool upFacing, float bottom, float rayTop);
 	void  AddSurfaceSample(int cell, float z, bool upFacing, float rayTop);
-	// End of Code Modification - Ocean Local Simulation Ground
 
-	// Code Modification - Ocean Local Simulation River
+	// Ocean Local Simulation River
 	bool  IsIndependent() const { return m_gpu && m_desc.independentWater; }
-	// Code Modification - Ocean Local Simulation Pause: Keeps drawing the last water without advancing it.
+	// Ocean Local Simulation Pause: Keeps drawing the last water without advancing it.
 	void  Pause();
-	// End of Code Modification - Ocean Local Simulation Pause
 	void  UpdateInflowSurface();
 	//! e_WaterOceanLocalSimGround and e_WaterOceanLocalSimIndependent replace the box properties when not -1;
 	//! e_WaterOceanLocalSimInflow 0 turns the inflow off.
 	static void ApplyConsoleOverrides(SOceanInteractionAreaDesc& desc);
-	// End of Code Modification - Ocean Local Simulation River
 
 	int   CellIndex(int x, int y) const  { return y * m_sizeX + x; }
 	int   FaceUIndex(int x, int y) const { return y * (m_sizeX + 1) + x; }
@@ -141,19 +134,18 @@ private:
 	float  m_maxDepth = 2.5f;
 	float  m_crestHeight = 0.6f;
 	float  m_foamLevel = 1.0f;
-	// Code Modification - Ocean Local Simulation Breaking: How the waves of the current height break, see FillOceanParam.
+	// Ocean Local Simulation Breaking: How the waves of the current height break, see FillOceanParam.
 	Vec4   m_breaking = Vec4(ZERO);
-	// End of Code Modification - Ocean Local Simulation Breaking
 	int    m_captureRow = 0;
 	bool   m_groundReady = false;
 	bool   m_ready = false;
-	bool   m_paused = false; // Code Modification - Ocean Local Simulation Pause: Drawn as it was, not simulated, this frame.
-	bool   m_boxVisible = true; // Code Modification - Ocean Local Simulation Pause: The box is inside the main view this frame.
+	bool   m_paused = false; // Ocean Local Simulation Pause: Drawn as it was, not simulated, this frame.
+	bool   m_boxVisible = true; // Ocean Local Simulation Pause: The box is inside the main view this frame.
 	int    m_textureId = 0;
 	int    m_textureSizeX = 0;
 	int    m_textureSizeY = 0;
 
-	// Code Modification - Ocean Local Simulation GPU: State of the GPU path (m_gpu), see FillOceanParam.
+	// Ocean Local Simulation GPU: State of the GPU path (m_gpu), see FillOceanParam.
 	bool                 m_gpu = false;
 	// Cells whose column may hold a static object and needs a ray; all others take the terrain height.
 	std::vector<uint8>   m_rayMask;
@@ -168,9 +160,8 @@ private:
 	float                m_stepTime = 0.0f;
 	int                  m_objectCount = 0;
 	Vec4                 m_objects[2 * CREWaterOcean::SWaterOceanParam::LocalSimMaxObjects];
-	// End of Code Modification - Ocean Local Simulation GPU
 
-	// Code Modification - Ocean Local Simulation Ground: Surfaces of the visible meshes found in each column while
+	// Ocean Local Simulation Ground: Surfaces of the visible meshes found in each column while
 	// capturing (relative to the world, not the water level): the highest upward face below the ray start, and the
 	// lowest upward and downward faces above it. A column whose solid reaches past the ray start is a wall up to it.
 	std::vector<float>   m_visibleTop;
@@ -178,24 +169,20 @@ private:
 	std::vector<float>   m_downAbove;
 	int                  m_rasterizedObjects = 0;
 	int                  m_rasterizedTriangles = 0;
-	// End of Code Modification - Ocean Local Simulation Ground
 
-	// Code Modification - Ocean Local Simulation River: Side the water enters through (0 none, 1 = -x, 2 = +x,
+	// Ocean Local Simulation River: Side the water enters through (0 none, 1 = -x, 2 = +x,
 	// 3 = -y, 4 = +y) and its surface relative to the water level.
 	int                  m_inflowSide = 0;
 	float                m_inflowSurface = 0.0f;
 	// Cells along the inflow side (y for the x sides, x for the y sides) the water enters through.
 	int                  m_inflowFirst = 0;
 	int                  m_inflowLast = -1;
-	// End of Code Modification - Ocean Local Simulation River
 
-	// Code Modification - Ocean Local Simulation Source: Water sources inside the box this frame, see CollectSources.
+	// Ocean Local Simulation Source: Water sources inside the box this frame, see CollectSources.
 	int                  m_sourceCount = 0;
 	Vec4                 m_sources[CREWaterOcean::SWaterOceanParam::LocalSimMaxSources];
-	// End of Code Modification - Ocean Local Simulation Source
-	// Code Modification - Ocean Local Simulation Source Impact: Height and eddy time of each source, see CollectSources.
+	// Ocean Local Simulation Source Impact: Height and eddy time of each source, see CollectSources.
 	Vec4                 m_sourceParams[CREWaterOcean::SWaterOceanParam::LocalSimMaxSources];
-	// End of Code Modification - Ocean Local Simulation Source Impact
 
 	// Debug statistics of the last update.
 	float  m_lastUpdateMs = 0.0f;
@@ -203,4 +190,3 @@ private:
 	int    m_lastObjects = 0;
 	int    m_wetCells = 0;
 };
-// End of Code Modification - Ocean Local Simulation

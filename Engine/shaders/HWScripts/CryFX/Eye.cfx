@@ -309,7 +309,7 @@ void Callback_ShadingDirect(in ForwardShadingAttribs attribs, in ForwardLightPar
 
 #include "ForwardShading.cfi"
 
-// Code Modification - Eye Lighting: Reuse the forward shadow binding to avoid two resources at t38.
+// Eye Lighting: Reuse the forward shadow binding to avoid two resources at t38.
 float GetSunShadowMask(float4 screenProj)
 {
 #if %_RT_SECONDARY_VIEW
@@ -319,7 +319,6 @@ float GetSunShadowMask(float4 screenProj)
 	return Fwd_SunShadowMask.Load(int4(pixel, 0, 0)).r;
 #endif
 }
-// End of Code Modification - Eye Lighting
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -412,7 +411,7 @@ pixout EyePS(vert2FragGeneral IN)
 		const bool applyProbes = false;
 	#endif
 	
-	// Code Modification - Eye Lighting: Apply GI to the eye probes without dimming local lights.
+	// Eye Lighting: Apply GI to the eye probes without dimming local lights.
 #if FEATURE_SVO_GI && !%EYE_SPECULAR_OVERLAY
 	if (cbSVOGI.IntegrationMode.y >= 0.0f)
 	{
@@ -421,7 +420,7 @@ pixout EyePS(vert2FragGeneral IN)
 		const float3 irradiance = cbPlanarReflection.Params.x > 0.5f
 			? Fwd_GiDiffuseRT.SampleLevel(ssMaterialTrilinearClamp, attribs.screenUV, 0).rgb
 			: Fwd_GiDiffuseRT[int2(attribs.screenUV * CV_ScreenSize.xy)].rgb;
-		// Code Modification - Independent Indirect Lighting: The integer part selects the diffuse operation.
+		// Independent Indirect Lighting: The integer part selects the diffuse operation.
 		diffuseAcc += ((int)cbSVOGI.IntegrationMode.y == 0 ? probeDiffuse * 0.25f : 1.0f) * irradiance;
 		specularAcc += probeSpecular * saturate(irradiance) * 2.0f;
 		TiledForwardShading(attribs, diffuseAcc, specularAcc, ssFwdBilinearWrap, ssFwdComparison, false, false, true);
@@ -431,7 +430,6 @@ pixout EyePS(vert2FragGeneral IN)
 	{
 		TiledForwardShading(attribs, diffuseAcc, specularAcc, ssFwdBilinearWrap, ssFwdComparison, false, applyProbes, true);
 	}
-	// End of Code Modification - Eye Lighting
 #endif
 
 	half4 cFinal = half4(0, 0, 0, 1);

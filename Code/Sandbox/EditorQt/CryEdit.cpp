@@ -411,7 +411,7 @@ BOOL CCryEditApp::FirstInstance(bool bForceNewInstance)
 	CWnd* pwndFirst = CWnd::FindWindow(_T("CryEditorClass"), NULL);
 	if (pwndFirst && !bForceNewInstance)
 	{
-		// Code Modification - Sandbox Background Launch: A second background launch must not activate the existing editor.
+		// Sandbox Background Launch: A second background launch must not activate the existing editor.
 		if (qApp && qApp->property("crySandboxBackgroundLaunch").toBool())
 			return FALSE;
 
@@ -756,13 +756,12 @@ bool CCryEditApp::InitInstance()
 	InitLevel(cmdInfo);
 
 	const ICmdLineArg* pCommandArg = GetISystem()->GetICmdLine()->FindArg(eCLAT_Pre, "edCommand");
-	// Code Modification - Sandbox Session Restore: Startup utilities and explicitly requested levels take precedence.
+	// Sandbox Session Restore: Startup utilities and explicitly requested levels take precedence.
 	m_restoreStartupLevel = !pCommandArg && !m_bLevelLoadTestMode && !m_bRunPythonScript
 		&& !m_bPreviewMode && !m_bExportMode && !m_bConsoleMode && !m_bTestMode && !gEnv->bUnattendedMode
 		&& stricmp(PathUtil::GetExt(cmdInfo.m_strFileName.GetString()), CLevelType::GetFileExtensionStatic()) != 0
 		&& stricmp(PathUtil::GetExt(cmdInfo.m_file), CLevelType::GetFileExtensionStatic()) != 0
 		&& !qApp->property("crySandboxBackgroundLaunch").toBool();
-	// End of Code Modification - Sandbox Session Restore
 	if (nullptr != pCommandArg)
 	{
 		CRY_PROFILE_SECTION(PROFILE_LOADING_ONLY, "CCryEditApp::InitInstance() - Execute Command");
@@ -795,7 +794,7 @@ bool CCryEditApp::InitInstance()
 bool CCryEditApp::PostInit()
 {
 	GetISystem()->GetISystemEventDispatcher()->OnSystemEvent(ESYSTEM_EVENT_SANDBOX_POST_INIT_DONE, 0, 0);
-	// Code Modification - Sandbox Session Restore: Record only a successful interactive startup and wait for the Qt main frame.
+	// Sandbox Session Restore: Record only a successful interactive startup and wait for the Qt main frame.
 	if (!m_bPreviewMode && !m_bExportMode && !m_bConsoleMode && !m_bRunPythonScript && !m_bTestMode
 	    && !m_bLevelLoadTestMode && !gEnv->bUnattendedMode && !qApp->property("crySandboxBackgroundLaunch").toBool())
 	{
@@ -806,7 +805,7 @@ bool CCryEditApp::PostInit()
 			const auto key = "Projects/" + GetSandboxProjectSettingsKey(project.absoluteFilePath().toUtf8().constData()) + "/OpeningLevel";
 			if (m_restoreStartupLevel)
 			{
-				// Code Modification - Sandbox Startup Transition: The first level load must wait for the asset-browser layout to settle.
+				// Sandbox Startup Transition: The first level load must wait for the asset-browser layout to settle.
 				qApp->setProperty("crySandboxRestoringLevel", true);
 				auto* timer = new QTimer(CEditorMainFrame::GetInstance());
 				QObject::connect(timer, &QTimer::timeout, timer, [this, key, timer]()
@@ -816,7 +815,6 @@ bool CCryEditApp::PostInit()
 					timer->stop();
 					timer->deleteLater();
 					const auto ready = qScopeGuard([]() { qApp->setProperty("crySandboxRestoringLevel", false); });
-					// End of Code Modification - Sandbox Startup Transition
 
 					const auto* option = gEnv->pConsole->GetCVar("ed_autoLoadLevel");
 					auto* doc = GetIEditorImpl()->GetDocument();
@@ -852,12 +850,11 @@ bool CCryEditApp::PostInit()
 					LoadLevel(lastLevel.toUtf8().constData());
 					SetSandboxStartupSetting(key, QString());
 				});
-				// Code Modification - Sandbox Startup Transition: Leave time for queued layout updates before loading the map.
+				// Sandbox Startup Transition: Leave time for queued layout updates before loading the map.
 				timer->start(40);
 			}
 		}
 	}
-	// End of Code Modification - Sandbox Session Restore
 	return true;
 }
 
@@ -1190,7 +1187,7 @@ CCryEditDoc* CCryEditApp::LoadLevel(const char* lpszFileName)//this path is a pa
 		pDoc = new CCryEditDoc;
 
 		const string newPath = PathUtil::AbsolutePathToCryPakPath(lpszFileName);
-		// Code Modification - Sandbox Session Restore: A failed load must never replace the last successful level.
+		// Sandbox Session Restore: A failed load must never replace the last successful level.
 		if (pDoc->OnOpenDocument(newPath))
 			pDoc->SetLastLoadedLevelName(newPath);
 	}

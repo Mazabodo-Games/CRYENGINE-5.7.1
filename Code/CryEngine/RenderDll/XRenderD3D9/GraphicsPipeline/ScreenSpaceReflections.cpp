@@ -4,9 +4,9 @@
 #include "ScreenSpaceReflections.h"
 #include "D3DPostProcess.h"
 #include "../../Common/ReverseDepth.h"
-#include "D3D_SVO.h" // Code Modification - RT Reflections Replace SSR
+#include "D3D_SVO.h" // RT Reflections Replace SSR
 
-// Code Modification - RT Reflections Replace SSR: r_SSReflections asks for the scene SSR; ray traced reflections replace it.
+// RT Reflections Replace SSR: r_SSReflections asks for the scene SSR; ray traced reflections replace it.
 // The tiled shading picks its SSR permutation from the same answer, so it never reads a reflection target left unwritten.
 bool CScreenSpaceReflectionsStage::IsRequested()
 {
@@ -23,7 +23,6 @@ bool CScreenSpaceReflectionsStage::IsStageActive(EShaderRenderingFlags flags) co
 {
 	return IsRequested();
 }
-// End of Code Modification - RT Reflections Replace SSR
 
 void CScreenSpaceReflectionsStage::Init()
 {

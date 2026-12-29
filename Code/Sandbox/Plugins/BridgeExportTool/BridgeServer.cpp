@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Bridge Export Tool Server: Pipe server thread, discovery file and editor-thread dispatch.
+// Bridge Export Tool Server: Pipe server thread, discovery file and editor-thread dispatch.
 #include "StdAfx.h"
 #include "BridgeServer.h"
 #include "BridgeImporter.h"
@@ -148,7 +148,7 @@ void CBridgeServer::Stop()
 	QFile::remove(m_discoveryFile);
 }
 
-// Code Modification - Bridge Export Tool Engine Selection: The DCC tools pick the Sandbox by engine and project when
+// Bridge Export Tool Engine Selection: The DCC tools pick the Sandbox by engine and project when
 // several are open, so each server names the engine folder it runs from (the folder above bin\win_x64).
 static QString EngineRootFolder()
 {
@@ -159,7 +159,6 @@ static QString EngineRootFolder()
 	folder.cdUp();
 	return folder.absolutePath();
 }
-// End of Code Modification - Bridge Export Tool Engine Selection
 
 void CBridgeServer::PublishDiscovery()
 {
@@ -195,11 +194,10 @@ QString CBridgeServer::GetStatusJson()
 	status["level"] = QString::fromUtf8(GetIEditor()->GetLevelName());
 	status["level_ready"] = GetIEditor()->IsDocumentReady();
 	status["assets"] = QString::fromUtf8(PathUtil::GetGameProjectAssetsPath().c_str());
-	// Code Modification - Bridge Export Tool Engine Selection: Engine and project for the DCC's Settings.
+	// Bridge Export Tool Engine Selection: Engine and project for the DCC's Settings.
 	status["engine"] = EngineRootFolder();
 	if (gEnv && gEnv->pSystem && gEnv->pSystem->GetIProjectManager())
 		status["project"] = QString::fromUtf8(gEnv->pSystem->GetIProjectManager()->GetProjectFilePath());
-	// End of Code Modification - Bridge Export Tool Engine Selection
 	{
 		std::lock_guard<std::mutex> lock(m_timingsMutex);
 		status["last"] = m_lastTimings;
@@ -358,16 +356,15 @@ QByteArray CBridgeServer::HandleRequest(const QByteArray& requestBytes)
 		return QJsonDocument(reply).toJson(QJsonDocument::Compact);
 	}
 
-	// Code Modification - Bridge Export Tool Characters: characters compile through the Resource Compiler even with
+	// Bridge Export Tool Characters: characters compile through the Resource Compiler even with
 	// Sandbox open; the DCC then asks for the copied textures to be converted now instead of at the next start.
 	if (command == "run_pending_textures")
 	{
 		const bool ran = RunOnEditorThread([]() { CBridgeImporter::RunPendingTextureJobs(); });
 		return ran ? QByteArray("{\"ok\":true}") : ErrorReply("The editor is shutting down.");
 	}
-	// End of Code Modification - Bridge Export Tool Characters
 
-	// Code Modification - Bridge Export Tool LODs: LOD jobs run after the reply, so the DCC polls their state. The status
+	// Bridge Export Tool LODs: LOD jobs run after the reply, so the DCC polls their state. The status
 	// is answered on this thread: the editor thread may be busy building a LOD for seconds.
 	if (command == "lod_status")
 	{
@@ -386,7 +383,6 @@ QByteArray CBridgeServer::HandleRequest(const QByteArray& requestBytes)
 		const bool ran = RunOnEditorThread([]() { CBridgeImporter::RunPendingLodJobs(); });
 		return ran ? QByteArray("{\"ok\":true}") : ErrorReply("The editor is shutting down.");
 	}
-	// End of Code Modification - Bridge Export Tool LODs
 
 	if (command == "undo")
 	{
@@ -399,4 +395,3 @@ QByteArray CBridgeServer::HandleRequest(const QByteArray& requestBytes)
 
 	return ErrorReply(QString("Unknown command: %1").arg(command));
 }
-// End of Code Modification - Bridge Export Tool Server

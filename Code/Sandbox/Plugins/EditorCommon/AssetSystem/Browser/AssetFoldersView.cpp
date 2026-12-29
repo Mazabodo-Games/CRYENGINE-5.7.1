@@ -19,7 +19,7 @@
 #include <QBoxLayout>
 #include <QPainter>
 
-// Code Modification - Asset Browser Tree: Align the branch arrows with the resource browser rows.
+// Asset Browser Tree: Align the branch arrows with the resource browser rows.
 namespace
 {
 class CAssetFoldersTreeView : public QAdvancedTreeView
@@ -37,7 +37,6 @@ class CAssetFoldersTreeView : public QAdvancedTreeView
 	}
 };
 }
-// End of Code Modification - Asset Browser Tree
 
 class CAssetFoldersView::CFoldersViewProxyModel : public QDeepFilterProxyModel
 {
@@ -129,11 +128,10 @@ CAssetFoldersView::CAssetFoldersView(bool bHideEngineFolder /*= false*/, QWidget
 	m_pProxyModel->setSourceModel(pModel);
 	m_pProxyModel->setFilterKeyColumn(0);
 
-	// Code Modification - Asset Browser Tree: Keep folder rows stable during selection and refresh.
+	// Asset Browser Tree: Keep folder rows stable during selection and refresh.
 	m_treeView = new CAssetFoldersTreeView();
 	m_treeView->setIndentation(20);
 	m_treeView->setAnimated(false);
-	// End of Code Modification - Asset Browser Tree
 	m_treeView->setModel(m_pProxyModel.get());
 	m_treeView->setSelectionMode(QAbstractItemView::ExtendedSelection);
 	m_treeView->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -147,7 +145,7 @@ CAssetFoldersView::CAssetFoldersView(bool bHideEngineFolder /*= false*/, QWidget
 	connect(m_pProxyModel.get(), &QAbstractItemModel::dataChanged, this, &CAssetFoldersView::OnDataChanged);
 
 	QWidget* pSearchBoxContainer = new QWidget();
-	// Code Modification - Asset Browser Search: The browser can share one query with its folder results.
+	// Asset Browser Search: The browser can share one query with its folder results.
 	m_pSearchBoxContainer = pSearchBoxContainer;
 	pSearchBoxContainer->setObjectName("SearchBoxContainer");
 

@@ -1,10 +1,10 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - LOD Generator UV Atlas: Unwrap generated LOD geometry and rebuild every vertex stream across atlas seams.
+// LOD Generator UV Atlas: Unwrap generated LOD geometry and rebuild every vertex stream across atlas seams.
 #include "StdAfx.h"
 #include "XAtlasBackend.h"
-#include "LODGeneratorTasks.h" // Code Modification - LOD Generator Background Tasks: main-thread dispatch.
+#include "LODGeneratorTasks.h" // LOD Generator Background Tasks: main-thread dispatch.
 
 #include <Cry3DEngine/I3DEngine.h>
 #include <Cry3DEngine/IIndexedMesh.h>
@@ -119,12 +119,11 @@ void RebuildTangents(CMesh& mesh)
 		const Vec3 normal = mesh.m_pNorms[vertex].GetN().GetNormalizedSafe(Vec3(0.0f, 0.0f, 1.0f));
 		Vec3 tangent = tangents[vertex] - normal * normal.Dot(tangents[vertex]);
 		tangent.NormalizeSafe(Vec3(1.0f, 0.0f, 0.0f));
-		// Code Modification - LOD Generator Tangent Basis: Illum reconstructs the vertex
+		// LOD Generator Tangent Basis: Illum reconstructs the vertex
 		// normal from T x B, so force the stored basis to agree exactly with the normal stream.
 		const float handedness = tangent.Cross(bitangents[vertex]).Dot(normal) < 0.0f ? -1.0f : 1.0f;
 		const Vec3 bitangent = normal.Cross(tangent).GetNormalizedSafe(Vec3(0.0f, 1.0f, 0.0f)) * handedness;
 		mesh.m_pTangents[vertex] = SMeshTangents(tangent, bitangent, normal);
-		// End of Code Modification - LOD Generator Tangent Basis
 	}
 }
 }
@@ -132,7 +131,7 @@ void RebuildTangents(CMesh& mesh)
 bool CXAtlasBackend::Generate(IStatObj* pSource, const SXAtlasSettings& settings, SXAtlasResult& result) const
 {
 	result = SXAtlasResult();
-	// Code Modification - LOD Generator Background Tasks: Resolve the generated LOD's mesh on the main
+	// LOD Generator Background Tasks: Resolve the generated LOD's mesh on the main
 	// thread. That mesh belongs only to this tool, so unwrapping can read it from the worker afterwards.
 	CMesh* pSourceMesh = nullptr;
 	LODGeneratorTasks::RunOnMainThread([&]()
@@ -140,14 +139,13 @@ bool CXAtlasBackend::Generate(IStatObj* pSource, const SXAtlasSettings& settings
 		IIndexedMesh* pIndexedMesh = pSource ? pSource->GetIndexedMesh(false) : nullptr;
 		pSourceMesh = pIndexedMesh ? pIndexedMesh->GetMesh() : nullptr;
 	});
-	// End of Code Modification - LOD Generator Background Tasks
 	if (!pSourceMesh || !pSourceMesh->m_pPositions || !pSourceMesh->m_pIndices)
 	{
 		result.errorMessage = "The selected LOD does not expose a directly indexed mesh for UV generation.";
 		return false;
 	}
 
-	// Code Modification - LOD Generator Per-Material UV Packing: Decide the final
+	// LOD Generator Per-Material UV Packing: Decide the final
 	// material groups before unwrapping, then run a separate xatlas pack for each
 	// group. Every texture set therefore receives a dense, independent zero-to-one
 	// UV layout instead of a sparse crop from one interleaved global atlas.
@@ -203,13 +201,12 @@ bool CXAtlasBackend::Generate(IStatObj* pSource, const SXAtlasSettings& settings
 		}
 
 		xatlas::Atlas* pAtlas = xatlas::Create();
-		// Code Modification - LOD Generator Cancel: Brute-force packing at high resolutions can run for
+		// LOD Generator Cancel: Brute-force packing at high resolutions can run for
 		// tens of seconds; xatlas polls this callback and aborts chart computation or packing when it returns false.
 		xatlas::SetProgressCallback(pAtlas, [](xatlas::ProgressCategory, int, void*)
 		{
 			return !LODGeneratorTasks::IsCancelRequested();
 		});
-		// End of Code Modification - LOD Generator Cancel
 		xatlas::MeshDecl declaration;
 		declaration.vertexPositionData = pSourceMesh->m_pPositions;
 		declaration.vertexPositionStride = sizeof(Vec3);
@@ -233,14 +230,13 @@ bool CXAtlasBackend::Generate(IStatObj* pSource, const SXAtlasSettings& settings
 		chartOptions.maxIterations = 4;
 		chartOptions.fixWinding = true;
 		xatlas::ComputeCharts(pAtlas, chartOptions);
-		// Code Modification - LOD Generator Cancel: Stop before packing when chart computation was aborted.
+		// LOD Generator Cancel: Stop before packing when chart computation was aborted.
 		if (LODGeneratorTasks::IsCancelRequested())
 		{
 			xatlas::Destroy(pAtlas);
 			result.errorMessage = "Cancelled.";
 			return false;
 		}
-		// End of Code Modification - LOD Generator Cancel
 
 		struct SPackingCandidate
 		{
@@ -260,7 +256,7 @@ bool CXAtlasBackend::Generate(IStatObj* pSource, const SXAtlasSettings& settings
 			packOptions.resolution = max(64, settings.resolution);
 			packOptions.padding = max(1, settings.padding);
 			packOptions.bilinear = true;
-			// Code Modification - LOD Generator Dense UV Packing: Texture compression
+			// LOD Generator Dense UV Packing: Texture compression
 			// happens after baking, so forcing every chart onto BC block boundaries wastes
 			// atlas area without improving the generated source texture. Brute-force
 			// placement is reserved for tractable chart counts to keep complex production
@@ -269,14 +265,12 @@ bool CXAtlasBackend::Generate(IStatObj* pSource, const SXAtlasSettings& settings
 			packOptions.bruteForce = pAtlas->chartCount <= 256;
 			packOptions.rotateChartsToAxis = rotateChartsToAxis;
 			packOptions.rotateCharts = true;
-			// End of Code Modification - LOD Generator Dense UV Packing
 			xatlas::PackCharts(pAtlas, packOptions);
-			// Code Modification - LOD Generator Cancel: An aborted pack leaves no usable atlas; skip the other orientation.
+			// LOD Generator Cancel: An aborted pack leaves no usable atlas; skip the other orientation.
 			if (LODGeneratorTasks::IsCancelRequested())
 			{
 				break;
 			}
-			// End of Code Modification - LOD Generator Cancel
 
 			if (pAtlas->meshCount != 1 || pAtlas->atlasCount != 1
 				|| pAtlas->meshes[0].vertexCount == 0 || pAtlas->width == 0 || pAtlas->height == 0)
@@ -308,14 +302,13 @@ bool CXAtlasBackend::Generate(IStatObj* pSource, const SXAtlasSettings& settings
 			}
 		}
 
-		// Code Modification - LOD Generator Cancel: Report a requested stop distinctly from a packing failure.
+		// LOD Generator Cancel: Report a requested stop distinctly from a packing failure.
 		if (LODGeneratorTasks::IsCancelRequested())
 		{
 			xatlas::Destroy(pAtlas);
 			result.errorMessage = "Cancelled.";
 			return false;
 		}
-		// End of Code Modification - LOD Generator Cancel
 		if (bestPacking.sourceVertexXrefs.empty() || bestPacking.indices.empty())
 		{
 			xatlas::Destroy(pAtlas);
@@ -387,9 +380,8 @@ bool CXAtlasBackend::Generate(IStatObj* pSource, const SXAtlasSettings& settings
 	}
 	RebuildTangents(outputMesh);
 	result.utilization = packedMaterialCount > 0 ? utilizationSum / packedMaterialCount : 0.0f;
-	// End of Code Modification - LOD Generator Per-Material UV Packing
 
-	// Code Modification - LOD Generator Background Tasks: Create the engine object on the main thread.
+	// LOD Generator Background Tasks: Create the engine object on the main thread.
 	if (LODGeneratorTasks::IsCancelRequested())
 	{
 		result.errorMessage = "Cancelled.";
@@ -415,6 +407,4 @@ bool CXAtlasBackend::Generate(IStatObj* pSource, const SXAtlasSettings& settings
 	created = true;
 	});
 	return created;
-	// End of Code Modification - LOD Generator Background Tasks
 }
-// End of Code Modification - LOD Generator UV Atlas

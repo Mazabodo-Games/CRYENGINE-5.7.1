@@ -141,9 +141,8 @@ struct poDecalsMRT
 	half4 Normal    : SV_Target0;	
 	half4 Diffuse   : SV_Target1;
 	half4 Specular  : SV_Target2;
-	// Code Modification - Decal POM Self Shadows: Dedicated self-shadow output.
+	// Decal POM Self Shadows: Dedicated self-shadow output.
 	half4 SelfShadowRT : SV_Target3;
-	// End of Code Modification - Decal POM Self Shadows
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -207,13 +206,11 @@ cbuffer CBDeferredDecal : register(b0)
 		float4   mipLevels;
 		float4   generalParams;
 		float4   opacityParams;
-		// Code Modification - Decal POM Self Shadows: POM parameters.
+		// Decal POM Self Shadows: POM parameters.
 		// x = PomDisplacement, y = HeightBias, z = SelfShadowStrength, w = PomNormalStrength
 		float4   pomParams;
-		// Code Modification - POM Step Control: x stores the maximum view-dependent step count.
+		// POM Step Control: x stores the maximum view-dependent step count.
 		float4   pomQualityParams;
-		// End of Code Modification - POM Step Control
-		// End of Code Modification - Decal POM Self Shadows
 	} cbDecal;
 };
 
@@ -237,13 +234,12 @@ Texture2D   Decal_Diffuse      : register(t2);
 Texture2D   Decal_Normal       : register(t3);
 Texture2D   Decal_Smoothness   : register(t4);
 Texture2D   Decal_Opacity      : register(t5);
-// Code Modification - Decal POM Self Shadows: Height map for POM.
+// Decal POM Self Shadows: Height map for POM.
 Texture2D   Decal_Height       : register(t6);
-// End of Code Modification - Decal POM Self Shadows
 
 SamplerState  Decal_SamplerTrilinearWrap : register(s0);
 SamplerState  Decal_SamplerDiffuse       : register(s1);
-// Code Modification - Deferred Decal Relief POM: Use the same height-field intersection principles
+// Deferred Decal Relief POM: Use the same height-field intersection principles
 // as the terrain POM while retaining the decal projector's texture and coordinate system.
 float3 ParallaxOcclusionMapDecal(float2 baseTC, float lod, float3 viewDirNrm, int numSteps, float displacement, float bias)
 {
@@ -325,9 +321,8 @@ float2 ConvertDecalTextureOffsetToProjection(float2 textureOffset)
 		(textureOffset.x * transformRow1.y - textureOffset.y * transformRow0.y) * inverseDeterminant,
 		(transformRow0.x * textureOffset.y - transformRow1.x * textureOffset.x) * inverseDeterminant);
 }
-// End of Code Modification - Deferred Decal Relief POM
 
-// Code Modification - Local Light Material Self Shadows: Deferred decals keep their
+// Local Light Material Self Shadows: Deferred decals keep their
 // displaced UV and evaluate the same height ray for the Sun and selected Light Entities.
 half ComputeDecalHeightSelfShadow(float2 uv, float2 lightDelta, float lod, float selfShadowStrength)
 {
@@ -342,7 +337,6 @@ half ComputeDecalHeightSelfShadow(float2 uv, float2 lightDelta, float lod, float
 	hMax = max(hMax, Decal_Height.SampleLevel(Decal_SamplerTrilinearWrap, uv + 1.000 * lightDelta, lod).r);
 	return saturate((hMax - h0) * selfShadowStrength);
 }
-// End of Code Modification - Local Light Material Self Shadows
 
 #if !ORBIS
 [earlydepthstencil]
@@ -378,15 +372,14 @@ poDecalsMRT DefDecalPassPS(fragInWPOS IN)
 
 	vProjTC.zw = vProjTC.xy;
 	vProjTC.x = dot(float3(vProjTC.xy, 1), cbDecal.textureRect[0].xyz);
-	// Code Modification - Overlay POM: Rotated relief decals need the original projection for both axes.
+	// Overlay POM: Rotated relief decals need the original projection for both axes.
 #if %_RT_SAMPLE2
 	vProjTC.y = dot(float3(vProjTC.zw, 1), cbDecal.textureRect[1].xyz);
 #else
 	vProjTC.y = dot(float3(vProjTC.xy, 1), cbDecal.textureRect[1].xyz);
 #endif
-	// End of Code Modification - Overlay POM
 
-	// Code Modification - Deferred Decal Relief POM: Resolve a refined height-field hit and
+	// Deferred Decal Relief POM: Resolve a refined height-field hit and
 	// propagate it to every decal texture channel instead of separating opacity from the relief.
 	half fDecalSelfShadow = 0;
 	half2 fDecalLocalSelfShadow = 0;
@@ -399,7 +392,7 @@ poDecalsMRT DefDecalPassPS(fragInWPOS IN)
 		float heightBias = cbDecal.pomParams.y;
 		float selfShadowStrength = cbDecal.pomParams.z;
 
-		// Code Modification - Deferred Decal Zero Displacement Fast Path: Zero preserves
+		// Deferred Decal Zero Displacement Fast Path: Zero preserves
 		// projector UVs and makes relief normals and every height self-shadow identically zero.
 		[branch]
 		if (pomDisplacement != 0.0)
@@ -466,10 +459,8 @@ poDecalsMRT DefDecalPassPS(fragInWPOS IN)
 				}
 			}
 		}
-		// End of Code Modification - Deferred Decal Zero Displacement Fast Path
 	}
 #endif
-	// End of Code Modification - Deferred Decal Relief POM
 	// Manual mip level computation
 	half NdotV = saturate(dot(cbDecal.matDecalTS[2].xyz, -normalize(vPosition)));
 	half4 mipLevels = log2((cbDecal.mipLevels * length(vPosition)) / NdotV);
@@ -489,14 +480,14 @@ poDecalsMRT DefDecalPassPS(fragInWPOS IN)
 #endif
 
 
-	// Code Modification - Deferred Decal Relief Normal: Convert the displaced height field into
+	// Deferred Decal Relief Normal: Convert the displaced height field into
 	// a tangent-space slope so direct lights describe the cavity instead of shading a flat plane.
 	half3 vNormalTS = half3(0, 0, 1);
 #if %_RT_SAMPLE1
 	vNormalTS = GetNormalMapLod(Decal_Normal, Decal_SamplerTrilinearWrap, float4(vProjTC.xy, 0, mipLevels.y));
 #endif
 #if %_RT_SAMPLE2
-	// Code Modification - POM Normal Fast Path: This uniform material branch avoids all four
+	// POM Normal Fast Path: This uniform material branch avoids all four
 	// height-gradient samples when height-derived normals are disabled.
 	[branch]
 	if (cbDecal.pomParams.x != 0.0 && cbDecal.pomParams.w > 0.0)
@@ -516,10 +507,8 @@ poDecalsMRT DefDecalPassPS(fragInWPOS IN)
 		const float2 reliefSlope = -heightGradient * decalPomReliefScale * cbDecal.pomParams.w;
 		vNormalTS = normalize(half3(authoredNormalSlope + reliefSlope, 1.0));
 	}
-	// End of Code Modification - POM Normal Fast Path
 #endif
 	half3 vNormal = normalize(mul(float4(vNormalTS, 0), cbDecal.matDecalTS).xyz);
-	// End of Code Modification - Deferred Decal Relief Normal
 
 	MaterialAttribsCommon attribs = MaterialAttribsDefault();
 
@@ -533,7 +522,7 @@ poDecalsMRT DefDecalPassPS(fragInWPOS IN)
 	half fAlphaDiffuse = fAlpha * cbDecal.opacityParams.x;
 	half fAlphaNormal = fAlpha * cbDecal.opacityParams.y;
 	half fAlphaSpecular = fAlpha * cbDecal.opacityParams.z;
-	// Code Modification - POM Normal Fast Path: Without an authored normal map, zero strength
+	// POM Normal Fast Path: Without an authored normal map, zero strength
 	// preserves the receiving surface normal instead of blending the projector's flat normal.
 #if !%_RT_SAMPLE1
 	#if %_RT_SAMPLE2
@@ -543,14 +532,12 @@ poDecalsMRT DefDecalPassPS(fragInWPOS IN)
 	fAlphaNormal = 0;
 	#endif
 #endif
-	// End of Code Modification - POM Normal Fast Path
 
 	EncodeGBuffer(attribs, OUT.Normal, OUT.Diffuse, OUT.Specular);
 	SetGBufferBlending(OUT.Normal, OUT.Diffuse, OUT.Specular, fAlphaNormal, fAlphaDiffuse, fAlphaSpecular);
 
-	// Code Modification - Decal POM Self Shadows: Output self-shadow to dedicated RT.
+	// Decal POM Self Shadows: Output self-shadow to dedicated RT.
 	OUT.SelfShadowRT = half4(fDecalSelfShadow, fDecalLocalSelfShadow, fAlpha);
-	// End of Code Modification - Decal POM Self Shadows
 	return OUT;
 }
 
@@ -1006,7 +993,7 @@ technique SSDO_Filter
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// Code Modification - GTDO: Integrate the upstream occluder-based methods with the native SSDO output.
+// GTDO: Integrate the upstream occluder-based methods with the native SSDO output.
 // https://github.com/z060142/GTDO/tree/a5325adc772cc7215cf95f75cb53acb573446b4f
 // Occluder based directional occlusion: GT-SSDO and a ray marched reference (r_ssdoMethod 1 and 3)
 //
@@ -1014,7 +1001,7 @@ technique SSDO_Filter
 //  - GT-SSDO (CTAO_* below, its former name) counts the rays of a fixed set that are blocked by any occluder. It is based on the CORTAO
 //    reference implementation v1.0.2 by Daniel Isheden (MIT License, Copyright (c) 2026 Daniel Isheden,
 //    https://github.com/theagentd/CORTAO), rewritten for the CRYENGINE deferred pipeline.
-//  - Code Modification - Single Screen Space AO: the analytic occluder variant of the upstream repository (CORTDO) was removed.
+//  - Single Screen Space AO: the analytic occluder variant of the upstream repository (CORTDO) was removed.
 //  - The reference marches rays through the depth buffer and is accumulated over many frames.
 //
 // They run as fullscreen pixel passes on SM5 (packed data lives in a R32F target), consume the linear
@@ -1058,7 +1045,7 @@ float4 CTAO_UnprojectParams;  // viewDir.xy = tc * xy + zw (view space: x right,
 float4 CTAO_ProjectParams;    // tc = (pos.xy * xy + pos.z * zw) / -pos.z
 float4 CTAO_RadiusParams;     // x: world radius, y: max apparent radius coefficient, z: normal bias, w: base mip bias
 float4 CTAO_OccluderParams;   // x: 1 / max slope compensation, y: backface threshold, z: backface boost, w: last valid mip
-float4 CTAO_PatternParams;    // x: 1 for the 16x16 interleaved pattern, 0 for 4x4, y: second level stratum of the 4x4 pattern, z: min apparent radius coefficient (Code Modification - Screen AO Min Screen Radius)
+float4 CTAO_PatternParams;    // x: 1 for the 16x16 interleaved pattern, 0 for 4x4, y: second level stratum of the 4x4 pattern, z: min apparent radius coefficient (Screen AO Min Screen Radius)
 float4 CTAO_TemporalParams;   // x: weight of the current frame, y: relative depth tolerance, z: 1 if there is a history, w: far clip distance
 float4 CTAO_HMAOParams;
 float4 SSDORef_Params;        // x: surface thickness, y: weight of this frame in the running average
@@ -1318,12 +1305,11 @@ bool CTAO_SetupReceiver(uint2 pixelCoords, out SCTAOReceiver receiver)
 	const bool  flipWinding     = ((fine * 5u + coarse) & 1u) == 0u;
 
 	// Limit the screen space size of the sampling sphere
-	// Code Modification - Screen AO Min Screen Radius: far away the sphere keeps at least r_ssdoGTMinScreenRadius of the screen.
+	// Screen AO Min Screen Radius: far away the sphere keeps at least r_ssdoGTMinScreenRadius of the screen.
 	// The default 0 leaves the original expression, so the result is unchanged.
 	float maxRadius = min(CTAO_RadiusParams.x, linearDepth * CTAO_RadiusParams.y);
 	if (CTAO_PatternParams.z > 0.0)
 		maxRadius = max(maxRadius, linearDepth * CTAO_PatternParams.z);
-	// End of Code Modification - Screen AO Min Screen Radius
 
 	// The sphere appears larger than its radius when getting closer to it
 	const float apparentRadius = maxRadius * rsqrt(linearDepth * linearDepth - maxRadius * maxRadius);
@@ -1485,9 +1471,8 @@ pixout CTAO_Sampling_PS(vtxOut IN)
 	return OUT;
 }
 
-// Code Modification - Single Screen Space AO: the analytic occluder method (SSDOGT_Sampling, r_ssdoMethod 2) was removed;
+// Single Screen Space AO: the analytic occluder method (SSDOGT_Sampling, r_ssdoMethod 2) was removed;
 // r_ssdoMethod 2 runs CTAO_Sampling, which the renderer presents as GT-SSDO.
-// End of Code Modification - Single Screen Space AO
 
 technique CTAO_Prepass
 {
@@ -1533,7 +1518,7 @@ Texture2D<float4>  CTAOFilt_Source : register(t0);
 // That is the term the native SSDO shows by accident, as self occlusion of the flat surface against the tilted normal.
 // It is applied to the final result only, after the filters, which would blur it away.
 
-float4 CTAO_DetailParams;     // x: strength (1: analytic amount, 0: off), y: weight of the still camera history of GT-SSDO, 0 off (Code Modification - CTAO Stable History), z: 1 follows object velocity and clips the history (Code Modification - Screen AO Motion History)
+float4 CTAO_DetailParams;     // x: strength (1: analytic amount, 0: off), y: weight of the still camera history of GT-SSDO, 0 off (CTAO Stable History), z: 1 follows object velocity and clips the history (Screen AO Motion History)
 
 Texture2D<float4>  CTAODetail_Norms : register(t7);
 
@@ -1690,7 +1675,7 @@ technique CTAO_Filter
 
 Texture2D<float4>  CTAOTemp_History   : register(t5);
 Texture2D<float4>  CTAOTemp_PrevDepth : register(t6);
-Texture2D<float2>  CTAOTemp_Velocity  : register(t8);  // Code Modification - Screen AO Motion History: object velocity, encoded
+Texture2D<float2>  CTAOTemp_Velocity  : register(t8);  // Screen AO Motion History: object velocity, encoded
 SamplerState       CTAOTemp_LinearClampSS : register(s2);  //LinearClamp
 
 struct pixout_ctaoTemporal
@@ -1724,7 +1709,7 @@ pixout_ctaoTemporal CTAO_Temporal_PS(vtxOut IN)
 		float2 sourceSize;
 		CTAOFilt_Source.GetDimensions(sourceSize.x, sourceSize.y);
 
-		// Code Modification - Screen AO Motion History: a moving object takes its previous position from the velocity buffer
+		// Screen AO Motion History: a moving object takes its previous position from the velocity buffer
 		// (zero where only the camera moved), like temporal AA and the GI reprojection do. Its distance then changed with it,
 		// so the depth test compares against the current distance with a wider tolerance; the clip below catches the rest.
 		const bool motionHistory = CTAO_DetailParams.z > 0.5;
@@ -1740,24 +1725,23 @@ pixout_ctaoTemporal CTAO_Temporal_PS(vtxOut IN)
 				depthTolerance *= 4.0;
 			}
 		}
-		// End of Code Modification - Screen AO Motion History
 
 		if (prevClip.w > 0.0 && all(prevTC > 0.0) && all(prevTC < 1.0))
 		{
 			// The history only belongs to this point if the previous frame saw a surface at the same distance there
 			const float prevDepth = CTAOTemp_PrevDepth.SampleLevel(CTAOTemp_LinearClampSS, prevTC, 0).x * CTAO_TemporalParams.w;
 
-			if (abs(prevDepth - expectedDepth) < depthTolerance * expectedDepth) // Code Modification - Screen AO Motion History: expectedDepth, depthTolerance
+			if (abs(prevDepth - expectedDepth) < depthTolerance * expectedDepth) // Screen AO Motion History: expectedDepth, depthTolerance
 			{
 				const float4 history = CTAOTemp_History.SampleLevel(CTAOTemp_LinearClampSS, prevTC, 0);
 
 				// Average the visibility itself rather than its encoding, which would darken noisy areas
 				const float currentVisibility = (1.0 - result.a) * (1.0 - result.a);
-				float historyVisibility = (1.0 - history.a) * (1.0 - history.a); // Code Modification - Screen AO Motion History: clipped below
+				float historyVisibility = (1.0 - history.a) * (1.0 - history.a); // Screen AO Motion History: clipped below
 
 				const float motionPixels = length(prevTC * sourceSize - (float2(pixelCoords) + 0.5));
 
-				// Code Modification - Screen AO Motion History: the history may only differ from this frame as much as this frame
+				// Screen AO Motion History: the history may only differ from this frame as much as this frame
 				// differs within its 3x3 neighbourhood. In a still view the neighbourhood of one noisy frame can sit to one side of
 				// the converged history, so the margin there is the whole spread plus 0.15: only a large change, like the shadow an
 				// object left on the ground (no velocity is written there), is clipped, and the long still history keeps its quality.
@@ -1781,17 +1765,15 @@ pixout_ctaoTemporal CTAO_Temporal_PS(vtxOut IN)
 					const float margin = lerp(0.125, 1.0, stillness) * (maxVisibility - minVisibility) + lerp(0.02, 0.15, stillness);
 					historyVisibility = clamp(historyVisibility, minVisibility - margin, maxVisibility + margin);
 				}
-				// End of Code Modification - Screen AO Motion History
 
-				// Code Modification - CTAO Stable History: GT-SSDO keeps the longer window while the view holds (its ray count changes
+				// CTAO Stable History: GT-SSDO keeps the longer window while the view holds (its ray count changes
 				// strongly between the strata of the pattern) and returns to the configured one within a few pixels of motion.
 				float currentWeight = CTAO_TemporalParams.x;
 				if (CTAO_DetailParams.y > 0.0)
 					currentWeight = lerp(CTAO_DetailParams.y, CTAO_TemporalParams.x, saturate(motionPixels * 0.5));
-				// End of Code Modification - CTAO Stable History
 
-				result.rgb = lerp(history.rgb, result.rgb, currentWeight); // Code Modification - CTAO Stable History: currentWeight
-				result.a = 1.0 - sqrt(lerp(historyVisibility, currentVisibility, currentWeight)); // Code Modification - CTAO Stable History: currentWeight
+				result.rgb = lerp(history.rgb, result.rgb, currentWeight); // CTAO Stable History: currentWeight
+				result.a = 1.0 - sqrt(lerp(historyVisibility, currentVisibility, currentWeight)); // CTAO Stable History: currentWeight
 			}
 		}
 	}
@@ -1953,12 +1935,11 @@ pixout SSDO_DebugView_PS(vtxOut IN)
 	const float mode = SSDO_DebugParams.x;
 
 	// Visibility as tiled shading applies it to the ambient diffuse lighting
-	// Code Modification - Screen AO Direct Light: same curve as TiledShading.cfi (linear up to 1.65, then an exponential tail),
+	// Screen AO Direct Light: same curve as TiledShading.cfi (linear up to 1.65, then an exponential tail),
 	// so high strengths no longer look harsher in this view than in the scene.
 	float visibility = saturate(1.0 - occlusionData.a * min(SSDO_DebugParams.y, 1.65));
 	visibility *= visibility;
 	visibility *= exp2(-2.885 * max(SSDO_DebugParams.y - 1.65, 0) * occlusionData.a);
-	// End of Code Modification - Screen AO Direct Light
 
 	OUT.Color = float4(visibility, visibility, visibility, 1);
 
@@ -1998,7 +1979,6 @@ technique SSDO_DebugView
     PixelShader = SSDO_DebugView_PS();
   }
 }
-// End of Code Modification - GTDO
 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2321,9 +2301,8 @@ Texture2D<float4> GBufDBG_LDepth             : register(t0);
 Texture2D<float4> GBufDBG_Norms              : register(t1); 
 Texture2D<float4> GBufDBG_Diff               : register(t2); 
 Texture2D<float4> GBufDBG_Spec               : register(t3); 
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 Texture2D<float4> GBufDBG_SelfShadow : register(t4);
-// End of Code Modification - Overlay POM
 SamplerState GBufDBG_Sampler                 : register(s0); //pointClamp
 
 float3 ToSRGB( float3 col )
@@ -2357,9 +2336,8 @@ pixout DebugGBufferPS( vtxOut IN )
 	else if (DebugViewMode.x == 6)  // Translucency
 		OUT.Color.xyz = ToSRGB( attribs.Transmittance );
 	else if (DebugViewMode.x == 7)  // Sun self-shadowing
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 		OUT.Color.xyz = 1 - max(attribs.SelfShadowingSun, GetTexture2D(GBufDBG_SelfShadow, GBufDBG_Sampler, IN.baseTC.xy).r);
-// End of Code Modification - Overlay POM
 	else if (DebugViewMode.x == 8)  // SSS
 	{
 		if (attribs.ScatteringIndex > 0)

@@ -299,7 +299,7 @@ bool QCustomTitleBar::eventFilter(QObject* pObject, QEvent* pEvent)
 	return QFrame::eventFilter(pObject, pEvent);
 }
 
-// Code Modification - UI Menu Bar: Store the layout policy in the library that owns the custom frame.
+// UI Menu Bar: Store the layout policy in the library that owns the custom frame.
 namespace
 {
 bool s_stretchFrameContents = false;
@@ -309,7 +309,6 @@ void QCustomWindowFrame::setStretchContentsByDefault(bool enabled)
 {
 	s_stretchFrameContents = enabled;
 }
-// End of Code Modification - UI Menu Bar
 
 QCustomWindowFrame* QCustomWindowFrame::wrapWidget(QWidget* w)
 {
@@ -411,7 +410,7 @@ void QCustomWindowFrame::internalSetContents(QWidget* widget, bool useContentsGe
 		updateWindowFlags();
 		ensureTitleBar();
 
-		// Code Modification - UI Menu Bar: Give the content the available height so a floating window does not stretch its title bar.
+		// UI Menu Bar: Give the content the available height so a floating window does not stretch its title bar.
 		if (s_stretchFrameContents)
 		{
 			m_layout->addWidget(m_titleBar, 0);
@@ -422,7 +421,6 @@ void QCustomWindowFrame::internalSetContents(QWidget* widget, bool useContentsGe
 			m_layout->addWidget(m_titleBar);
 			m_layout->addWidget(m_contents);
 		}
-		// End of Code Modification - UI Menu Bar
 	}
 	
 	contentsChanged(m_contents);

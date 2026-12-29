@@ -394,12 +394,10 @@ enum EShaderRenderingFlags : uint32
 	SHDF_SECONDARY_VIEWPORT = BIT32(14),
 	SHDF_FORWARD_MINIMAL    = BIT32(15),
 	SHDF_ALLOW_RENDER_DEBUG = BIT32(16),
-	// Code Modification - Ocean Planar Reflections: Identify recursive planar views without enabling ocean rendering inside their own reflection target.
+	// Ocean Planar Reflections: Identify recursive planar views without enabling ocean rendering inside their own reflection target.
 	SHDF_PLANAR_REFLECTION  = BIT32(17),
-	// Code Modification - Water Volume Planar Policy: Traversal must distinguish volumes from ocean captures.
+	// Water Volume Planar Policy: Traversal must distinguish volumes from ocean captures.
 	SHDF_WATER_VOLUME_PLANAR_REFLECTION = BIT32(18),
-	// End of Code Modification - Water Volume Planar Policy
-	// End of Code Modification - Ocean Planar Reflections
 };
 
 //////////////////////////////////////////////////////////////////////
@@ -903,7 +901,7 @@ struct RPProfilerDetailedStats
 
 struct ISvoRenderer
 {
-	// Code Modification - Independent Indirect Lighting: Publish what the main view actually resolved.
+	// Independent Indirect Lighting: Publish what the main view actually resolved.
 	enum class EReflectionBackend : uint8 { Inactive, WarmingUp, Software, DXR };
 	enum class EDepthTraceState : uint8 { Off, Unavailable, WaitingForHistory, WarmingUp, Active };
 	struct SReflectionStatus
@@ -913,13 +911,12 @@ struct ISvoRenderer
 		uint8 method = 0xff;
 		uint8 diffuseMode = 0xff;
 	};
-	// End of Code Modification - Independent Indirect Lighting
 	virtual ~ISvoRenderer() {}
 	virtual bool IsShaderItemUsedForVoxelization(SShaderItem& rShaderItem, IRenderNode* pRN) { return false; }
 	virtual void SetEditingHelper(const Sphere& sp)                                          {}
 	virtual void Release()                                                                   {}
 	virtual void InitCVarValues()                                                            {}
-	virtual SReflectionStatus GetReflectionStatus() const { return {}; } // Code Modification - Independent Indirect Lighting
+	virtual SReflectionStatus GetReflectionStatus() const { return {}; } // Independent Indirect Lighting
 };
 
 //! \cond INTERNAL

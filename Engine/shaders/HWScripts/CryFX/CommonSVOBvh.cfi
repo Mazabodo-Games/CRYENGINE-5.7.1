@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - SVOGI Triangle Reflections Traversal: Define the packed scene layout and software traversal
+// SVOGI Triangle Reflections Traversal: Define the packed scene layout and software traversal
 // for triangle hits and occlusion queries. Software reflections use it for primary rays, and both reflection backends
 // use it for secondary rays. The Shader Model 5 layout must match SvoBvhBuilder.h and SvoBvhScene.cpp byte for byte.
 // The reflection method selects this path independently of the diffuse GI mode.
@@ -19,10 +19,9 @@
 // both stored as raw bits.
 
 #define SVO_BVH_INSTANCE_ALPHATEST  2u
-// Code Modification - RT Player Body: Instance tags of r_RT_Reflections_PlayerBody (eSvoBvhInstance_ShadowOnly / ReflectionOnly).
+// RT Player Body: Instance tags of r_RT_Reflections_PlayerBody (eSvoBvhInstance_ShadowOnly / ReflectionOnly).
 #define SVO_BVH_INSTANCE_SHADOW_ONLY      64u
 #define SVO_BVH_INSTANCE_REFLECTION_ONLY  128u
-// End of Code Modification - RT Player Body
 
 #define SVO_BVH_TLAS_STACK          24
 #define SVO_BVH_BLAS_STACK          32
@@ -59,10 +58,9 @@ struct SSvoBvhInstance
 	uint   materialOffset;
 	// Index of the mesh in the packed geometry; used by the hardware backend only.
 	uint   meshIndex;
-	// Code Modification - BVH Traversal Bounds: Counts refer to this mesh, not the full shared buffer.
+	// BVH Traversal Bounds: Counts refer to this mesh, not the full shared buffer.
 	uint   numNodes;
 	uint   numTriangles;
-	// End of Code Modification - BVH Traversal Bounds
 };
 
 struct SSvoBvhMaterial
@@ -74,7 +72,7 @@ struct SSvoBvhMaterial
 	float4 emissiveAndSlice;
 	// rgb = specular colour, a = smoothness: the reflection a reflected surface shows itself.
 	float4 specularAndSmoothness;
-	float4 diffuseUvScaleOffset; // Code Modification - BVH Hair Texture Coordinates: UV scale and offset for the diffuse slot.
+	float4 diffuseUvScaleOffset; // BVH Hair Texture Coordinates: UV scale and offset for the diffuse slot.
 };
 
 struct SSvoBvhHit
@@ -84,7 +82,7 @@ struct SSvoBvhHit
 	uint   instanceIndex;
 	uint   triangleSlot;
 	uint   nodeVisits;
-	// Code Modification - BVH Reflection Denoiser: A truncated traversal is distinct from a confirmed miss.
+	// BVH Reflection Denoiser: A truncated traversal is distinct from a confirmed miss.
 	bool   bIncomplete;
 	bool   bHit;
 };
@@ -268,7 +266,7 @@ bool SvoBvhAlphaTestPasses(SSvoBvhInstance instance, uint nSlot, float2 vBarycen
 	{
 		return true;
 	}
-	// Code Modification - BVH Hair Texture Coordinates: Traverse the same texels the hit shader will shade.
+	// BVH Hair Texture Coordinates: Traverse the same texels the hit shader will shade.
 	vUV = vUV * material.diffuseUvScaleOffset.xy + material.diffuseUvScaleOffset.zw;
 	return SvoBvhSampleMaterialAtlas(vUV, material.emissiveAndSlice.a, 0.0f).a >= material.diffuseAndAlphaRef.a;
 }
@@ -279,13 +277,12 @@ void SvoBvhIntersectLeaf(SSvoBvhInstance instance, uint nInstanceIndex, uint nLe
 {
 	const uint nLocalFirst = nLeaf & 0x0FFFFFFFu;
 	const uint nCount = ((nLeaf >> 28) & 7u) + 1u;
-	// Code Modification - BVH Traversal Bounds: A bad leaf must not read another mesh's triangles.
+	// BVH Traversal Bounds: A bad leaf must not read another mesh's triangles.
 	if (nLocalFirst >= instance.numTriangles || nCount > instance.numTriangles - nLocalFirst)
 	{
 		hit.bIncomplete = true;
 		return;
 	}
-	// End of Code Modification - BVH Traversal Bounds
 	const uint nFirst = instance.triOffset + nLocalFirst;
 
 	[loop]
@@ -302,7 +299,7 @@ void SvoBvhIntersectLeaf(SSvoBvhInstance instance, uint nInstanceIndex, uint nLe
 		if (bAccepted && (instance.flags & SVO_BVH_INSTANCE_ALPHATEST) != 0)
 		{
 #ifdef SVO_BVH_REQUIRE_ALPHA_RESIDENCY
-            // Code Modification - Probe GI: Missing alpha data makes only this potentially occluded segment unknown.
+            // Probe GI: Missing alpha data makes only this potentially occluded segment unknown.
             const uint subset = asuint(svoBvhTriangles[nSlot * 3u].w);
             const SSvoBvhMaterial surface = svoBvhMaterials[instance.materialOffset + subset];
             if (surface.diffuseAndAlphaRef.a > 1.0f ||
@@ -311,7 +308,6 @@ void SvoBvhIntersectLeaf(SSvoBvhInstance instance, uint nInstanceIndex, uint nLe
                 hit.bIncomplete = true;
                 continue;
             }
-            // End of Code Modification - Probe GI
 #endif
 			bAccepted = SvoBvhAlphaTestPasses(instance, nSlot, vBarycentrics);
 		}
@@ -323,14 +319,14 @@ void SvoBvhIntersectLeaf(SSvoBvhInstance instance, uint nInstanceIndex, uint nLe
 			hit.instanceIndex = nInstanceIndex;
 			hit.triangleSlot = nSlot;
 			hit.bHit = true;
-			// Code Modification - BVH Shadow Traversal: A confirmed occluder already answers the visibility ray.
+			// BVH Shadow Traversal: A confirmed occluder already answers the visibility ray.
 			if (bAnyHit)
 				return;
 		}
 	}
 }
 
-// Code Modification - RT Player Body: The instance tags a ray type leaves out. A visibility (any hit) ray is a shadow or
+// RT Player Body: The instance tags a ray type leaves out. A visibility (any hit) ray is a shadow or
 // occlusion ray and skips the meshes that cast no shadow; a closest hit ray is a reflection and skips the meshes hidden from
 // recursive passes. The GI hosts (probe, surfel and cascade GI) define SVO_BVH_GI_RAYS: their closest hit rays gather bounce
 // light, so they follow the shadow rule too. Without tags (r_RT_Reflections_PlayerBody 0) no instance is skipped.
@@ -342,18 +338,16 @@ uint SvoBvhSkippedInstanceFlags(bool bAnyHit)
 	return bAnyHit ? SVO_BVH_INSTANCE_REFLECTION_ONLY : SVO_BVH_INSTANCE_SHADOW_ONLY;
 #endif
 }
-// End of Code Modification - RT Player Body
 
 // Walks the triangles of one instance; updates the hit when it finds a nearer one. With bAnyHit the walk ends at the
 // first triangle found, which is all a shadow ray needs.
 void SvoBvhTraceInstance(uint nInstanceIndex, float3 vWorldOrigin, float3 vWorldDir, bool bAnyHit, inout SSvoBvhHit hit)
 {
 	SSvoBvhInstance instance = svoBvhInstances[nInstanceIndex];
-	// Code Modification - RT Player Body: Leave out the instances this ray type may not hit.
+	// RT Player Body: Leave out the instances this ray type may not hit.
 	[branch]
 	if ((instance.flags & SvoBvhSkippedInstanceFlags(bAnyHit)) != 0u)
 		return;
-	// End of Code Modification - RT Player Body
 
 	// The direction is not normalised after the transform: the ray parameter then means the same distance in both
 	// spaces, so hits of differently scaled instances can be compared directly.
@@ -383,13 +377,12 @@ void SvoBvhTraceInstance(uint nInstanceIndex, float3 vWorldOrigin, float3 vWorld
 		}
 		else
 		{
-			// Code Modification - BVH Traversal Bounds: Reject child references outside this mesh.
+			// BVH Traversal Bounds: Reject child references outside this mesh.
 			if (nCurrent >= instance.numNodes)
 			{
 				hit.bIncomplete = true;
 				return;
 			}
-			// End of Code Modification - BVH Traversal Bounds
 			SSvoBvhNode node = svoBvhBlasNodes[instance.nodeOffset + nCurrent];
 			hit.nodeVisits++;
 
@@ -463,18 +456,17 @@ SSvoBvhHit SvoBvhTraceInternal(float3 vOrigin, float3 vDir, float fMaxT, uint2 s
 		{
 			const uint nFirst = nCurrent & 0x0FFFFFFFu;
 			const uint nCount = ((nCurrent >> 28) & 7u) + 1u;
-			// Code Modification - BVH Traversal Bounds: Reject leaves outside the published instance snapshot.
+			// BVH Traversal Bounds: Reject leaves outside the published instance snapshot.
 			if (nFirst >= sceneCounts.y || nCount > sceneCounts.y - nFirst)
 			{
 				hit.bIncomplete = true;
 				return hit;
 			}
-			// End of Code Modification - BVH Traversal Bounds
 			[loop]
 			for (uint i = 0; i < nCount; ++i)
 			{
 				SvoBvhTraceInstance(nFirst + i, vOrigin, vDir, bAnyHit, hit);
-				// Code Modification - BVH Shadow Traversal: Skip the remaining instances after a confirmed occluder.
+				// BVH Shadow Traversal: Skip the remaining instances after a confirmed occluder.
 				if (bAnyHit && hit.bHit)
 					return hit;
 			}
@@ -486,13 +478,12 @@ SSvoBvhHit SvoBvhTraceInternal(float3 vOrigin, float3 vDir, float fMaxT, uint2 s
 		}
 		else
 		{
-			// Code Modification - BVH Traversal Bounds: The snapshot count excludes spare GPU capacity.
+			// BVH Traversal Bounds: The snapshot count excludes spare GPU capacity.
 			if (nCurrent >= sceneCounts.x)
 			{
 				hit.bIncomplete = true;
 				return hit;
 			}
-			// End of Code Modification - BVH Traversal Bounds
 			SSvoBvhNode node = svoBvhTlasNodes[nCurrent];
 			hit.nodeVisits++;
 
@@ -537,7 +528,7 @@ SSvoBvhHit SvoBvhTraceInternal(float3 vOrigin, float3 vDir, float fMaxT, uint2 s
 	return hit;
 }
 
-// Code Modification - BVH Wide Nodes: Walk four-wide nodes with quantized child boxes when the renderer uploaded them.
+// BVH Wide Nodes: Walk four-wide nodes with quantized child boxes when the renderer uploaded them.
 // The renderer converts every binary tree into this layout (SvoBvhWideNodes.h) and stores it in the same buffers, after
 // the binary nodes, so the binary walk above stays the default and other consumers of the buffers are unaffected.
 // One node read tests four child boxes, so a ray needs about half the dependent reads of the binary walk; the boxes are
@@ -600,11 +591,10 @@ uint SvoBvhWideVisit(SSvoBvhNode node, float3 vOrigin, float3 vInvDir, float fMa
 void SvoBvhTraceInstanceWide(uint nInstanceIndex, float3 vWorldOrigin, float3 vWorldDir, bool bAnyHit, inout SSvoBvhHit hit)
 {
 	SSvoBvhInstance instance = svoBvhInstances[nInstanceIndex];
-	// Code Modification - RT Player Body: Leave out the instances this ray type may not hit.
+	// RT Player Body: Leave out the instances this ray type may not hit.
 	[branch]
 	if ((instance.flags & SvoBvhSkippedInstanceFlags(bAnyHit)) != 0u)
 		return;
-	// End of Code Modification - RT Player Body
 
 	float4 vWorldOrigin4 = float4(vWorldOrigin, 1.0f);
 	float4 vWorldDir4 = float4(vWorldDir, 0.0f);
@@ -744,32 +734,28 @@ SSvoBvhHit SvoBvhTraceInternalWide(float3 vOrigin, float3 vDir, float fMaxT, uin
 	hit.bIncomplete = hit.bIncomplete || hit.nodeVisits >= SVO_BVH_MAX_VISITS;
 	return hit;
 }
-// End of Code Modification - BVH Wide Nodes
 
-// Code Modification - BVH Traversal Bounds: Pass the published node and instance counts to both ray types.
+// BVH Traversal Bounds: Pass the published node and instance counts to both ray types.
 SSvoBvhHit SvoBvhTrace(float3 vOrigin, float3 vDir, float fMaxT, uint2 sceneCounts)
 {
-	// Code Modification - BVH Wide Nodes: The wide permutation walks the four-wide copy.
+	// BVH Wide Nodes: The wide permutation walks the four-wide copy.
 #ifdef SVO_BVH_WIDE_NODES
 	return SvoBvhTraceInternalWide(vOrigin, vDir, fMaxT, sceneCounts, false);
 #else
 	return SvoBvhTraceInternal(vOrigin, vDir, fMaxT, sceneCounts, false);
 #endif
-	// End of Code Modification - BVH Wide Nodes
 }
 
 // Shadow ray: true when anything lies between the origin and fMaxT. Far cheaper than looking for the closest hit.
 bool SvoBvhTraceShadow(float3 vOrigin, float3 vDir, float fMaxT, uint2 sceneCounts)
 {
-	// Code Modification - BVH Wide Nodes: The wide permutation walks the four-wide copy.
+	// BVH Wide Nodes: The wide permutation walks the four-wide copy.
 #ifdef SVO_BVH_WIDE_NODES
 	return SvoBvhTraceInternalWide(vOrigin, vDir, fMaxT, sceneCounts, true).bHit;
 #else
 	return SvoBvhTraceInternal(vOrigin, vDir, fMaxT, sceneCounts, true).bHit;
 #endif
-	// End of Code Modification - BVH Wide Nodes
 }
-// End of Code Modification - BVH Traversal Bounds
 
 // World space geometric normal of a hit, not yet turned toward the ray.
 float3 SvoBvhGetHitGeometricNormal(SSvoBvhHit hit)
@@ -821,9 +807,8 @@ float SvoBvhGetHitTextureLod(SSvoBvhHit hit, float3 vWorldDir, float fTravelled,
 	float fFootprint = fTravelled * fPixelAngle / fFacing;
 	return max(log2(max(fFootprint * fTexelsPerMeter, 1e-6f)), 0.0f);
 }
-// End of Code Modification - SVOGI Triangle Reflections Traversal
 
-// Code Modification - BVH Hit Geometry Load: The reflection hit shaders asked the getters above for the normal, UV, shading
+// BVH Hit Geometry Load: The reflection hit shaders asked the getters above for the normal, UV, shading
 // normal, texture LOD and tangent of the same hit, and each one fetched the triangle and attributes again and redid the
 // object to world edge transform and cross product. Fetching them once per hit and deriving every value from the copy runs
 // exactly the same arithmetic on the same values, so the result is bit-identical. The getters above stay for the other tracers.
@@ -895,7 +880,7 @@ float2 SvoBvhGetHitUVFromGeometry(SSvoBvhHitGeometry geometry, float2 vBarycentr
 	       + SvoBvhUnpackUV(geometry.attributes2.x) * vBarycentrics.y;
 }
 
-// Code Modification - RT Reflections Blend Layer: Vertex colour alpha at the hit, which scales the Illum blend layer mask.
+// RT Reflections Blend Layer: Vertex colour alpha at the hit, which scales the Illum blend layer mask.
 // Static meshes store the three corner alphas in word 2.w under tag 0x20000000; any other word (no colour stream, or the
 // tangent frame of a posed skinned or deformable mesh) reads as alpha 1, what the raster pass sees without vertex colours.
 // Same barycentric weights as SvoBvhGetHitUVFromGeometry.
@@ -906,9 +891,8 @@ float SvoBvhGetHitVertexAlpha(SSvoBvhHitGeometry geometry, float2 vBarycentrics)
 	const float3 vAlpha = float3(geometry.frame & 255u, (geometry.frame >> 8) & 255u, (geometry.frame >> 16) & 255u) * (1.0f / 255.0f);
 	return dot(vAlpha, float3(1.0f - vBarycentrics.x - vBarycentrics.y, vBarycentrics.x, vBarycentrics.y));
 }
-// End of Code Modification - RT Reflections Blend Layer
 
-// Code Modification - RT Reflections Vertex Colors: Grey level of the vertex colour at the hit, which Illum %VERTCOLORS multiplies into
+// RT Reflections Vertex Colors: Grey level of the vertex colour at the hit, which Illum %VERTCOLORS multiplies into
 // the albedo. Static meshes whose alpha is constant store the three corner levels in word 2.w under tag 0x40000000; any other word
 // reads as 1 (white), what the raster pass sees without vertex colours.
 float SvoBvhGetHitVertexGrey(SSvoBvhHitGeometry geometry, float2 vBarycentrics)
@@ -918,7 +902,6 @@ float SvoBvhGetHitVertexGrey(SSvoBvhHitGeometry geometry, float2 vBarycentrics)
 	const float3 vGrey = float3(geometry.frame & 255u, (geometry.frame >> 8) & 255u, (geometry.frame >> 16) & 255u) * (1.0f / 255.0f);
 	return dot(vGrey, float3(1.0f - vBarycentrics.x - vBarycentrics.y, vBarycentrics.x, vBarycentrics.y));
 }
-// End of Code Modification - RT Reflections Vertex Colors
 
 // Same as SvoBvhGetHitTextureLod.
 float SvoBvhGetHitTextureLodFromGeometry(SSvoBvhHitGeometry geometry, float3 vWorldDir, float fTravelled, float fPixelAngle, float fTextureSize)
@@ -936,4 +919,3 @@ float SvoBvhGetHitTextureLodFromGeometry(SSvoBvhHitGeometry geometry, float3 vWo
 	float fFootprint = fTravelled * fPixelAngle / fFacing;
 	return max(log2(max(fFootprint * fTexelsPerMeter, 1e-6f)), 0.0f);
 }
-// End of Code Modification - BVH Hit Geometry Load

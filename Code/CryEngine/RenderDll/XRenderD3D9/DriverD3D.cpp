@@ -27,11 +27,10 @@
 #include "GraphicsPipeline/Common/UtilityPasses.h"
 #include "GraphicsPipeline/SceneCustom.h"
 #include "GraphicsPipeline/GpuParticles.h"
-// Code Modification - DLSS Streamline
+// DLSS Streamline
 #include "GraphicsPipeline/PostAA.h"
 #include "GraphicsPipeline/DLSS/StreamlineDLSS.h"
-#include "GraphicsPipeline/HairStrandsScene.h" // Code Modification - Strand Hair Scene
-// End of Code Modification - DLSS Streamline
+#include "GraphicsPipeline/HairStrandsScene.h" // Strand Hair Scene
 
 #include <CryMovie/AnimKey.h>
 #include <CryAISystem/IAISystem.h>
@@ -79,9 +78,8 @@ void CD3D9Renderer::InitRenderer()
 	CRenderer::InitRenderer();
 
 	m_renderToTexturePipelineKey = SGraphicsPipelineKey::InvalidGraphicsPipelineKey;
-	// Code Modification - Ocean Planar Reflections: Initialize the independently cached ocean reflection pipeline.
+	// Ocean Planar Reflections: Initialize the independently cached ocean reflection pipeline.
 	m_oceanPlanarReflectionPipelineKey = SGraphicsPipelineKey::InvalidGraphicsPipelineKey;
-	// End of Code Modification - Ocean Planar Reflections
 	m_uLastBlendFlagsPassGroup = 0xFFFFFFFF;
 	m_fAdaptedSceneScaleLBuffer = 1.0f;
 	m_bInitialized = false;
@@ -517,7 +515,7 @@ void CD3D9Renderer::CalculateResolutions(int displayWidthRequested, int displayH
 		{
 			if (m_currWindowState == EWindowState::BorderlessFullscreen)
 			{
-				// Code Modification - DX12 Swap Chain Resize: m_activeMonitor is never assigned (always null), so GetMonitorInfo
+				// DX12 Swap Chain Resize: m_activeMonitor is never assigned (always null), so GetMonitorInfo
 				// failed and the uninitialized MONITORINFO became the swap chain size (e.g. 4294935061x2910592), which ended in a
 				// fatal ResizeBuffers error. Use the window's monitor (for a minimized window Windows reports the monitor of its
 				// restored position) and keep the previous or requested size when no valid monitor rectangle is returned.
@@ -539,7 +537,6 @@ void CD3D9Renderer::CalculateResolutions(int displayWidthRequested, int displayH
 					*pDisplayWidth  = m_lastDisplayWidth > 0 ? m_lastDisplayWidth : displayWidthRequested;
 					*pDisplayHeight = m_lastDisplayHeight > 0 ? m_lastDisplayHeight : displayHeightRequested;
 				}
-				// End of Code Modification - DX12 Swap Chain Resize
 			}
 			else if (m_currWindowState == EWindowState::Fullscreen)
 			{
@@ -579,16 +576,16 @@ void CD3D9Renderer::CalculateResolutions(int displayWidthRequested, int displayH
 	}
 
 	// Calculate the rendering resolution based on inputs ///////////////////////////////////////////////////////////
-	// Code Modification - DLSS Streamline: Publish the DLSS render size for this display size before the custom
+	// DLSS Streamline: Publish the DLSS render size for this display size before the custom
 	// resolution is evaluated; GetCustomResWidth/Height then return it for the main scalable context only.
-	// Code Modification - DLSS Editor Viewports: In the editor every swap-chain perspective viewport (main type, with the
+	// DLSS Editor Viewports: In the editor every swap-chain perspective viewport (main type, with the
 	// standard pipeline) gets its own DLSS state, keyed by its context id; previews and 2D views (secondary type) and
 	// custom contexts stay native and must not see the state of the viewport rendered before them. The game keeps the
 	// single slot 0.
 	if (IsEditorMode())
 	{
 		const bool bEditorViewport = pDC->IsMainContext() && pDC->IsSwapChainBacked();
-		// Code Modification - DLSS Editor Presented Size: A viewport with a fixed resolution (viewport header >
+		// DLSS Editor Presented Size: A viewport with a fixed resolution (viewport header >
 		// Resolution) keeps a swap chain of that size, and the window shrinks it to its client area when it is shown.
 		// That stretch is unfiltered: a 5120x2880 swap chain in a ~1280x720 panel keeps one pixel in 16, so the DLSS
 		// image, stable at full size, crawls and shimmers on screen. DLSS therefore writes the size the window shows
@@ -621,15 +618,12 @@ void CD3D9Renderer::CalculateResolutions(int displayWidthRequested, int displayH
 			s_DLSSDisplayWidth = *pDisplayWidth;
 			s_DLSSDisplayHeight = *pDisplayHeight;
 		}
-		// End of Code Modification - DLSS Editor Presented Size
 		if (!bEditorViewport)
 			CStreamlineDLSS::Get().DeactivateForContext();
 	}
 	else
-	// End of Code Modification - DLSS Editor Viewports
 	if (pDC->IsMainContext())
 		CStreamlineDLSS::Get().UpdateResolution(*pDisplayWidth, *pDisplayHeight);
-	// End of Code Modification - DLSS Streamline
 	*pOutputWidth  = GetCustomResWidth (pDC->IsScalable(), m_MaxTextureSize, *pDisplayWidth);
 	*pOutputHeight = GetCustomResHeight(pDC->IsScalable(), m_MaxTextureSize, *pDisplayHeight);
 
@@ -688,7 +682,7 @@ void CD3D9Renderer::HandleDisplayPropertyChanges(std::shared_ptr<CGraphicsPipeli
 		const int displayWidthBefore  = pDC->GetDisplayResolution()[0];
 		const int displayHeightBefore = pDC->GetDisplayResolution()[1];
 #if (CRY_RENDERER_DIRECT3D >= 110) || (CRY_RENDERER_VULKAN >= 10)
-		// Code Modification - Render Thread Query Cache: The buffer count only changes at swap chain creation or ResizeBuffers,
+		// Render Thread Query Cache: The buffer count only changes at swap chain creation or ResizeBuffers,
 		// where CSwapChain stores it, so the cached copy equals what GetDesc returns. GetDesc is a DXGI call that on DX12 can
 		// block on the swap chain lock while the submission thread is inside Present.
 		const int bufferCountBefore = pDC->IsSwapChainBacked()
@@ -696,7 +690,6 @@ void CD3D9Renderer::HandleDisplayPropertyChanges(std::shared_ptr<CGraphicsPipeli
 				? int(static_cast<const CSwapChainBackedRenderDisplayContext*>(pDC)->GetSwapChain().GetCachedBufferCount())
 				: static_cast<const CSwapChainBackedRenderDisplayContext*>(pDC)->GetSwapChain().GetDesc                   ().BufferCount)
 			: CRendererCVars::CV_r_MaxFrameLatency + 1;
-		// End of Code Modification - Render Thread Query Cache
 #else
 		const int bufferCountBefore = pDC->IsSwapChainBacked() ? static_cast<const CSwapChainBackedRenderDisplayContext*>(pDC)->GetSwapChain().GetSwapChain()->GnmGetDesc().numBuffers  : CRendererCVars::CV_r_MaxFrameLatency + 1;
 #endif
@@ -853,21 +846,19 @@ void CD3D9Renderer::BeginFrame(const SDisplayContextKey& displayContextKey, cons
 
 	CRY_ASSERT(static_cast<const CD3D9Renderer*>(this)->GetDevice());
 
-	// Code Modification - Strand Hair Scene: Main-thread part of the hair (attached entities, test motion), only when
+	// Strand Hair Scene: Main-thread part of the hair (attached entities, test motion), only when
 	// strand hair is on.
 	if (CRendererCVars::CV_r_HairStrands > 0)
 	{
 		HairStrands::UpdateMainThread();
-		// Code Modification - Strand Hair Frame Sync: The hair of this frame reaches the render thread with this frame.
+		// Strand Hair Frame Sync: The hair of this frame reaches the render thread with this frame.
 		std::vector<HairStrands::SInstanceSnapshot> hairInstances;
 		HairStrands::BuildSnapshot(hairInstances);
 		m_pRT->ExecuteRenderThreadCommand([hairInstances]
 		{
 			HairStrands::SetRenderSnapshot(hairInstances);
 		}, ERenderCommandFlags::None);
-		// End of Code Modification - Strand Hair Frame Sync
 	}
-	// End of Code Modification - Strand Hair Scene
 
 	FlushRTCommands(false, false, false);
 
@@ -878,7 +869,7 @@ void CD3D9Renderer::BeginFrame(const SDisplayContextKey& displayContextKey, cons
 
 	CaptureFrameBufferPrepare();
 
-	// Code Modification - Render Target Debug: Apply requests on the thread that consumes the stage state.
+	// Render Target Debug: Apply requests on the thread that consumes the stage state.
 	if (m_debugRenderTargetInfo.wasTriggered)
 	{
 		auto pGraphicsPipeline = FindGraphicsPipeline(graphicsPipelineKey);
@@ -892,7 +883,6 @@ void CD3D9Renderer::BeginFrame(const SDisplayContextKey& displayContextKey, cons
 			}, ERenderCommandFlags::None);
 		}
 	}
-	// End of Code Modification - Render Target Debug
 
 	// Switching of MT mode in run-time
 	//CV_r_multithreaded = 0;
@@ -905,16 +895,15 @@ void CD3D9Renderer::BeginFrame(const SDisplayContextKey& displayContextKey, cons
 
 	gEnv->nMainFrameID++;
 
-	// Code Modification - DLSS Reflex and Frame Generation: Start of the simulation of this frame. The Reflex sleep
+	// DLSS Reflex and Frame Generation: Start of the simulation of this frame. The Reflex sleep
 	// happens here (it delays the frame start to cut input latency). No-op unless Reflex markers are active.
 	CStreamlineDLSS::Get().OnSimulationStart(uint32(gRenDev->GetMainFrameID()));
-	// End of Code Modification - DLSS Reflex and Frame Generation
 
-	// Code Modification - DLSS Detail Recovery: Vegetation motion vectors are only written while DLSS can use them.
+	// DLSS Detail Recovery: Vegetation motion vectors are only written while DLSS can use them.
 	// The effective state is decided here, on the main thread, before the 3D engine fills this frame's render objects.
 	// Permanent render objects keep the flags chosen when they were created, so they are recreated when it changes.
 	{
-		// Code Modification - DLSS Velocity Distance: Publish the mode (1 all, 2 merged grass near the camera only) for the
+		// DLSS Velocity Distance: Publish the mode (1 all, 2 merged grass near the camera only) for the
 		// 3D engine. Permanent objects only depend on on/off, so switching between 1 and 2 does not recreate them.
 		const int vegetationVelocity = (CV_r_DLSS_VegetationVelocity != 0 && CV_r_MotionVectors != 0 && CStreamlineDLSS::Get().IsRequested()) ? clamp_tpl(CV_r_DLSS_VegetationVelocity, 1, 2) : 0;
 		if (vegetationVelocity != CV_r_DLSS_VegetationVelocityActive)
@@ -924,9 +913,7 @@ void CD3D9Renderer::BeginFrame(const SDisplayContextKey& displayContextKey, cons
 			if (bOnOffChanged && gEnv->p3DEngine)
 				gEnv->p3DEngine->ReleasePermanentObjectsRenderResources();
 		}
-		// End of Code Modification - DLSS Velocity Distance
 	}
-	// End of Code Modification - DLSS Detail Recovery
 
 	CREOcclusionQuery::m_nQueriesPerFrameCounter = 0;
 	CREOcclusionQuery::m_nReadResultNowCounter = 0;
@@ -1045,7 +1032,7 @@ void CD3D9Renderer::RT_BeginFrame(const SDisplayContextKey& displayContextKey, c
 {
 	PROFILE_FRAME(RT_BeginFrame);
 
-	// Code Modification - Shader Async Compile Guard: No pass has lowered the compile mode yet at the start of a render frame, so
+	// Shader Async Compile Guard: No pass has lowered the compile mode yet at the start of a render frame, so
 	// a value different from the requested one is a leftover of an unsynchronized save/restore. Shader cache generation and
 	// shader list precaching lower it on purpose and are left alone.
 	if (CV_r_ShadersAsyncCompilingGuard && CV_r_shadersasynccompiling != s_nShadersAsyncCompilingRequested
@@ -1059,9 +1046,8 @@ void CD3D9Renderer::RT_BeginFrame(const SDisplayContextKey& displayContextKey, c
 		}
 		CV_r_shadersasynccompiling = s_nShadersAsyncCompilingRequested;
 	}
-	// End of Code Modification - Shader Async Compile Guard
 
-	CStreamlineDLSS::Get().OnRenderSubmitStart(uint32(gRenDev->GetRenderFrameID())); // Code Modification - DLSS Reflex and Frame Generation
+	CStreamlineDLSS::Get().OnRenderSubmitStart(uint32(gRenDev->GetRenderFrameID())); // DLSS Reflex and Frame Generation
 
 #if defined(ENABLE_SIMPLE_GPU_TIMERS)
 	m_pPipelineProfiler->BeginFrame(gRenDev->GetRenderFrameID());
@@ -1080,7 +1066,7 @@ void CD3D9Renderer::RT_BeginFrame(const SDisplayContextKey& displayContextKey, c
 
 	m_pVRProjectionManager->BeginFrame(pActiveGraphicsPipeline.get());
 #if defined(FEATURE_SVO_GI)
-	CSvoRenderer::GetInstance()->BeginFrame(pActiveGraphicsPipeline); // Code Modification - SVOGI Passes Per Pipeline
+	CSvoRenderer::GetInstance()->BeginFrame(pActiveGraphicsPipeline); // SVOGI Passes Per Pipeline
 #endif
 
 	if (pActiveGraphicsPipeline)
@@ -1254,11 +1240,9 @@ void CD3D9Renderer::RT_BeginFrame(const SDisplayContextKey& displayContextKey, c
 	}
 
 	float mipLodBias = CRenderer::FX_GetAntialiasingType() == eAT_TSAA_MASK ? CV_r_AntialiasingTSAAMipBias : 0.0f;
-	// Code Modification - DLSS Streamline: Sharper texture sampling at the reduced render resolution (DLSS guide).
-	// Code Modification - DLSS Editor Viewports: Same value as before in the game; one shared bias in the editor.
+	// DLSS Streamline: Sharper texture sampling at the reduced render resolution (DLSS guide).
+	// DLSS Editor Viewports: Same value as before in the game; one shared bias in the editor.
 	mipLodBias = CStreamlineDLSS::Get().GetFrameMipBias(mipLodBias);
-	// End of Code Modification - DLSS Editor Viewports
-	// End of Code Modification - DLSS Streamline
 	if (CV_r_texminanisotropy != m_nCurMinAniso || CV_r_texmaxanisotropy != m_nCurMaxAniso || mipLodBias != m_fCurMipLodBias)
 	{
 		m_nCurMinAniso = CV_r_texminanisotropy;
@@ -1472,17 +1456,16 @@ void CD3D9Renderer::ResolveSubsampledOutput(std::shared_ptr<CGraphicsPipeline> p
 	CRY_ASSERT(pOutput->GetColorTarget() != pDC->GetCurrentBackBuffer());
 
 	// TODO: add HDR meta-data coding to upscaling
-	// Code Modification - Internal Render Scale: Filter larger render targets down to the original swap chain.
+	// Internal Render Scale: Filter larger render targets down to the original swap chain.
 	CTexture* pSource = pOutput->GetColorTarget();
 	CTexture* pBackBuffer = pDC->GetCurrentBackBuffer();
 	if (pSource->GetWidth() > pBackBuffer->GetWidth() || pSource->GetHeight() > pBackBuffer->GetHeight())
 		pActiveGraphicsPipeline->m_ResolvePass->Execute(pSource, pBackBuffer);
 	else
 		pActiveGraphicsPipeline->m_UpscalePass->Execute(pSource, pBackBuffer);
-	// End of Code Modification - Internal Render Scale
 }
 
-// Code Modification - DLSS Streamline: Runs at the same place as the native resolves, after the whole pipeline and
+// DLSS Streamline: Runs at the same place as the native resolves, after the whole pipeline and
 // before any UI, console or overlay is drawn, so the image DLSS receives and writes is HUD-less by construction.
 bool CD3D9Renderer::ResolveDLSS(std::shared_ptr<CGraphicsPipeline> pActiveGraphicsPipeline)
 {
@@ -1490,7 +1473,7 @@ bool CD3D9Renderer::ResolveDLSS(std::shared_ptr<CGraphicsPipeline> pActiveGraphi
 	if (!dlss.IsActive() || m_pActiveContext->IsSuperSamplingEnabled())
 		return false;
 
-	// Code Modification - DLSS HDR Evaluate: With r_DLSS_HDR 1 the pipeline already upscaled the HDR scene and tone mapped
+	// DLSS HDR Evaluate: With r_DLSS_HDR 1 the pipeline already upscaled the HDR scene and tone mapped
 	// it at the output size (CStandardGraphicsPipeline::ExecuteDLSSHDR); only the copy to the back buffer is left.
 	{
 		CRenderView* pHDRView = pActiveGraphicsPipeline->GetCurrentRenderView();
@@ -1506,12 +1489,11 @@ bool CD3D9Renderer::ResolveDLSS(std::shared_ptr<CGraphicsPipeline> pActiveGraphi
 			}
 		}
 	}
-	// End of Code Modification - DLSS HDR Evaluate
 
 	CPostAAStage* pPostAA = pActiveGraphicsPipeline->GetStage<CPostAAStage>();
 	CTexture* pMotionVectors = pPostAA ? pPostAA->GetDLSSMotionVectors() : nullptr;
 	CRenderView* pRenderView = pActiveGraphicsPipeline->GetCurrentRenderView();
-	// Code Modification - DLSS Present Fallback: Name the reason when a frame that carries the DLSS jitter falls back to
+	// DLSS Present Fallback: Name the reason when a frame that carries the DLSS jitter falls back to
 	// the native resolve (a reflection, preview or recursive view has no jitter and is not reported).
 	const bool bJittered = pRenderView && !pRenderView->IsRecursive() && (pRenderView->m_vProjMatrixSubPixoffset.x != 0.0f || pRenderView->m_vProjMatrixSubPixoffset.y != 0.0f);
 	auto fallback = [&](const char* reason) { if (bJittered) dlss.LogPresentFallback(pRenderView->GetFrameId(), reason); return false; };
@@ -1528,16 +1510,15 @@ bool CD3D9Renderer::ResolveDLSS(std::shared_ptr<CGraphicsPipeline> pActiveGraphi
 	CTexture* pDepth = pRenderView->GetDepthTarget();
 	if (!pColor || !pBackBuffer || !pDepth)
 		return fallback("color, back buffer or depth missing");
-	// End of Code Modification - DLSS Present Fallback
 
 	PROFILE_LABEL_SCOPE("RESOLVE_DLSS");
 
 	// DLSS writes through a UAV, which the swap chain buffers do not offer, so it targets an intermediate texture that
 	// is then copied to the back buffer. With DLAA the color target can be the back buffer itself: it is only read.
-	// Code Modification - DLSS Editor Presented Size: The output has the window size when an editor viewport's fixed
+	// DLSS Editor Presented Size: The output has the window size when an editor viewport's fixed
 	// resolution is larger than its window; the resolve below then stretches it (filtered) to the back buffer.
 	const bool bPresentedSize = dlss.IsEditorViewportActive() && dlss.GetOutputWidth() > 0 && dlss.GetOutputHeight() > 0;
-	// Code Modification - DLSS Performance: r_DLSS_OutputCopy 1 gives the output the back buffer's format when DLSS can
+	// DLSS Performance: r_DLSS_OutputCopy 1 gives the output the back buffer's format when DLSS can
 	// store to it (typed UAV: RGBA8, RGB10A2, RGBA16F) and no stretch or sharpening is needed, so the 4K output reaches the
 	// back buffer with a resource copy instead of a full-screen shader pass. Otherwise the original R10G10B10A2 target.
 	const ETEX_Format backBufferFormat = pBackBuffer->GetDstFormat();
@@ -1546,34 +1527,30 @@ bool CD3D9Renderer::ResolveDLSS(std::shared_ptr<CGraphicsPipeline> pActiveGraphi
 	CTexture* pDLSSOutput = dlss.GetOutputTarget(bPresentedSize ? dlss.GetOutputWidth() : pBackBuffer->GetWidth(),
 	                                             bPresentedSize ? dlss.GetOutputHeight() : pBackBuffer->GetHeight(),
 	                                             bDirectCopy ? backBufferFormat : eTF_R10G10B10A2);
-	// End of Code Modification - DLSS Performance
-	// End of Code Modification - DLSS Editor Presented Size
 	if (!pDLSSOutput)
-		return fallback("output target could not be created"); // Code Modification - DLSS Present Fallback
+		return fallback("output target could not be created"); // DLSS Present Fallback
 
 	const SRenderViewInfo& viewInfo = pRenderView->GetViewInfo(CCamera::eEye_Left);
 	if (!dlss.Evaluate(pColor, pDepth, pMotionVectors, pDLSSOutput, viewInfo, pRenderView->m_vProjMatrixSubPixoffset, pRenderView->GetFrameId()))
-		return fallback(nullptr); // Code Modification - DLSS Present Fallback: the reason Evaluate recorded
+		return fallback(nullptr); // DLSS Present Fallback: the reason Evaluate recorded
 
-	// Code Modification - DLSS Detail Recovery: r_DLSS_Sharpness > 0 restores the output sharpening native TAA applies
+	// DLSS Detail Recovery: r_DLSS_Sharpness > 0 restores the output sharpening native TAA applies
 	// (the copy and the sharpening are one pass). The plain resolve keeps the original path otherwise, and whenever the
 	// output has to be stretched to the back buffer.
 	if (CRendererCVars::CV_r_DLSS_Sharpness > 0.0f && pPostAA &&
 	    pDLSSOutput->GetWidth() == pBackBuffer->GetWidth() && pDLSSOutput->GetHeight() == pBackBuffer->GetHeight())
 		pPostAA->ExecuteDLSSSharpen(pDLSSOutput, pBackBuffer, CRendererCVars::CV_r_DLSS_Sharpness);
-	// Code Modification - DLSS Performance: Same size and format: a resource copy replaces the full-screen resolve pass.
+	// DLSS Performance: Same size and format: a resource copy replaces the full-screen resolve pass.
 	else if (bDirectCopy && pDLSSOutput->GetDstFormat() == backBufferFormat &&
 	         pDLSSOutput->GetWidth() == pBackBuffer->GetWidth() && pDLSSOutput->GetHeight() == pBackBuffer->GetHeight())
 	{
 		PROFILE_LABEL_SCOPE("DLSS_OUTPUT_COPY");
 		GetDeviceObjectFactory().GetCoreCommandList().GetCopyInterface()->Copy(pDLSSOutput->GetDevTexture(), pBackBuffer->GetDevTexture());
 	}
-	// End of Code Modification - DLSS Performance
 	else
 		pActiveGraphicsPipeline->m_ResolvePass->Execute(pDLSSOutput, pBackBuffer);
-	// End of Code Modification - DLSS Detail Recovery
 
-	// Code Modification - DLSS Editor Viewports: Editor helpers, gizmos and selection are drawn afterwards with the
+	// DLSS Editor Viewports: Editor helpers, gizmos and selection are drawn afterwards with the
 	// display-size overlay depth, which is the scene depth itself when the viewport renders at display size. Under DLSS
 	// the scene depth has the render size, so it is upscaled (nearest) into the overlay depth to keep their occlusion.
 	if (dlss.IsEditorViewportActive())
@@ -1582,10 +1559,8 @@ bool CD3D9Renderer::ResolveDLSS(std::shared_ptr<CGraphicsPipeline> pActiveGraphi
 		if (pOverlayDepth && pOverlayDepth != pDepth && pOverlayDepth->GetWidth() == pBackBuffer->GetWidth() && pOverlayDepth->GetHeight() == pBackBuffer->GetHeight())
 			pPostAA->ExecuteDLSSDepthUpscale(pDepth, pOverlayDepth);
 	}
-	// End of Code Modification - DLSS Editor Viewports
 	return true;
 }
-// End of Code Modification - DLSS Streamline
 
 void CD3D9Renderer::ResolveHighDynamicRangeDisplay(std::shared_ptr<CGraphicsPipeline> pActiveGraphicsPipeline)
 {
@@ -3486,7 +3461,7 @@ void CD3D9Renderer::EndFrame()
 	// Aux
 	RenderAux();
 
-	CStreamlineDLSS::Get().OnSimulationEnd(uint32(gRenDev->GetMainFrameID())); // Code Modification - DLSS Reflex and Frame Generation
+	CStreamlineDLSS::Get().OnSimulationEnd(uint32(gRenDev->GetMainFrameID())); // DLSS Reflex and Frame Generation
 
 	m_pRT->RC_EndFrame(!m_bStartLevelLoading);
 }
@@ -3603,7 +3578,7 @@ void CD3D9Renderer::RT_EndFrame()
 	CaptureFrameBuffer();
 	CaptureFrameBufferCallBack();
 
-	CStreamlineDLSS::Get().OnRenderSubmitEnd(uint32(gRenDev->GetRenderFrameID())); // Code Modification - DLSS Reflex and Frame Generation
+	CStreamlineDLSS::Get().OnRenderSubmitEnd(uint32(gRenDev->GetRenderFrameID())); // DLSS Reflex and Frame Generation
 
 	// Flip the back buffer to the front
 	if (m_bSwapBuffers)
@@ -3628,7 +3603,7 @@ void CD3D9Renderer::RT_EndFrame()
 			swapDC->GetSwapChain().Present(syncInterval, 0);
 #elif defined(SUPPORT_DEVICE_INFO)
 			DWORD syncInterval = swapDC->ComputePresentInterval(m_VSync ? 1 : 0);
-			// Code Modification - DLSS Reflex and Frame Generation: D3D11 presents here; D3D12 only queues the present and
+			// DLSS Reflex and Frame Generation: D3D11 presents here; D3D12 only queues the present and
 			// emits the markers on its submission thread (DX12AsyncCommandQueue).
 #if (CRY_RENDERER_DIRECT3D < 120)
 			CStreamlineDLSS::Get().OnPresent(true, uint32(gRenDev->GetRenderFrameID()));
@@ -3637,7 +3612,6 @@ void CD3D9Renderer::RT_EndFrame()
 #if (CRY_RENDERER_DIRECT3D < 120)
 			CStreamlineDLSS::Get().OnPresent(false, uint32(gRenDev->GetRenderFrameID()));
 #endif
-			// End of Code Modification - DLSS Reflex and Frame Generation
 
 			if (IHmdRenderer* pHmdRenderer = GetS3DRend().GetIHmdRenderer())
 			{
@@ -3719,14 +3693,13 @@ void CD3D9Renderer::RT_EndFrame()
 				}
 				else if (DXGI_ERROR_DEVICE_REMOVED == hReturn)
 				{
-					// Code Modification - DX12 Device Removal Diagnostics: The editor has a separate Present path.
+					// DX12 Device Removal Diagnostics: The editor has a separate Present path.
 #if (CRY_RENDERER_DIRECT3D >= 120)
 					const HRESULT reason = m_pDevice->GetDeviceRemovedReason();
 					CryFatalError("DXGI_ERROR_DEVICE_REMOVED (reason 0x%08x)", unsigned(reason));
 #else
 					CryFatalError("DXGI_ERROR_DEVICE_REMOVED");
 #endif
-					// End of Code Modification - DX12 Device Removal Diagnostics
 				}
 				else if (SUCCEEDED(hReturn))
 				{
@@ -4152,20 +4125,18 @@ bool CD3D9Renderer::RT_ReadTexture(void* pDst, int destinationWidth, int destina
 	if (destinationWidth != pSrc->GetWidth() || destinationHeight != pSrc->GetHeight() || pSrc->GetDstFormat() != dstTexFormat)
 	{
 		pTmpCopyTex = CTexture::GetOrCreate2DTexture("$TempCopyTex", destinationWidth, destinationHeight, 1, FT_USAGE_RENDERTARGET, nullptr, dstTexFormat);
-		// Code Modification - Capture Readback: The conversion target must exist before submitting the copy.
+		// Capture Readback: The conversion target must exist before submitting the copy.
 		if (!CTexture::IsTextureExist(pTmpCopyTex))
 		{
 			SAFE_RELEASE(pTmpCopyTex);
 			return false;
 		}
-		// End of Code Modification - Capture Readback
 		CStretchRectPass(m_pActiveGraphicsPipeline.get()).Execute(pSrc, pTmpCopyTex);
 		pSrc = pTmpCopyTex;
 	}
 
-	// Code Modification - Capture Readback: The staging callback may be skipped after a failed allocation or map.
+	// Capture Readback: The staging callback may be skipped after a failed allocation or map.
 	bool bRead = false;
-	// End of Code Modification - Capture Readback
 	// Copy the frame from our local surface to the requested buffer location
 	pSrc->GetDevTexture()->DownloadToStagingResource(0, [&](void* pData, uint32 rowPitch, uint32 slicePitch)
 	{
@@ -4190,9 +4161,8 @@ bool CD3D9Renderer::RT_ReadTexture(void* pDst, int destinationWidth, int destina
 			}
 		}
 
-		// Code Modification - Capture Readback: The caller may write the image once the destination has been filled.
+		// Capture Readback: The caller may write the image once the destination has been filled.
 		bRead = true;
-		// End of Code Modification - Capture Readback
 		return true;
 	});
 

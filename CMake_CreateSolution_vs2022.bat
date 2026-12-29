@@ -63,11 +63,10 @@ if not exist "%BUNDLED_CMAKE_GUI%" (
     pause & exit /b 1
 )
 
-REM Code Modification - Windows Build Setup: Check the toolchain and prepare missing SDKs before using CMake or MSBuild.
+REM Windows Build Setup: Check the toolchain and prepare missing SDKs before using CMake or MSBuild.
 set "VS2022_PATH="
 for /f "tokens=1,* delims=|" %%I in ('powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%~dp0Tools\CMake\PrepareWindowsBuild.ps1" -EngineRoot "%~dp0."') do (set "VS2022_PATH=%%I" & set "MSVC_VER=%%J")
 if not defined VS2022_PATH exit /b 2
-REM End of Code Modification - Windows Build Setup
 
 :: ---- Read engine version from Configure.cmake ----
 set "ENGINE_VERSION=unknown"

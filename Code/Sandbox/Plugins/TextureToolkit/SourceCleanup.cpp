@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Texture Toolkit Source Cleanup: Move or delete consumed sources without ever losing one.
+// Texture Toolkit Source Cleanup: Move or delete consumed sources without ever losing one.
 // Order matters everywhere: copy and verify first, record the intention in the manifest, then rename.
 #include "StdAfx.h"
 #include "SourceCleanup.h"
@@ -526,4 +526,3 @@ bool RestoreLastOperation(QStringList& restored, QString& error)
 	return problems.isEmpty();
 }
 }
-// End of Code Modification - Texture Toolkit Source Cleanup

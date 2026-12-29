@@ -319,12 +319,11 @@ float GetCloudDensity(in float3 posWS, CloudGenParam param)
 
 	// erode cloud's edge or add fine-grained clouds around edge.
 #if %_RT_SAMPLE6
-	// Code Modification - Volumetric Clouds Skip Empty Erode: With f == 0, edgeFactor = saturate(0 / edgeThreshold) is 0 for
+	// Volumetric Clouds Skip Empty Erode: With f == 0, edgeFactor = saturate(0 / edgeThreshold) is 0 for
 	// any threshold (0 / 0 is NaN and saturate(NaN) is 0), so accumulation adds 0 and erosion adds -edgeTurbulence * [0, 1],
 	// which the saturate below clamps back to 0 unless edgeTurbulence is negative. Those samples skip the edge noise fetch.
 	[branch] if (f > 0.0f || (bErode && edgeTurbulence < 0.0f))
 	{
-	// End of Code Modification - Volumetric Clouds Skip Empty Erode
 #endif
 	float erode = GetFBM(param.edgeNoiseTex, param.linearWrapSampler, posCloudSpace * erodeNoiseSizeScale, 1.0f, 2.31285739f, bAbs);
 	const float edgeFactor = saturate(f / edgeThreshold);
@@ -332,9 +331,8 @@ float GetCloudDensity(in float3 posWS, CloudGenParam param)
 	const float accumFactor = edgeFactor * edgeTurbulence;
 	f += saturate(erode) * (bErode ? erodeFactor : accumFactor);
 #if %_RT_SAMPLE6
-	// Code Modification - Volumetric Clouds Skip Empty Erode: Closes the branch above.
+	// Volumetric Clouds Skip Empty Erode: Closes the branch above.
 	}
-	// End of Code Modification - Volumetric Clouds Skip Empty Erode
 #endif
 
 	f = saturate(f);
@@ -652,7 +650,7 @@ cbuffer CBVolumetricClouds : register(b3)
 	} vc;
 };
 
-// Code Modification - SVOGI Dynamic Sky Environment: This isolated compute entry point
+// SVOGI Dynamic Sky Environment: This isolated compute entry point
 // evaluates the same atmospheric LUTs and live cloud density as the visible sky. It writes
 // a real TextureCube through its six UAV slices; no camera or scene capture is involved.
 RWTexture2DArray<float4> SvoSkyEnvironmentOUT : register(u3);
@@ -677,7 +675,7 @@ cbuffer CBSvoSkyEnvironment : register(b4)
 		float4 starParams;
 		float4 outputParams; // x: face size, y: cloud samples, z: clouds enabled, w: secondary sun-shadow samples
 		float4 fallbackSkyColor; // xyz: lower-hemisphere fallback, w: cloud in-scattering multiplier
-		float4 faceParams; // x: first face of this dispatch (Code Modification - RT Reflections Sky Cube Sliced)
+		float4 faceParams; // x: first face of this dispatch (RT Reflections Sky Cube Sliced)
 	} svoSky;
 };
 
@@ -859,7 +857,7 @@ float4 SvoEvaluateClouds(float3 rayDir, float3 skyColor)
 		float3 ambientIncidentLight = highOrderSunLight + skyLight;
 		float3 unshadowedIncidentLight = directIncidentLight + ambientIncidentLight + groundLight;
 		float incidentVisibility = 1.0f;
-		// Code Modification - SVOGI Dynamic Sky Cloud Self-Shadowing: Quality 2 derives one energy-weighted
+		// SVOGI Dynamic Sky Cloud Self-Shadowing: Quality 2 derives one energy-weighted
 		// shadow factor after assembling the unshadowed light. This retains directional depth while
 		// preserving the visible cloud hue instead of independently tinting sun, sky, and ground light.
 		if (shadowSampleCount > 0)
@@ -878,7 +876,6 @@ float4 SvoEvaluateClouds(float3 rayDir, float3 skyColor)
 			float multipleScatteringVisibility = pow(saturate(directionalVisibility), 0.75f);
 			incidentVisibility = lerp(0.25f, 1.0f, multipleScatteringVisibility);
 		}
-		// End of Code Modification - SVOGI Dynamic Sky Cloud Self-Shadowing
 		float3 incidentLight = unshadowedIncidentLight * incidentVisibility;
 		float3 source = vc.cloudRenderParams.x * density * incidentLight * powder;
 		float3 integratedSource = extinctionPerMeter > 1e-7f
@@ -894,17 +891,16 @@ float4 SvoEvaluateClouds(float3 rayDir, float3 skyColor)
 void SvoSkyEnvironmentCS(uint3 dispatchThreadID : SV_DispatchThreadID)
 {
 	uint faceSize = (uint)svoSky.outputParams.x;
-	// Code Modification - RT Reflections Sky Cube Sliced: A sliced dispatch writes two faces starting at faceParams.x.
+	// RT Reflections Sky Cube Sliced: A sliced dispatch writes two faces starting at faceParams.x.
 	const uint3 texel = uint3(dispatchThreadID.xy, dispatchThreadID.z + (uint)svoSky.faceParams.x);
 	if (texel.x >= faceSize || texel.y >= faceSize || texel.z >= 6)
 		return;
 	float2 uv = (float2(texel.xy) + 0.5f) / (float)faceSize;
 	float3 rayDir = SvoSkyCubeDirection(texel.z, uv);
-	// End of Code Modification - RT Reflections Sky Cube Sliced
 	float3 fallback = VolFogGlobalEnvProbeTex0.SampleLevel(VolCloudTrilinearClampSState, rayDir, 0.0f).xyz;
 	float horizonBlend = smoothstep(-0.08f, 0.03f, rayDir.z);
 	float3 sky = lerp(max(fallback, svoSky.fallbackSkyColor.xyz), SvoEvaluateAtmosphere(rayDir), horizonBlend);
-	SvoSkyEnvironmentOUT[texel] = SvoEvaluateClouds(rayDir, sky); // Code Modification - RT Reflections Sky Cube Sliced
+	SvoSkyEnvironmentOUT[texel] = SvoEvaluateClouds(rayDir, sky); // RT Reflections Sky Cube Sliced
 }
 
 technique SvoSkyEnvironment
@@ -915,7 +911,7 @@ technique SvoSkyEnvironment
 	}
 }
 
-// Code Modification - Live Sky Global Probe: Fills one mip of the probe cube from the live sky cube. Mip m stands for the
+// Live Sky Global Probe: Fills one mip of the probe cube from the live sky cube. Mip m stands for the
 // roughness the tiled shading assigns to that level (m / 6), so each texel averages the sky over a cone that widens with
 // it. The source has a single level, so the taps follow a fixed spiral around the texel direction.
 TextureCube SvoLiveSkySource : register(t16);
@@ -961,8 +957,6 @@ technique SvoLiveSkyFilter
 		ComputeShader = SvoLiveSkyFilterCS();
 	}
 }
-// End of Code Modification - Live Sky Global Probe
-// End of Code Modification - SVOGI Dynamic Sky Environment
 
 struct VolCloudGlobalShadowContext
 {
@@ -1668,7 +1662,7 @@ void RenderCloudMonolithicCS(uint3 GroupID : SV_GroupID,
 
 
 #if %_RT_DEBUG0
-	// Code Modification - Volumetric Clouds Interleaved Trace: Every 2x2 block of thread groups covers a 16x16 pixel block.
+	// Volumetric Clouds Interleaved Trace: Every 2x2 block of thread groups covers a 16x16 pixel block.
 	// The first group takes this frame's traced pixel of each 2x2 quad and the other three take the remaining pixels, so
 	// whole waves either ray-march or exit early instead of three idle lanes in four. Pixel coordinates stay the real ones,
 	// so a traced pixel gets the same rays and jitter as in the full trace.
@@ -1677,7 +1671,6 @@ void RenderCloudMonolithicCS(uint3 GroupID : SV_GroupID,
 	const uint interleavedPixel = (interleavedTraceCode + interleavedGroup) & 3;
 	const bool bInterleavedTraced = (interleavedGroup == 0);
 	DispatchThreadID.xy = (GroupID.xy >> 1) * 16 + GroupThreadID.xy * 2 + uint2(interleavedPixel & 1, interleavedPixel >> 1);
-	// End of Code Modification - Volumetric Clouds Interleaved Trace
 #endif
 	float2 linearDepth = linearDepthBuffer.Load(int3(DispatchThreadID.xy, 0)).xy;
 	const float linearMaxDepth = linearDepth.x;
@@ -1782,7 +1775,7 @@ void RenderCloudMonolithicCS(uint3 GroupID : SV_GroupID,
 	// stop ray-marching if it isn't needed.
 	float maxStepNum = (distanceStart >= distanceEnd) ? 0.0f : MaxStepRaymarch;
 #if %_RT_DEBUG0
-	// Code Modification - Volumetric Clouds Interleaved Trace: The groups that do not trace this frame only write the cloud
+	// Volumetric Clouds Interleaved Trace: The groups that do not trace this frame only write the cloud
 	// depth, with the same expressions as the full trace below, because the reprojection and the upscale read it for every
 	// pixel. Their color texels keep older values that the interleaved reprojection never reads.
 	[branch] if (!bInterleavedTraced)
@@ -1792,7 +1785,6 @@ void RenderCloudMonolithicCS(uint3 GroupID : SV_GroupID,
 		cloudDepthOutput[ DispatchThreadID.xy ] = skippedCloudDepth;
 		return;
 	}
-	// End of Code Modification - Volumetric Clouds Interleaved Trace
 #endif
 
 
@@ -3041,7 +3033,7 @@ SReprojectionParams GetReprojectionParams()
 	return params;
 }
 
-// Code Modification - Volumetric Clouds Interleaved Trace Resolve: With r_VolumetricCloudsInterleavedTrace only one pixel of
+// Volumetric Clouds Interleaved Trace Resolve: With r_VolumetricCloudsInterleavedTrace only one pixel of
 // each 2x2 quad was ray-marched this frame (reprojectionParams.z = x + 2 * y of that pixel) and the other color texels of
 // the current cloud are older. The fresh pixels around this one give the current estimate and the clamp range, and the
 // reprojected history fills the untraced pixels, so each pixel converges over four frames.
@@ -3122,7 +3114,6 @@ float4 vcResolveInterleavedCloud(in int2 pixel, in float currDepth, in float4 pr
 
 	return lerp(currColor, prevColor, blendRatio);
 }
-// End of Code Modification - Volumetric Clouds Interleaved Trace Resolve
 
 
 pixout ReprojectCloudsPS( vtxOutWPOS IN )
@@ -3191,7 +3182,7 @@ pixout ReprojectCloudsPS( vtxOutWPOS IN )
 #endif
 
 #if %_RT_DEBUG0
-	// Code Modification - Volumetric Clouds Interleaved Trace: Only this frame's traced pixels of the current cloud are fresh,
+	// Volumetric Clouds Interleaved Trace: Only this frame's traced pixels of the current cloud are fresh,
 	// so the interleaved resolve replaces the blend below; without the flag the original blend runs unchanged.
 #if %_RT_SAMPLE0
 	const bool bInterleavedMaxDepth = true;
@@ -3199,7 +3190,6 @@ pixout ReprojectCloudsPS( vtxOutWPOS IN )
 	const bool bInterleavedMaxDepth = false;
 #endif
 	OUT.Color = vcResolveInterleavedCloud(vPixCoord.xy, currDepth, prevColor, prevTC.xy, bInterleavedMaxDepth, currCloud, params);
-	// End of Code Modification - Volumetric Clouds Interleaved Trace
 #else
 	float blendRatio = 0.95f;
 
@@ -3261,7 +3251,7 @@ pixout ReprojectCloudsPS( vtxOutWPOS IN )
 #endif
 #endif
 #endif
-	// Code Modification - Volumetric Clouds Interleaved Trace: The #endif above closes the original blend kept for the flag off.
+	// Volumetric Clouds Interleaved Trace: The #endif above closes the original blend kept for the flag off.
 
 	return OUT;
 }
@@ -3276,7 +3266,7 @@ technique ReprojectClouds
 	}
 }
 
-// Code Modification - Volumetric Clouds Merged Reprojection: r_VolumetricCloudsMergeReprojection reprojects the max-depth and
+// Volumetric Clouds Merged Reprojection: r_VolumetricCloudsMergeReprojection reprojects the max-depth and
 // min-depth clouds in one draw with two targets. Each target runs the arithmetic of ReprojectCloudsPS for its depth, so the
 // shared loads (scene depth, cloud depth, reprojected position, previous depth) are fetched once instead of twice.
 Texture2D currCloudMin : register(t5);
@@ -3335,9 +3325,8 @@ float4 vcReprojectCloud(in vtxOutWPOS IN, const bool bMaxDepth, Texture2D cloudC
 	float4 prevColor = cloudPrev.SampleLevel(vcTemporalReprojectionSState, prevTC.xy, 0.0f);
 
 #if %_RT_DEBUG0
-	// Code Modification - Volumetric Clouds Interleaved Trace: Same resolve as ReprojectCloudsPS uses for this flag.
+	// Volumetric Clouds Interleaved Trace: Same resolve as ReprojectCloudsPS uses for this flag.
 	return vcResolveInterleavedCloud(vPixCoord.xy, currDepth, prevColor, prevTC.xy, bMaxDepth, cloudCurr, params);
-	// End of Code Modification - Volumetric Clouds Interleaved Trace
 #else
 #if %_RT_SAMPLE1
 	// the previous depth is only read by the older filter below.
@@ -3434,7 +3423,6 @@ technique ReprojectCloudsMerged
 		PixelShader = ReprojectCloudsMergedPS() VolumetricCloudsPS;
 	}
 }
-// End of Code Modification - Volumetric Clouds Merged Reprojection
 
 
 

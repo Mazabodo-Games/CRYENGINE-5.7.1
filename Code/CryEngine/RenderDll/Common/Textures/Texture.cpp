@@ -42,12 +42,11 @@ CTextureStreamPoolMgr* CTexture::s_pPoolMgr;
 std::set<string> CTexture::s_vTexReloadRequests;
 CryCriticalSection CTexture::s_xTexReloadLock;
 #ifdef TEXTURE_GET_SYSTEM_COPY_SUPPORT
-// Code Modification - SVO GI Diffuse Textures: Distinguish byte-aligned diffuse formats from block-compressed formats.
+// SVO GI Diffuse Textures: Distinguish byte-aligned diffuse formats from block-compressed formats.
 static bool IsLowResDiffuse32Bit(ETEX_Format format)
 {
 	return format == eTF_R8G8B8A8 || format == eTF_B8G8R8A8 || format == eTF_B8G8R8X8;
 }
-// End of Code Modification - SVO GI Diffuse Textures
 CTexture::LowResSystemCopyType CTexture::s_LowResSystemCopy[TEX_SYS_COPY_MAX_SLOTS];
 CryReadModifyLock CTexture::s_LowResSystemCopyLock;
 #endif
@@ -702,7 +701,7 @@ CTexture* CTexture::GetOrCreateTextureArray(const char* name, uint32 nWidth, uin
 	return pTex;
 }
 
-// Code Modification - SVOGI Dynamic Sky Environment: A cube needs six physical array slices even though shaders see it
+// SVOGI Dynamic Sky Environment: A cube needs six physical array slices even though shaders see it
 // as one TextureCube.
 CTexture* CTexture::GetOrCreateTextureCube(const char* name, uint32 nSize, int nMips, uint32 nFlags, ETEX_Format eFormat, int nCustomID)
 {
@@ -726,7 +725,6 @@ CTexture* CTexture::GetOrCreateTextureCube(const char* name, uint32 nSize, int n
 	pTex->PostCreate();
 	return pTex;
 }
-// End of Code Modification - SVOGI Dynamic Sky Environment
 
 CTexture* CTexture::GetOrCreateRenderTarget(const char* name, uint32 nWidth, uint32 nHeight, const ColorF& cClear, ETEX_Type eTT, uint32 nFlags, ETEX_Format eFormat, int nCustomID)
 {
@@ -3600,7 +3598,7 @@ const int CTexture::GetTextureID() const
 
 const ColorB* CTexture::GetLowResSystemCopy(uint16& width, uint16& height, int** ppUserData, int maxTexSize)
 {
-	// Code Modification - SVO GI Diffuse Textures: Publish only complete copies and deduplicate simultaneous misses.
+	// SVO GI Diffuse Textures: Publish only complete copies and deduplicate simultaneous misses.
 	width = height = 0;
 	if (ppUserData)
 		*ppUserData = nullptr;
@@ -3657,21 +3655,19 @@ const ColorB* CTexture::GetLowResSystemCopy(uint16& width, uint16& height, int**
 
 	AUTO_MODIFYLOCK(s_LowResSystemCopyLock);
 	return readCopy(copies.emplace(this, copy).first->second);
-	// End of Code Modification - SVO GI Diffuse Textures
 }
 
 bool CTexture::PrepareLowResSystemCopy(const uint16 maxTexSize, PodArray<ColorB>& textureData, uint16& width, uint16& height)
 {
-	// Code Modification - SVO GI Diffuse Textures: Check the DDS payload before decoding and average uncompressed albedo in linear space.
+	// SVO GI Diffuse Textures: Check the DDS payload before decoding and average uncompressed albedo in linear space.
 	const ICVar* pEnable = gEnv->pConsole ? gEnv->pConsole->GetCVar("e_svoTI_KeepLowResDiffuse") : nullptr;
 	const bool enhanced = pEnable && pEnable->GetIVal();
-	// Code Modification - SVO GI Diffuse Texture Retention: Read the persistent tail directly for the voxel-sized cache.
+	// SVO GI Diffuse Texture Retention: Read the persistent tail directly for the voxel-sized cache.
 	const bool persistentOnly = enhanced && maxTexSize == 16 && m_eDstFormat >= eTF_BC1 && m_eDstFormat <= eTF_BC7;
-	// Code Modification - RT Reflections Average Material Maps: A gloss texture is the attached alpha of its normal map and
+	// RT Reflections Average Material Maps: A gloss texture is the attached alpha of its normal map and
 	// shares its file name; without FIM_ALPHA the copy would hold the normal map instead.
 	const uint32 attachedAlpha = (m_eFlags & FT_ALPHA) ? FIM_ALPHA : 0;
 	_smart_ptr<IImageFile> imageData = gEnv->pRenderer->EF_LoadImage(GetName(), (persistentOnly ? FIM_STREAM_PREPARE : 0) | attachedAlpha);
-	// End of Code Modification - RT Reflections Average Material Maps
 	if (!imageData || imageData->mfGet_error() != eIFE_OK || imageData->mfGet_depth() != 1 ||
 	    imageData->mfGet_NumSides() != 1 || imageData->mfGetTileMode() != eTM_None)
 		return false;
@@ -3687,7 +3683,7 @@ bool CTexture::PrepareLowResSystemCopy(const uint16 maxTexSize, PodArray<ColorB>
 	    sourceWidth > 65535 || sourceHeight > 65535 || (!raw && (format < eTF_BC1 || format > eTF_BC7)))
 		return false;
 
-	// Code Modification - SVO GI Diffuse Texture Retention: Persistent-only DDS payloads begin at a lower mip than the header dimensions.
+	// SVO GI Diffuse Texture Retention: Persistent-only DDS payloads begin at a lower mip than the header dimensions.
 	if (imageData->mfGet_Flags() & FIM_STREAM_PREPARE)
 	{
 		const int persistentMipCount = imageData->mfGet_numPersistantMips();
@@ -3698,7 +3694,6 @@ bool CTexture::PrepareLowResSystemCopy(const uint16 maxTexSize, PodArray<ColorB>
 		sourceHeight = max(1, sourceHeight >> firstMip);
 		mipCount = persistentMipCount;
 	}
-	// End of Code Modification - SVO GI Diffuse Texture Retention
 
 	size_t remaining = payloadSize;
 	for (int mip = 1; mip < mipCount && (sourceWidth > maxTexSize || sourceHeight > maxTexSize); ++mip)
@@ -3725,7 +3720,7 @@ bool CTexture::PrepareLowResSystemCopy(const uint16 maxTexSize, PodArray<ColorB>
 	textureData.PreAllocate(pixelCount, pixelCount);
 	if (!raw)
 	{
-		// Code Modification - SVO GI Diffuse Textures: The BC decoder writes entire blocks, including rectangular mip edges.
+		// SVO GI Diffuse Textures: The BC decoder writes entire blocks, including rectangular mip edges.
 		const int paddedWidth = (width + 3) & ~3;
 		const int paddedHeight = (height + 3) & ~3;
 		PodArray<ColorB> paddedPixels;
@@ -3742,7 +3737,6 @@ bool CTexture::PrepareLowResSystemCopy(const uint16 maxTexSize, PodArray<ColorB>
 			for (int y = 0; y < height; ++y)
 				memcpy(textureData.GetElements() + y * width, pDestination + y * paddedWidth, width * sizeof(ColorB));
 		}
-		// End of Code Modification - SVO GI Diffuse Textures
 		if (m_bIsSRGB)
 		{
 			for (int i = 0; i < pixelCount; ++i)
@@ -3762,7 +3756,7 @@ bool CTexture::PrepareLowResSystemCopy(const uint16 maxTexSize, PodArray<ColorB>
 	const bool rgba = format == eTF_R8G8B8A8;
 	const bool opaque = format == eTF_B8G8R8X8;
 	const bool srgb = m_bIsSRGB || (imageData->mfGet_Flags() & FIM_SRGB_READ);
-	// Code Modification - SVO GI Diffuse Textures: Reuse the transfer function across RGBA texels.
+	// SVO GI Diffuse Textures: Reuse the transfer function across RGBA texels.
 	static const auto linearFromSrgb = []()
 	{
 		std::array<float, 256> values;
@@ -3799,7 +3793,6 @@ bool CTexture::PrepareLowResSystemCopy(const uint16 maxTexSize, PodArray<ColorB>
 		}
 	}
 	return true;
-	// End of Code Modification - SVO GI Diffuse Textures
 }
 
 #endif // TEXTURE_GET_SYSTEM_COPY_SUPPORT

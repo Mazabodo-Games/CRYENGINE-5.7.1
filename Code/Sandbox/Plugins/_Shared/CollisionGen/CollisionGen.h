@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Shared Collision Generators: Collision builders shared by the Bridge Export Tool and the LOD
+// Shared Collision Generators: Collision builders shared by the Bridge Export Tool and the LOD
 // Generator plugins, compiled into each plugin from source so an improvement here reaches both. No Qt and no plugin types.
 #pragma once
 
@@ -87,4 +87,3 @@ void AddCollisionPart(IStatObj* pRoot, phys_geometry* pPhys, int parentSlot);
 //! Most triangles a collision mesh may keep: e_PhysProxyTriLimit, clamped to the 16 bit index limit.
 int CollisionTriangleBudget();
 } // namespace CollisionGen
-// End of Code Modification - Shared Collision Generators

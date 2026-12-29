@@ -11,7 +11,7 @@
 namespace GIPassTiming
 {
 using Microsoft::WRL::ComPtr;
-// Code Modification - GI Pass Timing: Shared by Split Radiance Cascades (e_ti_SRC_Stats 3) and Probe GI (-gipasslog); moved
+// GI Pass Timing: Shared by Split Radiance Cascades (e_ti_SRC_Stats 3) and Probe GI (-gipasslog); moved
 // here from SRCRenderer.cpp unchanged except for the log label. Times each pass with timestamp queries
 // recorded on the same context as the dispatches. Under D3D12 the profiler sections (level 2) are written into the
 // engine's own command list, so they did not bracket the passes this context submits; these queries do. Results are
@@ -114,5 +114,4 @@ private:
 	double m_sum[MaxMarks] = {}, m_total = 0.0, m_cpuSum = 0.0;
 	LARGE_INTEGER m_cpuStart = {};
 };
-// End of Code Modification - GI Pass Timing
 } // namespace GIPassTiming

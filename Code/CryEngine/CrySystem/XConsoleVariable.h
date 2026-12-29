@@ -25,11 +25,10 @@ public:
 	//! destructor
 	virtual ~CXConsoleVariableBase() {}
 
-	// Code Modification - Engine Default Values: Taken right before registration applies configuration values, so it holds the value
+	// Engine Default Values: Taken right before registration applies configuration values, so it holds the value
 	// given in code (with the compiled engine overrides).
 	virtual const char* GetDefaultValue() const override { return m_hasDefaultValue ? m_defaultValue.c_str() : nullptr; }
 	void                CaptureDefaultValue() { m_defaultValue = GetString(); m_hasDefaultValue = true; }
-	// End of Code Modification - Engine Default Values
 
 	// interface ICVar --------------------------------------------------------------------------------------
 
@@ -137,10 +136,9 @@ protected: // ------------------------------------------------------------------
 	string m_dataProbeString;                      // value client is required to have for data probes
 #endif
 	int   m_flags;                                 // e.g. VF_CHEAT, ...
-	// Code Modification - Engine Default Values
+	// Engine Default Values
 	string m_defaultValue;
 	bool   m_hasDefaultValue = false;
-	// End of Code Modification - Engine Default Values
 
 	struct SCallback
 	{

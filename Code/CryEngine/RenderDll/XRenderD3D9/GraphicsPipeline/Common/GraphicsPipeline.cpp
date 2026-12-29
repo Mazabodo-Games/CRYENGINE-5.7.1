@@ -16,7 +16,7 @@
 #include "../Sky.h"
 #include "../VolumetricFog.h"
 #include "../DebugRenderTargets.h"
-#include "GraphicsPipeline/DLSS/StreamlineDLSS.h" // Code Modification - DLSS Detail Recovery: Mip bias for the trilinear material samplers.
+#include "GraphicsPipeline/DLSS/StreamlineDLSS.h" // DLSS Detail Recovery: Mip bias for the trilinear material samplers.
 
 void CGraphicsPipelineResources::Init()
 {
@@ -30,10 +30,9 @@ void CGraphicsPipelineResources::Init()
 	m_pTexSceneNormalsMap = CTexture::GetOrCreateTextureObject(m_graphicsPipeline.MakeUniqueTexIdentifierName("$SceneNormalsMap").c_str(), 0, 0, 1, eTT_2D, nRTFlags, eTF_R8G8B8A8, TO_SCENE_NORMALMAP);
 	m_pTexSceneDiffuse = CTexture::GetOrCreateTextureObject(m_graphicsPipeline.MakeUniqueTexIdentifierName("$SceneDiffuse").c_str(), 0, 0, 1, eTT_2D, nRTFlags, eTF_R8G8B8A8);
 	m_pTexSceneSpecular = CTexture::GetOrCreateTextureObject(m_graphicsPipeline.MakeUniqueTexIdentifierName("$SceneSpecular").c_str(), 0, 0, 1, eTT_2D, nRTFlags, eTF_R8G8B8A8);
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 	if (CRendererCVars::CV_r_POMSelfShadows > 0)
 		m_pTexSceneSelfShadow = CTexture::GetOrCreateTextureObject(m_graphicsPipeline.MakeUniqueTexIdentifierName("$SceneSelfShadow").c_str(), 0, 0, 1, eTT_2D, nRTFlags, eTF_R8G8B8A8);
-// End of Code Modification - Overlay POM
 
 	m_pTexLinearDepth = CTexture::GetOrCreateTextureObject(m_graphicsPipeline.MakeUniqueTexIdentifierName("$ZTarget").c_str(), 0, 0, 1, eTT_2D, FT_DONT_RELEASE | FT_DONT_STREAM | FT_USAGE_RENDERTARGET, eTF_Unknown);
 	m_pTexHDRTarget = CTexture::GetOrCreateTextureObject(m_graphicsPipeline.MakeUniqueTexIdentifierName("$HDRTarget").c_str(), 0, 0, 1, eTT_2D, nRTFlags, eTF_Unknown);
@@ -146,10 +145,9 @@ void CGraphicsPipelineResources::CreateDeferredMaps(int resourceWidth, int resou
 	SD3DPostEffectsUtils::GetOrCreateRenderTarget(m_graphicsPipeline.MakeUniqueTexIdentifierName("$SceneNormalsMap").c_str(), m_pTexSceneNormalsMap, width, height, Clr_Unknown, true, false, eTF_R8G8B8A8, TO_SCENE_NORMALMAP, FT_USAGE_ALLOWREADSRGB);
 	SD3DPostEffectsUtils::GetOrCreateRenderTarget(m_graphicsPipeline.MakeUniqueTexIdentifierName("$SceneDiffuse").c_str(), m_pTexSceneDiffuse, width, height, Clr_Empty, true, false, eTF_R8G8B8A8, -1, FT_USAGE_ALLOWREADSRGB);
 	SD3DPostEffectsUtils::GetOrCreateRenderTarget(m_graphicsPipeline.MakeUniqueTexIdentifierName("$SceneSpecular").c_str(), m_pTexSceneSpecular, width, height, Clr_Empty, true, false, eTF_R8G8B8A8, -1, FT_USAGE_ALLOWREADSRGB);
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 	if (m_pTexSceneSelfShadow)
 		SD3DPostEffectsUtils::GetOrCreateRenderTarget(m_graphicsPipeline.MakeUniqueTexIdentifierName("$SceneSelfShadow").c_str(), m_pTexSceneSelfShadow, width, height, Clr_Transparent, true, false, eTF_R8G8B8A8, -1, 0);
-// End of Code Modification - Overlay POM
 	SD3DPostEffectsUtils::GetOrCreateRenderTarget(m_graphicsPipeline.MakeUniqueTexIdentifierName("$VelocityObjects").c_str(), m_pTexVelocityObjects[0], width, height, Clr_Transparent, true, false, eTF_R16G16F, -1, FT_USAGE_UNORDERED_ACCESS);
 	if (gRenDev->IsStereoEnabled())
 	{
@@ -471,9 +469,8 @@ void CGraphicsPipelineResources::Shutdown()
 	SAFE_RELEASE_FORCE(m_pTexSceneDiffuse);
 	SAFE_RELEASE_FORCE(m_pTexSceneNormalsMap);
 	SAFE_RELEASE_FORCE(m_pTexSceneSpecular);
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 	SAFE_RELEASE_FORCE(m_pTexSceneSelfShadow);
-// End of Code Modification - Overlay POM
 	SAFE_RELEASE_FORCE(m_pTexVelocityObjects[0]);
 	SAFE_RELEASE_FORCE(m_pTexVelocityObjects[1]);
 	SAFE_RELEASE_FORCE(m_pTexShadowMask);
@@ -843,7 +840,7 @@ std::array<SamplerStateHandle, EFSS_MAX> CGraphicsPipeline::GetDefaultMaterialSa
 			CDeviceObjectFactory::GetOrCreateSamplerStateHandle(SSamplerState(FILTER_TRILINEAR, eSamplerAddressMode_Border, eSamplerAddressMode_Border, eSamplerAddressMode_Border, 0x0)),   // EFSS_TRILINEAR_BORDER
 		} };
 
-	// Code Modification - DLSS Detail Recovery: The DLSS mip bias only reached the anisotropic samplers, so material
+	// DLSS Detail Recovery: The DLSS mip bias only reached the anisotropic samplers, so material
 	// textures bound to the wrapping trilinear sampler (POM height, smoothness, detail maps, blend masks) and to the
 	// border trilinear sampler (decals) stayed at the render-resolution mip and looked blurrier than with native TAA.
 	// The clamp samplers are left alone: environment probes and the terrain base map are low frequency by design.
@@ -858,12 +855,11 @@ std::array<SamplerStateHandle, EFSS_MAX> CGraphicsPipeline::GetDefaultMaterialSa
 		result[EFSS_TRILINEAR] = CDeviceObjectFactory::GetOrCreateSamplerStateHandle(trilinearWrap);
 		result[EFSS_TRILINEAR_BORDER] = CDeviceObjectFactory::GetOrCreateSamplerStateHandle(trilinearBorder);
 	}
-	// End of Code Modification - DLSS Detail Recovery
 
 	return result;
 }
 
-// Code Modification - DLSS Detail Recovery: Bias shared by the trilinear material samplers and the explicit POM/relief LOD.
+// DLSS Detail Recovery: Bias shared by the trilinear material samplers and the explicit POM/relief LOD.
 float CGraphicsPipeline::GetDLSSMaterialMipBias()
 {
 	if (CRendererCVars::CV_r_DLSS_MipBiasCoverage == 0)
@@ -871,9 +867,8 @@ float CGraphicsPipeline::GetDLSSMaterialMipBias()
 	// The aniso samplers get the same value plus the native TAA bias; the trilinear ones had no bias at all before.
 	return CStreamlineDLSS::Get().GetFrameMipBias(0.0f);
 }
-// End of Code Modification - DLSS Detail Recovery
 
-// Code Modification - DLSS Detail Recovery: Animation time of the previous rendered frame. All views of a frame share it,
+// DLSS Detail Recovery: Animation time of the previous rendered frame. All views of a frame share it,
 // so it is tracked once per render frame id (the first frame uses the current time, giving zero bending velocity).
 float CGraphicsPipeline::GetPreviousAnimationTime(float currentAnimTime)
 {
@@ -889,10 +884,9 @@ float CGraphicsPipeline::GetPreviousAnimationTime(float currentAnimTime)
 	}
 	return s_previousTime;
 }
-// End of Code Modification - DLSS Detail Recovery
 
 //////////////////////////////////////////////////////////////////////////
-// Code Modification - Planar Reflection Safe Blur: Share the utility with recursive minimum pipelines.
+// Planar Reflection Safe Blur: Share the utility with recursive minimum pipelines.
 void CGraphicsPipeline::ExecutePlanarReflectionBlur(CTexture* color, CTexture* depth, float scale, const Vec2& direction, bool preserveUndilutedBase)
 {
 	// A pipeline that never builds this utility pass must skip the filter rather than fault on
@@ -902,7 +896,6 @@ void CGraphicsPipeline::ExecutePlanarReflectionBlur(CTexture* color, CTexture* d
 
 	m_AnisoVBlurPass->ExecutePlanarReflection(color, depth, scale, direction, preserveUndilutedBase);
 }
-// End of Code Modification - Planar Reflection Safe Blur
 
 void CGraphicsPipeline::ExecuteAnisotropicVerticalBlur(CTexture* pTex, int nAmount, float fScale, float fDistribution, bool bAlphaOnly)
 {
@@ -955,7 +948,7 @@ void CGraphicsPipeline::ExecutePostAA()
 }
 
 //////////////////////////////////////////////////////////////////////////
-// Code Modification - Local Light Material Self Shadows: Select a small, deterministic set before
+// Local Light Material Self Shadows: Select a small, deterministic set before
 // material rendering. The GBuffer still owns the height texture and tangent basis at that point,
 // whereas tiled lighting runs too late to ray-march arbitrary material height maps. Lights whose
 // spheres cross the camera frustum remain eligible even when their origins are behind the camera.
@@ -1021,7 +1014,6 @@ static void SelectMaterialSelfShadowLocalLights(CRenderView& renderView, const C
 	for (int slot = 0; slot < maxSelectedLights; ++slot)
 		selectedLights[slot] = best[slot].posRadius;
 }
-// End of Code Modification - Local Light Material Self Shadows
 void CGraphicsPipeline::GeneratePerViewConstantBuffer(const SRenderViewInfo* pViewInfo, int viewInfoCount, CConstantBufferPtr pPerViewBuffer, const SRenderViewport* pCustomViewport)
 {
 	CRY_ASSERT(m_pCurrentRenderView);
@@ -1078,25 +1070,22 @@ void CGraphicsPipeline::GeneratePerViewConstantBuffer(const SRenderViewInfo* pVi
 		cb.CV_SunColor = Vec4(perFrameConstants.pSunColor, perFrameConstants.sunSpecularMultiplier);
 		cb.CV_SkyColor = Vec4(perFrameConstants.pSkyColor, 1.0f);
 		cb.CV_FogColor = Vec4(globalFog.bEnable ? globalFog.color.toVec3() : Vec3(0.f, 0.f, 0.f), perFrameConstants.pVolumetricFogParams.z);
-		// Code Modification - Planar Reflection Terrain Self Shadows: Use the spare per-view terrain field only for dedicated captures.
+		// Planar Reflection Terrain Self Shadows: Use the spare per-view terrain field only for dedicated captures.
 		const bool waterPlanar = (viewInfo.flags & (SRenderViewInfo::eFlags_OceanPlanarReflection |
 			SRenderViewInfo::eFlags_WaterVolumePlanarReflection)) != 0;
 		const bool skipTerrainSelfShadows = waterPlanar && CRendererCVars::CV_r_planarreflection_terrain_self_shadows <= 0;
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 		Vec4 selectedLights[2] = { Vec4(ZERO), Vec4(ZERO) };
 		if (m_pipelineResources.m_pTexSceneSelfShadow)
 			SelectMaterialSelfShadowLocalLights(*m_pCurrentRenderView, *viewInfo.pCamera, selectedLights);
 		cb.CV_SelfShadowLocalLightPos0 = selectedLights[0];
 		cb.CV_SelfShadowLocalLightPos1 = selectedLights[1];
-// End of Code Modification - Overlay POM
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 		cb.CV_TerrainInfo = Vec4(gEnv->p3DEngine->GetTerrainTextureMultiplier(), 0, m_pipelineResources.m_pTexSceneSelfShadow ? 1.0f : 0.0f, skipTerrainSelfShadows ? 1.0f : 0.0f);
-// End of Code Modification - Overlay POM
-		// End of Code Modification - Planar Reflection Terrain Self Shadows
 
 		cb.CV_AnimGenParams = Vec4(animTime * 2.0f, animTime * 0.25f, animTime * 1.0f, animTime * 0.125f);
 
-		// Code Modification - DLSS Detail Recovery: The velocity pass re-evaluates vegetation bending at the previous
+		// DLSS Detail Recovery: The velocity pass re-evaluates vegetation bending at the previous
 		// frame's animation time; the explicit POM/relief LOD gets the DLSS mip bias. Without DLSS the values reproduce
 		// the original shader behaviour (no bias, previous time = current time, vegetation velocity off).
 		{
@@ -1104,7 +1093,6 @@ void CGraphicsPipeline::GeneratePerViewConstantBuffer(const SRenderViewInfo* pVi
 			cb.CV_DLSSParams = Vec4(GetDLSSMaterialMipBias(), bVegetationVelocity ? GetPreviousAnimationTime(animTime) : animTime,
 			                        bVegetationVelocity ? 1.0f : 0.0f, 0.0f);
 		}
-		// End of Code Modification - DLSS Detail Recovery
 
 		Vec3 pDecalZFightingRemedy;
 		{

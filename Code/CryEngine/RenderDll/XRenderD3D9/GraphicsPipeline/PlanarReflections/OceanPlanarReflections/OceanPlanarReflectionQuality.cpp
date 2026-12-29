@@ -9,7 +9,7 @@
 
 namespace OceanPlanarReflections
 {
-// Code Modification - Complete Planar Reflection Quality: Match the 5.5 ocean policy while excluding recursive water surfaces that would reflect themselves.
+// Complete Planar Reflection Quality: Match the 5.5 ocean policy while excluding recursive water surfaces that would reflect themselves.
 uint32 BuildRenderPassFlags(const int reflectionQuality)
 {
 	const int quality = clamp_tpl(reflectionQuality, 0, 2);
@@ -24,19 +24,17 @@ uint32 BuildRenderPassFlags(const int reflectionQuality)
 			~(SRenderingPassInfo::WATEROCEAN | SRenderingPassInfo::WATER_VOLUMES | SRenderingPassInfo::WATER_WAVES);
 	}
 
-	// Code Modification - Water Reflections: Presets were removed; the console writes these values directly
+	// Water Reflections: Presets were removed; the console writes these values directly
 	// for the ocean and the material mirrors alike, as before presets existed.
 	const int particles = CRendererCVars::CV_r_oceanplanarreflection_particles;
 	const int shadows = CRendererCVars::CV_r_oceanplanarreflection_shadows;
 
-	if (particles <= 0 || quality == 0) // // Code Modification - Water Reflections: Planar geometry 0 is sky, fog and clouds only.
+	if (particles <= 0 || quality == 0) // // Water Reflections: Planar geometry 0 is sky, fog and clouds only.
 		renderPassFlags &= ~SRenderingPassInfo::PARTICLES;
 
-	if (shadows > 0 && quality > 0) /* Planar Reflection Shadow Switches: ocean switch only. */ // // Code Modification - Water Reflections: Planar geometry 0 is sky, fog and clouds only.
+	if (shadows > 0 && quality > 0) /* Planar Reflection Shadow Switches: ocean switch only. */ // // Water Reflections: Planar geometry 0 is sky, fog and clouds only.
 		renderPassFlags |= SRenderingPassInfo::SHADOWS;
-	// End of Code Modification - Water Reflections
 
 	return renderPassFlags;
 }
-// End of Code Modification - Complete Planar Reflection Quality
 }

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Code Modification - Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
+<!-- Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
 <!--
   Several maps packed into the channels of one image. r/g/b/a name the map type held by each
   channel (empty = unused). Add a <Packed> block for a layout that is not listed.
@@ -109,4 +109,3 @@
 		<Alias name="color_roughness"/>
 	</Packed>
 </NameAliases>
-<!-- End of Code Modification - Texture Toolkit Alias Files -->

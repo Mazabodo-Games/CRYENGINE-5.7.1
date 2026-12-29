@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Bridge Export Tool Shared Compile: Small JSON reader for the Bridge Export Tool request header.
+// Bridge Export Tool Shared Compile: Small JSON reader for the Bridge Export Tool request header.
 // The Resource Compiler links no Qt, so the code shared between the Sandbox plugin and the RC converter reads the
 // package header with this instead of QJsonDocument. It covers what the DCC tools write (UTF-8, no comments).
 #pragma once
@@ -307,4 +307,3 @@ inline bool Parse(const char* pText, size_t length, SValue& out, string& error)
 	return true;
 }
 } // namespace BridgeJson
-// End of Code Modification - Bridge Export Tool Shared Compile

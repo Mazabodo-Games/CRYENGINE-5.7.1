@@ -1012,9 +1012,8 @@ def cmd_run_project(args, sys_argv=sys.argv[1:]):
     if not os.path.isfile(subcmd[-1]):
         error_engine_tool_not_found(args, subcmd[-1])
 
-    # Code Modification - CryVersionSelector Delegation: Keep selector-only flags from leaking into cryrun commands.
+    # CryVersionSelector Delegation: Keep selector-only flags from leaking into cryrun commands.
     sys_argv = [x for x in sys_argv if x not in ('--silent', )]
-    # End of Code Modification - CryVersionSelector Delegation
     subcmd.extend(sys_argv)
 
     print_subprocess(subcmd)

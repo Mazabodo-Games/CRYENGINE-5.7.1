@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - LOD Generator: Precompiled header for the editor-only plugin.
+// LOD Generator: Precompiled header for the editor-only plugin.
 #pragma once
 
 #include <CryCore/Project/CryModuleDefs.h>
@@ -20,4 +20,3 @@ struct SCollisionClass;
 #include <IObjectManager.h>
 #include <Objects/BaseObject.h>
 #include <Objects/SelectionGroup.h>
-// End of Code Modification - LOD Generator

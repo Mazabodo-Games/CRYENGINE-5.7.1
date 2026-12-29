@@ -68,12 +68,11 @@ CComputeRenderPass::EDirtyFlags CComputeRenderPass::Compile()
 
 		if (dirtyMask & (eDirty_Resources))
 		{
-			// Code Modification - Compute Pass Reuse: Reset releases the resource set until this pass is used again.
+			// Compute Pass Reuse: Reset releases the resource set until this pass is used again.
 			if (!m_pResourceSet)
 				m_pResourceSet = GetDeviceObjectFactory().CreateResourceSet(CDeviceResourceSet::EFlags_ForceSetAllState);
 			if (!m_pResourceSet || !m_pResourceSet->Update(m_resourceDesc))
 				return (EDirtyFlags)(m_dirtyMask |= revertMask);
-			// End of Code Modification - Compute Pass Reuse
 		}
 
 		if (dirtyMask & (eDirty_Technique | eDirty_ResourceLayout))
@@ -211,7 +210,7 @@ void CComputeRenderPass::Dispatch(CDeviceCommandListRef RESTRICT_REFERENCE comma
 			pComputeInterface->SetInlineConstantBuffer(bindSlot++, cb.pBuffer, cb.shaderSlot);
 
 #if CRY_PLATFORM_WINDOWS && (CRY_RENDERER_DIRECT3D >= 120)
-		// Code Modification - DX12 Dispatch Diagnostics: Attach the actual shader technique to DRED.
+		// DX12 Dispatch Diagnostics: Attach the actual shader technique to DRED.
 		using SetPixMarker = void(WINAPI*)(ID3D12GraphicsCommandList*, UINT64, PCSTR);
 		static const SetPixMarker setPixMarker = []() -> SetPixMarker
 		{
@@ -232,7 +231,6 @@ void CComputeRenderPass::Dispatch(CDeviceCommandListRef RESTRICT_REFERENCE comma
 				technique ? technique->m_NameStr.c_str() : GetLabel(), m_dispatchSizeX, m_dispatchSizeY, m_dispatchSizeZ);
 			setPixMarker(commandList.GetDX12CommandList()->GetD3D12CommandList(), 0xff5577ff, label);
 		}
-		// End of Code Modification - DX12 Dispatch Diagnostics
 #endif
 
 		pComputeInterface->Dispatch(m_dispatchSizeX, m_dispatchSizeY, m_dispatchSizeZ);

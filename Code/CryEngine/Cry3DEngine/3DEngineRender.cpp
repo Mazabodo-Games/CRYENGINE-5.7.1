@@ -1641,7 +1641,7 @@ void C3DEngine::RenderScene(const int nRenderFlags, const SRenderingPassInfo& pa
 		if (outdoorCullMask != 0 && m_pObjectsTree->HasLinkedObjectTypes_Light_Nodes())
 			m_pObjectsTree->Render_Light_Nodes(false, OCTREENODE_RENDER_FLAG_LIGHTS, GetSkyColor(), outdoorCullMask, passInfo);
 
-		// Code Modification - Planar Reflection Shadows: Ocean and water-volume captures that request SHADOWS (the
+		// Planar Reflection Shadows: Ocean and water-volume captures that request SHADOWS (the
 		// r_*Reflections_Planar_Shadows switches) build the sun cascades of the reflected camera and register them as
 		// one-pass shadow views, so the octree traversal below submits casters for them exactly like the main view.
 		// Local lights were traversed above with the collector disabled and keep their previous behavior.
@@ -1660,7 +1660,6 @@ void C3DEngine::RenderScene(const int nRenderFlags, const SRenderingPassInfo& pa
 
 			const_cast<SRenderingPassInfo&>(passInfo).SetShadowPasses(&shadowPassInfo);
 		}
-		// End of Code Modification - Planar Reflection Shadows
 	}
 
 	// draw objects inside visible vis areas
@@ -1723,12 +1722,11 @@ void C3DEngine::RenderScene(const int nRenderFlags, const SRenderingPassInfo& pa
 		if (GetCVars()->e_ObjectsTreeBBoxes >= 3)
 			m_pObjectsTree->RenderDebug();
 #if defined(FEATURE_SVO_GI)
-		// Code Modification - Probe GI Sphere Debug: Probe spheres as real geometry in the main view only.
+		// Probe GI Sphere Debug: Probe spheres as real geometry in the main view only.
 		{
 			extern void RenderProbeGIDebugSpheres(const SRenderingPassInfo& passInfo);
 			RenderProbeGIDebugSpheres(passInfo);
 		}
-		// End of Code Modification - Probe GI Sphere Debug
 #endif
 
 		passInfo.GetRendItemSorter().IncreaseGroupCounter();
@@ -1814,7 +1812,7 @@ void C3DEngine::RenderScene(const int nRenderFlags, const SRenderingPassInfo& pa
 #if defined(FEATURE_SVO_GI)
 	if (passInfo.IsGeneralPass() && (nRenderFlags & SHDF_ALLOW_AO))
 	{
-		// Code Modification - BVH Offscreen Cloth: Provide the main render view for skinning jobs.
+		// BVH Offscreen Cloth: Provide the main render view for skinning jobs.
 		CSvoManager::Render((nRenderFlags & SHDF_CUBEMAPGEN) != 0, &passInfo);
 	}
 #endif
@@ -1830,17 +1828,15 @@ void C3DEngine::RenderScene(const int nRenderFlags, const SRenderingPassInfo& pa
 	if (m_pTerrain)
 		m_pTerrain->DrawVisibleSectors(passInfo);
 
-	// Code Modification - Terrain Surface Precache Batching: Every terrain sector of this pass has been drawn (job and non-job
+	// Terrain Surface Precache Batching: Every terrain sector of this pass has been drawn (job and non-job
 	// paths), and the streaming round ids only advance after RenderScene, so the merged report lands in the same round.
 	if (m_pTerrain)
 		m_pTerrain->FlushSurfaceTypePrecache();
-	// End of Code Modification - Terrain Surface Precache Batching
 
 #if defined(FEATURE_SVO_GI)
-	// Code Modification - BVH Deferred Finish: The reflection scene's skinning jobs ran while the render jobs were waited for.
+	// BVH Deferred Finish: The reflection scene's skinning jobs ran while the render jobs were waited for.
 	if (passInfo.IsGeneralPass())
 		CSvoManager::FinishBvhUpdate();
-	// End of Code Modification - BVH Deferred Finish
 #endif
 
 	// Call postrender on the meshes that require it.
@@ -1854,7 +1850,7 @@ void C3DEngine::RenderScene(const int nRenderFlags, const SRenderingPassInfo& pa
 		m_pPartManager->FinishParticleRenderTasks(passInfo);
 
 	// start render jobs for shadow map
-	// Code Modification - Planar Reflection Shadows: Hand the reflected sun cascades to the renderer as well.
+	// Planar Reflection Shadows: Hand the reflected sun cascades to the renderer as well.
 	const bool bPlanarReflectionShadows = CLightEntity::IsPlanarReflectionShadowPass(passInfo);
 	if (bPlanarReflectionShadows)
 	{
@@ -1868,7 +1864,6 @@ void C3DEngine::RenderScene(const int nRenderFlags, const SRenderingPassInfo& pa
 				frustum.first->pOnePassShadowView.reset();
 		}
 	}
-	// End of Code Modification - Planar Reflection Shadows
 	if (!passInfo.IsShadowPass() && passInfo.RenderShadows() && !passInfo.IsRecursivePass())
 	{
 		// All shadow casters are submitted, switch render views into eUsageModeWritingDone mode
@@ -2164,7 +2159,7 @@ static void AppendString(char*& szEnd, const char* szToAppend)
 	*szEnd = 0;
 }
 
-// Code Modification - Display Info Lighting Status: The flag line only knew e_svoTI_Apply, which every GI mode and the voxel or
+// Display Info Lighting Status: The flag line only knew e_svoTI_Apply, which every GI mode and the voxel or
 // ray traced reflections of GI Off also set, so Probe GI, Surfel GI and Split Radiance Cascades all read "SVOGI". This line reports
 // what the frame really runs: the GI system resolved from r_GI and the level, the reflections as the renderer published them
 // (hardware DXR, software or still warming up), the screen AO method with the ray traced AO fallback, and DLSS.
@@ -2314,7 +2309,7 @@ static void AppendAO(string& out)
 		out += "AO:Off";
 		return;
 	}
-	// Code Modification - Independent Screen AO: Fall back to SSDO, the r_ssdoMethod default.
+	// Independent Screen AO: Fall back to SSDO, the r_ssdoMethod default.
 	switch (ReadInt(s_pMethod, "r_ssdoMethod", 0))
 	{
 	case 0:
@@ -2416,7 +2411,6 @@ static void AppendDLSS(string& out)
 	}
 }
 }
-// End of Code Modification - Display Info Lighting Status
 
 void C3DEngine::DisplayInfo(float& fTextPosX, float& fTextPosY, float& fTextStepY, const bool bEnhanced)
 {
@@ -2671,19 +2665,17 @@ void C3DEngine::DisplayInfo(float& fTextPosX, float& fTextPosY, float& fTextStep
 
 	char* sAAMode = NULL;
 	m_pRenderer->EF_Query(EFQ_AAMode, sAAMode);
-	// Code Modification - Display Info Lighting Status: EFQ_AAMode only reads r_AntialiasingMode, which DLSS replaces while it runs.
+	// Display Info Lighting Status: EFQ_AAMode only reads r_AntialiasingMode, which DLSS replaces while it runs.
 	AppendString(szFlagsEnd, DisplayInfoStatus::IsDLSSActive() ? "DLSS" : sAAMode);
-	// End of Code Modification - Display Info Lighting Status
 
 	#if defined(FEATURE_SVO_GI)
-	// Code Modification - Display Info Lighting Status: e_svoTI_Apply is also set by Probe GI, Surfel GI, Split Radiance Cascades
+	// Display Info Lighting Status: e_svoTI_Apply is also set by Probe GI, Surfel GI, Split Radiance Cascades
 	// and by voxel or ray traced reflections with GI Off; only the voxel GI modes are SVOGI. The status line below names the others.
 	{
 		const int diffuseMode = DisplayInfoStatus::ResolveEffectiveDiffuseMode(GetCVars());
 		if (diffuseMode == int(ITimeOfDay::EDiffuseGIMode::Basic) || diffuseMode == int(ITimeOfDay::EDiffuseGIMode::Advanced))
 			AppendString(szFlagsEnd, "SVOGI");
 	}
-	// End of Code Modification - Display Info Lighting Status
 	#endif
 
 	if (IsAreaActivationInUse())
@@ -2720,7 +2712,7 @@ void C3DEngine::DisplayInfo(float& fTextPosX, float& fTextPosY, float& fTextStep
 	DrawTextRightAligned(fTextPosX, fTextPosY += fTextStepY, "%s %s %dbit %s %s [%d.%d]",
 	                     pRenderType, mode, (int)sizeof(char*) * 8, szFlags, szLevelName, ver[1], ver[0]);
 
-	// Code Modification - Display Info Lighting Status: Its own line and buffer, since szFlags is a fixed 128 bytes without a bounds
+	// Display Info Lighting Status: Its own line and buffer, since szFlags is a fixed 128 bytes without a bounds
 	// check. Shown with r_DisplayInfo 1 and 2; values 3 and 4 return before this point.
 	{
 		string status;
@@ -2733,7 +2725,6 @@ void C3DEngine::DisplayInfo(float& fTextPosX, float& fTextPosY, float& fTextStep
 		DisplayInfoStatus::AppendDLSS(status);
 		DrawTextRightAligned(fTextPosX, fTextPosY += fTextStepY, DISPLAY_INFO_SCALE, ColorF(0.5f, 1.0f, 1.0f), "%s", status.c_str());
 	}
-	// End of Code Modification - Display Info Lighting Status
 
 	// Polys in scene
 	int nPolygons, nShadowPolygons;
@@ -3523,7 +3514,7 @@ void C3DEngine::DisplayInfo(float& fTextPosX, float& fTextPosY, float& fTextStep
 			DrawTextRightAligned(fTextPosX, fTextPosY += fTextStepY, 1.4f, ColorF(1.0f, 1.0f, 0.2f, 1.0f), "FPS %5.1f (%3d..%3d)",
 			                     min(fMax, fFrameRate), (int)min(fMax, fMinFPS), (int)min(fMax, fMaxFPS));
 		}
-		// Code Modification - DLSS Presented Frame Rate: The FPS above counts rendered frames; with Frame Generation the
+		// DLSS Presented Frame Rate: The FPS above counts rendered frames; with Frame Generation the
 		// screen shows more. The renderer publishes the presented rate (0 while FG is off, so nothing extra is drawn).
 		static ICVar* pPresentedFPS = gEnv->pConsole->GetCVar("r_DLSS_PresentedFPS");
 		static ICVar* pRenderedFPS = gEnv->pConsole->GetCVar("r_DLSS_RenderedFPS");
@@ -3534,7 +3525,6 @@ void C3DEngine::DisplayInfo(float& fTextPosX, float& fTextPosY, float& fTextStep
 			DrawTextRightAligned(fTextPosX, fTextPosY += fTextStepY, 1.4f, ColorF(0.4f, 1.0f, 0.4f, 1.0f), "FPS %5.1f presented (Frame Generation %.2fx)",
 			                     presentedFPS, renderedFPS > 0.0f ? presentedFPS / renderedFPS : 0.0f);
 		}
-		// End of Code Modification - DLSS Presented Frame Rate
 	}
 
 	if (GetCVars()->e_ParticlesDebug & 1)
@@ -4047,9 +4037,8 @@ void C3DEngine::FillDebugFPSInfo(SDebugFPSInfo& info)
 	info.fMaxFPS = max / (float)maxc;
 }
 
-// Code Modification - Planar Reflection Shadows: bSunOnly added.
+// Planar Reflection Shadows: bSunOnly added.
 void C3DEngine::PrepareShadowPasses(const SRenderingPassInfo& passInfo, uint32& nTimeSlicedShadowsUpdatedThisFrame, std::vector<std::pair<ShadowMapFrustum*, const CLightEntity*>>& shadowFrustums, std::vector<SRenderingPassInfo>& shadowPassInfo, bool bSunOnly)
-// End of Code Modification - Planar Reflection Shadows
 {
 	auto passCullMask = kPassCullMainMask; // initialize main view bit as visible
 
@@ -4059,11 +4048,10 @@ void C3DEngine::PrepareShadowPasses(const SRenderingPassInfo& passInfo, uint32& 
 	// collect dynamic sun frustums
 	InitShadowFrustums(passInfo);
 
-	// Code Modification - Planar Reflection Shadows: Local lights are traversed later by the caller with the collector
+	// Planar Reflection Shadows: Local lights are traversed later by the caller with the collector
 	// disabled, exactly as recursive passes always did, so none of their frustums are rendered for the capture.
 	if (!bSunOnly)
 	{
-	// End of Code Modification - Planar Reflection Shadows
 	// render outdoor point lights and collect dynamic point light frustums
 	if (IsObjectsTreeValid())
 	{
@@ -4095,9 +4083,8 @@ void C3DEngine::PrepareShadowPasses(const SRenderingPassInfo& passInfo, uint32& 
 		m_pObjManager->m_CullThread.SetActive(true);
 		m_pObjManager->BeginOcclusionCulling(passInfo);
 	}
-	// Code Modification - Planar Reflection Shadows: End of the local light traversal skipped by bSunOnly.
+	// Planar Reflection Shadows: End of the local light traversal skipped by bSunOnly.
 	}
-	// End of Code Modification - Planar Reflection Shadows
 
 	// disable collection of frustums
 	CLightEntity::SetShadowFrustumsCollector(nullptr);

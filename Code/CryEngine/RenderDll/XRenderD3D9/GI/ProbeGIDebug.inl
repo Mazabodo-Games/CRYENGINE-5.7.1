@@ -5,7 +5,7 @@
 
 namespace ProbeGIHost
 {
-// Code Modification - Probe GI Debug: Read the published irradiance atlas only while the visualization is selected.
+// Probe GI Debug: Read the published irradiance atlas only while the visualization is selected.
 bool PrepareDebugReadback(ID3D11Device& device, ID3D11Buffer& source, Microsoft::WRL::ComPtr<ID3D11Buffer>& staging)
 {
     if (staging)
@@ -27,7 +27,7 @@ uint8 DisplayProbeChannel(float linear)
     return uint8(255.0f * sqrtf(value / (1.0f + value)));
 }
 
-// Code Modification - Surface Radiosity Debug: Shade the same positions used by the radiosity cache.
+// Surface Radiosity Debug: Shade the same positions used by the radiosity cache.
 void DrawSurfaceAnchors(SProbeGIHostState::SurfaceDebug& debug, ID3D11Buffer& source,
     ID3D11Device& device, ID3D11DeviceContext& context, int frame, bool cubes,
     const CCamera& camera, IRenderAuxGeom& auxGeom)
@@ -68,7 +68,7 @@ void DrawSurfaceAnchors(SProbeGIHostState::SurfaceDebug& debug, ID3D11Buffer& so
     for (const Sample& sample : debug.samples)
     {
         const Vec3 center(sample.positionConfidence.x, sample.positionConfidence.y, sample.positionConfidence.z);
-        // Code Modification - Surface Radiosity Debug: Keep first-person geometry from obscuring the overlay.
+        // Surface Radiosity Debug: Keep first-person geometry from obscuring the overlay.
         const float radius = min(0.022f, (center - camera.GetPosition()).GetLength() * 0.004f);
         if (radius <= 0.0f)
             continue;
@@ -84,9 +84,8 @@ void DrawSurfaceAnchors(SProbeGIHostState::SurfaceDebug& debug, ID3D11Buffer& so
             auxGeom.DrawSphere(center, radius, color, true);
     }
 }
-// End of Code Modification - Surface Radiosity Debug
 
-// Code Modification - Probe GI Sphere Debug: The 12-vertex icosahedron reads as a faceted dot. Two subdivisions of it projected
+// Probe GI Sphere Debug: The 12-vertex icosahedron reads as a faceted dot. Two subdivisions of it projected
 // onto the sphere (320 triangles) keep a round outline even when a probe fills a large part of the screen.
 // Returns the unit vertices of every triangle in order.
 const std::vector<Vec3>& DebugSphereTriangles()
@@ -249,9 +248,8 @@ void DrawProbeSpheres(const ProbeGI::DX11::Renderer& renderer, int view, int cli
     published.colors.swap(colors);
     published.frameId = frameId;
 }
-// End of Code Modification - Probe GI Sphere Debug
 
-// Code Modification - Probe GI Debug Shape: Evaluate irradiance with the same directions as each mesh's normals.
+// Probe GI Debug Shape: Evaluate irradiance with the same directions as each mesh's normals.
 void UpdateDebugMesh(SProbeGIHostState::IrradianceDebug& debug, const Vec4* irradiance, uint32 resolution, uint32 localEpoch, uint32 secondaryEpoch)
 {
     constexpr float a = 0.5257311121f;
@@ -297,7 +295,7 @@ void UpdateDebugMesh(SProbeGIHostState::IrradianceDebug& debug, const Vec4* irra
 
     debug.vertices.clear();
     debug.colors.clear();
-    // Code Modification - Probe GI Sphere Debug: View 4 of the Volumetric sphere debug. Every vertex shows the stored irradiance
+    // Probe GI Sphere Debug: View 4 of the Volumetric sphere debug. Every vertex shows the stored irradiance
     // in its normal direction, at the probe's actual (relocated) position. Probes stuck in geometry have no irradiance and are
     // drawn dark red; probes classified inactive keep their irradiance at a third of the brightness.
     if (debug.detailed)
@@ -345,17 +343,15 @@ void UpdateDebugMesh(SProbeGIHostState::IrradianceDebug& debug, const Vec4* irra
         }
         return;
     }
-    // End of Code Modification - Probe GI Sphere Debug
     for (size_t index = 0; index < debug.probes.size(); ++index)
     {
         const auto& probe = debug.probes[index];
         if (!(probe.flags & ProbeGI::Valid) || (debug.clipmap >= 0 && int(probe.clipmap) != debug.clipmap))
             continue;
-        // Code Modification - Probe Demand Debug: Draw only probes in the marked interpolation neighborhoods.
+        // Probe Demand Debug: Draw only probes in the marked interpolation neighborhoods.
         if (debug.visibleOnly && (index / 32 >= debug.visibleMask.size() ||
             (debug.visibleMask[index / 32] & (1u << (index % 32))) == 0))
             continue;
-        // End of Code Modification - Probe Demand Debug
 
         const Vec3 center(probe.position[0], probe.position[1], probe.position[2]);
         const float radius = min(probe.cellSize * 0.09f, 0.22f);
@@ -365,34 +361,31 @@ void UpdateDebugMesh(SProbeGIHostState::IrradianceDebug& debug, const Vec4* irra
             const size_t vertex = triangles[indexInMesh];
             const uint32 texel = texels[debug.cubes ? indexInMesh / 6 : vertex];
             auto value = tile[texel];
-            // Code Modification - Probe Local Lighting History: Show the same current local contribution as the gather.
+            // Probe Local Lighting History: Show the same current local contribution as the gather.
             if (localEpoch)
             {
                 const Vec4& local = tile[debug.probes.size() * resolution * resolution + texel];
                 if (local.w == float(localEpoch))
                     value += local;
             }
-            // Code Modification - Probe Local Lighting Groups: Display secondary energy only for its own valid epoch.
+            // Probe Local Lighting Groups: Display secondary energy only for its own valid epoch.
             if (secondaryEpoch)
             {
                 const Vec4& local = tile[2 * debug.probes.size() * resolution * resolution + texel];
                 if (local.w == float(secondaryEpoch))
                     value += local;
             }
-            // End of Code Modification - Probe Local Lighting Groups
-            // End of Code Modification - Probe Local Lighting History
             debug.vertices.push_back(center + positions[vertex] * radius);
             debug.colors.emplace_back(DisplayProbeChannel(value.x), DisplayProbeChannel(value.y), DisplayProbeChannel(value.z));
         }
     }
 }
-// End of Code Modification - Probe GI Debug Shape
 
 void DrawProbeIrradiance(SProbeGIHostState::IrradianceDebug& debug, const ProbeGI::DX11::Renderer& renderer,
     ID3D11Device& device, ID3D11DeviceContext& context, int frame, int clipmap, uint32 localEpoch, uint32 secondaryEpoch,
-    bool cubes, bool visibleOnly, IRenderAuxGeom& auxGeom) // Code Modification - Probe Demand Debug
+    bool cubes, bool visibleOnly, IRenderAuxGeom& auxGeom) // Probe Demand Debug
 {
-    // Code Modification - Probe Demand Debug: Keep the filtered overlay synchronized with recentering.
+    // Probe Demand Debug: Keep the filtered overlay synchronized with recentering.
     const auto& snapshot = renderer.GetProbeSnapshot();
     if (debug.clipmap != clipmap || debug.visibleOnly != visibleOnly ||
         (visibleOnly && debug.layoutRevision != snapshot.layoutRevision))
@@ -402,8 +395,7 @@ void DrawProbeIrradiance(SProbeGIHostState::IrradianceDebug& debug, const ProbeG
         debug.visibleOnly = visibleOnly;
         debug.layoutRevision = snapshot.layoutRevision;
     }
-    // End of Code Modification - Probe Demand Debug
-    // Code Modification - Probe GI Debug Shape: Reuse any pending readback and discard the old visual geometry.
+    // Probe GI Debug Shape: Reuse any pending readback and discard the old visual geometry.
     if (debug.cubes != cubes)
     {
         debug.cubes = cubes;
@@ -411,7 +403,6 @@ void DrawProbeIrradiance(SProbeGIHostState::IrradianceDebug& debug, const ProbeG
         debug.colors.clear();
         debug.nextFrame = 0;
     }
-    // End of Code Modification - Probe GI Debug Shape
 
     if (debug.pending)
     {
@@ -428,7 +419,7 @@ void DrawProbeIrradiance(SProbeGIHostState::IrradianceDebug& debug, const ProbeG
     }
 
     auto* irradiance = renderer.GetFieldResources().irradiance;
-    // Code Modification - Probe Demand Debug: Capture marks alongside the probe layout and discard overlays with stale marks.
+    // Probe Demand Debug: Capture marks alongside the probe layout and discard overlays with stale marks.
     const auto* visibleMask = visibleOnly ? renderer.GetVisibleProbeMask() : nullptr;
     if (visibleOnly && !visibleMask)
     {
@@ -437,11 +428,10 @@ void DrawProbeIrradiance(SProbeGIHostState::IrradianceDebug& debug, const ProbeG
         debug.nextFrame = frame;
         return;
     }
-    // End of Code Modification - Probe Demand Debug
     if (!debug.pending && frame >= debug.nextFrame && irradiance && PrepareDebugReadback(device, *irradiance, debug.staging))
     {
-        debug.probes = snapshot.probes; // Code Modification - Probe Demand Debug
-        if (visibleMask) debug.visibleMask = *visibleMask; // Code Modification - Probe Demand Debug
+        debug.probes = snapshot.probes; // Probe Demand Debug
+        if (visibleMask) debug.visibleMask = *visibleMask; // Probe Demand Debug
         context.CopyResource(debug.staging.Get(), irradiance);
         debug.pending = true;
         debug.nextFrame = frame + 12;
@@ -451,13 +441,11 @@ void DrawProbeIrradiance(SProbeGIHostState::IrradianceDebug& debug, const ProbeG
     {
         CRenderAuxGeomRenderFlagsRestore restore(&auxGeom);
         SAuxGeomRenderFlags flags(e_Def3DPublicRenderflags);
-        // Code Modification - Probe GI Sphere Debug: The sphere view is solid: depth tested and written, so near spheres hide far ones.
+        // Probe GI Sphere Debug: The sphere view is solid: depth tested and written, so near spheres hide far ones.
         flags.SetDepthTestFlag(e_DepthTestOn);
         flags.SetDepthWriteFlag(debug.detailed ? e_DepthWriteOn : e_DepthWriteOff);
-        // End of Code Modification - Probe GI Sphere Debug
         auxGeom.SetRenderFlags(flags);
         auxGeom.DrawTriangles(debug.vertices.data(), uint32(debug.vertices.size()), debug.colors.data());
     }
 }
-// End of Code Modification - Probe GI Debug
 }

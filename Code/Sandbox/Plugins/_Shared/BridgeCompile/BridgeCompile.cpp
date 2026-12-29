@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Bridge Export Tool Shared Compile: See BridgeCompile.h. Moved here from the Sandbox plugin's
+// Bridge Export Tool Shared Compile: See BridgeCompile.h. Moved here from the Sandbox plugin's
 // importer so the Resource Compiler converter writes the same files without Sandbox.
 #include "StdAfx.h"
 #include "BridgeCompile.h"
@@ -14,11 +14,10 @@
 #include <map>
 #include <set>
 #include <tuple>
-// Code Modification - Bridge Export Tool Characters: Bone name CRCs and the welding table of skinned meshes.
+// Bridge Export Tool Characters: Bone name CRCs and the welding table of skinned meshes.
 #include <CryCore/CryCrc32.h>
 #include <limits>
 #include <unordered_map>
-// End of Code Modification - Bridge Export Tool Characters
 
 namespace BridgeCompile
 {
@@ -360,7 +359,7 @@ bool BuildMesh(const BridgeJson::SValue& object, const uint8* pBlob, size_t blob
 	return true;
 }
 
-// Code Modification - Bridge Export Tool Character Materials: Same material file as before for props; characters add
+// Bridge Export Tool Character Materials: Same material file as before for props; characters add
 // the shader per part and the white map for untextured parts (see BridgeCompile.h).
 void FillMaterialXml(XmlNodeRef root, const std::vector<const BridgeJson::SValue*>& materials, bool characterMaterials)
 {
@@ -372,7 +371,7 @@ void FillMaterialXml(XmlNodeRef root, const std::vector<const BridgeJson::SValue
 		const BridgeJson::SValue& material = *materials[i];
 		const bool alphaTest = material["opacity_mode"].AsString() == "alpha_test";
 		const bool twoSided = material["two_sided"].AsBool(alphaTest);
-		// Code Modification - Bridge Export Tool Character Materials: Only shaders whose texture slots the Texture
+		// Bridge Export Tool Character Materials: Only shaders whose texture slots the Texture
 		// Toolkit fills are accepted; anything else stays Illum.
 		string shader = "Illum";
 		if (characterMaterials)
@@ -382,7 +381,6 @@ void FillMaterialXml(XmlNodeRef root, const std::vector<const BridgeJson::SValue
 				shader = requested;
 		}
 		const bool alphaBlend = characterMaterials && material["opacity_mode"].AsString() == "blend";
-		// End of Code Modification - Bridge Export Tool Character Materials
 		int flags = 524416;
 		if (twoSided)
 			flags |= MTL_FLAG_2SIDED;
@@ -395,22 +393,20 @@ void FillMaterialXml(XmlNodeRef root, const std::vector<const BridgeJson::SValue
 		XmlNodeRef node = subMaterials->newChild("Material");
 		node->setAttr("Name", SafeName(material["name"].AsString(fallbackName.c_str())).c_str());
 		node->setAttr("MtlFlags", flags);
-		// Code Modification - Bridge Export Tool Character Materials: Per-part shader (always Illum for props).
+		// Bridge Export Tool Character Materials: Per-part shader (always Illum for props).
 		node->setAttr("Shader", shader.c_str());
-		// End of Code Modification - Bridge Export Tool Character Materials
 		node->setAttr("SurfaceType", "mat_default");
 		// Metallic surfaces keep their tint in the specular colour (metal/rough to spec/gloss, untextured case).
 		const string diffuse = metallic > 0.5 ? string("0.02,0.02,0.02") : FormatColor(baseColor, 1.0f);
 		const string specular = metallic > 0.5 ? FormatColor(baseColor, 1.0f) : string("0.04,0.04,0.04");
 		node->setAttr("Diffuse", diffuse.c_str());
 		node->setAttr("Specular", specular.c_str());
-		// Code Modification - Bridge Export Tool Character Materials: Overlay parts (eye occlusion, tear line) blend with
+		// Bridge Export Tool Character Materials: Overlay parts (eye occlusion, tear line) blend with
 		// the opacity the Texture Toolkit writes into the albedo alpha; a material opacity just below 1 turns blending on.
 		node->setAttr("Opacity", alphaBlend ? 0.99f : 1.0f);
 		// Hair strands are thin: a lower threshold keeps lashes and brows from breaking up at a distance.
 		if (alphaTest)
 			node->setAttr("AlphaTest", characterMaterials && shader == "Hair" ? 0.25f : 0.5f);
-		// End of Code Modification - Bridge Export Tool Character Materials
 		node->setAttr("Shininess", static_cast<float>((1.0 - roughness) * 255.0));
 		const BridgeJson::SValue& emissive = material["emissive"];
 		if (emissive.items.size() >= 3 && (emissive[size_t(0)].AsNumber() + emissive[size_t(1)].AsNumber() + emissive[size_t(2)].AsNumber()) > 0.0)
@@ -419,7 +415,7 @@ void FillMaterialXml(XmlNodeRef root, const std::vector<const BridgeJson::SValue
 			node->setAttr("Emittance", (FormatColor(emissive, 0.0f) + ",1").c_str());
 		}
 		node->setAttr("vertModifType", 0);
-		// Code Modification - Bridge Export Tool Character Materials: A part with no texture at all (Y Bot style
+		// Bridge Export Tool Character Materials: A part with no texture at all (Y Bot style
 		// characters) would show the engine's missing-texture default in its empty diffuse slot; the white map lets the
 		// material colour show instead. Textured parts keep the slot empty for the Texture Toolkit link.
 		XmlNodeRef textures = node->newChild("Textures");
@@ -429,12 +425,10 @@ void FillMaterialXml(XmlNodeRef root, const std::vector<const BridgeJson::SValue
 			white->setAttr("Map", "Diffuse");
 			white->setAttr("File", "%ENGINE%/EngineAssets/Textures/white.dds");
 		}
-		// End of Code Modification - Bridge Export Tool Character Materials
 		XmlNodeRef publicParams = node->newChild("PublicParams");
 		publicParams->setAttr("EmittanceMapGamma", 1);
 	}
 }
-// End of Code Modification - Bridge Export Tool Character Materials
 
 bool BuildCollisionSource(const BridgeJson::SValue& object, const uint8* pBlob, size_t blobSize,
                           std::vector<Vec3>& positions, std::vector<int>& indices)
@@ -619,7 +613,7 @@ const CMesh& ProxyPlaceholderMesh()
 	return s_placeholder;
 }
 
-// Code Modification - Bridge Export Tool Characters: See BridgeCompile.h. The rules here mirror the engine's own
+// Bridge Export Tool Characters: See BridgeCompile.h. The rules here mirror the engine's own
 // importers and runtime loaders, so a request that passes them compiles and loads without the loader's late warnings.
 namespace
 {
@@ -1359,6 +1353,4 @@ string CharacterDefinitionXml(const string& chrGamePath, const std::vector<SCdfS
 	}
 	return text + "</CharacterDefinition>\n";
 }
-// End of Code Modification - Bridge Export Tool Characters
 } // namespace BridgeCompile
-// End of Code Modification - Bridge Export Tool Shared Compile

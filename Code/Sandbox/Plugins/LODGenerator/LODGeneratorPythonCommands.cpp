@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - LOD Generator Python Commands: The "lodgen" module drives the LOD Generator from Sandbox
+// LOD Generator Python Commands: The "lodgen" module drives the LOD Generator from Sandbox
 // Python and the editor command line, so generation, baking, batches and captures can run unattended.
 #include "StdAfx.h"
 #include "LODGeneratorWindow.h"
@@ -369,4 +369,3 @@ REGISTER_PYTHON_COMMAND_WITH_EXAMPLE(Private_LODGeneratorPython::PyBatchRunAsync
 REGISTER_PYTHON_COMMAND_WITH_EXAMPLE(Private_LODGeneratorPython::PyBatchRetryFailed, lodgen, batch_retry_failed, "Re-queues failed or cancelled entries and processes them.", "lodgen.batch_retry_failed()");
 REGISTER_PYTHON_COMMAND_WITH_EXAMPLE(Private_LODGeneratorPython::PyBatchPause, lodgen, batch_pause, "Pauses (True) the batch after the current entry, or resumes it (False).", "lodgen.batch_pause(True)");
 REGISTER_PYTHON_COMMAND_WITH_EXAMPLE(Private_LODGeneratorPython::PyBatchReport, lodgen, batch_report, "Writes the batch results as CSV.", "lodgen.batch_report('C:/reports/lod_batch.csv')");
-// End of Code Modification - LOD Generator Python Commands

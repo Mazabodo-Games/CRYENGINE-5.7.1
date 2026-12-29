@@ -6,7 +6,7 @@
 //
 ////////////////////////////////////////////////////////////////////////////
 
-// Code Modification - Stylized Material Shader: Editor generation properties for normal maps,
+// Stylized Material Shader: Editor generation properties for normal maps,
 // reflectance maps, fixed cubemaps, and vertex-painted albedo.
 
 Version (1.00)
@@ -54,4 +54,3 @@ Property
 	Description (Multiply the diffuse texture by vertex colors)
 }
 
-// End of Code Modification - Stylized Material Shader

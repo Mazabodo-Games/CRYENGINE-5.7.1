@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Ocean Wetness: Whole file is new, see OceanWetness.h for the purpose.
+// Ocean Wetness: Whole file is new, see OceanWetness.h for the purpose.
 #include "StdAfx.h"
 #include "OceanWetness.h"
 
@@ -10,10 +10,9 @@
 namespace
 {
 // Cells of 25 cm: fine enough for the wet line on a beach.
-// Code Modification - Ocean Wetness Reach: The map covers 256 m around the camera (was 128 m, 1 MB), so beaches
+// Ocean Wetness Reach: The map covers 256 m around the camera (was 128 m, 1 MB), so beaches
 // further away get wet too instead of keeping a fixed level without waves; 4 MB, four times the cells to update.
 const int   kWetnessMapSize = 1024;
-// End of Code Modification - Ocean Wetness Reach
 const float kWetnessMapCellSize = 0.25f;
 // Must match [numthreads] in OceanWetnessUpdate.cfx.
 const uint32 kWetnessMapThreadGroupSize = 8;
@@ -22,10 +21,9 @@ const uint32 kWetnessTextureFlags = FT_NOMIPS | FT_DONT_STREAM | FT_USAGE_UNORDE
 // Speed at which the wet line sinks once the water is gone: wet sand, rock and carried objects dry within a few tens
 // of seconds (the water visibly runs down); characters a little faster, so the water is seen running down their
 // clothes as they walk out of the sea.
-// Code Modification - Ocean Wetness Reach: Sand stays wet up to the line of the largest waves of a set, which arrive
+// Ocean Wetness Reach: Sand stays wet up to the line of the largest waves of a set, which arrive
 // about a minute apart, so the wet band is as wide as on a real beach instead of only where the last wave reached.
 const float kWetnessMapDryingSpeed = 0.005f;
-// End of Code Modification - Ocean Wetness Reach
 const float kWetnessActorDryingSpeed = 0.03f;
 // Water clings a little above the surface it reached, and much more where the waves break into whitewater.
 const float kWetnessSurfaceMargin = 0.08f;
@@ -33,9 +31,8 @@ const float kWetnessWhitewaterMargin = 0.6f;
 // The swash wets the ground slightly ahead of the visible front of the wave.
 const float kWetnessRunAheadDistance = 0.75f;
 // Soft top of the wet area (m), so the line reads as damp fading into dry instead of a hard edge.
-// Code Modification - Ocean Wetness Reach: Wider damp fade above the wet line, as sand draws water up from below.
+// Ocean Wetness Reach: Wider damp fade above the wet line, as sand draws water up from below.
 const float kWetnessWetBand = 0.3f;
-// End of Code Modification - Ocean Wetness Reach
 // After this long without an ocean even the highest wet line has dried; the stage then stops all its work.
 const float kWetnessWetLifetime = 600.0f;
 // Characters keep their bounds a little larger, so hands, hair and held items fall inside them.
@@ -184,10 +181,9 @@ void COceanWetnessStage::Execute()
 	constants.oceanParams0 = source.oceanParams0;
 	constants.oceanParams1 = source.oceanParams1;
 	constants.shoreField = source.pShoreField ? source.shoreFieldParams : Vec4(ZERO);
-	// Code Modification - Ocean Shore Swash: One more constant, the swash and wave sets.
+	// Ocean Shore Swash: One more constant, the swash and wave sets.
 	for (int i = 0; i < 5; ++i)
 		constants.shoreWave[i] = source.shoreWaveParams[i];
-	// End of Code Modification - Ocean Shore Swash
 	constants.localSim0 = source.pLocalSim ? source.localSimParams0 : Vec4(ZERO);
 	constants.localSim1 = source.pLocalSim ? source.localSimParams1 : Vec4(ZERO);
 	constants.camera = Vec4(cameraPos.x, cameraPos.y, now, source.bFFT ? 1.0f : 0.0f);
@@ -281,9 +277,8 @@ void COceanWetnessStage::Execute()
 	static CCryNameR wetParamsName("g_WetParams");
 	const float outsideLevel = bOcean ? source.oceanParams1.w + kWetnessSurfaceMargin : -1000.0f;
 	static CCryNameR actorsName("g_WetActors");
-	// Code Modification - Ocean Wetness Object Ground: A third constant per actor holds its ground height.
+	// Ocean Wetness Object Ground: A third constant per actor holds its ground height.
 	Vec4 actors[3 * SOceanWetnessActor::MaxActors];
-	// End of Code Modification - Ocean Wetness Object Ground
 	// Objects resting where they gathered their wetness are drawn by the map alone, so they look as before; once moved,
 	// their own level travels with them.
 	int drawnCount = 0;
@@ -293,18 +288,16 @@ void COceanWetnessStage::Execute()
 		if (!actor.bCharacter && !actor.bDisplaced)
 			continue;
 		// Objects are told apart from characters by a slot code above MaxActors.
-		// Code Modification - Ocean Wetness Object Ground: Three constants per actor.
+		// Ocean Wetness Object Ground: Three constants per actor.
 		actors[3 * drawnCount] = Vec4(actor.boundsMin - Vec3(kWetnessActorBoundsMargin), float(actor.slot + (actor.bCharacter ? 0 : 2 * SOceanWetnessActor::MaxActors)));
 		actors[3 * drawnCount + 1] = Vec4(actor.boundsMax + Vec3(kWetnessActorBoundsMargin), actor.boundsMin.z);
 		actors[3 * drawnCount + 2] = Vec4(actor.groundHeight, 0.0f, 0.0f, 0.0f);
-		// End of Code Modification - Ocean Wetness Object Ground
 		++drawnCount;
 	}
-	for (int i = 3 * drawnCount; i < 3 * int(SOceanWetnessActor::MaxActors); ++i) // Code Modification - Ocean Wetness Object Ground
+	for (int i = 3 * drawnCount; i < 3 * int(SOceanWetnessActor::MaxActors); ++i) // Ocean Wetness Object Ground
 		actors[i] = Vec4(ZERO);
 	pass.SetConstant(wetParamsName, Vec4(kWetnessWetBand, float(drawnCount), outsideLevel, m_bMapValid ? 1.0f : 0.0f));
-	pass.SetConstantArray(actorsName, actors, 3 * SOceanWetnessActor::MaxActors); // Code Modification - Ocean Wetness Object Ground
+	pass.SetConstantArray(actorsName, actors, 3 * SOceanWetnessActor::MaxActors); // Ocean Wetness Object Ground
 
 	pass.Execute();
 }
-// End of Code Modification - Ocean Wetness

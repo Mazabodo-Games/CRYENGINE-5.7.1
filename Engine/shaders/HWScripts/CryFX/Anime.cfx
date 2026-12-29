@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Anime Face Shader: Forward cel lighting with object-oriented SDF face shadows.
+// Anime Face Shader: Forward cel lighting with object-oriented SDF face shadows.
 
 #include "Common.cfi"
 
@@ -25,38 +25,32 @@ struct CustomForwardShadingAttribs
 	float2 baseTC;
 	float3 faceForwardWS;
 	float3 faceRightWS;
-	// Code Modification - Anime Normal Map Art Direction: Retain both the geometric and fully
+	// Anime Normal Map Art Direction: Retain both the geometric and fully
 	// mapped normals so cel bands and painted highlights can choose their influence independently.
 	float3 geometryNormalWS;
 	float3 mappedNormalWS;
 	half3 baseColor;
-	// End of Code Modification - Anime Normal Map Art Direction
-	// Code Modification - Anime Toon Specular Anisotropy: Carry the mesh UV-V direction into
+	// Anime Toon Specular Anisotropy: Carry the mesh UV-V direction into
 	// each light callback so elongated highlights follow the authored hair flow rather than world axes.
 	float3 toonSpecularStrandDirectionWS;
-	// End of Code Modification - Anime Toon Specular Anisotropy
-	// Code Modification - Anime Face Local Lights: Cache the authored SDF map once per pixel so
+	// Anime Face Local Lights: Cache the authored SDF map once per pixel so
 	// every overlapping Light Entity can evaluate its own direction without another texture fetch.
 	half4 faceMap;
-	// End of Code Modification - Anime Face Local Lights
 	half faceSunMask;
-	// Code Modification - Anime Sharp Received Shadows: The forward light record has no shadow
+	// Anime Sharp Received Shadows: The forward light record has no shadow
 	// visibility field in this engine version, so the quantized Sun visibility travels with the
 	// per-pixel attributes. Negative values mean shadows are already inside the illuminance.
 	half sunShadowVisibility;
-	// End of Code Modification - Anime Sharp Received Shadows
-	// Code Modification - Anime Local Light Shadows: Light Entity shadow visibility, written per light by
+	// Anime Local Light Shadows: Light Entity shadow visibility, written per light by
 	// TiledForwardShading (-1 = already inside the illuminance), and the material cast-shadow controls used to
 	// give it the same cel cut as the Sun.
 	half localShadowVisibility;
 	half castShadowThreshold;
 	half castShadowSharpness;
-	// End of Code Modification - Anime Local Light Shadows
 };
 
-// Code Modification - Anime Local Light Shadows: Enables the per-light visibility hand-off in TiledShading.cfi.
+// Anime Local Light Shadows: Enables the per-light visibility hand-off in TiledShading.cfi.
 #define FORWARD_LOCAL_SHADOW_VISIBILITY 1
-// End of Code Modification - Anime Local Light Shadows
 
 #include "ShadeLib.cfi"
 #include "VertexLib.cfi"
@@ -287,7 +281,7 @@ float FaceRampOffset
 	float UIStep = 0.01;
 > = 0.0;
 
-// Code Modification - Anime Face Shadow Fill: SVOGI provides an indirect-light floor after
+// Anime Face Shadow Fill: SVOGI provides an indirect-light floor after
 // the regular forward composition so cast shadows retain environment color instead of collapsing to black.
 float SVOGIShadowFillStrength
 <
@@ -322,7 +316,7 @@ float MaximumShadowFill
 	float UIStep = 0.01;
 > = 1.0;
 
-// Code Modification - Anime Face GI Color Response: Keep color transfer independent from
+// Anime Face GI Color Response: Keep color transfer independent from
 // irradiance strength so art direction can retain bounce-light energy without unwanted hue shifts.
 float SVOGIColorInfluence
 <
@@ -334,9 +328,8 @@ float SVOGIColorInfluence
 	float UIMax = 1.0;
 	float UIStep = 0.01;
 > = 1.0;
-// End of Code Modification - Anime Face GI Color Response
 
-// Code Modification - Anime Face Base Color: Artists need saturation control over the
+// Anime Face Base Color: Artists need saturation control over the
 // already-combined texture, material tint, and vertex paint instead of changing lighting output.
 float BaseColorSaturation
 <
@@ -348,7 +341,6 @@ float BaseColorSaturation
 	float UIMax = 2.0;
 	float UIStep = 0.01;
 > = 1.0;
-// End of Code Modification - Anime Face Base Color
 
 float4 ShadowFillTint
 <
@@ -357,9 +349,8 @@ float4 ShadowFillTint
 	string UIDescription = "Tints the indirect or fallback irradiance used inside dark shadow regions without changing the direct face-shadow tint.";
 	string UIWidget = "color";
 > = { 1.0, 1.0, 1.0, 1.0 };
-// End of Code Modification - Anime Face Shadow Fill
 
-// Code Modification - Anime Cast Shadow Controls: Keep spatial denoising independent
+// Anime Cast Shadow Controls: Keep spatial denoising independent
 // from edge hardness so artists can obtain a clean but genuinely sharp cel-shadow border.
 float CastShadowBlur
 <
@@ -393,9 +384,8 @@ float CastShadowThreshold
 	float UIMax = 1.0;
 	float UIStep = 0.01;
 > = 0.5;
-// End of Code Modification - Anime Cast Shadow Controls
 
-// Code Modification - Anime Face Fixed Environment Cubemap: Scene Environment Probe entities
+// Anime Face Fixed Environment Cubemap: Scene Environment Probe entities
 // remain the preferred spatially-correct source and are evaluated by tiled forward shading. This
 // separate control exists for authored reflections that must remain fixed to a material, while the
 // %ENVIRONMENT_MAP permutation removes both the texture fetch and arithmetic when the slot is empty.
@@ -409,9 +399,8 @@ float EnvironmentCubemapStrength
 	float UIMax = 4.0;
 	float UIStep = 0.05;
 > = 1.0;
-// End of Code Modification - Anime Face Fixed Environment Cubemap
 
-// Code Modification - Anime Face Per-Light Rim: Evaluate the rim inside the established direct-light
+// Anime Face Per-Light Rim: Evaluate the rim inside the established direct-light
 // callback so every Sun and Light Entity contributes its own color, attenuation, and direction.
 // It is opt-in because existing Anime materials must retain their authored lighting unchanged.
 float RimLightStrength
@@ -465,9 +454,8 @@ float RimLightDirectionality
 	float UIMax = 1.0;
 	float UIStep = 0.01;
 > = 0.0;
-// End of Code Modification - Anime Face Per-Light Rim
 
-// Code Modification - Anime Edge Highlight: Store material-authored highlight controls in the
+// Anime Edge Highlight: Store material-authored highlight controls in the
 // otherwise unused alpha channel of the existing outline mask. Four bits per control are enough
 // for artistic tuning and avoid allocating another full-resolution render target or MRT.
 float EdgeHighlightWidth
@@ -491,9 +479,8 @@ float EdgeHighlightOpacity
 	float UIMax = 1.0;
 	float UIStep = 0.01;
 > = 0.0;
-// End of Code Modification - Anime Edge Highlight
 
-// Code Modification - Anime Multi-Band Cel Lighting: Add up to five evenly spaced transitions.
+// Anime Multi-Band Cel Lighting: Add up to five evenly spaced transitions.
 // Two bands provide the intended stylized default, while selecting one preserves the original
 // single-transition behavior for materials that require the simpler lighting response.
 float CelSteps
@@ -517,9 +504,8 @@ float CelStepSpacing
 	float UIMax = 0.5;
 	float UIStep = 0.005;
 > = 0.15;
-// End of Code Modification - Anime Multi-Band Cel Lighting
 
-// Code Modification - Anime Painted Specular: Provide an art-directed direct-light highlight
+// Anime Painted Specular: Provide an art-directed direct-light highlight
 // independent from the material's PBR Specular and Smoothness values. It follows each Sun or Light
 // Entity and therefore inherits their color, attenuation, cascade visibility, and cloud coverage.
 float ToonSpecularStrength
@@ -596,7 +582,7 @@ float4 ToonSpecularColor
 	string UIWidget = "color";
 > = { 1.0, 1.0, 1.0, 1.0 };
 
-// Code Modification - Anime Toon Specular Anisotropy: Blend the existing isotropic painted
+// Anime Toon Specular Anisotropy: Blend the existing isotropic painted
 // highlight with a Kajiya-Kay response aligned to the mesh UV-V/binormal direction. Keeping zero
 // as the default preserves the previous shape and skips the anisotropic calculations at runtime.
 float ToonSpecularAnisotropy
@@ -609,10 +595,8 @@ float ToonSpecularAnisotropy
 	float UIMax = 1.0;
 	float UIStep = 0.01;
 > = 0.0;
-// End of Code Modification - Anime Toon Specular Anisotropy
-// End of Code Modification - Anime Painted Specular
 
-// Code Modification - Anime Normal Map Art Direction: Separate large-form toon lighting from
+// Anime Normal Map Art Direction: Separate large-form toon lighting from
 // fine surface detail without requiring different normal textures for cel, highlight, and probes.
 float NormalMapSurfaceStrength
 <
@@ -646,9 +630,8 @@ float NormalMapToonSpecularStrength
 	float UIMax = 1.0;
 	float UIStep = 0.01;
 > = 1.0;
-// End of Code Modification - Anime Normal Map Art Direction
 
-// Code Modification - Anime Screen Normal Flattening: Flatten only NPR lighting normals in view
+// Anime Screen Normal Flattening: Flatten only NPR lighting normals in view
 // space. Reflections, conventional PBR specular, rim lighting, and the authored SDF basis retain
 // their existing world-space normals so camera motion cannot drag those effects across the model.
 float ScreenNormalFlattening
@@ -661,9 +644,8 @@ float ScreenNormalFlattening
 	float UIMax = 1.0;
 	float UIStep = 0.01;
 > = 0.0;
-// End of Code Modification - Anime Screen Normal Flattening
 
-// Code Modification - Anime Painted Subsurface: Add an art-directed colour band around cel, SDF,
+// Anime Painted Subsurface: Add an art-directed colour band around cel, SDF,
 // and received-shadow boundaries. This is intentionally NPR shading rather than HumanSkin's
 // fullscreen diffusion, keeping the result sharp, material-local, and compatible with all lights.
 float PaintedSSSStrength
@@ -721,7 +703,7 @@ float PaintedSSSSaturation
 	float UIStep = 0.01;
 > = 1.0;
 
-// Code Modification - Anime Cascade Shadow Darkness: Keep the artistic strength of geometric
+// Anime Cascade Shadow Darkness: Keep the artistic strength of geometric
 // Sun cascades independent from the base cel band. This control is consumed only by the optional
 // sharp-shadow path, after volumetric-cloud transmittance has already been separated.
 float CastShadowDarkness
@@ -734,7 +716,6 @@ float CastShadowDarkness
 	float UIMax = 1.0;
 	float UIStep = 0.01;
 > = 0.5;
-// End of Code Modification - Anime Cascade Shadow Darkness
 
 float4 PaintedSSSColor
 <
@@ -743,7 +724,6 @@ float4 PaintedSSSColor
 	string UIDescription = "Custom tint used by Painted SSS Color Blend. Its luminance is matched to the albedo so colour selection does not behave like another strength control.";
 	string UIWidget = "color";
 > = {1.0, 0.45, 0.3, 1.0};
-// End of Code Modification - Anime Painted Subsurface
 
 struct vert2FragAnime
 {
@@ -752,7 +732,7 @@ struct vert2FragAnime
 	float3 faceRightWS : TEXCOORDN;
 };
 
-// Code Modification - Anime Face SDF: Future fix for animated face orientation.
+// Anime Face SDF: Future fix for animated face orientation.
 // The instance transform misses head motion relative to the body. Sun and local lights
 // need a consistent face frame after deformation, independent of joint names.
 // Options to evaluate:
@@ -765,7 +745,6 @@ struct vert2FragAnime
 // 4. Preferred prototype: store rest face axes in vertex attributes, skin them as
 //    directions, then orthonormalize. Check for drift where skin weights differ.
 //    For deformation outside skinning, compare against the reference triangle.
-// End of Code Modification - Anime Face SDF
 void BuildFaceBasis(float3x3 objectToWorld, out float3 faceForwardWS, out float3 faceRightWS)
 {
 	const float3 configuredForward = normalize(float3(FaceForwardX, FaceForwardY, FaceForwardZ) + float3(0.0, 1e-5, 0.0));
@@ -809,11 +788,10 @@ void GatherAnimeMaterial(float3x3 tangentToWorld, float3 geometryNormalWS, float
 		attribs.Albedo *= vertexColor.rgb;
 	#endif
 
-	// Code Modification - Anime Face Base Color: Apply saturation only after vertex paint has
+	// Anime Face Base Color: Apply saturation only after vertex paint has
 	// participated in the base color so the slider treats authored texture and paint as one result.
 	const half baseLuminance = dot(attribs.Albedo, half3(0.2126h, 0.7152h, 0.0722h));
 	attribs.Albedo = saturate(lerp(baseLuminance.xxx, attribs.Albedo, BaseColorSaturation));
-	// End of Code Modification - Anime Face Base Color
 
 	attribs.Reflectance = MatSpecColor.rgb;
 	#if %SPECULAR_MAP
@@ -845,7 +823,7 @@ half ComputeCelMask(float3 normalWS, float3 lightDirectionWS)
 	if (stepCount == 1)
 		return smoothstep(CelThreshold - CelSoftness, CelThreshold + CelSoftness, normalLight);
 
-	// Code Modification - Anime Multi-Band Cel Distribution: Treat Cel Threshold as the artistic
+	// Anime Multi-Band Cel Distribution: Treat Cel Threshold as the artistic
 	// centre of the band group rather than its first edge. Starting every extra edge above the
 	// threshold can clamp the final edge to 1, making higher Cel Steps appear to do nothing. A
 	// centred distribution keeps the requested spacing visible on both the lit and shadowed sides.
@@ -864,11 +842,10 @@ half ComputeCelMask(float3 normalWS, float3 lightDirectionWS)
 				normalLight);
 		}
 	}
-	// End of Code Modification - Anime Multi-Band Cel Distribution
 	return accumulatedBands / (half)stepCount;
 }
 
-// Code Modification - Anime Screen Normal Flattening: Shrink view-space X/Y instead of replacing
+// Anime Screen Normal Flattening: Shrink view-space X/Y instead of replacing
 // the normal with a per-pixel view ray. This avoids the spherical distortion of vegetation-plane
 // normal orientation and retains five percent of the original screen-plane shape at full strength.
 float3 ApplyAnimeScreenNormalFlattening(float3 normalWS)
@@ -883,9 +860,8 @@ float3 ApplyAnimeScreenNormalFlattening(float3 normalWS)
 	normalVS = normalize(normalVS);
 	return normalize(mul(CV_InvViewMatr, float4(normalVS, 0.0f)).xyz);
 }
-// End of Code Modification - Anime Screen Normal Flattening
 
-// Code Modification - Anime Painted Subsurface: Build stable angular bands around every cel step,
+// Anime Painted Subsurface: Build stable angular bands around every cel step,
 // then supplement them with derivative-based SDF and received-shadow edges. Width is angular for
 // cel bands, while the derivative terms remain a compact screen-space accent rather than a blur pass.
 half ComputePaintedSSSEdgeMask(float3 normalWS, float3 lightDirectionWS, half lightMask, half shadowVisibility)
@@ -938,9 +914,8 @@ half3 ComputePaintedSSSColor(half3 baseColor)
 	return lerp(energyMatchedBase, energyMatchedCustom, saturate(PaintedSSSColorBlend))
 		* PaintedSSSBrightness;
 }
-// End of Code Modification - Anime Painted Subsurface
 
-// Code Modification - Anime Painted Specular: Quantize the selected specular response into nested
+// Anime Painted Specular: Quantize the selected specular response into nested
 // bands. The outer bands contribute progressively less, producing an automatic painted gradient
 // without per-step colors.
 half ComputeToonSpecularMask(
@@ -951,7 +926,7 @@ half ComputeToonSpecularMask(
 {
 	const float3 halfVector = normalize(viewDirectionWS + lightDirectionWS + float3(0.0f, 0.0f, 1e-5f));
 	half specularLight = saturate(dot(normalWS, halfVector));
-	// Code Modification - Anime Toon Specular Anisotropy: Kajiya-Kay measures the half-vector
+	// Anime Toon Specular Anisotropy: Kajiya-Kay measures the half-vector
 	// against a strand tangent instead of the surface normal. Reprojecting the mesh binormal onto
 	// the active toon normal keeps normal-map art direction compatible while preserving UV hair flow.
 	[branch]
@@ -967,7 +942,6 @@ half ComputeToonSpecularMask(
 		const half anisotropicLight = sqrt(saturate(1.0h - strandDotHalf * strandDotHalf));
 		specularLight = lerp(specularLight, anisotropicLight, saturate(ToonSpecularAnisotropy));
 	}
-	// End of Code Modification - Anime Toon Specular Anisotropy
 	const int stepCount = clamp((int)floor(ToonSpecularSteps + 0.5f), 1, 5);
 	const half primaryThreshold = saturate(1.0h - ToonSpecularSize);
 
@@ -986,39 +960,35 @@ half ComputeToonSpecularMask(
 	}
 	return accumulatedBands / (half)stepCount;
 }
-// End of Code Modification - Anime Painted Specular
 
-// Code Modification - Anime Face Local Lights: Receive the cached face map from the pixel shader
+// Anime Face Local Lights: Receive the cached face map from the pixel shader
 // instead of sampling it here, keeping the cost independent from the number of affecting lights.
 half ComputeFaceSDFMask(half4 faceMap, float3 faceForwardWS, float3 faceRightWS, float3 lightDirectionWS, half normalMask)
-// End of Code Modification - Anime Face Local Lights
 {
-// Code Modification - Anime Face Shadow Toggle: Without FaceShadow the material uses normal-based cel shading only.
+// Anime Face Shadow Toggle: Without FaceShadow the material uses normal-based cel shading only.
 #if %FACE_SHADOW
-// End of Code Modification - Anime Face Shadow Toggle
-	// Code Modification - Anime Face Forward Convention: CRYENGINE's imported character basis
+	// Anime Face Forward Convention: CRYENGINE's imported character basis
 	// points opposite to the authored face-lightmap forward direction. Flip only the longitudinal
 	// component so front and rear illumination are correct without changing the already-correct
 	// left/right component, R/G channel selection, or angular transition quality.
 	float forwardLight = -dot(faceForwardWS, lightDirectionWS);
-	// End of Code Modification - Anime Face Forward Convention
 	float rightLight = dot(faceRightWS, lightDirectionWS);
 	const float planarLength = sqrt(forwardLight * forwardLight + rightLight * rightLight);
-	// Code Modification - Anime Face SDF Full Angular Range: An overhead light has no stable
+	// Anime Face SDF Full Angular Range: An overhead light has no stable
 	// face-relative azimuth. Normalize with a safe denominator and fade to the normal mask only
 	// inside that genuinely undefined cone, avoiding an abrupt SDF disappearance during sun motion.
 	const float safePlanarLength = max(planarLength, 1e-4);
 	forwardLight /= safePlanarLength;
 	rightLight /= safePlanarLength;
 	const half azimuthReliability = smoothstep(0.001h, 0.02h, (half)planarLength);
-	// Code Modification - Anime Face SDF Compatibility: Match the reference channel convention:
+	// Anime Face SDF Compatibility: Match the reference channel convention:
 	// positive HeadRight lighting reads R and negative lighting reads G. The source texture stores
 	// the angle at which each texel stops receiving light, so the sampled value must be compared as
 	// texture >= angle. Reversing those operands turns the white cheek islands into dark stains.
 	const half lightAngle = acos(clamp(forwardLight, -1.0, 1.0)) / PI;
 	const bool useGreenChannel = (rightLight < 0.0) != (FaceSDFSwapSides >= 0.5);
 	half threshold = useGreenChannel ? faceMap.g : faceMap.r;
-	// Code Modification - Simplified Face SDF Convention: Keep the reference R/G threshold map
+	// Simplified Face SDF Convention: Keep the reference R/G threshold map
 	// authoritative. Inversion and blue-channel bias were redundant authoring controls that could
 	// make otherwise compatible source textures produce different lighting between materials.
 	threshold += FaceSDFBias;
@@ -1033,27 +1003,22 @@ half ComputeFaceSDFMask(half4 faceMap, float3 faceForwardWS, float3 faceRightWS,
 	// immediately after a texel crosses into shadow. This keeps the fully frontal face lit even
 	// where the authored threshold reaches exact black.
 	half sdfMask = smoothstep(-filteredSoftness, 0.0h, signedSDFDistance);
-	// End of Code Modification - Simplified Face SDF Convention
 	// The authored threshold already spans 0 at the face front through 1 at the rear. Let it
 	// control the complete arc instead of hard-cutting the result when the sun crosses 90 degrees.
 	sdfMask = lerp(normalMask, sdfMask, azimuthReliability);
 	// The supplied face lightmap is an RGB threshold texture. Alpha must not attenuate the SDF,
 	// otherwise source assets with absent or packed alpha lose the small cheek contribution.
 	const half sdfStrength = saturate(FaceSDFStrength);
-	// Code Modification - Anime Face SDF Override: Face SDF is an authored replacement for N.L
+	// Anime Face SDF Override: Face SDF is an authored replacement for N.L
 	// cel shading, not an additional shadow multiplier. Blending between the two masks lets zero
 	// strength preserve every cel band while full strength removes normal-driven bands from the
 	// SDF-controlled face and prevents unwanted double shadows.
 	const half composedMask = lerp(normalMask, sdfMask, sdfStrength);
-	// End of Code Modification - Anime Face SDF Override
 	return composedMask;
-	// End of Code Modification - Anime Face SDF Full Angular Range
-	// End of Code Modification - Anime Face SDF Compatibility
-// Code Modification - Anime Face Shadow Toggle
+// Anime Face Shadow Toggle
 #else
 	return normalMask;
 #endif
-// End of Code Modification - Anime Face Shadow Toggle
 }
 
 half3 ComputeAnimeLightingTint(half lightMask)
@@ -1069,7 +1034,7 @@ half3 ComputeAnimeLightingTint(half lightMask)
 void Callback_ShadingDirect(in ForwardShadingAttribs attribs, in ForwardLightParams light, out float3 diffuseAcc, out float3 specularAcc)
 {
 	const float3 viewDirection = normalize(-attribs.worldPos);
-	// Code Modification - Anime Normal Map Art Direction: Build dedicated normals from the same
+	// Anime Normal Map Art Direction: Build dedicated normals from the same
 	// sampled map so broad cel shapes and fine painted highlights remain independently controllable.
 	#if %NORMAL_MAP
 		const float3 celNormal = ApplyAnimeScreenNormalFlattening(normalize(lerp(
@@ -1084,10 +1049,9 @@ void Callback_ShadingDirect(in ForwardShadingAttribs attribs, in ForwardLightPar
 		const float3 celNormal = ApplyAnimeScreenNormalFlattening(attribs.custom.geometryNormalWS);
 		const float3 toonSpecularNormal = celNormal;
 	#endif
-	// End of Code Modification - Anime Normal Map Art Direction
 	const half normalMask = ComputeCelMask(celNormal, light.lightVec);
-	// Code Modification - Anime Sharp Received Shadows: Only the Sun carries a separate visibility.
-	// Code Modification - Anime Local Light Shadows: Light Entities carry their own visibility, cut with the
+	// Anime Sharp Received Shadows: Only the Sun carries a separate visibility.
+	// Anime Local Light Shadows: Light Entities carry their own visibility, cut with the
 	// material threshold. No derivatives here: this runs inside the tiled light loop.
 	half receivedShadowVisibility = light.type == LIGHT_TYPE_SUN ? attribs.custom.sunShadowVisibility : -1.0h;
 	if (light.type != LIGHT_TYPE_SUN && attribs.custom.localShadowVisibility >= 0.0h)
@@ -1097,8 +1061,6 @@ void Callback_ShadingDirect(in ForwardShadingAttribs attribs, in ForwardLightPar
 		receivedShadowVisibility = smoothstep(localThreshold - localTransition, localThreshold + localTransition,
 			saturate(attribs.custom.localShadowVisibility));
 	}
-	// End of Code Modification - Anime Local Light Shadows
-	// End of Code Modification - Anime Sharp Received Shadows
 	half lightMask = normalMask;
 
 	if (light.type == LIGHT_TYPE_SUN)
@@ -1108,7 +1070,7 @@ void Callback_ShadingDirect(in ForwardShadingAttribs attribs, in ForwardLightPar
 	}
 	else
 	{
-		// Code Modification - Anime Face Local Lights: Point, projector, and area Light Entities
+		// Anime Face Local Lights: Point, projector, and area Light Entities
 		// evaluate the authored face map from their per-pixel direction instead of falling back to
 		// generic N.L shading. The face texture is cached once per pixel, so additional local lights
 		// do not add another material-texture fetch; tiled attenuation, color, cone, and shadow-map
@@ -1119,15 +1081,13 @@ void Callback_ShadingDirect(in ForwardShadingAttribs attribs, in ForwardLightPar
 			attribs.custom.faceRightWS,
 			light.lightVec,
 			normalMask);
-		// End of Code Modification - Anime Face Local Lights
 	}
 
-	// Code Modification - Anime Sharp Received Shadows: Geometric shadows select the same
+	// Anime Sharp Received Shadows: Geometric shadows select the same
 	// authored band as the normal/SDF cel shadow. This keeps self-shadow, separate submeshes,
 	// and other casters consistent with Face Shadow Tint instead of producing a neutral fill.
 	if (receivedShadowVisibility >= 0.0h)
 		lightMask = min(lightMask, saturate(receivedShadowVisibility));
-	// End of Code Modification - Anime Sharp Received Shadows
 
 	const half localLightMultiplier = light.type == LIGHT_TYPE_SUN ? 1.0h : LocalLightStrength;
 	diffuseAcc = ComputeAnimeLightingTint(lightMask) * light.illuminance * localLightMultiplier;
@@ -1137,7 +1097,7 @@ void Callback_ShadingDirect(in ForwardShadingAttribs attribs, in ForwardLightPar
 	specularAcc = SpecularBRDF(attribs.normal, viewDirection, light.lightVec, attribs.smoothness, attribs.reflectance)
 		* normalLight * specularMask * light.illuminance * localLightMultiplier;
 
-	// Code Modification - Anime Painted Specular: Add a direct-light painted layer after the PBR
+	// Anime Painted Specular: Add a direct-light painted layer after the PBR
 	// response so its size and bands never depend on Specular or Smoothness. lightMask includes the
 	// authored cel/SDF region and geometric visibility, while illuminance carries Sun, Light Entity,
 	// attenuation, and volumetric-cloud energy through the established Anime light path.
@@ -1163,9 +1123,8 @@ void Callback_ShadingDirect(in ForwardShadingAttribs attribs, in ForwardLightPar
 		specularAcc += toonSpecularTint * toonSpecularMask * lightMask
 			* ToonSpecularStrength * light.illuminance * localLightMultiplier;
 	}
-	// End of Code Modification - Anime Painted Specular
 
-	// Code Modification - Anime Painted Subsurface: Add the NPR boundary colour through the
+	// Anime Painted Subsurface: Add the NPR boundary colour through the
 	// unmodulated accumulator after conventional specular has initialized it. Adding this band to
 	// diffuseAcc would multiply the authored albedo twice later in ForwardShading.cfi. Per-light
 	// illuminance preserves Sun colour, local-light attenuation, and volumetric-cloud energy.
@@ -1178,9 +1137,8 @@ void Callback_ShadingDirect(in ForwardShadingAttribs attribs, in ForwardLightPar
 		specularAcc += paintedSSSTint * paintedSSSEdge * PaintedSSSStrength
 			* light.illuminance * localLightMultiplier;
 	}
-	// End of Code Modification - Anime Painted Subsurface
 
-	// Code Modification - Anime Face Per-Light Rim: Keep this contribution light-relative rather than
+	// Anime Face Per-Light Rim: Keep this contribution light-relative rather than
 	// emissive, preventing a uniformly glowing silhouette while allowing controlled back/side lighting.
 	// Cascade visibility remains separate from Sun illuminance in the Anime sharp-shadow path, so
 	// the authored edge highlight does not acquire geometric holes. Volumetric clouds attenuate that
@@ -1202,12 +1160,11 @@ void Callback_ShadingDirect(in ForwardShadingAttribs attribs, in ForwardLightPar
 		specularAcc += RimLightColor.rgb * rimShape * directionalMask
 			* RimLightStrength * rimIlluminance * localLightMultiplier;
 	}
-	// End of Code Modification - Anime Face Per-Light Rim
 }
 
 #include "ForwardShading.cfi"
 
-// Code Modification - Anime Stable Sun Shadow Mask: Local copies of the stable cascade resolve and
+// Anime Stable Sun Shadow Mask: Local copies of the stable cascade resolve and
 // subpixel quantization. Keeping them in this file leaves the shared forward-shading includes and
 // every conventional material untouched; only Anime pays for the extra shadow-mask taps.
 half SampleAnimeSunShadowMask(float2 uv)
@@ -1312,9 +1269,8 @@ half QuantizeDirectShadowVisibilityAA(half visibility, half threshold, half shar
 	pixelTransition = max(pixelTransition, stableCoverage);
 	return smoothstep(safeThreshold - pixelTransition, safeThreshold + pixelTransition, visibility);
 }
-// End of Code Modification - Anime Stable Sun Shadow Mask
 
-// Code Modification - Anime Face Shadow Fill: Separate GI luminance from chroma so bounced
+// Anime Face Shadow Fill: Separate GI luminance from chroma so bounced
 // light controls brightness and color coherently instead of independently replacing RGB channels.
 // The caller supplies the final Sun band, including geometric shadow-map visibility, so authored
 // SDF shadows and shadows cast by other geometry receive the same environment-colored fill.
@@ -1369,7 +1325,6 @@ half3 ApplyAnimeShadowFill(half3 shadedDiffuse, MaterialAttribsCommon materialAt
 	const half energyLift = saturate((targetLuminance - shadedLuminance) / targetLuminance) * indirectBandWeight;
 	return lerp(colorAdjustedDiffuse, indirectTarget, energyLift);
 }
-// End of Code Modification - Anime Face Shadow Fill
 
 pixout AnimePS(vert2FragAnime IN)
 {
@@ -1415,12 +1370,11 @@ pixout AnimePS(vert2FragAnime IN)
 	forwardAttribs.custom.castShadowThreshold = 0.5h;
 	forwardAttribs.custom.castShadowSharpness = 1.0h;
 	// Evaluate the authored map once and reuse it for the Sun, local Light Entities and GI weighting.
-	// Code Modification - Anime Face Shadow Toggle: Only FaceShadow materials fetch the face map.
+	// Anime Face Shadow Toggle: Only FaceShadow materials fetch the face map.
 	forwardAttribs.custom.faceMap = half4(0.0h, 0.0h, 0.0h, 0.0h);
 	#if %FACE_SHADOW
 		forwardAttribs.custom.faceMap = GetCustomTex(customTex, forwardAttribs.custom.baseTC);
 	#endif
-	// End of Code Modification - Anime Face Shadow Toggle
 	#if %NORMAL_MAP
 		const float3 sunCelNormal = ApplyAnimeScreenNormalFlattening(normalize(lerp(
 			forwardAttribs.custom.geometryNormalWS,
@@ -1437,7 +1391,7 @@ pixout AnimePS(vert2FragAnime IN)
 		CV_SunLightDir.xyz,
 		sunNormalMask);
 
-	// Code Modification - Anime Face Forward Lighting: Material constants are read here, outside any
+	// Anime Face Forward Lighting: Material constants are read here, outside any
 	// render-flag branch, and the view type is selected at run time from a positive flag test. Reading
 	// them only under a negated flag test lets the per-pass constant scan drop them.
 	bool bSecondaryView = false;
@@ -1534,7 +1488,7 @@ pixout AnimePS(vert2FragAnime IN)
 		TiledForwardShading(forwardAttribs, localDiffuse, localSpecular, ssFwdBilinearWrap, ssFwdComparison,
 			// Opaque lookup keeps the filtered screen-space local-light shadows; GI was applied by the probe call.
 			true, false, true, false, true, 1.0f, 1.5f, false, TILED_SHADING_MAX_NUM_LIGHTS, commonAttribs.SelfShadowingLocal, false, false,
-			bAnimeSharpReceivedShadows); // Code Modification - Anime Local Light Shadows: cel cut for Light Entity shadows
+			bAnimeSharpReceivedShadows); // Anime Local Light Shadows: cel cut for Light Entity shadows
 
 		diffuseAccumulation = (sunDiffuse + probeDiffuse * probeDiffuseScale + localDiffuse)
 			* commonAttribs.Albedo * saturate(1.0h - GetLuminance(commonAttribs.Reflectance));
@@ -1573,7 +1527,6 @@ pixout AnimePS(vert2FragAnime IN)
 		const half cascadeDarkness = saturate(castShadowDarkness) * cascadeEnergy;
 		diffuseAccumulation *= lerp(1.0h, geometricSunVisibility, cascadeDarkness);
 	}
-	// End of Code Modification - Anime Face Forward Lighting
 
 	half3 emittance = MatEmissiveColor.xyz * MatEmissiveColor.w * (1000.0h / 10000.0h);
 	if (GetLuminance(emittance) > 0.0h)
@@ -1614,10 +1567,9 @@ technique General
 #include "CommonViewsPass.cfi"
 #include "ShadowCommon.cfi"
 #include "CommonShadowGenPass.cfi"
-// Code Modification - Anime Edge Highlight: CommonDebugPass builds the outline mask. Supplying this
+// Anime Edge Highlight: CommonDebugPass builds the outline mask. Supplying this
 // expression only from Anime keeps every other DebugPass permutation on its zero material data,
 // while both controls are packed into one 8-bit alpha value.
 #define ANIME_OUTLINE_MATERIAL_DATA ((floor(saturate(EdgeHighlightOpacity) * 15.0f + 0.5f) + floor(saturate(EdgeHighlightWidth) * 15.0f + 0.5f) * 16.0f) * (1.0f / 255.0f))
 #include "CommonDebugPass.cfi"
 #undef ANIME_OUTLINE_MATERIAL_DATA
-// End of Code Modification - Anime Edge Highlight

@@ -39,7 +39,7 @@ struct SWaterVolumeSelectionCandidate
 
 int32 GetStableWaterVolumeCandidateId(const CRenderObject* pRenderObject, const CREWaterVolume* pWaterVolumeRE)
 {
-	// Code Modification - Water Volume Planar Reflection Selection: Render-list indices
+	// Water Volume Planar Reflection Selection: Render-list indices
 	// are rebuilt every frame and cannot identify an owner across visibility or sort changes.
 	// Prefer the engine object ID and retain the render element address as a stable fallback.
 	uintptr_t ownerId = 0;
@@ -52,7 +52,6 @@ int32 GetStableWaterVolumeCandidateId(const CRenderObject* pRenderObject, const 
 	ownerId ^= ownerId >> 32;
 #endif
 	return static_cast<int32>(ownerId & 0x7fffffff);
-	// End of Code Modification - Water Volume Planar Reflection Selection
 }
 
 int32 GetStableWaterVolumeCandidateId(const IWaterVolumeRenderNode* pWaterVolumeNode)
@@ -81,10 +80,9 @@ CRenderObject* GetWaterVolumeRenderObject(const SRendItem& renderItem)
 const Matrix34& GetWaterVolumeRenderObjectMatrix(const CRenderObject* pRenderObject)
 {
 	static const Matrix34 identity = Matrix34::CreateIdentity();
-	// Code Modification - Water Volume Planar Reflection Selection Stability: Selection reads the render object submitted for this view.
+	// Water Volume Planar Reflection Selection Stability: Selection reads the render object submitted for this view.
 	// The 5.7 render object exposes its transform directly after submission.
 	return pRenderObject ? pRenderObject->GetMatrix() : identity;
-	// End of Code Modification - Water Volume Planar Reflection Selection Stability
 }
 
 Plane NormalizeWaterVolumePlane(const Plane& plane)
@@ -131,15 +129,14 @@ float CalculateNearestWaterVolumeSurfaceDistanceSq(const Vec3& cameraPos, const 
 		: (cameraPos.y > waterBounds.max.y ? cameraPos.y - waterBounds.max.y : 0.0f);
 	const float planeDistance = fabs_tpl(cameraPos.Dot(waterPlane.n) - waterPlane.d);
 
-	// Code Modification - Water Volume Planar Reflection Selection: Mode 0 should
+	// Water Volume Planar Reflection Selection: Mode 0 should
 	// choose the nearest water surface, not the nearest fog/depth volume. A deep or
 	// wide water AABB can contain the camera and otherwise win with distance zero even
 	// when another authored surface plane is the water body the player is actually near.
 	return dx * dx + dy * dy + planeDistance * planeDistance;
-	// End of Code Modification - Water Volume Planar Reflection Selection
 }
 
-// Code Modification - Water Volume Planar Reflection Selection: Mode 0 must be
+// Water Volume Planar Reflection Selection: Mode 0 must be
 // independent from the main view render list. Looking away from the water can remove
 // the surface from EFSLIST_WATER, and editor movement can briefly detach the node
 // from the octree, so nearest-volume selection reads lifetime-tracked WaterVolume
@@ -211,7 +208,6 @@ bool SelectNearestRegisteredWaterVolumePlane(const CCamera& camera, Plane& outPl
 	outDebugInfo.hasSecondaryPlane = true;
 	return true;
 }
-// End of Code Modification - Water Volume Planar Reflection Selection
 
 bool BuildWaterVolumeSelectionSampleRay(const CCamera& camera, const SRenderViewport& viewport, const Vec2& normalizedScreenPosition, Ray& outRay)
 {
@@ -372,14 +368,13 @@ bool IsWaterVolumeSelectionHitVisible(const Ray& ray, const Vec3& hitPosition, c
 	if (!gEnv || !gEnv->pPhysicalWorld)
 		return true;
 
-	// Code Modification - Water Volume Planar Reflection Surface Visibility: Stop before the mathematical water hit with a distance-scaled margin to avoid self-intersection with its physics area.
+	// Water Volume Planar Reflection Surface Visibility: Stop before the mathematical water hit with a distance-scaled margin to avoid self-intersection with its physics area.
 	const float endpointMargin = clamp_tpl(hitDistance * 0.002f, 0.05f, 0.25f);
 	float remainingRayLength = max(hitDistance - endpointMargin, 0.0f);
-	// End of Code Modification - Water Volume Planar Reflection Surface Visibility
 	if (remainingRayLength <= 0.0f)
 		return true;
 
-	// Code Modification - Water Volume Planar Reflection Surface Visibility: Visibility queries are isolated from players, weapons, characters, and their proxies.
+	// Water Volume Planar Reflection Surface Visibility: Visibility queries are isolated from players, weapons, characters, and their proxies.
 	// Terrain, static geometry, and movable rigid bodies can occlude the water surface without consulting or mutating first-person entities.
 	const int occluderTypes = ent_terrain | ent_static | ent_rigid | ent_sleeping_rigid;
 	// Collision meshes do not guarantee consistent winding from every camera position. Testing both faces prevents a rock from exposing
@@ -400,13 +395,12 @@ bool IsWaterVolumeSelectionHitVisible(const Ray& ray, const Vec3& hitPosition, c
 		if (hitCount <= 0 || worldHit.dist < 0.0f)
 			return true;
 
-		// Code Modification - Water Volume Planar Reflection Surface Visibility: The visibility ray must ignore WaterVolume physics areas.
+		// Water Volume Planar Reflection Surface Visibility: The visibility ray must ignore WaterVolume physics areas.
 		// Editor/script Z movement can put the water area's physical surface between the camera sample and the freshly submitted render surface, which
 		// makes sample-based modes reject the correct volume and fall back to SSR even though the planar owner is still valid.
 		const bool bCanPassThroughHit =
 			IsWaterVolumePhysicalHit(worldHit) ||
 			IsTransparentPhysicalHit(worldHit);
-		// End of Code Modification - Water Volume Planar Reflection Surface Visibility
 		if (!bCanPassThroughHit)
 			return false;
 
@@ -416,7 +410,6 @@ bool IsWaterVolumeSelectionHitVisible(const Ray& ray, const Vec3& hitPosition, c
 		if (remainingRayLength <= 0.0f)
 			return true;
 	}
-	// End of Code Modification - Water Volume Planar Reflection Surface Visibility
 	return false;
 }
 
@@ -438,7 +431,7 @@ bool FindOptimizedDenseSampleWinner(
 	std::vector<SWaterVolumeSelectionHit> candidateHits;
 	candidateHits.reserve(candidates.size());
 
-	// Code Modification - Water Volume Planar Reflection Dense Selection: Reject rays
+	// Water Volume Planar Reflection Dense Selection: Reject rays
 	// outside a candidate's expanded surface bounds before walking every water triangle.
 	// Sorting the remaining hits preserves the nearest-visible winner while avoiding a
 	// separate physics query for every farther WaterVolume after a visible hit is found.
@@ -481,7 +474,6 @@ bool FindOptimizedDenseSampleWinner(
 		outWinningHitDistance = hit.hitDistance;
 		return true;
 	}
-	// End of Code Modification - Water Volume Planar Reflection Dense Selection
 
 	return false;
 }
@@ -496,7 +488,7 @@ float ScoreWaterVolumeSelectionByScreenSamples(
 	const CCamera& camera,
 	const SRenderViewport& viewport)
 {
-	// Code Modification - Water Volume Planar Reflections: Raycast samples make the
+	// Water Volume Planar Reflections: Raycast samples make the
 	// dominant planar owner follow the visible water surface instead of a hidden
 	// volume's bounds or a fragile screen-size CVar. Mode 1 keeps a focused center
 	// pattern; modes 2 and 3 use the same dense screen coverage.
@@ -518,13 +510,11 @@ float ScoreWaterVolumeSelectionByScreenSamples(
 	};
 	const SWaterVolumeSelectionScreenSample* pSelectionSamples = (selectionMode == eSelectionMode_FocusedSamples) ? kFocusedSelectionSamples : kCoverageSelectionSamples;
 	const int32 selectionSampleCount = (selectionMode == eSelectionMode_FocusedSamples) ? CRY_ARRAY_COUNT(kFocusedSelectionSamples) : CRY_ARRAY_COUNT(kCoverageSelectionSamples);
-	// End of Code Modification - Water Volume Planar Reflections
-	// Code Modification - Water Volume Planar Reflection Selection Stability: Unproject
+	// Water Volume Planar Reflection Selection Stability: Unproject
 	// reads the camera's cached render matrices. Calculate them on a local copy so sample
 	// rays do not depend on whether Sandbox or GameLauncher prepared that cache earlier.
 	CCamera sampleCamera = camera;
 	sampleCamera.CalculateRenderMatrices();
-	// End of Code Modification - Water Volume Planar Reflection Selection Stability
 
 	std::vector<float> candidateVotes(candidates.size(), 0.0f);
 	std::vector<float> candidateNearestHitDistance(candidates.size(), FLT_MAX);
@@ -598,11 +588,10 @@ float ScoreWaterVolumeSelectionByScreenSamples(
 		}
 	}
 
-	// Code Modification - Water Volume Planar Reflection Selection Stability: A lone outer dense sample can pass through a small collision seam
+	// Water Volume Planar Reflection Selection Stability: A lone outer dense sample can pass through a small collision seam
 	// and repeatedly reactivate a fully occluded WaterVolume. The weighted center sample remains sufficient by itself, while outer samples need
 	// agreement from at least one neighbor. Focused mode keeps its original behavior because every focused sample already has weight 2 or greater.
 	const float minimumVisibleVote = (selectionMode >= eSelectionMode_DenseSamples) ? 1.5f : 2.0f;
-	// End of Code Modification - Water Volume Planar Reflection Selection Stability
 	const float keepCurrentVoteMargin = 2.0f;
 	float bestScore = -FLT_MAX;
 	int32 bestCandidateIndex = -1;
@@ -661,7 +650,7 @@ int32 GetSelectionMode()
 
 bool IsSameSelectionOwner(const Plane& a, const int32 aCandidateIndex, const Plane& b, const int32 bCandidateIndex)
 {
-	// Code Modification - Water Volume Planar Reflections Transition: Sampled modes
+	// Water Volume Planar Reflections Transition: Sampled modes
 	// must treat the same submitted WaterVolume as the same owner even when editor or
 	// gameplay code moves it vertically. The plane distance changes during Z movement,
 	// so plane-only identity makes the transition logic fade to SSR as if a different
@@ -670,22 +659,19 @@ bool IsSameSelectionOwner(const Plane& a, const int32 aCandidateIndex, const Pla
 		return true;
 
 	return IsSameWaterVolumePlane(a, b);
-	// End of Code Modification - Water Volume Planar Reflections Transition
 }
 
-// Code Modification - Water Volume Planar Reflections: Pick the dominant visible water-volume
+// Water Volume Planar Reflections: Pick the dominant visible water-volume
 // reflection plane. The planar RT can only stay geometrically correct for one water plane at a
 // time, so the selector favors the surface that dominates the current image: large visible area
 // first, then how centered it is, with distance only as a weak tiebreaker. A small hysteresis
 // keeps the current plane when two surfaces have very similar scores to avoid nervous swapping.
 bool SelectDominantPlane(CRenderView* pRenderView, const CCamera& camera, const SRenderViewport& viewport, const Plane* pPreviousPlane, const int32 previousCandidateIndex, Plane& outPlane, SDominantWaterVolumeSelectionDebugInfo* pOutDebugInfo)
 {
-	// Code Modification - Planar Reflection Profiling: Selection performs render-list
+	// Planar Reflection Profiling: Selection performs render-list
 	// scanning, surface projection, and physics visibility sampling on the main thread.
-	// Code Modification - Water Volume Selection Profiling: Main-thread selection must never issue timestamps on the render thread's immediate context.
+	// Water Volume Selection Profiling: Main-thread selection must never issue timestamps on the render thread's immediate context.
 	FUNCTION_PROFILER_RENDERER();
-	// End of Code Modification - Water Volume Selection Profiling
-	// End of Code Modification - Planar Reflection Profiling
 
 	CRY_ASSERT(pRenderView);
 
@@ -712,11 +698,10 @@ bool SelectDominantPlane(CRenderView* pRenderView, const CCamera& camera, const 
 	std::vector<SWaterVolumeSelectionCandidate> candidates;
 	if (selectionMode > eSelectionMode_NearestAlways)
 	{
-		// Code Modification - Water Volume Planar Reflection Selection Stability: Sampled
+		// Water Volume Planar Reflection Selection Stability: Sampled
 		// modes operate on persistent WaterVolume geometry. EFSLIST_WATER remains a draw
 		// optimization and must not become a frame-to-frame visibility signal.
 		BuildPersistentWaterVolumeSelectionCandidates(camera, viewport, candidates);
-		// End of Code Modification - Water Volume Planar Reflection Selection Stability
 	}
 	else
 	{
@@ -811,15 +796,14 @@ bool SelectDominantPlane(CRenderView* pRenderView, const CCamera& camera, const 
 				sampledDebugInfo.selectionMode = selectionMode;
 				bestDebugInfo = sampledDebugInfo;
 
-				// Code Modification - Water Volume Planar Reflection Visibility: Sampled
+				// Water Volume Planar Reflection Visibility: Sampled
 				// modes must never replace an occluded/missed surface with the nearest volume.
 				// That fallback selected water behind opaque rocks and bypassed the visibility contract.
-				// End of Code Modification - Water Volume Planar Reflection Visibility
 			}
 		}
 	}
 
-	// Code Modification - Water Volume Planar Reflection Performance: The legacy
+	// Water Volume Planar Reflection Performance: The legacy
 	// reflection target is only needed when a visible surface uses a geometrically
 	// different plane. Multiple coplanar water volumes can share the selected planar
 	// projection without paying a second water reflection generation pass.
@@ -835,14 +819,12 @@ bool SelectDominantPlane(CRenderView* pRenderView, const CCamera& camera, const 
 			}
 		}
 	}
-	// End of Code Modification - Water Volume Planar Reflection Performance
 
 	if (pOutDebugInfo)
 		*pOutDebugInfo = bestDebugInfo;
 
 	return found;
 }
-// End of Code Modification - Water Volume Planar Reflections
 
 bool TryFallbackToPreviousPlane(
 	const int32 selectionMode,
@@ -851,7 +833,7 @@ bool TryFallbackToPreviousPlane(
 	Plane& outPlane,
 	SDominantWaterVolumeSelectionDebugInfo& outDebugInfo)
 {
-	// Code Modification - Water Volume Planar Reflection Selection: Mode 0 is meant
+	// Water Volume Planar Reflection Selection: Mode 0 is meant
 	// to keep the nearest-volume planar pass alive independently from the visible
 	// water render list. If the global render-node lookup misses for a frame while
 	// the camera turns away, keep the last valid plane instead of dropping the planar
@@ -866,7 +848,6 @@ bool TryFallbackToPreviousPlane(
 	outDebugInfo.reflectionBlurScale = pPreviousFrameData->reflectionBlurScale;
 	outDebugInfo.hasSecondaryPlane = true;
 	return true;
-	// End of Code Modification - Water Volume Planar Reflection Selection
 }
 }
 

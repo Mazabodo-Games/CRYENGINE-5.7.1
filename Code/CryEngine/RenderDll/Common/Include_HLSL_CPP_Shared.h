@@ -46,7 +46,7 @@ hlsl_cbuffer(PerPassConstantBuffer_ShadowGen)
 hlsl_cbuffer(PerPassConstantBuffer_Custom)
 {
 	hlsl_float4(CP_Custom_ViewMode);
-	// Code Modification - Planar Reflection Clip Plane Depth: World-space plane, xyz normal and
+	// Planar Reflection Clip Plane Depth: World-space plane, xyz normal and
 	// w distance, used by the GBuffer and Z prepass to reject fragments beyond a planar
 	// reflection's water surface. Zero in every ordinary pass, which disables the test.
 	hlsl_float4(CP_PlanarReflectionClipPlane);
@@ -130,15 +130,13 @@ hlsl_cbuffer_register(PerViewGlobalConstantBuffer, register (b6), 6) //eConstant
 
 	hlsl_matrix44(CV_ProjMatr);
 	hlsl_matrix44(CV_ProjMatrUnjittered);
-	// Code Modification - Local Light Material Self Shadows: Absolute world positions and radii of the selected Light Entities; radius zero disables a slot.
+	// Local Light Material Self Shadows: Absolute world positions and radii of the selected Light Entities; radius zero disables a slot.
 	hlsl_float4(CV_SelfShadowLocalLightPos0);
 	hlsl_float4(CV_SelfShadowLocalLightPos1);
-	// End of Code Modification - Local Light Material Self Shadows
-	// Code Modification - DLSS Detail Recovery: x = mip bias added to explicit material LODs (POM/relief), y = animation time
+	// DLSS Detail Recovery: x = mip bias added to explicit material LODs (POM/relief), y = animation time
 	// of the previous frame for the vegetation velocity, z = 1 while vegetation velocity is written, w unused.
 	// Outside DLSS x = 0, y = current animation time and z = 0, so the shaders behave as before.
 	hlsl_float4(CV_DLSSParams);
-	// End of Code Modification - DLSS Detail Recovery
 };
 
 hlsl_cbuffer_register(VrProjectionConstantBuffer, register (b7), 7) // eConstantBufferShaderSlot_VrProjection

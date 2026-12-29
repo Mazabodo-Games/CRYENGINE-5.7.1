@@ -97,50 +97,42 @@ Vec3* GeneratePointsOnHalfSphere(int n);
 static Vec3* pKernelPoints = 0;
 const int kRaysNum = 512;
 
-// Code Modification - Probe GI: Derive the field demand independently of the legacy integration enum.
+// Probe GI: Derive the field demand independently of the legacy integration enum.
 bool CSvoEnv::IsProbeGIRequested()
 {
     if (!gEnv->pRenderer || !GetCVars()->e_svoTI_Apply || !GetCVars()->e_svoTI_Active)
         return false;
-    // Code Modification - Probe GI DX12: Only renderers with a field producer should request triangle lighting data.
+    // Probe GI DX12: Only renderers with a field producer should request triangle lighting data.
     const auto backend = gEnv->pRenderer->GetRenderType();
     if (backend != ERenderType::Direct3D11 && backend != ERenderType::Direct3D12)
         return false;
-    // End of Code Modification - Probe GI DX12
-    // Code Modification - GI Off Mode: Off also overrides the e_ti_ProbeGI_Enable debug request, so no probe host work remains.
+    // GI Off Mode: Off also overrides the e_ti_ProbeGI_Enable debug request, so no probe host work remains.
     if (CSvoManager::IsDiffuseGIOff())
         return false;
-    // End of Code Modification - GI Off Mode
     const auto* pLevelLighting = Get3DEngine()->GetTimeOfDay()->GetLevelIndirectLighting();
-    // Code Modification - GI Integration Modes: Modes 3 to 5 share the probe host.
-    // Code Modification - GI Selector: The effective mode includes the session selection, so SVOGI (r_GI 1 or 2) also stops the probe host. // Code Modification - GI Selector Renumber: Console numbers updated.
+    // GI Integration Modes: Modes 3 to 5 share the probe host.
+    // GI Selector: The effective mode includes the session selection, so SVOGI (r_GI 1 or 2) also stops the probe host. // GI Selector Renumber: Console numbers updated.
     return GetCVars()->e_ti_ProbeGI_Enable || ITimeOfDay::UsesProbeGIHost(CSvoManager::ResolveDiffuseMode(pLevelLighting));
-    // End of Code Modification - GI Selector
-    // End of Code Modification - GI Integration Modes
 }
-// End of Code Modification - Probe GI
 
-// Code Modification - RTAO: The ambient occlusion of the renderer (r_ssdo with r_ssdoMethod 4) traces the same triangle scene as the
+// RTAO: The ambient occlusion of the renderer (r_ssdo with r_ssdoMethod 4) traces the same triangle scene as the
 // ray traced reflections, so it requests the scene too, independently of the GI mode and of e_svoTI_Apply.
 bool CSvoEnv::IsRayTracedAORequested()
 {
 	static ICVar* s_pSsdo = gEnv->pConsole ? gEnv->pConsole->GetCVar("r_ssdo") : nullptr;
 	static ICVar* s_pMethod = gEnv->pConsole ? gEnv->pConsole->GetCVar("r_ssdoMethod") : nullptr;
-	// Code Modification - Independent Screen AO: only the renderer settings request it; no GI mode has an AO profile.
+	// Independent Screen AO: only the renderer settings request it; no GI mode has an AO profile.
 	return gEnv->pRenderer && s_pSsdo && s_pMethod && s_pSsdo->GetIVal() != 0 && s_pMethod->GetIVal() == 4;
-	// End of Code Modification - Independent Screen AO
 }
-// End of Code Modification - RTAO
 
-// Code Modification - RT Sun Shadows: r_ShadowsSunMode 2 traces the same triangle scene, independently of the GI mode.
+// RT Sun Shadows: r_ShadowsSunMode 2 traces the same triangle scene, independently of the GI mode.
 bool CSvoEnv::IsRayTracedSunShadowRequested()
 {
 	static ICVar* s_pSunMode = gEnv->pConsole ? gEnv->pConsole->GetCVar("r_ShadowsSunMode") : nullptr;
 	return gEnv->pRenderer && s_pSunMode && s_pSunMode->GetIVal() == 2;
 }
-// End of Code Modification - RT Sun Shadows
 
-// Code Modification - GI Selector: Session selection of the diffuse GI, the Probe GI method and the reflections. The console names
+// GI Selector: Session selection of the diffuse GI, the Probe GI method and the reflections. The console names
 // appear only in these functions; everything else asks them for the effective choice.
 namespace
 {
@@ -165,11 +157,10 @@ int SessionDiffuseMode()
 {
 	static int s_lastInvalid = -1;
 	const int value = Cry3DEngineBase::GetCVars()->r_GI;
-	// Code Modification - GI Selector Renumber: r_GI 0 is Off and 1 to 5 name the GI systems; they map to the saved enum values here.
+	// GI Selector Renumber: r_GI 0 is Off and 1 to 5 name the GI systems; they map to the saved enum values here.
 	const int mode = CSvoManager::ConsoleToDiffuseMode(value);
 	if (mode >= 0)
 		return mode;
-	// End of Code Modification - GI Selector Renumber
 	if (value != -1)
 		ReportInvalidSelection("r_GI", value, s_lastInvalid);
 
@@ -187,7 +178,7 @@ bool CSvoManager::HasSessionDiffuseMode()
 	return SessionDiffuseMode() >= 0;
 }
 
-// Code Modification - GI Selector Renumber: Console numbers in display order (Off first) to the saved enum values, which keep their
+// GI Selector Renumber: Console numbers in display order (Off first) to the saved enum values, which keep their
 // numbers so that levels and presets saved before the renumbering load unchanged. Any other value returns -1.
 int CSvoManager::ConsoleToDiffuseMode(int consoleValue)
 {
@@ -197,12 +188,11 @@ int CSvoManager::ConsoleToDiffuseMode(int consoleValue)
 	case 1: return int(ITimeOfDay::EDiffuseGIMode::Basic);
 	case 2: return int(ITimeOfDay::EDiffuseGIMode::Advanced);
 	case 3: return int(ITimeOfDay::EDiffuseGIMode::ProbeGI);
-	// Code Modification - GI Selector Cost Order: The systems are numbered from cheaper to more expensive, so Surfel GI is shown
+	// GI Selector Cost Order: The systems are numbered from cheaper to more expensive, so Surfel GI is shown
 	// before Split Radiance Cascades. Only the console and panel numbers move; the saved enum values stay as they were.
 	case 4: return int(ITimeOfDay::EDiffuseGIMode::SurfelGI);
 	case 5: return int(ITimeOfDay::EDiffuseGIMode::SplitRadianceCascades);
-	// End of Code Modification - GI Selector Cost Order
-	// Code Modification - GI Selector Range: 6 selected a GI system that no longer exists. A typed or saved 6 runs as Off (0) and
+	// GI Selector Range: 6 selected a GI system that no longer exists. A typed or saved 6 runs as Off (0) and
 	// is logged once instead of falling back to the level setting.
 	case 6:
 	{
@@ -214,7 +204,6 @@ int CSvoManager::ConsoleToDiffuseMode(int consoleValue)
 		}
 		return int(ITimeOfDay::EDiffuseGIMode::Off);
 	}
-	// End of Code Modification - GI Selector Range
 	default: return -1;
 	}
 }
@@ -223,9 +212,8 @@ int CSvoManager::ConsoleToReflectionMethod(int consoleValue)
 {
 	switch (consoleValue)
 	{
-	// Code Modification - Single Default Reflections: 0 was the separate Off mode; it now selects Default so older settings keep working.
+	// Single Default Reflections: 0 was the separate Off mode; it now selects Default so older settings keep working.
 	case 0: return int(ITimeOfDay::EReflectionMethod::Default);
-	// End of Code Modification - Single Default Reflections
 	case 1: return int(ITimeOfDay::EReflectionMethod::Default);
 	case 2: return int(ITimeOfDay::EReflectionMethod::Voxel);
 	case 3: return int(ITimeOfDay::EReflectionMethod::RayTracing);
@@ -249,7 +237,7 @@ int CSvoManager::ResolveDiffuseModeForActive(const ITimeOfDay::SLevelIndirectLig
 		return session;
 	if (!levelActive)
 		return int(ITimeOfDay::EDiffuseGIMode::Off);
-	// Code Modification - GI Selector Range: A level saved with a diffuse mode this build does not have loads as Off.
+	// GI Selector Range: A level saved with a diffuse mode this build does not have loads as Off.
 	if (pLevelLighting)
 	{
 		const int mode = pLevelLighting->diffuseMode;
@@ -257,59 +245,50 @@ int CSvoManager::ResolveDiffuseModeForActive(const ITimeOfDay::SLevelIndirectLig
 			!ITimeOfDay::UsesProbeGIHost(mode) && mode != int(ITimeOfDay::EDiffuseGIMode::Off))
 			return int(ITimeOfDay::EDiffuseGIMode::Off);
 	}
-	// End of Code Modification - GI Selector Range
 	return pLevelLighting ? pLevelLighting->diffuseMode : -1;
 }
 
 bool CSvoManager::AreGIReflectionsOff(const ITimeOfDay::SLevelIndirectLighting* pLevelLighting)
 {
-	// Code Modification - Single Default Reflections: Off is merged into Default, so the Off-only behaviour (Depth Trace blocked, probe
+	// Single Default Reflections: Off is merged into Default, so the Off-only behaviour (Depth Trace blocked, probe
 	// specular kept from the GI) never applies; SSR and the Depth Trace are switched by their own settings.
 	(void)pLevelLighting;
 	return false;
-	// End of Code Modification - Single Default Reflections
 }
-// End of Code Modification - GI Selector Renumber
 
-// Code Modification - GI Off Mode: Off is selected by r_GI 0 or by the level's cleared Active checkbox.
+// GI Off Mode: Off is selected by r_GI 0 or by the level's cleared Active checkbox.
 bool CSvoManager::IsDiffuseGIOff()
 {
-	// Code Modification - GI Selector Renumber: The level's Active checkbox now selects Off too, through the shared resolver.
+	// GI Selector Renumber: The level's Active checkbox now selects Off too, through the shared resolver.
 	return ResolveDiffuseMode(Get3DEngine()->GetTimeOfDay()->GetLevelIndirectLighting()) == int(ITimeOfDay::EDiffuseGIMode::Off);
-	// End of Code Modification - GI Selector Renumber
 }
 
-// Code Modification - GI Reflections Off: Selected by r_GI_Reflections 0 or, with -1, by the level's Reflections Off.
+// GI Reflections Off: Selected by r_GI_Reflections 0 or, with -1, by the level's Reflections Off.
 bool CSvoManager::AreGIReflectionsOff()
 {
-	// Code Modification - GI Selector Renumber: The level can save Off as well, so the level settings are consulted.
+	// GI Selector Renumber: The level can save Off as well, so the level settings are consulted.
 	return AreGIReflectionsOff(Get3DEngine()->GetTimeOfDay()->GetLevelIndirectLighting());
-	// End of Code Modification - GI Selector Renumber
 }
-// End of Code Modification - GI Reflections Off
 
 // A level without its own Reflections setting derives them from the legacy Integration Mode, which describes a diffuse GI that Off
 // does not run; such levels get Default reflections unless r_GI_Reflections picks a method.
-// Code Modification - GI Off Voxel Reflections: Voxel reflections are kept; the voxel tree is built for them without the diffuse GI.
+// GI Off Voxel Reflections: Voxel reflections are kept; the voxel tree is built for them without the diffuse GI.
 ITimeOfDay::EReflectionMethod CSvoManager::ResolveOffModeReflections(const ITimeOfDay::SLevelIndirectLighting* pLevelLighting)
 {
 #ifdef FEATURE_SVO_GI_ALLOW_HQ
-	// Code Modification - GI Off Voxel Reflections: Voxel reflections now run with the diffuse GI off. The subsystem voxelizes the level
+	// GI Off Voxel Reflections: Voxel reflections now run with the diffuse GI off. The subsystem voxelizes the level
 	// for them (see probeOnly in CSvoManager::Render) while no diffuse pass is applied, instead of falling back to Default.
 	const int method = ResolveReflectionMethod(pLevelLighting);
-	// End of Code Modification - GI Off Voxel Reflections
 	return method >= 0 ? static_cast<ITimeOfDay::EReflectionMethod>(method) : ITimeOfDay::EReflectionMethod::Default;
 #else
 	return ITimeOfDay::EReflectionMethod::Default;
 #endif
 }
-// End of Code Modification - GI Off Mode
 
 int CSvoManager::ResolveDiffuseMode(const ITimeOfDay::SLevelIndirectLighting* pLevelLighting)
 {
-	// Code Modification - GI Selector Renumber: The level's Active checkbox takes part, so every consumer sees the same Off.
+	// GI Selector Renumber: The level's Active checkbox takes part, so every consumer sees the same Off.
 	return ResolveDiffuseModeForActive(pLevelLighting, IsLevelGIActive());
-	// End of Code Modification - GI Selector Renumber
 }
 
 ITimeOfDay::EProbeGIMethod CSvoManager::ResolveProbeMethod(const ITimeOfDay::SLevelIndirectLighting* pLevelLighting)
@@ -331,20 +310,18 @@ int CSvoManager::ResolveReflectionMethod(const ITimeOfDay::SLevelIndirectLightin
 {
 	static int s_lastInvalid = -1;
 	const int value = GetCVars()->r_GI_Reflections;
-	// Code Modification - GI Selector Renumber: r_GI_Reflections 0 Off, 1 Default, 2 Voxel, 3 Ray Tracing map to the saved enum.
+	// GI Selector Renumber: r_GI_Reflections 0 Off, 1 Default, 2 Voxel, 3 Ray Tracing map to the saved enum.
 	const int method = ConsoleToReflectionMethod(value);
-	// Code Modification - GI Reflections Off: Off runs the Default path (no voxel or triangle reflections); AreGIReflectionsOff tells the
+	// GI Reflections Off: Off runs the Default path (no voxel or triangle reflections); AreGIReflectionsOff tells the
 	// renderer to also leave the probe specular untouched by the diffuse GI. The same holds for a level saved with Reflections Off.
 	if (method == int(ITimeOfDay::EReflectionMethod::Off))
 		return int(ITimeOfDay::EReflectionMethod::Default);
-	// End of Code Modification - GI Reflections Off
 	if (method >= 0)
 		return method;
 	if (value != -1)
 		ReportInvalidSelection("r_GI_Reflections", value, s_lastInvalid);
 	if (pLevelLighting && pLevelLighting->reflections == ITimeOfDay::EReflectionMethod::Off)
 		return int(ITimeOfDay::EReflectionMethod::Default);
-	// End of Code Modification - GI Selector Renumber
 	return pLevelLighting ? static_cast<int>(pLevelLighting->reflections) : -1;
 }
 
@@ -355,47 +332,42 @@ uint32 CSvoManager::GetSessionGISelection()
 	return pack(GetCVars()->r_GI, 0) | pack(GetCVars()->r_GI_ProbeMethod, 8) | pack(GetCVars()->r_GI_Reflections, 16)
 		| pack(GetCVars()->e_ti_ProbeGI_MethodOverride, 24);
 }
-// End of Code Modification - GI Selector
 
-// Code Modification - BVH Offscreen Cloth: Carry the initial render view to the BVH gather.
+// BVH Offscreen Cloth: Carry the initial render view to the BVH gather.
 bool CSvoEnv::Render(const SRenderingPassInfo* pPassInfo)
 {
 	FUNCTION_PROFILER_3DENGINE;
 
 	AUTO_LOCK(m_csLockTree);
 
-    // Code Modification - Probe GI: The triangle-only mode has no voxel atlas or brick updates.
+    // Probe GI: The triangle-only mode has no voxel atlas or brick updates.
     if (!m_probeOnlyMode)
     {
         CVoxelSegment::CheckAllocateTexturePool();
         CVoxelSegment::UpdateObjectLayersInfo();
     }
-    // End of Code Modification - Probe GI
 
 	CollectLights();
-	// Code Modification - Probe GI: The level owns diffuse selection and shares triangle residency with reflections.
+	// Probe GI: The level owns diffuse selection and shares triangle residency with reflections.
 	const bool probeGIRequested = IsProbeGIRequested();
 	CollectProbeGILights(probeGIRequested);
-	// End of Code Modification - Probe GI
 
 	CollectAnalyticalOccluders();
-	// Code Modification - Independent Indirect Lighting: Keep one shared triangle scene for its active consumers.
-	// Code Modification - RTAO: The ambient occlusion keeps the scene alive by itself, also while GI is not applied.
-	const bool rayTracedAORequested = IsRayTracedAORequested() || IsRayTracedSunShadowRequested(); // Code Modification - RT Sun Shadows: the sun shadow rays keep the scene too
-	// Code Modification - Water Reflections: The Ray Trace mode of the ocean or water volume reflections traces the same triangle scene.
+	// Independent Indirect Lighting: Keep one shared triangle scene for its active consumers.
+	// RTAO: The ambient occlusion keeps the scene alive by itself, also while GI is not applied.
+	const bool rayTracedAORequested = IsRayTracedAORequested() || IsRayTracedSunShadowRequested(); // RT Sun Shadows: the sun shadow rays keep the scene too
+	// Water Reflections: The Ray Trace mode of the ocean or water volume reflections traces the same triangle scene.
 	static ICVar* s_pOceanReflections = gEnv->pConsole ? gEnv->pConsole->GetCVar("r_OceanReflections") : nullptr;
 	static ICVar* s_pWaterVolumeReflections = gEnv->pConsole ? gEnv->pConsole->GetCVar("r_WaterVolumeReflections") : nullptr;
 	const bool waterRayTraceRequested = (s_pOceanReflections && s_pOceanReflections->GetIVal() == 2)
 		|| (s_pWaterVolumeReflections && s_pWaterVolumeReflections->GetIVal() == 2);
-	// End of Code Modification - Water Reflections
 	if (((probeGIRequested || ITimeOfDay::ResolveReflectionMethod(GetCVars()->e_svoTI_ReflectionMethod, GetCVars()->e_svoTI_IntegrationMode)
-		== ITimeOfDay::EReflectionMethod::RayTracing) && GetCVars()->e_svoTI_Apply) || rayTracedAORequested || waterRayTraceRequested) // Code Modification - Water Reflections
-	// End of Code Modification - RTAO
-	// Code Modification - RT Scene Ownership: The scene is owned by CSvoManager and guarded by its own lock.
+		== ITimeOfDay::EReflectionMethod::RayTracing) && GetCVars()->e_svoTI_Apply) || rayTracedAORequested || waterRayTraceRequested) // Water Reflections
+	// RT Scene Ownership: The scene is owned by CSvoManager and guarded by its own lock.
 	{
 		CSvoBvhScene& rtScene = CSvoManager::GetRTScene();
 		AUTO_LOCK(CSvoManager::GetRTSceneLock());
-		rtScene.Update(CVoxelSegment::m_voxCam.GetPosition(), pPassInfo, probeGIRequested); // Code Modification - Probe GI
+		rtScene.Update(CVoxelSegment::m_voxCam.GetPosition(), pPassInfo, probeGIRequested); // Probe GI
 	}
 	else
 	{
@@ -404,8 +376,6 @@ bool CSvoEnv::Render(const SRenderingPassInfo* pPassInfo)
 		if (rtScene.GetGeometry())
 			rtScene.Reset();
 	}
-	// End of Code Modification - RT Scene Ownership
-	// End of Code Modification - Independent Indirect Lighting
 
 	if (Get3DEngine()->m_pObjectsTree)
 	{
@@ -433,7 +403,7 @@ bool CSvoEnv::Render(const SRenderingPassInfo* pPassInfo)
 		}
 	}
 
-	// Code Modification - Probe GI: Publish the shared triangle scene without advancing voxel streaming.
+	// Probe GI: Publish the shared triangle scene without advancing voxel streaming.
 	if (m_probeOnlyMode)
 		return true;
 
@@ -445,7 +415,7 @@ bool CSvoEnv::Render(const SRenderingPassInfo* pPassInfo)
 
 	static int s_updateLightingPrev = GetCVars()->e_svoTI_UpdateLighting;
 	if ((!s_updateLightingPrev || gEnv->IsEditing()) && GetCVars()->e_svoTI_UpdateLighting
-		&& (GetCVars()->e_svoTI_IntegrationMode || m_specularOnlyRadiance) && m_bReady && m_pSvoRoot) // Code Modification - Independent Indirect Lighting
+		&& (GetCVars()->e_svoTI_IntegrationMode || m_specularOnlyRadiance) && m_bReady && m_pSvoRoot) // Independent Indirect Lighting
 		DetectMovement_StatLights();
 	s_updateLightingPrev = GetCVars()->e_svoTI_UpdateLighting;
 
@@ -1232,7 +1202,7 @@ Vec3* GeneratePointsOnHalfSphere(int n)
 }
 
 CSvoEnv::CSvoEnv(const AABB& worldBox)
-	// Code Modification - Independent Indirect Lighting: Freeze the data layout before starting voxel workers.
+	// Independent Indirect Lighting: Freeze the data layout before starting voxel workers.
 	: m_specularOnlyRadiance(CVoxelSegment::IsSpecularOnlyRadianceRequested())
 	, m_voxelSubSetsNum(CVoxelSegment::GetRequestedSubSetsNum(m_specularOnlyRadiance))
 {
@@ -1283,7 +1253,7 @@ CSvoEnv::CSvoEnv(const AABB& worldBox)
 
 CSvoEnv::~CSvoEnv()
 {
-	// Code Modification - SVO GI Diffuse Texture Readiness: Join background reads while the renderer and level textures still exist.
+	// SVO GI Diffuse Texture Readiness: Join background reads while the renderer and level textures still exist.
 	CVoxelSegment::ResetDiffusePrecache();
 	SAFE_DELETE(m_pStreamEngine);
 	assert(CVoxelSegment::m_streamingTasksInProgress == 0);
@@ -1940,18 +1910,16 @@ bool CSvoEnv::GetSvoStaticTextures(I3DEngine::SSvoStaticTexInfo& svoInfo, PodArr
 	svoInfo.pTexTriA = GetRenderer()->EF_GetTextureByID(gSvoEnv->m_arrRTPoolTris.m_textureId);
 	svoInfo.pTexTexA = GetRenderer()->EF_GetTextureByID(gSvoEnv->m_arrRTPoolTexs.m_textureId);
 	svoInfo.pTexIndA = GetRenderer()->EF_GetTextureByID(gSvoEnv->m_arrRTPoolInds.m_textureId);
-	// Code Modification - SVOGI Triangle Reflections Scene: Hand the current snapshots to the renderer.
-	// Code Modification - RT Scene Ownership: The scene lock (also held by Update, FinishUpdate and Reset) keeps the pair consistent.
+	// SVOGI Triangle Reflections Scene: Hand the current snapshots to the renderer.
+	// RT Scene Ownership: The scene lock (also held by Update, FinishUpdate and Reset) keeps the pair consistent.
 	{
 		AUTO_LOCK(CSvoManager::GetRTSceneLock());
 		CSvoBvhScene& rtScene = CSvoManager::GetRTScene();
 		svoInfo.pBvhGeometry = rtScene.GetGeometry();
 		svoInfo.pBvhInstances = rtScene.GetInstances();
 	}
-	// End of Code Modification - RT Scene Ownership
-	// End of Code Modification - SVOGI Triangle Reflections Scene
 
-	// Code Modification - SVOGI Distant Terrain: Use each root atlas slot directly, since streamed sectors can occupy different slots.
+	// SVOGI Distant Terrain: Use each root atlas slot directly, since streamed sectors can occupy different slots.
 	svoInfo.terrainReflectionColor = Vec4(ZERO);
 	svoInfo.terrainReflectionHeight = Vec4(ZERO);
 	if (CTerrain* pTerrain = GetTerrain())
@@ -1966,7 +1934,7 @@ bool CSvoEnv::GetSvoStaticTextures(I3DEngine::SSvoStaticTexInfo& svoInfo, PodArr
 			svoInfo.terrainReflectionHeight = pTerrain->GetReflectionHeightAtlasParams();
 		}
 	}
-	// Code Modification - RT Reflection Distant Terrain Ceiling: The root node bounds every height sample of the heightfield.
+	// RT Reflection Distant Terrain Ceiling: The root node bounds every height sample of the heightfield.
 	svoInfo.terrainReflectionMaxHeight = 0.0f;
 	svoInfo.bTerrainReflectionMaxHeightValid = false;
 	if (CTerrain* pTerrain = GetTerrain())
@@ -1975,8 +1943,6 @@ bool CSvoEnv::GetSvoStaticTextures(I3DEngine::SSvoStaticTexInfo& svoInfo, PodArr
 			svoInfo.terrainReflectionMaxHeight = pRoot->GetBBox().max.z;
 			svoInfo.bTerrainReflectionMaxHeightValid = true;
 		}
-	// End of Code Modification - RT Reflection Distant Terrain Ceiling
-	// End of Code Modification - SVOGI Distant Terrain
 
 	GetGlobalEnvProbeProperties(svoInfo.pGlobalSpecCM, svoInfo.fGlobalSpecCM_Mult);
 
@@ -1987,7 +1953,7 @@ bool CSvoEnv::GetSvoStaticTextures(I3DEngine::SSvoStaticTexInfo& svoInfo, PodArr
 	svoInfo.bSvoReady = (m_streamingStartTime < 0);
 	svoInfo.bSvoFreeze = (m_svoFreezeTime >= 0) || m_bRootTeleportSkipFrame;
 
-	// Code Modification - Independent Indirect Lighting: Only publish a snapshot compatible with the current root and atlas geometry.
+	// Independent Indirect Lighting: Only publish a snapshot compatible with the current root and atlas geometry.
 	const auto* pCVars = GetCVars();
 	if ((m_basicDiffuseFallback.pTree || m_basicDiffuseFallback.pOpacity)
 	    && (svoInfo.bSvoReady || pCVars->e_svoTI_IntegrationMode != 0 || !pCVars->e_svoTI_Active || !pCVars->e_svoTI_Apply
@@ -1999,7 +1965,6 @@ bool CSvoEnv::GetSvoStaticTextures(I3DEngine::SSvoStaticTexInfo& svoInfo, PodArr
 	}
 	svoInfo.pBasicDiffuseTree = m_basicDiffuseFallback.pTree;
 	svoInfo.pBasicDiffuseOpacity = m_basicDiffuseFallback.pOpacity;
-	// End of Code Modification - Independent Indirect Lighting
 
 	m_bRootTeleportSkipFrame = false;
 
@@ -2073,7 +2038,7 @@ bool CSvoEnv::GetSvoStaticTextures(I3DEngine::SSvoStaticTexInfo& svoInfo, PodArr
 
 	*pLightsTI_S = m_lightsTI_S;
 	*pLightsTI_D = m_lightsTI_D;
-	// Code Modification - Probe GI: A triangle snapshot is useful before any voxel resources exist.
+	// Probe GI: A triangle snapshot is useful before any voxel resources exist.
 	svoInfo.pProbeGILights = m_probeGILights;
 	if (m_probeOnlyMode)
 	{
@@ -2082,16 +2047,14 @@ bool CSvoEnv::GetSvoStaticTextures(I3DEngine::SSvoStaticTexInfo& svoInfo, PodArr
 		svoInfo.pBasicDiffuseTree = nullptr;
 		svoInfo.pBasicDiffuseOpacity = nullptr;
 	}
-	// Code Modification - GI Off Mode: The renderer reads both selections from the snapshot of the same frame.
+	// GI Off Mode: The renderer reads both selections from the snapshot of the same frame.
 	svoInfo.bDiffuseGIOff = CSvoManager::IsDiffuseGIOff();
-	svoInfo.bGIReflectionsOff = CSvoManager::AreGIReflectionsOff(); // Code Modification - GI Reflections Off
+	svoInfo.bGIReflectionsOff = CSvoManager::AreGIReflectionsOff(); // GI Reflections Off
 	// With GI off and Default reflections the subsystem is frozen; the renderer still needs this frame to release its producers and
 	// triangle scene, and with ray traced reflections the triangle-only scene has no voxel tree or probe snapshot to report.
 	if (svoInfo.bDiffuseGIOff)
 		return true;
-	// End of Code Modification - GI Off Mode
 	return svoInfo.pTexTree != nullptr || svoInfo.pProbeGILights != nullptr;
-	// End of Code Modification - Probe GI
 }
 
 void CSvoEnv::GetSvoBricksForUpdate(PodArray<I3DEngine::SSvoNodeInfo>& arrNodeInfo, float nodeSize, PodArray<SVF_P3F_C4B_T2F>* pVertsOut)
@@ -2192,7 +2155,7 @@ void CSvoEnv::GetSvoBricksForUpdate(PodArray<I3DEngine::SSvoNodeInfo>& arrNodeIn
 
 		bool bEditing = gEnv->IsEditing();
 
-		if (GetCVars()->e_svoTI_UpdateLighting && (GetCVars()->e_svoTI_IntegrationMode || m_specularOnlyRadiance)) // Code Modification - Independent Indirect Lighting
+		if (GetCVars()->e_svoTI_UpdateLighting && (GetCVars()->e_svoTI_IntegrationMode || m_specularOnlyRadiance)) // Independent Indirect Lighting
 		{
 			int autoUpdateVoxNum = 0;
 
@@ -2650,21 +2613,19 @@ void C3DEngine::UpdateTISettings()
 {
 	const auto ti = GetTimeOfDay()->GetTotalIlluminationParams();
 	const auto tiAdv = GetTimeOfDay()->GetTotalIlluminationAdvParams();
-	const auto* pLevelLighting = GetTimeOfDay()->GetLevelIndirectLighting(); // Code Modification - Independent Indirect Lighting
+	const auto* pLevelLighting = GetTimeOfDay()->GetLevelIndirectLighting(); // Independent Indirect Lighting
 
 	if (GetCVars()->e_svoTI_Active >= 0)
 		GetCVars()->e_svoTI_Apply = ti.active ? 1 : 0;
-	// Code Modification - GI Selector: Choosing a GI mode from the console also turns GI on for the session, so a level saved with GI
+	// GI Selector: Choosing a GI mode from the console also turns GI on for the session, so a level saved with GI
 	// off lights up without extra commands. Only the session flag changes; the level keeps its saved state, and r_GI -1 re-runs this
 	// function, which restores the level's own value. e_svoTI_Active -1 (GI forbidden) is still respected.
 	if (GetCVars()->e_svoTI_Active >= 0 && CSvoManager::HasSessionDiffuseMode())
 		GetCVars()->e_svoTI_Apply = 1;
-	// End of Code Modification - GI Selector
-	// Code Modification - GI Off Mode: With GI off the scene subsystem stays on only to serve the reflections. Default reflections need
+	// GI Off Mode: With GI off the scene subsystem stays on only to serve the reflections. Default reflections need
 	// nothing from it, so the subsystem is switched off entirely and CSvoManager::Render releases what an earlier mode built.
 	if (GetCVars()->e_svoTI_Active >= 0 && CSvoManager::IsDiffuseGIOff())
 		GetCVars()->e_svoTI_Apply = CSvoManager::ResolveOffModeReflections(pLevelLighting) != ITimeOfDay::EReflectionMethod::Default ? 1 : 0;
-	// End of Code Modification - GI Off Mode
 
 	GetCVars()->e_svoVoxelPoolResolution = 64;
 	int voxelPoolResolution = tiAdv.voxelPoolResolution;
@@ -2707,7 +2668,7 @@ void C3DEngine::UpdateTISettings()
 	GetCVars()->e_svoTI_PortalsInject = tiAdv.portalsInject;
 	GetCVars()->e_svoTI_ObjectsMaxViewDistance = tiAdv.objectsMaxViewDistance;
 	GetCVars()->e_svoTI_SunRSMInject = tiAdv.sunRSMInject;
-	GetCVars()->e_svoTI_SSDepthTrace = pLevelLighting ? pLevelLighting->ssDepthTrace : tiAdv.SSDepthTrace; // Code Modification - Independent Indirect Lighting
+	GetCVars()->e_svoTI_SSDepthTrace = pLevelLighting ? pLevelLighting->ssDepthTrace : tiAdv.SSDepthTrace; // Independent Indirect Lighting
 
 	GetCVars()->e_svoTI_ShadowsFromSun = tiAdv.shadowsFromSun ? 1 : 0;
 	GetCVars()->e_svoTI_ShadowsSoftness = tiAdv.shadowsSoftness;
@@ -2731,33 +2692,29 @@ void C3DEngine::UpdateTISettings()
 	GetCVars()->e_svoTI_UseTODSkyColor = ti.useTodSkyColor;
 
 	GetCVars()->e_svoTI_HighGlossOcclusion = tiAdv.highGlossOcclusion;
-	// Code Modification - SVOGI Dynamic Sky Environment: The level owns the toggle, as for every other GI setting.
+	// SVOGI Dynamic Sky Environment: The level owns the toggle, as for every other GI setting.
 	GetCVars()->e_svoTI_ReflectSkyClouds = tiAdv.reflectSkyClouds ? 1 : 0;
 	GetCVars()->e_svoTI_ReflectSkyCloudsQuality = clamp_tpl(tiAdv.reflectSkyCloudsQuality, 0, 2);
 	GetCVars()->e_svoTI_ReflectSkyCloudsBrightness = max(tiAdv.reflectSkyCloudsBrightness, 0.0f);
-	// End of Code Modification - SVOGI Dynamic Sky Environment
-	// Code Modification - SVOGI Reflection Fog: The level owns the toggle, as for every other GI setting.
+	// SVOGI Reflection Fog: The level owns the toggle, as for every other GI setting.
 	GetCVars()->e_svoTI_ReflectFog = tiAdv.reflectFog ? 1 : 0;
-	// End of Code Modification - SVOGI Reflection Fog
-	// Code Modification - SVOGI Volumetric Cloud Shadows: The level owns the toggle, as for every other GI setting.
+	// SVOGI Volumetric Cloud Shadows: The level owns the toggle, as for every other GI setting.
 	GetCVars()->e_svoTI_VolumetricCloudShadows = tiAdv.volumetricCloudShadows ? 1 : 0;
-	GetCVars()->e_svoTI_VoxelReflectionCloudShadows = pLevelLighting ? pLevelLighting->voxelReflectionCloudShadows : -1; // Code Modification - Independent Indirect Lighting
-	// End of Code Modification - SVOGI Volumetric Cloud Shadows
+	GetCVars()->e_svoTI_VoxelReflectionCloudShadows = pLevelLighting ? pLevelLighting->voxelReflectionCloudShadows : -1; // Independent Indirect Lighting
 	GetCVars()->e_svoTI_TranslucentBrightness = tiAdv.translucentBrightness;
 
 	#ifdef FEATURE_SVO_GI_ALLOW_HQ
-	// Code Modification - Independent Indirect Lighting: Keep legacy renderer flags for imported levels. Reserved Probe GI previews advanced diffuse.
+	// Independent Indirect Lighting: Keep legacy renderer flags for imported levels. Reserved Probe GI previews advanced diffuse.
 	GetCVars()->e_svoTI_IntegrationMode = pLevelLighting
 		? (pLevelLighting->preserveLegacyFullDiffuse ? 2 : min(pLevelLighting->diffuseMode, 1))
 		: tiAdv.integrationMode;
-	// Code Modification - GI Selector: A session selection drives the legacy renderer flag the same way a level saved in that mode does:
-	// SVOGI Basic and Advanced (r_GI 1 and 2) select modes 0 and 1, r_GI 3 to 5 keep advanced diffuse for the probe host. // Code Modification - GI Selector Renumber
+	// GI Selector: A session selection drives the legacy renderer flag the same way a level saved in that mode does:
+	// SVOGI Basic and Advanced (r_GI 1 and 2) select modes 0 and 1, r_GI 3 to 5 keep advanced diffuse for the probe host. // GI Selector Renumber
 	if (CSvoManager::HasSessionDiffuseMode())
 		GetCVars()->e_svoTI_IntegrationMode = min(CSvoManager::ResolveDiffuseMode(pLevelLighting), 1);
 	GetCVars()->e_svoTI_ReflectionMethod = CSvoManager::ResolveReflectionMethod(pLevelLighting);
-	// End of Code Modification - GI Selector
 	GetCVars()->e_svoTI_LegacyReflectionComposition = pLevelLighting && pLevelLighting->preserveLegacyReflectionComposition;
-	// Code Modification - GI Off Mode: Mode 0 is the opacity-only layout, the cheapest base for voxel reflections, and it also zeroes
+	// GI Off Mode: Mode 0 is the opacity-only layout, the cheapest base for voxel reflections, and it also zeroes
 	// the voxel indirect term of ray traced hits. The reflection method is always explicit here, so the legacy composition (which
 	// takes specular from the diffuse GI targets) never applies.
 	if (CSvoManager::IsDiffuseGIOff())
@@ -2766,11 +2723,9 @@ void C3DEngine::UpdateTISettings()
 		GetCVars()->e_svoTI_ReflectionMethod = static_cast<int>(CSvoManager::ResolveOffModeReflections(pLevelLighting));
 		GetCVars()->e_svoTI_LegacyReflectionComposition = 0;
 	}
-	// End of Code Modification - GI Off Mode
-	// Code Modification - GI Reflections Off: The legacy composition takes specular from the diffuse GI targets, which Off excludes.
+	// GI Reflections Off: The legacy composition takes specular from the diffuse GI targets, which Off excludes.
 	if (CSvoManager::AreGIReflectionsOff())
 		GetCVars()->e_svoTI_LegacyReflectionComposition = 0;
-	// End of Code Modification - GI Reflections Off
 	#else
 	GetCVars()->e_svoTI_IntegrationMode = 0;
 	GetCVars()->e_svoTI_ReflectionMethod = -1;
@@ -2787,7 +2742,7 @@ void C3DEngine::UpdateTISettings()
 		GetCVars()->e_svoStreamVoxels = tiAdv.streamVoxels ? 1 : 0;
 
 	// fall back to run-time voxelization if voxel file data is not prepared
-	if (CSvoNode::IsStreamingActive(true)) // Code Modification - Independent Indirect Lighting: Validate the layout requested by the new settings.
+	if (CSvoNode::IsStreamingActive(true)) // Independent Indirect Lighting: Validate the layout requested by the new settings.
 	{
 		char szFileName[256];
 		const char* pLevelPath = Cry3DEngineBase::Get3DEngine()->GetLevelFilePath(COMPILED_SVO_FOLDER_NAME);
@@ -2831,7 +2786,7 @@ void CVars::RegisterTICVars()
 	}
 }
 
-// Code Modification - Probe GI Sphere Debug: Real-geometry probe spheres (e_ti_ProbeGI_DebugProbes 1 with the Volumetric method).
+// Probe GI Sphere Debug: Real-geometry probe spheres (e_ti_ProbeGI_DebugProbes 1 with the Volumetric method).
 // The renderer fills the list from its probe field; the main thread submits one sphere mesh per probe to the main view only,
 // so the spheres are lit by the deferred lighting, the GI and the reflections but cast no shadow (shadow views never see
 // them) and are absent from the traced triangle scene and the voxel scene, which are built from render nodes.
@@ -2906,14 +2861,14 @@ void RenderProbeGIDebugSpheres(const SRenderingPassInfo& passInfo)
 	const AABB box = s_pSphere->GetAABB();
 	const float meshRadius = max(0.5f * (box.max.x - box.min.x), 1.0e-4f);
 	const CCamera& camera = passInfo.GetCamera();
-	uint32 drawn = 0; // Code Modification - Probe GI Sphere Count
+	uint32 drawn = 0; // Probe GI Sphere Count
 	for (size_t index = 0; index < s_spheres.size(); ++index)
 	{
 		const Vec3 center(s_spheres[index].x, s_spheres[index].y, s_spheres[index].z);
 		const float radius = s_spheres[index].w;
 		if (!camera.IsSphereVisible_F(Sphere(center, radius)))
 			continue;
-		++drawn; // Code Modification - Probe GI Sphere Count
+		++drawn; // Probe GI Sphere Count
 		IMaterial* pMaterial = pLit;
 		const ColorB color = index < s_colors.size() ? s_colors[index] : ColorB(255, 255, 255, 0);
 		if (color.a != 0)
@@ -2940,13 +2895,11 @@ void RenderProbeGIDebugSpheres(const SRenderingPassInfo& passInfo)
 		params.fAlpha = 1.0f;
 		s_pSphere->Render(params, passInfo);
 	}
-	// Code Modification - Probe GI Sphere Count: The number of probes shown is otherwise only countable by eye; logged rarely and only
+	// Probe GI Sphere Count: The number of probes shown is otherwise only countable by eye; logged rarely and only
 	// while the sphere debug is on.
 	if (passInfo.GetFrameID() % 120 == 0)
 		CryLogAlways("Probe GI debug spheres: published=%u drawn=%u", uint32(s_spheres.size()), drawn);
-	// End of Code Modification - Probe GI Sphere Count
 }
-// End of Code Modification - Probe GI Sphere Debug
 
 // Probe lights are gathered on the main thread under m_csLockTree and published
 // by GetSvoStaticTextures. The legacy light lists keep their original policy.
@@ -2957,23 +2910,19 @@ void CSvoEnv::CollectProbeGILights(bool requested)
 		return;
 
 	_smart_ptr<I3DEngine::SProbeGILights> snapshot = new I3DEngine::SProbeGILights;
-	// Code Modification - Probe GI Sphere Debug: Hand the renderer the persistent sphere list while the probe view is on.
+	// Probe GI Sphere Debug: Hand the renderer the persistent sphere list while the probe view is on.
 	if (GetCVars()->e_ti_ProbeGI_DebugProbes == 1)
 		snapshot->debugSpheres = ProbeGIDebugSpheres();
-	// End of Code Modification - Probe GI Sphere Debug
-	// Code Modification - Surface Radiosity: Keep mode selection consistent with this frame's scene snapshot.
+	// Surface Radiosity: Keep mode selection consistent with this frame's scene snapshot.
 	const auto* pLevelLighting = Get3DEngine()->GetTimeOfDay()->GetLevelIndirectLighting();
-	// Code Modification - GI Integration Modes: The producer comes from the diffuse mode (4 and 5) or from the Probe Method (mode 3).
+	// GI Integration Modes: The producer comes from the diffuse mode (4 and 5) or from the Probe Method (mode 3).
 	// The session override replaces only the mode; mode 3 keeps the level's own Probe Method.
-	// Code Modification - GI Selector: The session selectors (r_GI, r_GI_ProbeMethod and the legacy method override) are layered over
+	// GI Selector: The session selectors (r_GI, r_GI_ProbeMethod and the legacy method override) are layered over
 	// the level here, so this frame's producer and the rest of the routing always agree.
 	const int levelMethod = ITimeOfDay::ResolveLevelProbeGIMethod(CSvoManager::ResolveDiffuseMode(pLevelLighting), CSvoManager::ResolveProbeMethod(pLevelLighting));
-	// End of Code Modification - GI Selector
-	// End of Code Modification - GI Integration Modes
-	snapshot->surfaceRadiosity = levelMethod > int(ITimeOfDay::EProbeGIMethod::VolumetricProbes); // Code Modification - Screen-Space Probe Gather: Both geometry methods need surface history.
-	snapshot->screenProbeGather = levelMethod == int(ITimeOfDay::EProbeGIMethod::ScreenProbeGather); // Code Modification - Screen Probe Gather
-	// End of Code Modification - Surface Radiosity
-	// Code Modification - Probe GI Method Routing: Methods 3 and 4 have their own producers.
+	snapshot->surfaceRadiosity = levelMethod > int(ITimeOfDay::EProbeGIMethod::VolumetricProbes); // Screen-Space Probe Gather: Both geometry methods need surface history.
+	snapshot->screenProbeGather = levelMethod == int(ITimeOfDay::EProbeGIMethod::ScreenProbeGather); // Screen Probe Gather
+	// Probe GI Method Routing: Methods 3 and 4 have their own producers.
 	snapshot->splitRadianceCascades = levelMethod == int(ITimeOfDay::EProbeGIMethod::SplitRadianceCascades);
 	snapshot->surfelGI = levelMethod == int(ITimeOfDay::EProbeGIMethod::SurfelGI);
 	if (snapshot->splitRadianceCascades || snapshot->surfelGI)
@@ -2981,13 +2930,11 @@ void CSvoEnv::CollectProbeGILights(bool requested)
 		snapshot->surfaceRadiosity = false;
 		snapshot->screenProbeGather = false;
 	}
-	// End of Code Modification - Probe GI Method Routing
 	const float cells = float(clamp_tpl(GetCVars()->e_ti_ProbeGI_GridResolution, 4, 64));
 	const int levels = clamp_tpl(GetCVars()->e_ti_ProbeGI_Clipmaps, 1, 6);
-	// Code Modification - Probe Cascade Spacing: Cover light sources for the same outer spacing as the renderer.
+	// Probe Cascade Spacing: Cover light sources for the same outer spacing as the renderer.
 	const float ratio = clamp_tpl(GetCVars()->e_ti_ProbeGI_ClipmapSpacingRatio, 1.25f, 2.0f);
 	const float spacing = max(GetCVars()->e_ti_ProbeGI_CellSize, 0.001f) * powf(ratio, float(levels - 1));
-	// End of Code Modification - Probe Cascade Spacing
 	const float range = max(128.0f, 1.73205081f * (cells * 0.5f + 1.0f) * spacing +
 	    2.0f * max(GetCVars()->e_ti_ProbeGI_RayDistance, 0.001f));
 	const Vec3 camera = GetISystem()->GetViewCamera().GetPosition();
@@ -3004,11 +2951,10 @@ void CSvoEnv::CollectProbeGILights(bool requested)
 			if (source->IsHidden() || !(light.m_fRadius > 0.0f) ||
 			    (light.m_Flags & (DLF_DISABLED | DLF_FAKE | DLF_DEFERRED_CUBEMAPS | DLF_SUN)))
 				continue;
-			// Code Modification - Probe GI Entity Lights: Keep the bounce in sync with direct light visibility while GI is active.
+			// Probe GI Entity Lights: Keep the bounce in sync with direct light visibility while GI is active.
 			if (source->IRenderNode::GetGIMode() == IRenderNode::eGM_HideIfGiIsActive ||
 			    (GetCVars()->e_svoTI_SkipNonGILights && source->GetGIMode() == IRenderNode::eGM_None))
 				continue;
-			// End of Code Modification - Probe GI Entity Lights
 			I3DEngine::SProbeGILight value;
 			// CPU-only identity; m_Id is a per-render light index, not a stable ID.
 			// The entity component distinguishes normal entity allocation reuse.
@@ -3026,10 +2972,9 @@ void CSvoEnv::CollectProbeGILights(bool requested)
 			    light.m_fLightFrustumAngle < 90.0f && light.m_pLightImage;
 			value.directionFov = projector ? Vec4(source->GetMatrix().GetColumn(0), light.m_fLightFrustumAngle * 2.0f)
 			    : Vec4(0, 0, 0, 0);
-			// Code Modification - Probe Light Attenuation: Area and ambient sources have different attenuation models.
+			// Probe Light Attenuation: Area and ambient sources have different attenuation models.
 			if ((light.m_Flags & (DLF_POINT | DLF_PROJECT)) && !(light.m_Flags & (DLF_AMBIENT | DLF_AREA)))
 				value.attenuationBulbSize = max(light.m_fAttenuationBulbSize, 0.001f);
-			// End of Code Modification - Probe Light Attenuation
 			value.colorShadow = light.m_Color.toVec4();
 			value.colorShadow.w = (light.m_Flags & DLF_CASTSHADOW_MAPS) ? 1.0f : 0.0f;
 			snapshot->lights.push_back(value);
@@ -3067,7 +3012,7 @@ void CSvoEnv::CollectLights()
 
 	Vec3 vCamPos = CVoxelSegment::m_voxCam.GetPosition();
 
-	if (GetCVars()->e_svoTI_IntegrationMode || GetCVars()->e_svoTI_PointLightsMultiplier || m_specularOnlyRadiance) // Code Modification - Independent Indirect Lighting
+	if (GetCVars()->e_svoTI_IntegrationMode || GetCVars()->e_svoTI_PointLightsMultiplier || m_specularOnlyRadiance) // Independent Indirect Lighting
 	{
 		if (int objCount = gEnv->p3DEngine->GetObjectsByTypeInBox(eERType_Light, nodeBox, (IRenderNode**)0))
 		{
@@ -3421,7 +3366,7 @@ void CSvoEnv::GetGlobalEnvProbeProperties(_smart_ptr<ITexture>& specEnvCM, float
 
 bool CSvoNode::IsStreamingActive(bool bUseRequestedLayout)
 {
-	// Code Modification - Independent Indirect Lighting: Compiled mode-0 bricks may contain opacity only.
+	// Independent Indirect Lighting: Compiled mode-0 bricks may contain opacity only.
 	if (gSvoEnv && !bUseRequestedLayout ? gSvoEnv->m_specularOnlyRadiance : CVoxelSegment::IsSpecularOnlyRadianceRequested())
 		return false;
 	return (!gEnv->IsEditor() && Cry3DEngineBase::GetCVars()->e_svoStreamVoxels) || Cry3DEngineBase::GetCVars()->e_svoStreamVoxels == 2;

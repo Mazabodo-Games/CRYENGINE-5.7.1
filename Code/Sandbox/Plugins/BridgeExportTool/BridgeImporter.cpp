@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Bridge Export Tool Import: Mesh assembly, material file, CGF, placement and texture queue.
+// Bridge Export Tool Import: Mesh assembly, material file, CGF, placement and texture queue.
 #include "StdAfx.h"
 #include "BridgeImporter.h"
 #include "BridgeServer.h"
@@ -62,15 +62,14 @@ QString AssetsDir()
 	return QDir::fromNativeSeparators(QString::fromUtf8(PathUtil::GetGameProjectAssetsPath().c_str()));
 }
 
-// Code Modification - Bridge Export Tool Shared Compile: Mesh building, the material file, texture copies and the
+// Bridge Export Tool Shared Compile: Mesh building, the material file, texture copies and the
 // collision source moved to _Shared/BridgeCompile, which the Resource Compiler converter compiles too.
 QString ToQt(const string& text)
 {
 	return QString::fromUtf8(text.c_str());
 }
-// End of Code Modification - Bridge Export Tool Shared Compile
 
-// Code Modification - Bridge Export Tool Collision: Collision proxies per object and per child, built in the chosen mode
+// Bridge Export Tool Collision: Collision proxies per object and per child, built in the chosen mode
 // and written as "$physics_proxy" parts.
 // The engine stores collision ready-made in the CGF and does not rebuild it from the render mesh at load.
 //! Builds the collision of one part in the chosen mode (see CollisionGen) and reports it to the DCC.
@@ -111,8 +110,7 @@ std::vector<phys_geometry*> BuildCollision(const BridgeJson::SValue& object, con
 	return result;
 }
 
-// End of Code Modification - Bridge Export Tool Collision
-// Code Modification - Bridge Export Tool Layer: Find or create "Bridge Export Tool" (folder) > <batch> (layer). The DCC
+// Bridge Export Tool Layer: Find or create "Bridge Export Tool" (folder) > <batch> (layer). The DCC
 // names the batch (source folder + date + time, or the user's override). Creating them inside the placement undo step
 // means one Ctrl+Z removes the first object of a batch together with the layers it created, so no empty layer is left.
 IObjectLayer* GetBridgeLayer(const QString& batchName)
@@ -143,7 +141,6 @@ IObjectLayer* GetBridgeLayer(const QString& batchName)
 	}
 	return pManager->CreateLayer(batch.c_str(), eObjectLayerType_Layer, pRoot);
 }
-// End of Code Modification - Bridge Export Tool Layer
 
 //! Ray forward from the camera; on a hit closer than the distance the object goes there. Otherwise a ray goes down
 //! from the point at that distance and the object sits where it lands, or 1 m lower when nothing is below.
@@ -170,7 +167,7 @@ Vec3 FindPlacement(float distance, QString& rule)
 	return ahead - Vec3(0.0f, 0.0f, 1.0f);
 }
 
-// Code Modification - Bridge Export Tool Texture Queue: One texture job at a time. A Texture Toolkit conversion runs
+// Bridge Export Tool Texture Queue: One texture job at a time. A Texture Toolkit conversion runs
 // a nested event loop, so a second queued job used to start inside it and was refused ("another job is running"),
 // leaving that model's textures unconverted (seen with several models sent at once or pending at startup).
 struct STextureJob
@@ -214,7 +211,7 @@ void RunNextTextureJob()
 	IUndoManager* pUndo = GetIEditor()->GetIUndoManager();
 	pUndo->Suspend();
 	GetIEditor()->GetIPythonManager()->Execute(script.toUtf8().constData());
-	// Code Modification - Bridge Export Tool Character Materials: The skin shader reads its translucency from the
+	// Bridge Export Tool Character Materials: The skin shader reads its translucency from the
 	// Opacity slot, while the Texture Toolkit links a "_trans" map to the Translucency slot (right for other shaders).
 	// Skin parts written by a character export get the map moved; props never use that shader, so they are unchanged.
 	if (CMaterial* pLinked = GetIEditor()->GetMaterialManager()->LoadMaterial(QtUtil::ToString(job.materialGamePath), false))
@@ -245,12 +242,10 @@ void RunNextTextureJob()
 		if (moved && !pLinked->Save())
 			CryWarning(VALIDATOR_MODULE_EDITOR, VALIDATOR_WARNING, "Bridge Export Tool: could not save %s", job.materialGamePath.toUtf8().constData());
 	}
-	// End of Code Modification - Bridge Export Tool Character Materials
 	pUndo->Resume();
-	// Code Modification - Bridge Export Tool Character Materials: No reload after the link step. The link already updated
+	// Bridge Export Tool Character Materials: No reload after the link step. The link already updated
 	// the material in memory and saved it, and reloading it from disk right after left skin (HumanSkin) parts drawing a
 	// released diffuse texture for the rest of the session (white, or whatever texture was created next).
-	// End of Code Modification - Bridge Export Tool Character Materials
 	const double elapsed = NowMilliseconds() - start;
 	CryLog("Bridge Export Tool: texture job of %s ran in %.0f ms", job.assetName.toUtf8().constData(), elapsed);
 	QJsonObject timings = QJsonDocument::fromJson(CBridgeServer::Get().GetTimingsJson().toUtf8()).object();
@@ -269,9 +264,8 @@ void QueueTextureJob(const QString& folder, const QString& materialGamePath, con
 	g_textureJobs.push_back({ folder, materialGamePath, assetName, jobFile });
 	QTimer::singleShot(0, []() { RunNextTextureJob(); });
 }
-// End of Code Modification - Bridge Export Tool Texture Queue
 
-// Code Modification - Bridge Export Tool LODs: One LOD job at a time, run on the editor thread from a zero timer after
+// Bridge Export Tool LODs: One LOD job at a time, run on the editor thread from a zero timer after
 // the reply. The LOD Generator's background runner is not used: its nested event loop would let the next pipe request
 // or an Undo run in the middle of a job. A job waits for queued texture jobs, because the bakes read their output.
 struct SLodJob
@@ -450,7 +444,6 @@ int QueueParsedLodJob(const BridgeLod::SRequest& request, const QString& origin,
 	QTimer::singleShot(0, []() { RunNextLodJob(); });
 	return job.id;
 }
-// End of Code Modification - Bridge Export Tool LODs
 } // namespace Private_BridgeImporter
 
 QJsonObject CBridgeImporter::ImportProps(const QJsonObject& request, const std::vector<uint8>& blob)
@@ -474,17 +467,16 @@ QJsonObject CBridgeImporter::ImportProps(const QJsonObject& request, const std::
 	const bool placeNew = options.value("existing").toString() == "place_new";
 	const bool convertTextures = options.value("convert_textures").toBool(true);
 	const bool replaceMaterial = options.value("always_replace_material").toBool(false);
-	// Code Modification - Bridge Export Tool Layer: Level organization option from the DCC Settings tab (off places in the current layer).
+	// Bridge Export Tool Layer: Level organization option from the DCC Settings tab (off places in the current layer).
 	const bool useLayers = options.value("organize_layers").toBool(false);
 	const QString batchLayer = options.value("batch_layer").toString().trimmed();
-	// End of Code Modification - Bridge Export Tool Layer
 
 	double meshMs = 0.0, compileMs = 0.0, materialMs = 0.0, saveMs = 0.0, placeMs = 0.0;
 	bool anyError = false;
 	{
 		// Everything placed by one request is one undo step.
 		CUndo undo("Bridge Export Tool: Place");
-		// Code Modification - Bridge Export Tool Shared Compile: Grouping, meshes, material file, texture copies and collision
+		// Bridge Export Tool Shared Compile: Grouping, meshes, material file, texture copies and collision
 		// come from _Shared/BridgeCompile, the same code the Resource Compiler converter runs when no Sandbox is open. The
 		// request header is read once more as plain JSON for it (the header is small; the streams are not copied).
 		BridgeJson::SValue header;
@@ -500,7 +492,7 @@ QJsonObject CBridgeImporter::ImportProps(const QJsonObject& request, const std::
 		}
 		const CollisionGen::SCollisionParams collisionSettings = BridgeCompile::ReadCollisionParams(header["options"]);
 		const string targetFolderText = BridgeCompile::TargetFolder(header["options"]);
-		// Code Modification - Bridge Export Tool LODs: Read once per request; the same levels apply to every asset sent.
+		// Bridge Export Tool LODs: Read once per request; the same levels apply to every asset sent.
 		BridgeLod::SRequest lodRequest;
 		QString lodError;
 		QJsonArray lodWarnings;
@@ -513,7 +505,6 @@ QJsonObject CBridgeImporter::ImportProps(const QJsonObject& request, const std::
 			for (const string& warning : parseWarnings)
 				lodWarnings.append(ToQt(warning));
 		}
-		// End of Code Modification - Bridge Export Tool LODs
 		for (const BridgeCompile::SAssetPlan& plan : BridgeCompile::PlanAssets(header["objects"], targetFolderText))
 		{
 			const QString assetName = ToQt(plan.name);
@@ -650,7 +641,6 @@ QJsonObject CBridgeImporter::ImportProps(const QJsonObject& request, const std::
 			result["collision"] = collisionReport;
 			const bool saved = pObject->SaveToCGF(cgfPath.toUtf8().constData());
 			pObject->Release();
-			// End of Code Modification - Bridge Export Tool Shared Compile
 			if (!saved)
 			{
 				result["ok"] = false;
@@ -680,13 +670,12 @@ QJsonObject CBridgeImporter::ImportProps(const QJsonObject& request, const std::
 				result["placed"] = false;
 				result["updated"] = true;
 				result["object"] = QString::fromUtf8(pExisting->GetName().c_str());
-				// Code Modification - Bridge Export Tool Collision: The refreshed geometry brings new collision; re-create the physics.
+				// Bridge Export Tool Collision: The refreshed geometry brings new collision; re-create the physics.
 				if (IRenderNode* pNode = pExisting->GetEngineNode())
 				{
 					pNode->Dephysicalize();
 					pNode->Physicalize(true);
 				}
-				// End of Code Modification - Bridge Export Tool Collision
 			}
 			else if (sendToScene)
 			{
@@ -695,18 +684,17 @@ QJsonObject CBridgeImporter::ImportProps(const QJsonObject& request, const std::
 				CBaseObject* pBrush = GetIEditor()->GetObjectManager()->NewObject("Brush", nullptr, QtUtil::ToString(cgfGamePath));
 				if (pBrush)
 				{
-					// Code Modification - Bridge Export Tool Layer: Keep everything the bridge places in its own layer so it is easy to find, hide or delete.
+					// Bridge Export Tool Layer: Keep everything the bridge places in its own layer so it is easy to find, hide or delete.
 					if (IObjectLayer* pLayer = useLayers ? GetBridgeLayer(batchLayer) : nullptr)
 					{
 						pBrush->SetLayer(pLayer);
 						result["layer"] = QString::fromUtf8(pLayer->GetFullName().c_str());
 					}
-					// End of Code Modification - Bridge Export Tool Layer
 					pBrush->SetPos(position);
 					pBrush->SetName(QtUtil::ToString(assetName));
 					if (pEditorMaterial)
 						pBrush->SetMaterial(pEditorMaterial);
-					// Code Modification - Bridge Export Tool LODs: The per-object distance scale is the only LOD distance the engine
+					// Bridge Export Tool LODs: The per-object distance scale is the only LOD distance the engine
 					// stores (asset files cannot hold one per level). Set as the brush property so it is saved and undone with the
 					// placement; objects this send did not place are left alone.
 					if (lodsEnabled && lodRequest.lodRatio >= 0 && pBrush->GetVarObject())
@@ -717,7 +705,6 @@ QJsonObject CBridgeImporter::ImportProps(const QJsonObject& request, const std::
 							result["lod_ratio"] = lodRequest.lodRatio;
 						}
 					}
-					// End of Code Modification - Bridge Export Tool LODs
 					g_placedObjects[guid] = pBrush->GetId();
 					result["placed"] = true;
 					result["object"] = QString::fromUtf8(pBrush->GetName().c_str());
@@ -734,7 +721,7 @@ QJsonObject CBridgeImporter::ImportProps(const QJsonObject& request, const std::
 
 			if (convertTextures && materialCount > 0)
 				QueueTextureJob(folder, mtlGamePath, assetName);
-			// Code Modification - Bridge Export Tool LODs: Queued after the texture job, which runs first, and built after the
+			// Bridge Export Tool LODs: Queued after the texture job, which runs first, and built after the
 			// reply; the DCC follows it with "lod_status". LODs off leaves the reply exactly as before.
 			if (lodsEnabled)
 			{
@@ -747,7 +734,6 @@ QJsonObject CBridgeImporter::ImportProps(const QJsonObject& request, const std::
 			{
 				result["lods"] = QJsonObject { { "state", "failed" }, { "error", lodError } };
 			}
-			// End of Code Modification - Bridge Export Tool LODs
 
 			result["ok"] = true;
 			result["warnings"] = warnings;
@@ -769,7 +755,7 @@ QJsonObject CBridgeImporter::ImportProps(const QJsonObject& request, const std::
 	return reply;
 }
 
-// Code Modification - Bridge Export Tool Offline Compile: Job files are written by the DCC side after the Resource
+// Bridge Export Tool Offline Compile: Job files are written by the DCC side after the Resource
 // Compiler succeeded: %LOCALAPPDATA%/BridgeExportTool/pending/*.json with "assets", "folder", "mtl" and "asset".
 void CBridgeImporter::RunPendingTextureJobs()
 {
@@ -782,10 +768,9 @@ void CBridgeImporter::RunPendingTextureJobs()
 	int queued = 0;
 	for (const QFileInfo& jobFile : pending.entryInfoList({ "*.json" }, QDir::Files, QDir::Time | QDir::Reversed))
 	{
-		// Code Modification - Bridge Export Tool LODs: LOD jobs share the folder; they run after textures (RunPendingLodJobs).
+		// Bridge Export Tool LODs: LOD jobs share the folder; they run after textures (RunPendingLodJobs).
 		if (jobFile.fileName().endsWith(".lodjob.json", Qt::CaseInsensitive))
 			continue;
-		// End of Code Modification - Bridge Export Tool LODs
 		QFile file(jobFile.absoluteFilePath());
 		if (!file.open(QIODevice::ReadOnly))
 			continue;
@@ -808,9 +793,8 @@ void CBridgeImporter::RunPendingTextureJobs()
 	if (queued)
 		CryLog("Bridge Export Tool: converting textures of %d model(s) exported while Sandbox was closed", queued);
 }
-// End of Code Modification - Bridge Export Tool Offline Compile
 
-// Code Modification - Bridge Export Tool LODs: Public entry points of the LOD queue (see BridgeImporter.h).
+// Bridge Export Tool LODs: Public entry points of the LOD queue (see BridgeImporter.h).
 int CBridgeImporter::QueueLodJob(const QString& cgfPath, const QByteArray& lodsJson, const QString& origin, QString& error,
                                  QJsonArray* pWarnings, const QString& jobFile, qint64 cgfMtime)
 {
@@ -926,7 +910,6 @@ QString CBridgeImporter::GetLodStatusJson()
 	status["jobs"] = g_lodHistory;
 	return QString::fromUtf8(QJsonDocument(status).toJson(QJsonDocument::Compact));
 }
-// End of Code Modification - Bridge Export Tool LODs
 
 QString CBridgeImporter::ImportPackage(const QString& packagePath)
 {
@@ -956,4 +939,3 @@ QString CBridgeImporter::ImportPackage(const QString& packagePath)
 	CBridgeServer::Get().SetLastTimings(reply.value("timings").toObject());
 	return QString::fromUtf8(QJsonDocument(reply).toJson(QJsonDocument::Compact));
 }
-// End of Code Modification - Bridge Export Tool Import

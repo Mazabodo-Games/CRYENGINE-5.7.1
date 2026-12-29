@@ -7,7 +7,7 @@
 
 namespace PlanarReflections
 {
-// Code Modification - Planar Reflection Clip Plane Depth: Keep the visible water
+// Planar Reflection Clip Plane Depth: Keep the visible water
 // surface independent from the plane used to reject reflected geometry. The safety
 // margin prevents a user-controlled depth from moving the oblique plane through the
 // reflected camera, where its preserved half-space would become undefined.
@@ -42,6 +42,5 @@ inline SClipPlaneDepthResult BuildBelowSurfaceClipPlane(
 	result.clipPlane.d -= result.appliedDepth;
 	return result;
 }
-// End of Code Modification - Planar Reflection Clip Plane Depth
 }
 

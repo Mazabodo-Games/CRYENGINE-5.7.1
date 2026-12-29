@@ -64,12 +64,11 @@
 			<WindSpeed type="Float" value="4.0"/>
 			<WavesAmount type="Float" value="1.5"/>
 			<WavesSize type="Float" value="0.4"/>
-			<!-- Code Modification - Ocean Shore Waves: 0 keeps the original ocean, 1 adds waves that form, curl and break along the coast. -->
+			<!-- Ocean Shore Waves: 0 keeps the original ocean, 1 adds waves that form, curl and break along the coast. -->
 			<Mode type="Int" value="0" min="0" max="1" tip="Ocean mode. 0 = Default (original ocean), 1 = Simulated (waves form, curl and break along the coastline; see OceanShoreWaves)"/>
-			<!-- End of Code Modification - Ocean Shore Waves -->
 		</OceanAnimation>
 
-		<!-- Code Modification - Ocean Shore Waves: Shape of the shoreline waves used when OceanAnimation/Mode is 1. -->
+		<!-- Ocean Shore Waves: Shape of the shoreline waves used when OceanAnimation/Mode is 1. -->
 		<OceanShoreWaves>
 			<Height type="Float" value="1.2" min="0" max="8" tip="Wave height in meters before the waves grow in shallow water"/>
 			<Wavelength type="Float" value="16" min="2" max="100" tip="Distance between consecutive crests in meters"/>
@@ -81,7 +80,6 @@
 			<Runup type="Float" value="3" min="0" max="20" tip="Distance in meters the swash climbs past the shoreline"/>
 			<Smoothing type="Float" value="8" min="0" max="64" tip="Blur radius in meters of the shore distance; higher values straighten the wave fronts offshore"/>
 		</OceanShoreWaves>
-		<!-- End of Code Modification - Ocean Shore Waves -->
 
 		<DynTexSource>
 			<Width type="Int" value="256"/>

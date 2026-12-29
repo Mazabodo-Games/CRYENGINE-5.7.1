@@ -25,10 +25,9 @@ SDepthBridgeClipPlane GetDepthBridgeClipPlane(const CWaterStage* pWaterStage, co
 	if (!pPlanarFrameData)
 		return result;
 
-	// Code Modification - Planar Reflection Clip Plane Depth: Mini-GBuffer and SVO
+	// Planar Reflection Clip Plane Depth: Mini-GBuffer and SVO
 	// must consume the exact offset plane used by camera and CPU clipping this frame.
 	result.plane = pPlanarFrameData->clipPlane;
-	// End of Code Modification - Planar Reflection Clip Plane Depth
 	// The SVO mini-GBuffer must use the same water-plane rejection as the final
 	// reflected scene, otherwise below-water pixels can feed GI and shadow masks.
 	result.enabled = UsesWaterPlaneClip() &&
@@ -36,7 +35,7 @@ SDepthBridgeClipPlane GetDepthBridgeClipPlane(const CWaterStage* pWaterStage, co
 	return result;
 }
 
-// Code Modification - Planar Reflection GBuffer Soft Depth: Bind WaterVolume clipping and
+// Planar Reflection GBuffer Soft Depth: Bind WaterVolume clipping and
 // the regular-projection terrain comparison surface as one mini-GBuffer operation.
 bool ExecuteDepthBridgePlanarGBuffer(CSceneGBufferStage* pSceneGBufferStage, const CWaterStage* pWaterStage, const CRenderView* pRenderView, CTexture* pTerrainSoftDepthOverride)
 {
@@ -49,14 +48,12 @@ bool ExecuteDepthBridgePlanarGBuffer(CSceneGBufferStage* pSceneGBufferStage, con
 	pSceneGBufferStage->SetPlanarReflectionClipPlane(Vec4(0, 0, 0, 0), false);
 	return bResult;
 }
-// End of Code Modification - Planar Reflection GBuffer Soft Depth
 
 CTexture* PrepareDepthBridgeUnclippedDepth(CRenderView* pRenderView, CSceneGBufferStage* pSceneGBufferStage, CTexture* pDepthTex, _smart_ptr<CTexture>& pUnclippedDepth, const std::function<void()>& refreshViewConstants)
 {
-	// Code Modification - Planar Reflection Profiling: Isolate the optional second
+	// Planar Reflection Profiling: Isolate the optional second
 	// full-scene depth pass from the clipped depth used by the final reflection.
 	PROFILE_LABEL_SCOPE("PLANAR_UNCLIPPED_DEPTH");
-	// End of Code Modification - Planar Reflection Profiling
 
 	if (!IsRenderView(pRenderView) || !UsesWaterPlaneClip() || !pSceneGBufferStage)
 		return nullptr;
@@ -109,11 +106,10 @@ void SetDepthBridgeCloudOverride(CVolumetricCloudsStage* pVolumetricCloudsStage,
 {
 	if (pVolumetricCloudsStage)
 	{
-		// Code Modification - Water Volume Planar Reflection Clouds: Use the final
+		// Water Volume Planar Reflection Clouds: Use the final
 		// clipped view depth in mode 1 so invisible geometry cannot cut cloud silhouettes.
 		pVolumetricCloudsStage->SetWaterVolumePlanarDepthOverride(
 			UsesClippedDepthForCloudComposition() ? nullptr : pUnclippedDepth);
-		// End of Code Modification - Water Volume Planar Reflection Clouds
 	}
 }
 

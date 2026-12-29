@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Surfel GI: Trace the scheduled surfels against the shared triangle scene and integrate
+// Surfel GI: Trace the scheduled surfels against the shared triangle scene and integrate
 // the result with a multi-scale mean estimator. Hit shading follows the Probe GI conventions (ProbeGITrace.hlsl)
 // so methods 3 and 4 compare under identical light, material and sky rules.
 StructuredBuffer<float2> SGMoments : register(t8);
@@ -12,9 +12,8 @@ SamplerState SGMaterialSampler : register(s0);
 #define SVO_BVH_MATERIAL_ATLAS
 #define SVO_BVH_ATLAS_SAMPLER SGMaterialSampler
 #define SVO_BVH_REQUIRE_ALPHA_RESIDENCY
-// Code Modification - RT Player Body: GI rays follow the shadow caster rule of r_RT_Reflections_PlayerBody (see CommonSVOBvh.cfi).
+// RT Player Body: GI rays follow the shadow caster rule of r_RT_Reflections_PlayerBody (see CommonSVOBvh.cfi).
 #define SVO_BVH_GI_RAYS
-// End of Code Modification - RT Player Body
 #include "CommonSVOBvh.cfi"
 
 StructuredBuffer<SGSurfel> SGSurfels : register(t0);
@@ -33,12 +32,11 @@ struct SGHitMaterialMaps
     uint modulateDetailByAlpha;
     float2 detailTiling;
     float4 detailAndEmission; // w is the emittance map gamma
-    float4 transmittance; // Code Modification - RT Reflections Vegetation Translucency: part of the SSvoBvhHitMaterialMaps stride
-    // Code Modification - RT Reflections Blend Layer: Unused here; keeps the 112 byte stride of SSvoBvhHitMaterialMaps.
+    float4 transmittance; // RT Reflections Vegetation Translucency: part of the SSvoBvhHitMaterialMaps stride
+    // RT Reflections Blend Layer: Unused here; keeps the 112 byte stride of SSvoBvhHitMaterialMaps.
     int4 blendSlices;
     float4 blendParams;
     float4 blendTiling;
-    // End of Code Modification - RT Reflections Blend Layer
 };
 StructuredBuffer<SGHitMaterialMaps> SGHitMaterialMapTable : register(t57);
 
@@ -52,9 +50,8 @@ RWStructuredBuffer<float4> SGRayHitsOutput : register(u1);
 RWStructuredBuffer<float> SGGuideOutput : register(u4);
 // Per update entry, two records: hit position (w = 1 when valid) and packed geometric normal. Trace pass only.
 RWStructuredBuffer<float4> SGSpawnCandidateRecord : register(u5); // Integrate pass: ray spawn candidate per update.
-// Code Modification - Surfel GI Cell Irradiance
+// Surfel GI Cell Irradiance
 StructuredBuffer<uint2> SGCellLight : register(t15); // 6 bins per cell, see SurfelGICellLight.hlsl.
-// End of Code Modification - Surfel GI Cell Irradiance
 
 bool SGSegmentCovered(float3 origin, float3 direction, float distance)
 {
@@ -176,7 +173,7 @@ float3 SGSampleSurfels(float3 position, float3 normal, out float coverage)
     return lerp(open, visible, coverage > 1.0e-4f ? saturate(visibleWeight / (0.25f * coverage)) : 0.0f);
 }
 
-// Code Modification - Surfel GI Cell Irradiance: one-read multi-bounce lookup from the per-cell summary built by
+// Surfel GI Cell Irradiance: one-read multi-bounce lookup from the per-cell summary built by
 // SurfelGICellLight.hlsl. The per-surfel lookup above scanned the hit's cell with the depth-moment test for every
 // ray and cost most of the trace pass (about 5 of 6.4 ms in the kitchen on DX11).
 float3 SGSampleCellLight(float3 position, float3 normal, out float coverage)
@@ -199,7 +196,6 @@ float3 SGSampleCellLight(float3 position, float3 normal, out float coverage)
     }
     return coverage > 1.0e-4f && all(isfinite(sum)) ? sum / coverage : 0;
 }
-// End of Code Modification - Surfel GI Cell Irradiance
 
 // Start of a surfel's rays, shared by the trace pass and by the spawn candidates rebuilt in the integrate pass.
 float3 SGRayOrigin(SGSurfel surfel)
@@ -275,11 +271,10 @@ bool SGTraceRadiance(float3 origin, float3 direction, float footprint, float3 fa
     if ((SGFlags & SG_FLAG_MULTI_BOUNCE) != 0)
     {
         float coverage;
-        // Code Modification - Surfel GI Cell Irradiance: the per-cell summary unless the exact lookup is selected.
+        // Surfel GI Cell Irradiance: the per-cell summary unless the exact lookup is selected.
         float3 bounce = (SGFlags & SG_FLAG_EXACT_HIT_LOOKUP) != 0u
             ? SGSampleSurfels(position + geometricNormal * SGRayBias, shadingNormal, coverage)
             : SGSampleCellLight(position + geometricNormal * SGRayBias, shadingNormal, coverage);
-        // End of Code Modification - Surfel GI Cell Irradiance
         // Surfels exist only where the camera has looked. Where a hit has no surfel support (behind the camera,
         // outside the view), the tracing surfel's own irradiance stands in for the unknown incoming light, so
         // further bounces from unseen surfaces are not simply lost.
@@ -288,14 +283,13 @@ bool SGTraceRadiance(float3 origin, float3 direction, float footprint, float3 fa
         // showed as static low-frequency clouds.
         if (coverage > 1.0e-3f)
             incident += bounce * SGFeedbackGain;
-        // Code Modification - Surfel GI Ray Spawn: report the unsupported front-face hit as a spawn candidate.
+        // Surfel GI Ray Spawn: report the unsupported front-face hit as a spawn candidate.
         else
         {
             uncovered = true;
             hitPosition = position;
             hitNormal = geometricNormal;
         }
-        // End of Code Modification - Surfel GI Ray Spawn
     }
 
     // Macro-blended terrain stores detail parameters in the emission channels.
@@ -357,13 +351,12 @@ uint SGRaysForSurfel(SGSurfelLight light)
     // Multi-scale estimator: 32 rays while warming up, then extra rays while the estimator reports a real change.
     if (SGSampleCount(light) < 4.0f)
         return min(32u, SG_MAX_TRACED_RAYS);
-    // Code Modification - Surfel GI Ray Cost: the inconsistency of a converged surfel under stationary noise sits
+    // Surfel GI Ray Cost: the inconsistency of a converged surfel under stationary noise sits
     // around 0.2-0.3 (the short mean's own spread), so a fixed +12 above 0.3 boosted about half of all updates and
     // was most of the trace cost. Lighting that actually changed drives it well above 1; the boost now ramps from
     // 0.6 to 1.6 and at most doubles the base count.
     float boost = saturate(SGLightInconsistency(light) - 0.6f);
     return min(rays + uint(float(rays) * boost + 0.5f), SG_MAX_TRACED_RAYS);
-    // End of Code Modification - Surfel GI Ray Cost
 }
 
 // Guiding bin of a direction in the surfel frame.
@@ -418,7 +411,7 @@ float4 SGNeighbourEstimate(uint slot, SGSurfel surfel, float3 normal)
     return weightSum > 0.0f ? float4(sum / weightSum, weightSum) : float4(0, 0, 0, 0);
 }
 
-// Code Modification - Surfel GI Ray Parallel Trace: one thread per ray instead of one per surfel update. With a
+// Surfel GI Ray Parallel Trace: one thread per ray instead of one per surfel update. With a
 // thread looping over all of its surfel's rays, a frame had only a thousand or two threads, each a long serial chain
 // of traversals; the pass was latency bound, so it cost the same however few updates were scheduled. Threads are
 // ordered ray-major (all entries of ray 0, then ray 1, ...), so a wave shares a ray index and stays coherent, and
@@ -520,7 +513,6 @@ void TraceSurfelsCS(uint3 thread : SV_DispatchThreadID)
         asfloat(SGPackNormal(candidate ? normalize(hitNormal) : float3(0, 0, 1))), momentDistance);
     SGRayRadianceOutput[entry * SG_MAX_RAYS + ray] = float4(known ? weighted : float3(0, 0, 0), candidate ? 2.0f : (known ? 1.0f : 0.0f));
 }
-// End of Code Modification - Surfel GI Ray Parallel Trace
 
 // Blend this update's hit distances into the surfel's depth moments. As in the reference surfel GI every ray
 // splats into all texels with a sharp cosine lobe (pow 32), so each texel receives a smooth, well-sampled estimate,
@@ -601,7 +593,7 @@ void IntegrateSurfelsCS(uint3 thread : SV_DispatchThreadID)
         SGLearnGuide(entry, slot, surfel, rays, SGSampleCount(light) < 0.5f);
     surfel.updates += rays;
     SGSurfelsOutput[slot] = surfel;
-    // Code Modification - Surfel GI Ray Parallel Trace: sum this update's rays (written one thread per ray) and offer
+    // Surfel GI Ray Parallel Trace: sum this update's rays (written one thread per ray) and offer
     // the first spawn candidate of an offering update to the ray spawn pass. Surfels were only placed where the camera
     // looked, so a bounce off an unseen surface was missing and a view's lighting depended on where the camera had
     // been; a fraction of the updates therefore offer an unsupported hit for a new surfel.
@@ -628,7 +620,6 @@ void IntegrateSurfelsCS(uint3 thread : SV_DispatchThreadID)
     SGSpawnCandidateRecord[entry * 2u] = all(isfinite(spawnRecord)) ? spawnRecord : float4(0, 0, 0, 0);
     SGSpawnCandidateRecord[entry * 2u + 1u] = float4(spawnNormal, 0, 0, 0);
     float4 traced = float4(valid > 0u ? raySum / float(valid) : float3(0, 0, 0), float(valid) / float(max(rays, 1u)));
-    // End of Code Modification - Surfel GI Ray Parallel Trace
     if (traced.a <= 0.0f)
         return;
 
@@ -669,12 +660,11 @@ void IntegrateSurfelsCS(uint3 thread : SV_DispatchThreadID)
     // Default: a plain average for the first 32 updates, then the multi-scale mean estimator (short blend 0.1,
     // catch-up only on sustained inconsistency, damped for noisy surfels). Shared-average variant: a running average over
     // the whole history with a slow short mean and the same catch-up on top.
-    // Code Modification - Surfel GI Warm-up Average: the plain average now runs for 128 updates instead of 32. Frozen at
+    // Surfel GI Warm-up Average: the plain average now runs for 128 updates instead of 32. Frozen at
     // 32 updates (256 rays) each surfel kept its own sampling error for hundreds of updates (the long mean only moves by
     // the history floor), which showed as soft surfel-sized mottling on flat walls a few seconds after arrival. Lighting
     // changes are still followed from update 32 by the catch-up term below.
     float blend = sharedAverage ? max(1.0f / (count + 1.0f), historyFloor) : (count < 128.0f ? 1.0f / (count + 1.0f) : 0.0f);
-    // End of Code Modification - Surfel GI Warm-up Average
     float shortBlend = sharedAverage ? max(blend, 0.04f) : max(blend, 0.1f);
     float3 shortDifference = sample - light.shortMean.rgb;
     light.shortMean.rgb += shortDifference * shortBlend;
@@ -702,4 +692,3 @@ void IntegrateSurfelsCS(uint3 thread : SV_DispatchThreadID)
     SGPackLightState(light, count + 1.0f, damping, variance, inconsistency);
     SGLightOutput[slot] = light;
 }
-// End of Code Modification - Surfel GI

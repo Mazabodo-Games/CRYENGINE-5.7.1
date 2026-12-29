@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Split Radiance Cascades: Probe GI method 3 ("mode 4" in the user's numbering).
+// Split Radiance Cascades: Probe GI method 3 ("mode 4" in the user's numbering).
 //
 // Diffuse GI from Split Radiance Cascades (arXiv 2607.20384) on the shared software triangle BVH.
 // Written for this engine from the paper's description; no code from the study repositories is included.
@@ -39,7 +39,7 @@
 #define SRC_PASS 0
 #endif
 
-// Code Modification - Split Radiance Cascades Experimental: shader feature bits chosen by e_ti_SRC_Performance, compiled in only when set.
+// Split Radiance Cascades Experimental: shader feature bits chosen by e_ti_SRC_Performance, compiled in only when set.
 // The host compiles a separate permutation for each bit combination, so 0 (the default) contains none of the
 // experimental code and never pays for it, not even in register allocation.
 #ifndef SRC_EXPERIMENTAL
@@ -50,7 +50,6 @@
 // Bit 4 is unused: a world-space direct light cache read at data-dependent indices in the trace hung the GPU on DX12.
 #define SRC_EXP_FAST_INSERT    8 // Insert: same result with far fewer global atomics (read before compare-exchange, group sums).
 #define SRC_EXP_CACHE_FILTER  16 // Trace: a bit per bounce cache key skips the probe chain of keys that were never stored.
-// End of Code Modification - Split Radiance Cascades Experimental
 
 #define SRC_PI          (3.14159265358979323846f)
 #define SRC_INVALID     (0xffffffffu)
@@ -92,10 +91,9 @@ cbuffer SRCConstants : register(b0)
 	uint4  SRCDirections[2];
 	float  SRCPlaneFalloff; uint SRCBounceCacheMask; uint SRCCascadeIndex; float SRCLodWarm;
 	uint   SRCRetainFrames;
-	// Code Modification - Split Radiance Cascades Experimental: runtime parameters of the experimental bits.
+	// Split Radiance Cascades Experimental: runtime parameters of the experimental bits.
 	float  SRCExpSkipRatio; float SRCExpConvergedSamples; uint SRCPad3;
 	uint   SRCPad7; uint SRCPad4; uint SRCPad5; uint SRCPad6;
-	// End of Code Modification - Split Radiance Cascades Experimental
 };
 
 #define SRC_AT(arr, i) (arr[(i) >> 2][(i) & 3])
@@ -335,10 +333,9 @@ void SRCDecodeResolved(uint3 value, out float3 radiance, out float beta, out flo
 // zero word marks an empty slot. Slots are only ever replaced, never emptied, which keeps linear probe chains intact.
 #define SRC_CACHE_STEPS 16u
 #define SRC_CACHE_MIN_COVERAGE 0.25f
-// Code Modification - Split Radiance Cascades Experimental: one bit per key hash (2^22 bits = 512 KB). A clear bit proves
+// Split Radiance Cascades Experimental: one bit per key hash (2^22 bits = 512 KB). A clear bit proves
 // the key was never stored since the last cache clear, so the lookup skips its whole probe chain. Set bits are only hints.
 #define SRC_CACHE_FILTER_MASK 0x3fffffu
-// End of Code Modification - Split Radiance Cascades Experimental
 
 uint2 SRCEncodeCacheIrradiance(float3 irradiance, uint frame)
 {
@@ -376,22 +373,20 @@ RWStructuredBuffer<uint4> SRCBounceCache : register(u6);
 #if SRC_PASS == 6
 RWTexture2D<float4> SRCOutput : register(u0);
 #endif
-// Code Modification - Split Radiance Cascades Experimental: half-resolution gather target (bit 2).
+// Split Radiance Cascades Experimental: half-resolution gather target (bit 2).
 #if SRC_PASS == 8
 RWTexture2D<float4> SRCGatherLowOut : register(u7);
 #endif
 #if SRC_PASS == 6 && (SRC_EXPERIMENTAL & SRC_EXP_HALF_GATHER)
 Texture2D<float4> SRCGatherLow : register(t3);
 #endif
-// Code Modification - Split Radiance Cascades Experimental: bounce cache key filter, set by the merge store, read by the trace.
+// Split Radiance Cascades Experimental: bounce cache key filter, set by the merge store, read by the trace.
 #if SRC_PASS == 5 && (SRC_EXPERIMENTAL & SRC_EXP_CACHE_FILTER)
 RWStructuredBuffer<uint> SRCCacheFilter : register(u7);
 #endif
 #if SRC_PASS == 3 && (SRC_EXPERIMENTAL & SRC_EXP_CACHE_FILTER)
 StructuredBuffer<uint> SRCCacheFilterRead : register(t3);
 #endif
-// End of Code Modification - Split Radiance Cascades Experimental
-// End of Code Modification - Split Radiance Cascades Experimental
 
 #if SRC_PASS == 2 || SRC_PASS == 7
 StructuredBuffer<SRCSlot> SRCPrevSlots : register(t0);
@@ -414,9 +409,8 @@ SamplerState SRCMaterialSampler : register(s0);
 #define SVO_BVH_MATERIAL_ATLAS
 #define SVO_BVH_ATLAS_SAMPLER SRCMaterialSampler
 #define SVO_BVH_REQUIRE_ALPHA_RESIDENCY
-// Code Modification - RT Player Body: GI rays follow the shadow caster rule of r_RT_Reflections_PlayerBody (see CommonSVOBvh.cfi).
+// RT Player Body: GI rays follow the shadow caster rule of r_RT_Reflections_PlayerBody (see CommonSVOBvh.cfi).
 #define SVO_BVH_GI_RAYS
-// End of Code Modification - RT Player Body
 #include "CommonSVOBvh.cfi"
 
 // Same per-material map table as reflection and Probe GI hits (slot 57).
@@ -427,12 +421,11 @@ struct SRCHitMaterialMaps
 	uint modulateDetailByAlpha;
 	float2 detailTiling;
 	float4 detailAndEmission; // w is the emittance map gamma
-	float4 transmittance; // Code Modification - RT Reflections Vegetation Translucency: part of the SSvoBvhHitMaterialMaps stride
-	// Code Modification - RT Reflections Blend Layer: Unused here; keeps the 112 byte stride of SSvoBvhHitMaterialMaps.
+	float4 transmittance; // RT Reflections Vegetation Translucency: part of the SSvoBvhHitMaterialMaps stride
+	// RT Reflections Blend Layer: Unused here; keeps the 112 byte stride of SSvoBvhHitMaterialMaps.
 	int4 blendSlices;
 	float4 blendParams;
 	float4 blendTiling;
-	// End of Code Modification - RT Reflections Blend Layer
 };
 StructuredBuffer<SRCHitMaterialMaps> SRCHitMaterialMapTable : register(t57);
 #endif
@@ -452,7 +445,7 @@ uint SRCFindOrInsert(uint3 key, out bool claimed)
 	[loop]
 	for (uint step = 0; step < SRC_LOOKUP_STEPS; ++step)
 	{
-		// Code Modification - Split Radiance Cascades Experimental: read before compare-exchange (bit 8).
+		// Split Radiance Cascades Experimental: read before compare-exchange (bit 8).
 		// Almost every call finds a slot that another pixel of the same probe already claimed. A plain read settles those
 		// without an atomic on a hot address; a slot whose second hash is not written yet still takes the original path.
 #if (SRC_EXPERIMENTAL & SRC_EXP_FAST_INSERT)
@@ -465,7 +458,6 @@ uint SRCFindOrInsert(uint3 key, out bool claimed)
 			continue;
 		}
 #endif
-		// End of Code Modification - Split Radiance Cascades Experimental
 		uint previousA;
 		InterlockedCompareExchange(SRCSlots[slot].a, 0u, h1, previousA);
 		if (previousA == 0u || previousA == h1)
@@ -532,7 +524,7 @@ uint SRCFindPreviousProbe(uint3 key)
 // ------------------------------------------------------------------------------------------------------------------
 
 #if SRC_PASS == 1
-// Code Modification - Split Radiance Cascades Experimental: group sums of the probe height weights (bit 8).
+// Split Radiance Cascades Experimental: group sums of the probe height weights (bit 8).
 // The pixels of one 8 x 8 group mostly feed the same few probes, so their weights are summed in group memory and each
 // probe receives one pair of global atomic adds per group instead of one per pixel. Integer sums, so the result is the same.
 #if (SRC_EXPERIMENTAL & SRC_EXP_FAST_INSERT)
@@ -542,11 +534,10 @@ groupshared uint srcGroupSlot[SRC_GROUP_SLOTS];
 groupshared uint srcGroupWeight[SRC_GROUP_SLOTS];
 groupshared uint srcGroupHeight[SRC_GROUP_SLOTS];
 #endif
-// End of Code Modification - Split Radiance Cascades Experimental
 
 void SRCAddProbeWeight(uint slot, uint weight, uint weightedHeight)
 {
-	// Code Modification - Split Radiance Cascades Experimental: group sums of the probe height weights (bit 8).
+	// Split Radiance Cascades Experimental: group sums of the probe height weights (bit 8).
 #if (SRC_EXPERIMENTAL & SRC_EXP_FAST_INSERT)
 	uint index = SRCHashMix(slot) & (SRC_GROUP_SLOTS - 1u);
 	[loop]
@@ -564,7 +555,6 @@ void SRCAddProbeWeight(uint slot, uint weight, uint weightedHeight)
 	}
 	// Group table full: add directly, as without the bit.
 #endif
-	// End of Code Modification - Split Radiance Cascades Experimental
 	InterlockedAdd(SRCSlots[slot].sumW, weight);
 	InterlockedAdd(SRCSlots[slot].sumWH, weightedHeight);
 }
@@ -647,7 +637,7 @@ void SRCInsertPixel(uint2 thread)
 [numthreads(8, 8, 1)]
 void SRCInsertCS(uint3 thread : SV_DispatchThreadID, uint threadIndex : SV_GroupIndex)
 {
-	// Code Modification - Split Radiance Cascades Experimental: group sums of the probe height weights (bit 8).
+	// Split Radiance Cascades Experimental: group sums of the probe height weights (bit 8).
 #if (SRC_EXPERIMENTAL & SRC_EXP_FAST_INSERT)
 	for (uint i = threadIndex; i < SRC_GROUP_SLOTS; i += 64u)
 	{
@@ -657,9 +647,8 @@ void SRCInsertCS(uint3 thread : SV_DispatchThreadID, uint threadIndex : SV_Group
 	}
 	GroupMemoryBarrierWithGroupSync();
 #endif
-	// End of Code Modification - Split Radiance Cascades Experimental
 	SRCInsertPixel(thread.xy);
-	// Code Modification - Split Radiance Cascades Experimental: group sums of the probe height weights (bit 8).
+	// Split Radiance Cascades Experimental: group sums of the probe height weights (bit 8).
 #if (SRC_EXPERIMENTAL & SRC_EXP_FAST_INSERT)
 	GroupMemoryBarrierWithGroupSync();
 	for (uint j = threadIndex; j < SRC_GROUP_SLOTS; j += 64u)
@@ -671,7 +660,6 @@ void SRCInsertCS(uint3 thread : SV_DispatchThreadID, uint threadIndex : SV_Group
 		InterlockedAdd(SRCSlots[slot].sumWH, srcGroupHeight[j]);
 	}
 #endif
-	// End of Code Modification - Split Radiance Cascades Experimental
 }
 
 #endif
@@ -881,14 +869,13 @@ bool SRCFindCachedIrradiance(uint3 key, out float3 irradiance)
 {
 	irradiance = 0;
 	const uint h1 = SRCHash1(key), h2 = SRCHash2(key);
-	// Code Modification - Split Radiance Cascades Experimental: most misses are keys that were never stored (hits on
+	// Split Radiance Cascades Experimental: most misses are keys that were never stored (hits on
 	// surfaces that had no cascade 0 probe yet); the full table would otherwise make each of them read 16 entries.
 #if (SRC_EXPERIMENTAL & SRC_EXP_CACHE_FILTER)
 	const uint filterBit = h2 & SRC_CACHE_FILTER_MASK;
 	if ((SRCCacheFilterRead[filterBit >> 5u] & (1u << (filterBit & 31u))) == 0u)
 		return false;
 #endif
-	// End of Code Modification - Split Radiance Cascades Experimental
 	uint slot = h1 & SRCBounceCacheMask;
 	[loop]
 	for (uint step = 0; step < SRC_CACHE_STEPS; ++step)
@@ -1046,7 +1033,7 @@ void SRCDeposit(uint cascade, float3 local, uint cls, uint lod, float3 hemispher
 	InterlockedAdd(SRCAccum[bin].w, 1u | (passFlag << 16u));
 }
 
-// Code Modification - Split Radiance Cascades Experimental: converged-bin ray skipping (bit 0).
+// Split Radiance Cascades Experimental: converged-bin ray skipping (bit 0).
 #if (SRC_EXPERIMENTAL & SRC_EXP_CONVERGED_SKIP)
 // History weight that the cascade 0 bin this ray would feed had at the end of the previous frame. Probes live in world
 // space, so while the camera walks most visible bins keep their history; only bins that just entered the view are new.
@@ -1067,7 +1054,6 @@ float SRCPreviousBinWeight(float3 local, uint cls, uint lod, float3 hemisphere)
 	return asfloat(SRCPrevResolved[SRCProbeBin(previousProbe, 0u) + SRCDirectionBin(hemisphere, d)].z);
 }
 #endif
-// End of Code Modification - Split Radiance Cascades Experimental
 
 [numthreads(8, 8, 1)]
 void SRCTraceCS(uint3 thread : SV_DispatchThreadID)
@@ -1101,7 +1087,7 @@ void SRCTraceCS(uint3 thread : SV_DispatchThreadID)
 	const float3 direction = SRCHemisphereToWorld(hemisphere, cls);
 	if (dot(direction, normal) <= 0.02f)
 		return;
-	// Code Modification - Split Radiance Cascades Experimental: converged-bin ray skipping (bit 0).
+	// Split Radiance Cascades Experimental: converged-bin ray skipping (bit 0).
 	// A converged bin is an exponential mean over SRCHistorySamples samples; fewer new samples per frame keep its noise
 	// level and only lengthen its response time, so the ray budget goes to bins that are still converging (new probes
 	// at the screen edges and behind occluders while the camera moves). Never applied right after a lighting reset.
@@ -1114,7 +1100,6 @@ void SRCTraceCS(uint3 thread : SV_DispatchThreadID)
 			return;
 	}
 #endif
-	// End of Code Modification - Split Radiance Cascades Experimental
 
 	const float cameraDistance = length(position.xyz - SRCCamera);
 	const float bias = SRCRayBias * (1.0f + cameraDistance * 0.02f);
@@ -1254,13 +1239,12 @@ void SRCStoreCachedIrradiance(uint3 key, float3 irradiance)
 	const uint h1 = SRCHash1(key), h2 = SRCHash2(key);
 	const uint2 payload = SRCEncodeCacheIrradiance(irradiance, SRCFrame);
 	const uint frame = SRCFrame & 0xffffu;
-	// Code Modification - Split Radiance Cascades Experimental: mark the key before storing; a store that later finds no
+	// Split Radiance Cascades Experimental: mark the key before storing; a store that later finds no
 	// slot leaves a harmless false positive.
 #if (SRC_EXPERIMENTAL & SRC_EXP_CACHE_FILTER)
 	const uint filterBit = h2 & SRC_CACHE_FILTER_MASK;
 	InterlockedOr(SRCCacheFilter[filterBit >> 5u], 1u << (filterBit & 31u));
 #endif
-	// End of Code Modification - Split Radiance Cascades Experimental
 	uint slot = h1 & SRCBounceCacheMask;
 	uint oldestSlot = SRC_INVALID, oldestWord = 0u, oldestAge = 0u;
 	[loop]
@@ -1398,7 +1382,7 @@ void SRCMergeCS(uint3 group : SV_GroupID, uint threadIndex : SV_GroupIndex)
 					valid += 1.0f;
 				}
 			}
-			// Code Modification - SRC Parent Sample Weight: Future idea, not implemented.
+			// SRC Parent Sample Weight: Future idea, not implemented.
 			// TODO: Weight each parent probe by how many rays it has received, not only by its position. Today a parent that
 			// just entered the view with a handful of deposits gets the same bilinear share (3/4 or 1/4 per axis) as a
 			// converged neighbour, so its noise flows straight into every child bin and shows as trembling.
@@ -1414,7 +1398,6 @@ void SRCMergeCS(uint3 group : SV_GroupID, uint threadIndex : SV_GroupIndex)
 			//  - Test: ABBA (0, 1, 1, 0) at 4K with a fixed camera: per-pixel flicker P95 over 120 frames, a pose-return test
 			//    (turn away and back, compare to the converged image), and SRC pass GPU ms. Keep it only if flicker drops
 			//    without darkening or delaying newly revealed areas.
-			// End of Code Modification - SRC Parent Sample Weight
 			if (valid > 0.0f)
 			{
 				parentRadiance += sum / valid * srcParentWeight[p];
@@ -1620,7 +1603,7 @@ bool SRCGatherPixel(uint2 pixel, out SRCGatherResult r)
 }
 
 #if SRC_PASS == 6
-// Code Modification - Split Radiance Cascades Experimental: joint-bilateral upsample of the half-resolution gather (bit 2).
+// Split Radiance Cascades Experimental: joint-bilateral upsample of the half-resolution gather (bit 2).
 #if (SRC_EXPERIMENTAL & SRC_EXP_HALF_GATHER)
 // The probe field is a C1 B-spline over probes spaced several pixels apart, so between two gathered pixels of the same
 // surface it is close to linear and bilinear interpolation reproduces it. Neighbors are trusted only on the receiver's
@@ -1670,7 +1653,6 @@ float4 SRCUpsampleGather(uint2 pixel)
 	return float4(value.rgb * saturate(normalAO.w), value.a);
 }
 #endif
-// End of Code Modification - Split Radiance Cascades Experimental
 
 [numthreads(8, 8, 1)]
 void SRCGatherCS(uint3 thread : SV_DispatchThreadID, uint threadIndex : SV_GroupIndex)
@@ -1709,7 +1691,7 @@ void SRCGatherCS(uint3 thread : SV_DispatchThreadID, uint threadIndex : SV_Group
 }
 #endif
 
-// Code Modification - Split Radiance Cascades Experimental: half-resolution gather (bit 2), every other pixel per axis.
+// Split Radiance Cascades Experimental: half-resolution gather (bit 2), every other pixel per axis.
 #if SRC_PASS == 8
 [numthreads(8, 8, 1)]
 void SRCGatherLowCS(uint3 thread : SV_DispatchThreadID, uint threadIndex : SV_GroupIndex)
@@ -1722,6 +1704,4 @@ void SRCGatherLowCS(uint3 thread : SV_DispatchThreadID, uint threadIndex : SV_Gr
 	SRCGatherLowOut[thread.xy] = SRCGatherPixel(pixel, r) ? float4(r.irradiance, r.coverage) : 0.0f;
 }
 #endif
-// End of Code Modification - Split Radiance Cascades Experimental
 #endif
-// End of Code Modification - Split Radiance Cascades

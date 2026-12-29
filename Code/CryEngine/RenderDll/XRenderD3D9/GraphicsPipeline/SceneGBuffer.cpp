@@ -25,10 +25,9 @@ CSceneGBufferStage::CSceneGBufferStage(CGraphicsPipeline& graphicsPipeline)
 void CSceneGBufferStage::Init()
 {
 	m_pPerPassResourceSet = GetDeviceObjectFactory().CreateResourceSet(CDeviceResourceSet::EFlags_ForceSetAllState);
-	// Code Modification - Planar Reflection Clip Plane Depth: This stage bound nothing at the
+	// Planar Reflection Clip Plane Depth: This stage bound nothing at the
 	// per-pass slot, so CBPerPassCustom never reached the GBuffer or Z prepass shaders.
 	m_pPerPassConstantBuffer = gcpRendD3D->m_DevBufMan.CreateConstantBuffer(sizeof(HLSL_PerPassConstantBuffer_Custom));
-	// End of Code Modification - Planar Reflection Clip Plane Depth
 	CRY_VERIFY(UpdatePerPassResources(true));
 
 	// Create resource layout
@@ -72,9 +71,8 @@ void CSceneGBufferStage::Init()
 	m_overlayPass.SetLabel("OVERLAYS");
 	m_overlayPass.SetFlags(CSceneRenderPass::ePassFlags_ReverseDepth);
 	m_overlayPass.SetPassResources(m_pResourceLayout, m_pPerPassResourceSet);
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 	m_overlayPass.SetRenderTargets(pDummyDepthTexture, pDummyColorTexture, pDummyColorTexture, pDummyColorTexture, m_graphicsPipelineResources.m_pTexSceneSelfShadow);
-// End of Code Modification - Overlay POM
 
 	// Micro GBuffer Pass
 	m_microGBufferPass.SetLabel("MICRO");
@@ -82,12 +80,11 @@ void CSceneGBufferStage::Init()
 	m_microGBufferPass.SetPassResources(m_pResourceLayout, m_pPerPassResourceSet);
 	m_microGBufferPass.SetRenderTargets(pDummyDepthTexture, pDummyColorTexture);
 
-	// Code Modification - Hair Buffer Visualization: One colour target, the r_DebugGBuffer view itself.
+	// Hair Buffer Visualization: One colour target, the r_DebugGBuffer view itself.
 	m_hairBufferViewPass.SetLabel("HAIR_BUFFER_VIEW");
 	m_hairBufferViewPass.SetFlags(CSceneRenderPass::ePassFlags_ReverseDepth | CSceneRenderPass::ePassFlags_RenderNearest);
 	m_hairBufferViewPass.SetPassResources(m_pResourceLayout, m_pPerPassResourceSet);
 	m_hairBufferViewPass.SetRenderTargets(pDummyDepthTexture, pDummyColorTexture);
-	// End of Code Modification - Hair Buffer Visualization
 }
 
 bool CSceneGBufferStage::CreatePipelineState(const SGraphicsPipelineStateDescription& desc, EPass passID, CDeviceGraphicsPSOPtr& outPSO)
@@ -103,10 +100,9 @@ bool CSceneGBufferStage::CreatePipelineState(const SGraphicsPipelineStateDescrip
 	if (pRes->IsTransparent() && !(pShader->m_Flags2 & EF2_HAIR))
 		return true;
 
-	// Code Modification - Hair Buffer Visualization: Every other shader already fills the GBuffer or is not part of the view.
+	// Hair Buffer Visualization: Every other shader already fills the GBuffer or is not part of the view.
 	if (passID == ePass_HairBufferView && !(pShader->m_Flags2 & EF2_HAIR))
 		return true;
-	// End of Code Modification - Hair Buffer Visualization
 
 	const uint64 objectFlags = desc.objectFlags;
 	CSceneRenderPass* pSceneRenderPass = (passID == ePass_DepthBufferFill) ? &m_depthPrepass : &m_opaquePass;
@@ -158,11 +154,10 @@ bool CSceneGBufferStage::CreatePipelineState(const SGraphicsPipelineStateDescrip
 			if (objectFlags & FOB_DECAL_TEXGEN_2D)
 				psoDesc.m_ShaderFlags_RT |= g_HWSR_MaskBit[HWSR_DECAL_TEXGEN_2D];
 
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 			// Overlay target 3 carries material occlusion, including for moving decal geometry.
 			if (m_graphicsPipelineResources.m_pTexSceneSelfShadow)
 				psoDesc.m_ShaderFlags_RT &= ~(g_HWSR_MaskBit[HWSR_MOTION_BLUR] | g_HWSR_MaskBit[HWSR_VERTEX_VELOCITY]);
-// End of Code Modification - Overlay POM
 			pSceneRenderPass = &m_overlayPass;
 		}
 		// Disable alpha testing/depth writes if object renders using a z-prepass and requested technique is not z prepass
@@ -185,7 +180,7 @@ bool CSceneGBufferStage::CreatePipelineState(const SGraphicsPipelineStateDescrip
 		psoDesc.m_ShaderFlags_RT &= ~g_HWSR_MaskBit[HWSR_MOTION_BLUR];
 	}
 
-	// Code Modification - Hair Buffer Visualization: Hair is alpha blended, so opaque GBuffer writes cannot show it. Test
+	// Hair Buffer Visualization: Hair is alpha blended, so opaque GBuffer writes cannot show it. Test
 	// against the scene depth without changing depth or stencil, and blend by strand opacity.
 	if (passID == ePass_HairBufferView)
 	{
@@ -195,7 +190,6 @@ bool CSceneGBufferStage::CreatePipelineState(const SGraphicsPipelineStateDescrip
 		psoDesc.m_ShaderFlags_RT |= g_HWSR_MaskBit[HWSR_ALPHABLEND];
 		pSceneRenderPass = &m_hairBufferViewPass;
 	}
-	// End of Code Modification - Hair Buffer Visualization
 
 	psoDesc.m_RenderState = ReverseDepthHelper::ConvertDepthFunc(psoDesc.m_RenderState);
 	psoDesc.m_pRenderPass = pSceneRenderPass->GetRenderPass();
@@ -222,9 +216,8 @@ bool CSceneGBufferStage::CreatePipelineStates(DevicePipelineStatesArray* pStateA
 	bFullyCompiled &= CreatePipelineState(_stateDesc, ePass_FullGBufferFill, stageStates[ePass_FullGBufferFill]);
 	bFullyCompiled &= CreatePipelineState(_stateDesc, ePass_MicroGBufferFill, stageStates[ePass_MicroGBufferFill]);
 	bFullyCompiled &= CreatePipelineState(_stateDesc, ePass_AttrGBufferFill, stageStates[ePass_AttrGBufferFill]);
-	// Code Modification - Hair Buffer Visualization
+	// Hair Buffer Visualization
 	bFullyCompiled &= CreatePipelineState(_stateDesc, ePass_HairBufferView, stageStates[ePass_HairBufferView]);
-	// End of Code Modification - Hair Buffer Visualization
 
 	_stateDesc.technique = TTYPE_ZPREPASS;
 	bFullyCompiled &= CreatePipelineState(_stateDesc, ePass_DepthBufferFill, stageStates[ePass_DepthBufferFill]);
@@ -279,15 +272,14 @@ bool CSceneGBufferStage::UpdatePerPassResources(bool bOnInit)
 		m_perPassResources.SetConstantBuffer(eConstantBufferShaderSlot_PerView, pPerViewCB, EShaderStage_AllWithoutCompute);
 	}
 
-	// Code Modification - Planar Reflection Clip Plane Depth: Publish the plane to the GBuffer
+	// Planar Reflection Clip Plane Depth: Publish the plane to the GBuffer
 	// and Z prepass shaders. On init the value is not known, so only the binding is set up.
 	{
 		if (!bOnInit && m_pPerPassConstantBuffer)
 		{
 			CTypedConstantBuffer<HLSL_PerPassConstantBuffer_Custom, 256> cb(m_pPerPassConstantBuffer);
-			// Code Modification - Hair Buffer Visualization: The hair view pass needs the selected mode. No other shader of this stage reads it.
+			// Hair Buffer Visualization: The hair view pass needs the selected mode. No other shader of this stage reads it.
 			cb->CP_Custom_ViewMode = Vec4((float)CRenderer::CV_r_DeferredShadingDebugGBuffer, 0.0f, 0.0f, 0.0f);
-			// End of Code Modification - Hair Buffer Visualization
 			cb->CP_PlanarReflectionClipPlane = m_bPlanarReflectionClipPlane ? m_planarReflectionClipPlane : Vec4(0.0f, 0.0f, 0.0f, 0.0f);
 			cb.CopyToDevice();
 		}
@@ -298,7 +290,6 @@ bool CSceneGBufferStage::UpdatePerPassResources(bool bOnInit)
 
 		m_perPassResources.SetConstantBuffer(eConstantBufferShaderSlot_PerPass, pPerPassCB, EShaderStage_AllWithoutCompute);
 	}
-	// End of Code Modification - Planar Reflection Clip Plane Depth
 
 
 	// particle resources
@@ -319,31 +310,28 @@ void CSceneGBufferStage::Update()
 
 	EShaderRenderingFlags flags = (EShaderRenderingFlags)m_graphicsPipeline.GetRenderFlags();
 	const bool isForwardMinimal = (flags & SHDF_FORWARD_MINIMAL) != 0;
-	// Code Modification - Planar Reflection Mini GBuffer: The dedicated minimum pipeline normally skips MRT setup, but reflected screen-space and volumetric effects require camera-local material buffers.
+	// Planar Reflection Mini GBuffer: The dedicated minimum pipeline normally skips MRT setup, but reflected screen-space and volumetric effects require camera-local material buffers.
 	const bool needsPlanarGBuffer = isForwardMinimal && (flags & SHDF_PLANAR_REFLECTION) != 0;
-	// End of Code Modification - Planar Reflection Mini GBuffer
 
-	// Code Modification - Planar Reflection Clip Plane Depth: Refresh the plane before the
+	// Planar Reflection Clip Plane Depth: Refresh the plane before the
 	// per-pass constants are written. The view already carries it in the shader's own
 	// convention, dot(n, p) - w, oriented and depth-biased by the same helper the oblique
 	// camera uses, so it is passed through unchanged. Non-planar passes clear it, so the test
 	// cannot leak into the main camera, and r_WaterVolumeReflections_Planar_ClipPlane 0 disables
 	// it at runtime because the publisher then leaves the plane zeroed.
 	{
-		// Code Modification - Ocean Planar Reflection Clip Plane: Ocean captures carry only
+		// Ocean Planar Reflection Clip Plane: Ocean captures carry only
 		// SHDF_PLANAR_REFLECTION, so testing the water-volume flag alone silently excluded them
 		// and the ocean clip-plane CVar appeared to do nothing. Either planar view may publish a
 		// plane; the length test below is what actually enables the rejection, so a view that
 		// leaves the plane zeroed is still unaffected.
 		const bool bWaterVolumePlanarView = (flags & (SHDF_WATER_VOLUME_PLANAR_REFLECTION | SHDF_PLANAR_REFLECTION)) != 0;
-		// End of Code Modification - Ocean Planar Reflection Clip Plane
 		const Vec4 viewPlane = pRenderView->m_waterVolumePlanarPlane;
 		const float normalLengthSq = viewPlane.x * viewPlane.x + viewPlane.y * viewPlane.y + viewPlane.z * viewPlane.z;
 		const bool bEnableClip = bWaterVolumePlanarView && normalLengthSq > 1e-6f;
 
 		SetPlanarReflectionClipPlane(viewPlane, bEnableClip);
 	}
-	// End of Code Modification - Planar Reflection Clip Plane Depth
 
 	UpdatePerPassResources(false);
 
@@ -398,10 +386,9 @@ void CSceneGBufferStage::Update()
 			// Color 1
 			m_graphicsPipelineResources.m_pTexSceneDiffuse,
 			// Color 2
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 			m_graphicsPipelineResources.m_pTexSceneSpecular,
 			m_graphicsPipelineResources.m_pTexSceneSelfShadow
-// End of Code Modification - Overlay POM
 		);
 
 		// Micro GBuffer Pass
@@ -413,7 +400,7 @@ void CSceneGBufferStage::Update()
 			m_graphicsPipelineResources.m_pTexSceneNormalsMap
 		);
 
-		// Code Modification - Hair Buffer Visualization
+		// Hair Buffer Visualization
 		m_hairBufferViewPass.SetViewport(viewport);
 		m_hairBufferViewPass.SetRenderTargets(
 			// Depth
@@ -421,7 +408,6 @@ void CSceneGBufferStage::Update()
 			// Color 0
 			m_graphicsPipelineResources.m_pTexSceneDiffuseTmp
 		);
-		// End of Code Modification - Hair Buffer Visualization
 	}
 }
 
@@ -435,9 +421,8 @@ bool CSceneGBufferStage::UpdateRenderPasses()
 {
 	EShaderRenderingFlags flags = (EShaderRenderingFlags)m_graphicsPipeline.GetRenderFlags();
 	const bool isForwardMinimal = (flags & SHDF_FORWARD_MINIMAL) != 0;
-	// Code Modification - Planar Reflection Mini GBuffer: Update the private pipeline's MRT render passes even though the final scene remains forward-rendered.
+	// Planar Reflection Mini GBuffer: Update the private pipeline's MRT render passes even though the final scene remains forward-rendered.
 	const bool needsPlanarGBuffer = isForwardMinimal && (flags & SHDF_PLANAR_REFLECTION) != 0;
-	// End of Code Modification - Planar Reflection Mini GBuffer
 
 	bool result = true;
 
@@ -449,9 +434,8 @@ bool CSceneGBufferStage::UpdateRenderPasses()
 		result &= m_opaqueVelocityPass.UpdateDeviceRenderPass();
 		result &= m_overlayPass.UpdateDeviceRenderPass();
 		result &= m_microGBufferPass.UpdateDeviceRenderPass();
-		// Code Modification - Hair Buffer Visualization
+		// Hair Buffer Visualization
 		result &= m_hairBufferViewPass.UpdateDeviceRenderPass();
-		// End of Code Modification - Hair Buffer Visualization
 	}
 
 	return result;
@@ -591,9 +575,8 @@ void CSceneGBufferStage::ExecuteGBufferVisualization()
 	m_passBufferVisualization.SetTexture(1, m_graphicsPipelineResources.m_pTexSceneNormalsMap);
 	m_passBufferVisualization.SetTexture(2, m_graphicsPipelineResources.m_pTexSceneDiffuse);
 	m_passBufferVisualization.SetTexture(3, m_graphicsPipelineResources.m_pTexSceneSpecular);
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 	m_passBufferVisualization.SetTexture(4, m_graphicsPipelineResources.m_pTexSceneSelfShadow ? m_graphicsPipelineResources.m_pTexSceneSelfShadow : CRendererResources::s_ptexBlack);
-// End of Code Modification - Overlay POM
 	m_passBufferVisualization.SetSampler(0, EDefaultSamplerStates::PointClamp);
 
 	m_passBufferVisualization.BeginConstantUpdate();
@@ -602,12 +585,11 @@ void CSceneGBufferStage::ExecuteGBufferVisualization()
 
 	m_passBufferVisualization.Execute();
 
-	// Code Modification - Hair Buffer Visualization
+	// Hair Buffer Visualization
 	ExecuteHairBufferVisualization();
-	// End of Code Modification - Hair Buffer Visualization
 }
 
-// Code Modification - Hair Buffer Visualization: Forward-only and semi-transparent hair is missing from the GBuffer, so its attributes
+// Hair Buffer Visualization: Forward-only and semi-transparent hair is missing from the GBuffer, so its attributes
 // were not inspectable. Draw it over the finished view with its real opacity. Called only while r_DebugGBuffer is active.
 void CSceneGBufferStage::ExecuteHairBufferVisualization()
 {
@@ -630,7 +612,6 @@ void CSceneGBufferStage::ExecuteHairBufferVisualization()
 	rendItemDrawer.JobifyDrawSubmission();
 	rendItemDrawer.WaitForDrawSubmission();
 }
-// End of Code Modification - Hair Buffer Visualization
 
 void CSceneGBufferStage::ExecuteMicroGBuffer()
 {
@@ -661,10 +642,9 @@ void CSceneGBufferStage::ExecuteMicroGBuffer()
 
 void CSceneGBufferStage::Execute()
 {
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 	if (m_graphicsPipelineResources.m_pTexSceneSelfShadow)
 		CClearSurfacePass::Execute(m_graphicsPipelineResources.m_pTexSceneSelfShadow, Clr_Transparent);
-// End of Code Modification - Overlay POM
 	FUNCTION_PROFILER_RENDERER();
 	PROFILE_LABEL_SCOPE("GBUFFER");
 
@@ -798,7 +778,7 @@ void CSceneGBufferStage::ExecuteMinimumZpass()
 	}
 }
 
-// Code Modification - Ocean Planar Reflection Depth Bridge: Temporarily redirect only the Z prepass so volumetric fog mode 2 receives an unclipped reflected depth field.
+// Ocean Planar Reflection Depth Bridge: Temporarily redirect only the Z prepass so volumetric fog mode 2 receives an unclipped reflected depth field.
 void CSceneGBufferStage::ExecuteMinimumZpass(CTexture* pDepthTarget)
 {
 	if (!pDepthTarget)
@@ -813,17 +793,15 @@ void CSceneGBufferStage::ExecuteMinimumZpass(CTexture* pDepthTarget)
 	ExecuteMinimumZpass();
 	m_depthPrepass.ExchangeDepthTarget(pOriginalDepthTarget);
 }
-// End of Code Modification - Ocean Planar Reflection Depth Bridge
 
-// Code Modification - Planar Reflection Mini GBuffer: Populate the dedicated recursive pipeline resources without borrowing or resizing the primary camera's GBuffer.
-// Code Modification - Planar Reflection Clip Plane Depth: Stored rather than applied at once,
+// Planar Reflection Mini GBuffer: Populate the dedicated recursive pipeline resources without borrowing or resizing the primary camera's GBuffer.
+// Planar Reflection Clip Plane Depth: Stored rather than applied at once,
 // because the per-pass constant buffer is written during the stage update.
 void CSceneGBufferStage::SetPlanarReflectionClipPlane(const Vec4& plane, bool bEnable)
 {
 	m_planarReflectionClipPlane = bEnable ? plane : Vec4(0.0f, 0.0f, 0.0f, 0.0f);
 	m_bPlanarReflectionClipPlane = bEnable;
 }
-// End of Code Modification - Planar Reflection Clip Plane Depth
 
 bool CSceneGBufferStage::ExecutePlanarReflectionGBuffer()
 {
@@ -845,10 +823,9 @@ bool CSceneGBufferStage::ExecutePlanarReflectionGBuffer()
 	CClearSurfacePass::Execute(m_graphicsPipelineResources.m_pTexSceneNormalsMap, Clr_Transparent);
 	CClearSurfacePass::Execute(m_graphicsPipelineResources.m_pTexSceneDiffuse, Clr_Empty);
 	CClearSurfacePass::Execute(m_graphicsPipelineResources.m_pTexSceneSpecular, Clr_Empty);
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 	if (m_graphicsPipelineResources.m_pTexSceneSelfShadow)
 		CClearSurfacePass::Execute(m_graphicsPipelineResources.m_pTexSceneSelfShadow, Clr_Transparent);
-// End of Code Modification - Overlay POM
 
 	auto& commandList = GetDeviceObjectFactory().GetCoreCommandList();
 	m_opaquePass.PrepareRenderPassForUse(commandList);
@@ -870,10 +847,8 @@ bool CSceneGBufferStage::ExecutePlanarReflectionGBuffer()
 	m_overlayPass.DrawRenderItems(pRenderView, EFSLIST_DECAL);
 	m_overlayPass.EndExecution();
 
-	// Code Modification - Water Volume Planar Reflection GBuffer: Record this recursive pass on the render thread before its attachments are read by later passes.
+	// Water Volume Planar Reflection GBuffer: Record this recursive pass on the render thread before its attachments are read by later passes.
 	renderItemDrawer.JobifyDrawSubmission(pRenderView->IsViewFlag(SRenderViewInfo::eFlags_WaterVolumePlanarReflection));
-	// End of Code Modification - Water Volume Planar Reflection GBuffer
 	renderItemDrawer.WaitForDrawSubmission();
 	return true;
 }
-// End of Code Modification - Planar Reflection Mini GBuffer

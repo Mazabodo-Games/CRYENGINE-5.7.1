@@ -223,7 +223,7 @@ enum ERenderNodeFlags : uint64
 	ERF_FOB_ALLOW_DECAL_BLEND           = BIT64(44), //!< Set FOB_ALLOW_DECAL_BLEND on the the CRenderObject flags
 	ERF_HIDDEN_FROM_RECURSION           = BIT64(45), //!< Don't render object in recursive passes (currently only supported by CBrush and CCharacterRenderNode)
 	ERF_HIDDEN_FROM_CAMERA              = BIT64(46), //!< Don't render object in camera passes (currently only supported by CBrush and CCharacterRenderNode)
-	ERF_FROM_VEGETATION                 = BIT64(47), //!< Code Modification - Broken Vegetation Origin: entity piece broken off a vegetation instance
+	ERF_FROM_VEGETATION                 = BIT64(47), //!< Broken Vegetation Origin: entity piece broken off a vegetation instance
 };
 
 #define ERF_SPEC_BITS_MASK    (ERF_SPEC_BIT0 | ERF_SPEC_BIT1 | ERF_SPEC_BIT2)
@@ -1069,11 +1069,10 @@ struct IWaterVolumeRenderNode : public IRenderNode
 
 	virtual IPhysicalEntity* SetAndCreatePhysicsArea(const Vec3* pVertices, unsigned int numVertices) = 0;
 
-	// Code Modification - Water Volume Planar Selection: Expose the authored plane and mesh to the reflection selector.
+	// Water Volume Planar Selection: Expose the authored plane and mesh to the reflection selector.
 	virtual bool GetWaterPlane(Plane& waterPlane) const = 0;
 	virtual bool GetWaterSurfaceBounds(AABB& waterSurfaceBounds) const = 0;
 	virtual bool IntersectWaterSurface(const Vec3& rayOrigin, const Vec3& rayDirection, Vec3& hitPosition, float& hitDistance) const = 0;
-	// End of Code Modification - Water Volume Planar Selection
 	// </interfuscator:shuffle>
 };
 

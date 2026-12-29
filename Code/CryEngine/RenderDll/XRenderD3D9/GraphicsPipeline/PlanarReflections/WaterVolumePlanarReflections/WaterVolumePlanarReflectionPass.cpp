@@ -12,13 +12,12 @@
 
 namespace WaterVolumePlanarReflections
 {
-// Code Modification - Water Volume Planar Reflection Ownership: Selection and camera
+// Water Volume Planar Reflection Ownership: Selection and camera
 // construction happen in Water.cpp, while this helper owns recursive-view submission,
 // the dedicated render output, and render-thread lifetime. The physical water plane is
 // propagated through scene culling and shader clip paths so depth, GBuffer, lighting,
 // fog, HMAO, shadows, probes, and clouds describe the same reflected half-space.
 // Disabling r_WaterVolumeReflections prevents this recursive view from being submitted.
-// End of Code Modification - Water Volume Planar Reflection Ownership
 
 bool IsRenderView(const CRenderView* pRenderView)
 {
@@ -45,7 +44,7 @@ bool IsShaderPass(const SRenderingPassInfo& passInfo)
 	       (passInfo.GetIRenderView()->GetShaderRenderingFlags() & SHDF_WATER_VOLUME_PLANAR_REFLECTION) != 0;
 }
 
-// Code Modification - Water Volume Planar Reflections Stability: Keep recursive
+// Water Volume Planar Reflections Stability: Keep recursive
 // render-view submission in the pass helper so Water.cpp only prepares the selected
 // plane/camera state, while this path owns the render-output lifetime and render-thread
 // accessor cleanup required by the dedicated planar target.
@@ -61,14 +60,13 @@ void SubmitRecursiveRenderView(
 	const char* debugLabel)
 {
 	auto recursivePassInfo = SRenderingPassInfo::CreateRecursivePassRenderingInfo(camera, renderPassFlags);
-	// Code Modification - Planar Reflection Culling: Store the physical water plane on
+	// Planar Reflection Culling: Store the physical water plane on
 	// the recursive pass so scene traversal can reject bounds wholly outside the reflected
 	// half-space. Bounds intersecting the plane are intentionally retained; later depth,
 	// GBuffer, and color shaders apply the exact clip and keep every auxiliary buffer in
 	// agreement with the visible reflection.
 	if (pReflectionClipPlane)
 		recursivePassInfo.SetPlanarReflectionClipPlane(*pReflectionClipPlane);
-	// End of Code Modification - Planar Reflection Culling
 	CRenderView* pRecursiveRenderView = recursivePassInfo.GetRenderView();
 	_smart_ptr<CRenderView> pRecursiveRenderViewKeepAlive = pRecursiveRenderView;
 
@@ -97,11 +95,10 @@ void SubmitRecursiveRenderView(
 	);
 
 	{
-		// Code Modification - Planar Reflection Profiling: Isolate recursive world
+		// Planar Reflection Profiling: Isolate recursive world
 		// traversal and render-item generation from the surrounding output commands.
 		CRY_PROFILE_REGION(PROFILE_RENDERER, "PLANAR_RENDER_WORLD_CPU");
 		engine.RenderWorld(recursiveShaderFlags, recursivePassInfo, debugLabel);
-		// End of Code Modification - Planar Reflection Profiling
 	}
 
 	renderer.ExecuteRenderThreadCommand(
@@ -121,7 +118,6 @@ void SubmitRecursiveRenderView(
 		ERenderCommandFlags::None
 	);
 }
-// End of Code Modification - Water Volume Planar Reflections Stability
 
 void SubmitPreparedReflection(
 	CD3D9Renderer& renderer,

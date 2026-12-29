@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Ocean Local Simulation GPU: Whole file is new, see OceanLocalSimulation.h for the purpose.
+// Ocean Local Simulation GPU: Whole file is new, see OceanLocalSimulation.h for the purpose.
 #include "StdAfx.h"
 #include "OceanLocalSimulation.h"
 
@@ -122,7 +122,7 @@ CTexture* COceanLocalSimulationGpu::Update(const CREWaterOcean::SWaterOceanParam
 	if (bRecreated || param.localSimGeneration != m_generation)
 		m_bInitialized = false;
 
-	// Code Modification - Ocean Local Simulation Pause: A paused box (out of view or out of range) sends no substeps.
+	// Ocean Local Simulation Pause: A paused box (out of view or out of range) sends no substeps.
 	// Its water cannot change, so the texture drawn last is still right: no constants, no passes, no dispatch at all.
 	if (!m_bInitialized)
 		m_bRenderValid = false;
@@ -131,28 +131,24 @@ CTexture* COceanLocalSimulationGpu::Update(const CREWaterOcean::SWaterOceanParam
 		m_bRendered = true;
 		return m_pRender.get();
 	}
-	// End of Code Modification - Ocean Local Simulation Pause
 
 	const int objectCount = clamp_tpl(param.localSimObjectCount, 0, int(CREWaterOcean::SWaterOceanParam::LocalSimMaxObjects));
 	const float cellSize = param.localSimParams1.x;
 	m_constants->grid = Vec4(float(sizeX), float(sizeY), cellSize, param.localSimGrid.w);
 	m_constants->physics = param.localSimPhysics;
 	m_constants->box = Vec4(param.localSimParams0.x, param.localSimParams0.y, sizeX * cellSize, sizeY * cellSize);
-	// Code Modification - Ocean Local Simulation Source: The number of water sources goes in the unused z.
+	// Ocean Local Simulation Source: The number of water sources goes in the unused z.
 	const int sourceCount = clamp_tpl(param.localSimSourceCount, 0, int(CREWaterOcean::SWaterOceanParam::LocalSimMaxSources));
 	m_constants->border = Vec4(float(pBorder->GetWidth()), float(pBorder->GetHeight()), float(sourceCount), float(objectCount));
 	for (int i = 0; i < sourceCount; ++i)
 		m_constants->sources[i] = param.localSimSources[i];
-	// End of Code Modification - Ocean Local Simulation Source
-	// Code Modification - Ocean Local Simulation Source Impact
+	// Ocean Local Simulation Source Impact
 	for (int i = 0; i < sourceCount; ++i)
 		m_constants->sourceParams[i] = param.localSimSourceParams[i];
-	// End of Code Modification - Ocean Local Simulation Source Impact
-	m_constants->breaking = param.localSimBreaking; // Code Modification - Ocean Local Simulation Breaking
-	// Code Modification - Ocean Local Simulation River
+	m_constants->breaking = param.localSimBreaking; // Ocean Local Simulation Breaking
+	// Ocean Local Simulation River
 	m_constants->flow = param.localSimFlow;
 	m_constants->inflow = param.localSimInflow;
-	// End of Code Modification - Ocean Local Simulation River
 	for (int i = 0; i < 2 * objectCount; ++i)
 		m_constants->objects[i] = param.localSimObjects[i];
 	if (m_constants.IsDeviceBufferAllocated())
@@ -205,7 +201,7 @@ CTexture* COceanLocalSimulationGpu::Update(const CREWaterOcean::SWaterOceanParam
 	if (!Run(*m_pPassRender, commandList))
 		return nullptr;
 	m_bRendered = true;
-	m_bRenderValid = true; // Code Modification - Ocean Local Simulation Pause
+	m_bRenderValid = true; // Ocean Local Simulation Pause
 	return m_pRender.get();
 }
 
@@ -314,4 +310,3 @@ bool COceanLocalSimPatch::Prepare(int quads, bool bTriangleList)
 	m_bTriangleList = bTriangleList;
 	return m_vertexStreams && m_indexStream;
 }
-// End of Code Modification - Ocean Local Simulation GPU

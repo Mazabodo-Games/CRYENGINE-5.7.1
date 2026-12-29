@@ -10,9 +10,8 @@ namespace WaterVolumePlanarReflections
 {
 bool IsEnabled()
 {
-	// Code Modification - Water Reflections: Planar runs only while the reflection mode selects it.
+	// Water Reflections: Planar runs only while the reflection mode selects it.
 	return CRenderer::GetWaterVolumePlanarReflectionLevel() > 0;
-	// End of Code Modification - Water Reflections
 }
 
 bool IsDebugEnabled()
@@ -30,12 +29,11 @@ float GetCameraOffsetScale()
 	return clamp_tpl(CRenderer::CV_r_watervolumeplanarreflection_camera_offset, 0.0f, 2.0f);
 }
 
-// Code Modification - Planar Reflection Clip Plane Depth: Keep the public setting
+// Planar Reflection Clip Plane Depth: Keep the public setting
 // in meters and clamp invalid configuration before it reaches projection math.
 float GetClipPlaneDepth()
 {
 	return clamp_tpl(CRenderer::CV_r_watervolumeplanarreflection_clip_plane_depth, 0.0f, 10.0f);
 }
-// End of Code Modification - Planar Reflection Clip Plane Depth
 }
 

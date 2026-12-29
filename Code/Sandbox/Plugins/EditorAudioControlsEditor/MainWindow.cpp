@@ -152,9 +152,8 @@ void CMainWindow::Initialize()
 	InitMenu();
 	UpdateState();
 
-	// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar.
+	// UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar.
 	EnableMenuBar();
-	// End of Code Modification - UI Menu Bar
 }
 
 //////////////////////////////////////////////////////////////////////////

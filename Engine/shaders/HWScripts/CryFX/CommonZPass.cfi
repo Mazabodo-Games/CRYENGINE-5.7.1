@@ -46,10 +46,9 @@ vert2fragZ Common_ZPassVS(app2vertGBuffer IN_common)
 	vPos += g_VS_WorldViewPos.xyz;
 #endif
 	
-	// Code Modification - Planar Reflection Clip Plane Depth: Camera-relative world position
+	// Planar Reflection Clip Plane Depth: Camera-relative world position
 	// for the per-fragment water-plane rejection in the pixel shader.
 	OUT.worldPos = vPos.xyz - g_VS_WorldViewPos.xyz;
-	// End of Code Modification - Planar Reflection Clip Plane Depth
 
 	float3 worldTangentS = mul((const float3x3)vertPassPos.InstMatrix, vertPassPos.ObjToTangentSpace[0]);
 	float3 worldTangentT = mul((const float3x3)vertPassPos.InstMatrix, vertPassPos.ObjToTangentSpace[1]);
@@ -198,7 +197,7 @@ void ApplyDirtAndBlendLayer(vert2fragZ IN, half blendFac, inout half3 diffCol, i
 #endif
 }
 
-// Code Modification - Local Light Material Self Shadows: Share the same height samples
+// Local Light Material Self Shadows: Share the same height samples
 // between Sun and local-light directions so every source follows identical POM/OBM quality.
 half ComputeBlendedHeightSelfShadow(float2 uv, float2 lightDelta, half blendFac,
 	float blendLayer2Tiling, int mdQuality, half selfShadowStrength)
@@ -226,7 +225,6 @@ half ComputeBlendedHeightSelfShadow(float2 uv, float2 lightDelta, half blendFac,
 
 	return saturate((h - h0) * selfShadowStrength);
 }
-// End of Code Modification - Local Light Material Self Shadows
 void ApplyVegetationTerrainColor(vert2fragZ IN, inout MaterialAttribsCommon attribs)
 {
 #if %BLENDTERRAIN
@@ -261,21 +259,19 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
 
 	pixout_gbuffer OUT = (pixout_gbuffer) 0;
 
-	// Code Modification - Planar Reflection Geometry Clipping: Discard fragments on the far side
+	// Planar Reflection Geometry Clipping: Discard fragments on the far side
 	// of the reflecting water surface, in world space. The oblique projection only skews the near
 	// plane, so geometry crossing the water line keeps part of itself and still writes depth,
 	// normals and albedo into the reflection GBuffer. Voxel GI and ambient occlusion then trace
 	// from that GBuffer, which is why a clipped object could still shade the objects behind it.
 	// The plane is zero in every ordinary pass, so this is one uniform comparison elsewhere.
-	// Code Modification - Planar Reflection Clip Plane Depth: Reject fragments on the far side
+	// Planar Reflection Clip Plane Depth: Reject fragments on the far side
 	// of the reflecting water surface in world space. The plane is zero for ordinary cameras,
 	// so main-view behaviour is unchanged and this costs one uniform comparison there.
 	if (dot(CP_PlanarReflectionClipPlane.xyz, CP_PlanarReflectionClipPlane.xyz) > 0.000001f)
 	{
 		clip(dot(CP_PlanarReflectionClipPlane.xyz, IN.worldPos + GetWorldViewPos()) - CP_PlanarReflectionClipPlane.w + 0.001f);
 	}
-	// End of Code Modification - Planar Reflection Clip Plane Depth
-	// End of Code Modification - Planar Reflection Geometry Clipping
 
 	////////////////////////////////////////////////////////////////////////////////////////////////
 	// Setup tangent to world basis
@@ -329,15 +325,13 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
   {
 #if %PARALLAX_OCCLUSION_MAPPING // still needed to compile as we refer to IN.viewTS
   #if !%TEMP_VEGETATION
-    // Code Modification - DLSS Detail Recovery: Explicit material LOD follows the DLSS mip bias.
+    // DLSS Detail Recovery: Explicit material LOD follows the DLSS mip bias.
     const float lod = ComputeMaterialTextureLOD(IN.baseTC.xy, normalTexRes.xy);
-    // End of Code Modification - DLSS Detail Recovery
 
-    // Code Modification - POM Step Control: Roads and regular geometry share the same
+    // POM Step Control: Roads and regular geometry share the same
     // material-controlled, view-dependent ray-march budget.
     const int pomStepCount = CV_TerrainInfo.z > 0.5f ? GetPomStepCount(vViewTS.z, PomSteps) : 15;
     const float3 offsetBest = ParallaxOcclusionMap(IN.baseTC.xy, lod, vViewTS, pomStepCount, mdDisplacement, mdHeightBias, blendFac, blendLayer2Tiling);
-    // End of Code Modification - POM Step Control
     IN.baseTC.xy = offsetBest.xy;
   #endif
 #endif
@@ -346,9 +340,8 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
   {
 #if %SILHOUETTE_PARALLAX_OCCLUSION_MAPPING // still needed to compile as we refer to IN.viewTS
 	#if !%TEMP_VEGETATION
-		// Code Modification - DLSS Detail Recovery: Explicit material LOD follows the DLSS mip bias.
+		// DLSS Detail Recovery: Explicit material LOD follows the DLSS mip bias.
 		const float lod = ComputeMaterialTextureLOD(IN.baseTC.xy, normalTexRes.xy);
-		// End of Code Modification - DLSS Detail Recovery
 
 		const float numStepsScale = 1 - pow(abs(vViewTS.z), SilPomStepSizeViewDep);
 		const float numSteps = numStepsScale * SilPomNumSteps + 1.0;
@@ -436,10 +429,10 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
 		vNormalTS.xy += vDetail.xy;
 	#endif
 
-	// Code Modification - POM Relief Normal: Derive the lighting normal from the displaced
+	// POM Relief Normal: Derive the lighting normal from the displaced
 	// height field for regular Illum geometry, using the same combined slope as deferred decals.
 #if %PARALLAX_OCCLUSION_MAPPING
-	// Code Modification - POM Normal Fast Path: The strength is uniform for the draw, so zero
+	// POM Normal Fast Path: The strength is uniform for the draw, so zero
 	// skips texture dimensions, LOD work, and every height-gradient sample.
 	[branch]
 	if (CV_TerrainInfo.z > 0.5f && (mdDisplacement != 0) && mdQuality == MICRO_DETAIL_QUALITY_POM && PomNormalStrength > 0.0)
@@ -447,9 +440,8 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
 		float2 pomHeightTexRes;
 		heightTex.GetDimensions(pomHeightTexRes.x, pomHeightTexRes.y);
 		const float maxPomHeightLod = log2(max(pomHeightTexRes.x, pomHeightTexRes.y));
-		// Code Modification - DLSS Detail Recovery: Explicit material LOD follows the DLSS mip bias.
+		// DLSS Detail Recovery: Explicit material LOD follows the DLSS mip bias.
 		const float pomHeightLod = clamp(ComputeMaterialTextureLOD(IN.baseTC.xy, pomHeightTexRes), 0, maxPomHeightLod);
-		// End of Code Modification - DLSS Detail Recovery
 		const float2 pomHeightTexelSize = rcp(pomHeightTexRes) * exp2(pomHeightLod);
 
 		float heightLeft = GetHeightTexLod(heightTex, float4(
@@ -485,7 +477,6 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
 		const float2 reliefSlope = -heightGradient * mdDisplacement * PomNormalStrength;
 		vNormalTS = normalize(half3(authoredNormalSlope + reliefSlope, 1.0));
 	}
-	// End of Code Modification - POM Normal Fast Path
 #endif
 #if %BILLBOARD
 		vNormalTS.xyz = GetNormalMap(normalsTex, IN.baseTC.xy).zyx;
@@ -497,7 +488,6 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
 			attribs.NormalWorld = normalize(mul(vNormalTS, mTangentToWS));
 		#endif
 	#endif
-	// End of Code Modification - POM Relief Normal
 	
 	#if %LEAVES || %GRASS
 		// Orient normal of vegetation planes towards viewer to reduce Fresnel gain and mimic some forward scattering 
@@ -588,11 +578,11 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
 	
 	half fSelfShadowing = 0;
 
-	// Code Modification - Decal Self Shadows: Removed original #if !%DECAL guard so that decals
+	// Decal Self Shadows: Removed original #if !%DECAL guard so that decals
 	// with POM/OBM can compute self-shadows. Safe because the Dedicated Self-Shadow RT safeguard
 	// below redirects the SS data to a separate render target for alpha-blended surfaces,
 	// preventing GBuffer corruption of bufferA.w (LightingModel encoding).
-	// Code Modification - POM Self-Shadow Fast Path: Skip every height-ray sample when the
+	// POM Self-Shadow Fast Path: Skip every height-ray sample when the
 	// material explicitly disables self-shadow strength while preserving enabled behavior.
 	[branch]
 	if ((
@@ -614,7 +604,7 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
 		fSelfShadowing = ComputeBlendedHeightSelfShadow(uv, sunLightTS.xy * mdDisplacement * DetailTiling,
 			blendFac, blendLayer2Tiling, mdQuality, mdSelfShadowStrength);
 
-		// Code Modification - Overlay POM: Only overlay passes have a target for these local-light rays.
+		// Overlay POM: Only overlay passes have a target for these local-light rays.
 #if %_RT_ALPHABLEND && !%_RT_SAMPLE0 && !%_RT_MOTION_BLUR
 		// A zero radius disables the corresponding local-light ray.
 		if (CV_SelfShadowLocalLightPos0.w > 0.0f)
@@ -633,11 +623,8 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
 		}
 		
 #endif
-		// End of Code Modification - Overlay POM
 		attribs.LightingModel = LIGHTINGMODEL_POM_SS;
 	}
-	// End of Code Modification - POM Self-Shadow Fast Path
-	// End of Code Modification - Decal Self Shadows
 
 	attribs.SelfShadowingSun = fSelfShadowing;
 	
@@ -655,12 +642,11 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
 #if %_RT_SAMPLE0
 	EncodeMicroGBuffer( attribs, OUT.GBufferA, IN.WPos.xy );
 #else
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 #if %_RT_ALPHABLEND && !%_RT_MOTION_BLUR
 	OUT.SelfShadowRT = half4(attribs.SelfShadowingSun, attribs.SelfShadowingLocal, 0);
 	if (CV_TerrainInfo.z > 0.5f && attribs.LightingModel == LIGHTINGMODEL_POM_SS) attribs.LightingModel = LIGHTINGMODEL_STANDARD;
 #endif
-// End of Code Modification - Overlay POM
 	EncodeGBuffer( attribs, OUT.GBufferA, OUT.GBufferB, OUT.GBufferC );
 #endif
 
@@ -714,11 +700,10 @@ pixout_gbuffer Common_ZPassPS(vert2fragZ IN)
 			OUT.GBufferA.w = fAlpha;
 		#else
 			SetGBufferBlending( OUT.GBufferA, OUT.GBufferB, OUT.GBufferC, fAlphaNormal, fAlphaDiffuse, fAlphaSpecular);
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 #if !%_RT_MOTION_BLUR && %_RT_ALPHABLEND
 			OUT.SelfShadowRT.w = fAlpha;
 #endif
-// End of Code Modification - Overlay POM
 		#endif
   #endif
 

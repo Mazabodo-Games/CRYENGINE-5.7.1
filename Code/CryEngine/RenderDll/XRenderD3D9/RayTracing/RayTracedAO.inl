@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - RTAO: Ray traced ambient occlusion for the SSDO stage (r_ssdoMethod 4). Included by D3D_SVO.cpp next
+// RTAO: Ray traced ambient occlusion for the SSDO stage (r_ssdoMethod 4). Included by D3D_SVO.cpp next
 // to the hardware reflection trace, whose acceleration structures it shares.
 //
 // Per frame, with the passes of SvoBvhHardwareAO.hlsl:
@@ -15,9 +15,8 @@
 
 bool CSvoRenderer::IsRayTracedAORequested()
 {
-	// Code Modification - Independent Screen AO: only the renderer settings request the rays, in every GI mode.
+	// Independent Screen AO: only the renderer settings request the rays, in every GI mode.
 	return CRendererCVars::CV_r_ssdo != 0 && CRendererCVars::CV_r_ssdoMethod == 4;
-	// End of Code Modification - Independent Screen AO
 }
 
 #if (CRY_RENDERER_DIRECT3D >= 120)
@@ -37,7 +36,7 @@ struct SConstants
 	Vec4     params3;
 	uint32   params4[4];
 	Vec4     params5;
-	Vec4     params6; // Code Modification - RTAO Panel Controls: x power, y combined strength, z rays per pixel; w motion response (RTAO Motion Response)
+	Vec4     params6; // RTAO Panel Controls: x power, y combined strength, z rays per pixel; w motion response (RTAO Motion Response)
 };
 static_assert(sizeof(SConstants) <= CSvoBvhHardwareAOPass::kConstantSize, "constants exceed the upload slot");
 
@@ -165,14 +164,12 @@ void GenerateBlueNoise(uint8* pOut, int stride, uint32 seed)
 bool CSvoRenderer::CanSkipScreenAO(int frameId) const
 {
 	// Decided before the frame from the state of the last one: rays with the BVH and a history to reproject.
-	// Code Modification - RTAO Screen Detail: with r_RTAO_ScreenDetail the composite combines both, so GT-SSDO always runs.
+	// RTAO Screen Detail: with r_RTAO_ScreenDetail the composite combines both, so GT-SSDO always runs.
 	if (CRendererCVars::CV_r_RTAO_ScreenDetail != 0)
 		return false;
-	// End of Code Modification - RTAO Screen Detail
-	// Code Modification - RTAO Far Fallback: CompositeCS fades to GT-SSDO beyond the BVH reach, so it must exist.
+	// RTAO Far Fallback: CompositeCS fades to GT-SSDO beyond the BVH reach, so it must exist.
 	if (CRendererCVars::CV_r_RTAO_FarFallback != 0)
 		return false;
-	// End of Code Modification - RTAO Far Fallback
 	return IsRayTracedAORequested() && m_bRtaoPassReady && m_bRtaoLastHardware && m_rtaoLastFrame == frameId - 1;
 }
 
@@ -301,7 +298,7 @@ bool CSvoRenderer::PrepareRayTracedAOTargets(int width, int height)
 	return true;
 }
 
-// Code Modification - RTAO Far Field: The far targets exist only while the far term is on, so off costs no memory.
+// RTAO Far Field: The far targets exist only while the far term is on, so off costs no memory.
 bool CSvoRenderer::PrepareRayTracedAOFarTargets(int width, int height, bool bEnabled)
 {
 	if (!bEnabled)
@@ -333,13 +330,11 @@ bool CSvoRenderer::PrepareRayTracedAOFarTargets(int width, int height, bool bEna
 	}
 	return true;
 }
-// End of Code Modification - RTAO Far Field
 
 void CSvoRenderer::ReleaseRayTracedAO()
 {
-	// Code Modification - RTAO Far Field
+	// RTAO Far Field
 	PrepareRayTracedAOFarTargets(0, 0, false);
-	// End of Code Modification - RTAO Far Field
 	m_pRtaoRaw.reset();
 	for (int i = 0; i < 2; ++i)
 	{
@@ -357,14 +352,14 @@ bool CSvoRenderer::RenderRayTracedAO(const SRayTracedAOFrame& frame)
 {
 	if (!IsRayTracedAORequested())
 	{
-		CRendererCVars::CV_r_RTAO_ActiveState = -1; // Code Modification - Display Info Lighting Status
+		CRendererCVars::CV_r_RTAO_ActiveState = -1; // Display Info Lighting Status
 		return false;
 	}
 
 	UpdateRayTracedAOPrewarm(true);
 	if (!m_bRtaoPassReady)
 	{
-		CRendererCVars::CV_r_RTAO_ActiveState = m_bRtaoPassFailed ? 2 : 1; // Code Modification - Display Info Lighting Status
+		CRendererCVars::CV_r_RTAO_ActiveState = m_bRtaoPassFailed ? 2 : 1; // Display Info Lighting Status
 		if (m_bRtaoPassFailed && m_rtaoLoggedState != 0)
 		{
 			m_rtaoLoggedState = 0;
@@ -379,7 +374,7 @@ bool CSvoRenderer::RenderRayTracedAO(const SRayTracedAOFrame& frame)
 	const bool bHardwareBvh = backend == 1 && e_svoEnabled && e_svoRender && m_bvhGpu.bReady && m_texInfo.pBvhGeometry
 		&& InitBvhHardwareScene() && !m_bvhHardwareScene.IsPrebuildPending();
 
-	CRendererCVars::CV_r_RTAO_ActiveState = bHardwareBvh ? 4 : 3; // Code Modification - Display Info Lighting Status
+	CRendererCVars::CV_r_RTAO_ActiveState = bHardwareBvh ? 4 : 3; // Display Info Lighting Status
 	if (m_rtaoLoggedState != (bHardwareBvh ? 2 : 1))
 	{
 		m_rtaoLoggedState = bHardwareBvh ? 2 : 1;
@@ -470,26 +465,23 @@ bool CSvoRenderer::RayTracedAOPasses(const SRayTracedAOFrame& frame, bool bHardw
 	const Vec2 offset = scale == 2 ? s_cellOffsets[m_rtaoFrame & 3] : Vec2(0.0f, 0.0f);
 
 	const bool bHistoryValid = m_rtaoLastFrame == frameID - 1 && m_rtaoPrevTraceSize[0] != 0;
-	// Code Modification - RTAO Far Field: on only with the BVH (the far ray never uses the depth buffer) and a far radius
+	// RTAO Far Field: on only with the BVH (the far ray never uses the depth buffer) and a far radius
 	// beyond the near one.
 	const float radius = clamp_tpl(frame.radius, 0.05f, 250.0f);
 	const float farRadius = min(CRendererCVars::CV_r_RTAO_FarRadius, 250.0f);
 	const bool bFarField = PrepareRayTracedAOFarTargets(width, height, bSceneReady && farRadius > radius * 1.25f);
 	const bool bFarHistoryValid = bFarField && m_bRtaoFarHistoryValid && bHistoryValid;
-	// End of Code Modification - RTAO Far Field
 	const int denoiser = clamp_tpl(CRendererCVars::CV_r_RTAO_Denoiser, 0, 1);
-	// Code Modification - RTAO Coverage: the BVH holds every instance within MaxCameraDistance + MaxRayDistance of the
+	// RTAO Coverage: the BVH holds every instance within MaxCameraDistance + MaxRayDistance of the
 	// camera (CSvoBvhScene::Update), so a pixel finds all its occluders up to that radius less the AO ray. Using the camera
 	// distance of the reflections alone (32 m) left the pixels between it and the real reach without rays and, with
 	// GT-SSDO skipped, without any contact occlusion: distant rocks and walls came out white.
 	const float coverage = max(max(e_svoTI_BVH_MaxDistCam, 0.0f) + max(e_svoTI_BVH_MaxDistRay, 0.0f) - radius, 1.0f);
-	// End of Code Modification - RTAO Coverage
-	// Code Modification - RTAO Max Distance: r_RTAO_MaxDistance shortens the reach of the rays (0 keeps the BVH reach),
+	// RTAO Max Distance: r_RTAO_MaxDistance shortens the reach of the rays (0 keeps the BVH reach),
 	// r_RTAO_MaxDistanceFade is the part of it over which they fade out (0.15 was the fixed value).
 	const bool bUserMaxDistance = CRendererCVars::CV_r_RTAO_MaxDistance > 0.0f;
 	const float maxDistance = bUserMaxDistance ? min(CRendererCVars::CV_r_RTAO_MaxDistance, coverage) : coverage;
 	const float maxDistanceFade = clamp_tpl(CRendererCVars::CV_r_RTAO_MaxDistanceFade, 0.01f, 1.0f);
-	// End of Code Modification - RTAO Max Distance
 
 	SConstants constants;
 	memset(&constants, 0, sizeof(constants));
@@ -505,41 +497,34 @@ bool CSvoRenderer::RayTracedAOPasses(const SRayTracedAOFrame& frame, bool bHardw
 	constants.params0[0] = m_rtaoFrame;
 	constants.params0[1] = uint32(quality);
 	constants.params0[2] = CRendererCVars::CV_r_RTAO_ScreenTraces ? 1u : 0u;
-	// Code Modification - RTAO Max Distance: bit 8 tells CompositeCS that the user set the distance; debug view 6 added.
+	// RTAO Max Distance: bit 8 tells CompositeCS that the user set the distance; debug view 6 added.
 	constants.params0[3] = uint32(clamp_tpl(CRendererCVars::CV_r_RTAO_Debug, 0, 6)) | (bUserMaxDistance ? 0x100u : 0u);
-	// End of Code Modification - RTAO Max Distance
-	// Code Modification - RTAO Bias: the ray start offset (r_RTAO_Bias, 0.015 m was the fixed value) skips self hits.
+	// RTAO Bias: the ray start offset (r_RTAO_Bias, 0.015 m was the fixed value) skips self hits.
 	const float bias = clamp_tpl(CRendererCVars::CV_r_RTAO_Bias, 0.0f, 0.5f);
-	// End of Code Modification - RTAO Bias
-	constants.params1 = Vec4(radius, bias, maxDistance * (1.0f - maxDistanceFade), maxDistance * maxDistanceFade); // Code Modification - RTAO Far Field / Max Distance / Bias: radius clamped to 250 m
-	// Code Modification - RTAO Debug View: GT-SSDO has no multi-bounce term, so r_ssdoDebug shows the occlusion alone
+	constants.params1 = Vec4(radius, bias, maxDistance * (1.0f - maxDistanceFade), maxDistance * maxDistanceFade); // RTAO Far Field / Max Distance / Bias: radius clamped to 250 m
+	// RTAO Debug View: GT-SSDO has no multi-bounce term, so r_ssdoDebug shows the occlusion alone
 	// for both methods; the lit image keeps the term.
-	// Code Modification - Screen AO Direct Light: the multi-bounce lift was applied to the scene but not to the AO view, and
+	// Screen AO Direct Light: the multi-bounce lift was applied to the scene but not to the AO view, and
 	// on bright surfaces it turned half occlusion into less than a fifth, so the rays looked almost off next to the view. With
 	// r_ssdoDirectLightAO the scene gets the occlusion the AO view shows; 0 keeps the original lift.
 	const float multiBounce = CRendererCVars::CV_r_ssdoDebug != 0 || CRendererCVars::CV_r_ssdoDirectLightAO > 0.0f ? 0.0f : 1.0f;
-	// End of Code Modification - Screen AO Direct Light
 	constants.params2 = Vec4(bHistoryValid ? 1.0f : 0.0f, 0.05f, bSceneReady ? 1.0f : 0.0f, multiBounce);
-	// End of Code Modification - RTAO Debug View
 	constants.params3 = Vec4(offset.x, offset.y, m_rtaoPrevOffset.x, m_rtaoPrevOffset.y);
 	constants.params4[0] = m_rtaoPrevTraceSize[0];
 	constants.params4[1] = m_rtaoPrevTraceSize[1];
-	// Code Modification - RTAO Far Field: the far radius as float bits, negative while its history is new, 0 when off.
+	// RTAO Far Field: the far radius as float bits, negative while its history is new, 0 when off.
 	const float farParam = bFarField ? (bFarHistoryValid ? farRadius : -farRadius) : 0.0f;
 	memcpy(&constants.params4[2], &farParam, sizeof(farParam));
-	// End of Code Modification - RTAO Far Field
 	constants.params4[3] = 0xFFu & ~uint32(eSvoBvhHardwareMask_Terrain);  // The coarse terrain grid would occlude the terrain itself
-	constants.params4[3] &= ~uint32(eSvoBvhHardwareMask_ReflectionOnly); // Code Modification - RT Player Body: AO occluders follow the shadow caster rule, like the sun shadow rays
-	// Code Modification - RTAO Temporal Frames: r_RTAO_TemporalFrames is the history length (32 was the fixed value).
+	constants.params4[3] &= ~uint32(eSvoBvhHardwareMask_ReflectionOnly); // RT Player Body: AO occluders follow the shadow caster rule, like the sun shadow rays
+	// RTAO Temporal Frames: r_RTAO_TemporalFrames is the history length (32 was the fixed value).
 	const float historyFrames = float(clamp_tpl(CRendererCVars::CV_r_RTAO_TemporalFrames, 1, 64));
 	constants.params5 = Vec4(denoiser >= 1 ? 1.0f : 0.0f, historyFrames, min(kSeedFrames, historyFrames), frame.bScreenAOValid ? 1.0f : 0.0f);
-	// End of Code Modification - RTAO Temporal Frames
-	// Code Modification - RTAO Panel Controls: power, combined strength and rays per pixel; the defaults (1, 1, 1) are the
+	// RTAO Panel Controls: power, combined strength and rays per pixel; the defaults (1, 1, 1) are the
 	// tested behaviour and the shader skips each term at its default.
 	const int raysPerPixel = CRendererCVars::CV_r_RTAO_RaysPerPixel >= 4 ? 4 : (CRendererCVars::CV_r_RTAO_RaysPerPixel >= 2 ? 2 : 1);
 	constants.params6 = Vec4(clamp_tpl(CRendererCVars::CV_r_RTAO_Power, 0.1f, 4.0f), clamp_tpl(CRendererCVars::CV_r_RTAO_CombinedStrength, 0.0f, 1.0f),
-		float(raysPerPixel), CRendererCVars::CV_r_RTAO_MotionResponse != 0 ? 1.0f : 0.0f); // Code Modification - RTAO Motion Response: w
-	// End of Code Modification - RTAO Panel Controls
+		float(raysPerPixel), CRendererCVars::CV_r_RTAO_MotionResponse != 0 ? 1.0f : 0.0f); // RTAO Motion Response: w
 
 	if (!m_rtaoPass.BeginFrame(&constants, sizeof(constants), submissionFence, completedFence))
 		return false;
@@ -576,7 +561,7 @@ bool CSvoRenderer::RayTracedAOPasses(const SRayTracedAOFrame& frame, bool bHardw
 	}
 
 	// One dispatch: registers its reads and writes with the engine's state tracking, then records the native dispatch.
-	// Code Modification - RTAO Far Field: farInputs bind t17 and t18 (see SvoBvhHardwareAO.hlsl), null when the term is off.
+	// RTAO Far Field: farInputs bind t17 and t18 (see SvoBvhHardwareAO.hlsl), null when the term is off.
 	auto dispatch = [&](CSvoBvhHardwareAOPass::EPass pass, CTexture* const inputs[4], CTexture* const outputs[3], uint32 threadsX, uint32 threadsY, uint32 step,
 	                    CTexture* const* farInputs = nullptr)
 	{
@@ -597,7 +582,6 @@ bool CSvoRenderer::RayTracedAOPasses(const SRayTracedAOFrame& frame, bool bHardw
 			args.srvFormat[12 + i] = ViewFormat(farInputs[i]);
 			pDX12CommandList->TrackResourceSRVUsage(TextureResource(farInputs[i]), readState);
 		}
-		// End of Code Modification - RTAO Far Field
 		for (int i = 0; i < 5; ++i)
 			pDX12CommandList->TrackResourceSRVUsage(TextureResource(commonInputs[i]), readState);
 		for (int i = 0; i < 3; ++i)
@@ -618,32 +602,28 @@ bool CSvoRenderer::RayTracedAOPasses(const SRayTracedAOFrame& frame, bool bHardw
 	bool bOk = true;
 	{
 		PROFILE_LABEL_SCOPE("RTAO_TRACE");
-		// Code Modification - RTAO Adaptive Rays: t14 traced depth and t15 tiles of the previous frame, see SkipConvergedCell.
+		// RTAO Adaptive Rays: t14 traced depth and t15 tiles of the previous frame, see SkipConvergedCell.
 		const bool bAdaptive = CRendererCVars::CV_r_RTAO_AdaptiveRays != 0 && bHistoryValid;
 		base.dispatchConstants[1] = bAdaptive ? 1u : 0u;
-		// Code Modification - RTAO Screen Detail: read by CompositeCS (g_dispatch.z); GT-SSDO is valid then, see CanSkipScreenAO.
+		// RTAO Screen Detail: read by CompositeCS (g_dispatch.z); GT-SSDO is valid then, see CanSkipScreenAO.
 		base.dispatchConstants[2] = CRendererCVars::CV_r_RTAO_ScreenDetail != 0 && frame.bScreenAOValid ? 1u : 0u;
-		// End of Code Modification - RTAO Screen Detail
-		// Code Modification - RTAO Normal Detail: the normal map term of GT-SSDO (r_ssdoGTDetail), as float bits for
+		// RTAO Normal Detail: the normal map term of GT-SSDO (r_ssdoGTDetail), as float bits for
 		// CompositeCS (g_dispatch.w), with r_RTAO_NormalDetail. Left out when GT-SSDO runs underneath: its result carries
 		// the term already.
 		const bool bNormalDetail = CRendererCVars::CV_r_RTAO_NormalDetail != 0 && base.dispatchConstants[2] == 0;
-		const float normalDetail = bNormalDetail ? max(CRendererCVars::CV_r_RTAO_NormalDetailStrength, 0.0f) : 0.0f; // Code Modification - RTAO Panel Controls: own strength
+		const float normalDetail = bNormalDetail ? max(CRendererCVars::CV_r_RTAO_NormalDetailStrength, 0.0f) : 0.0f; // RTAO Panel Controls: own strength
 		base.dispatchConstants[3] = alias_cast<uint32>(normalDetail);
-		// End of Code Modification - RTAO Normal Detail
 		CTexture* const inputs[4] = { nullptr, nullptr, bAdaptive ? m_pRtaoTraceDepth[previous].get() : nullptr, bAdaptive ? m_pRtaoTiles.get() : nullptr };
-		// End of Code Modification - RTAO Adaptive Rays
-		CTexture* const outputs[3] = { bFarField ? m_pRtaoFarRaw.get() : nullptr, m_pRtaoTraceDepth[current], m_pRtaoRaw }; // Code Modification - RTAO Far Field: u0 far raw
+		CTexture* const outputs[3] = { bFarField ? m_pRtaoFarRaw.get() : nullptr, m_pRtaoTraceDepth[current], m_pRtaoRaw }; // RTAO Far Field: u0 far raw
 		bOk = bOk && dispatch(CSvoBvhHardwareAOPass::ePass_Trace, inputs, outputs, traceWidth, traceHeight, 0);
 	}
 	{
 		PROFILE_LABEL_SCOPE("RTAO_TEMPORAL");
 		CTexture* const inputs[4] = { m_pRtaoRaw, m_pRtaoHistory[previous], m_pRtaoTraceDepth[current], m_pRtaoTraceDepth[previous] };
-		// Code Modification - RTAO Far Field: u2 far history of this frame, t17 far raw, t18 far history of the previous frame.
+		// RTAO Far Field: u2 far history of this frame, t17 far raw, t18 far history of the previous frame.
 		CTexture* const outputs[3] = { m_pRtaoHistory[current], m_pRtaoTiles, bFarField ? m_pRtaoFarHistory[current].get() : nullptr };
 		CTexture* const farInputs[2] = { bFarField ? m_pRtaoFarRaw.get() : nullptr, bFarField ? m_pRtaoFarHistory[previous].get() : nullptr };
 		bOk = bOk && dispatch(CSvoBvhHardwareAOPass::ePass_Temporal, inputs, outputs, traceWidth, traceHeight, 0, farInputs);
-		// End of Code Modification - RTAO Far Field
 	}
 	CTexture* pDenoised = m_pRtaoHistory[current];
 	if (denoiser >= 1)
@@ -663,7 +643,7 @@ bool CSvoRenderer::RayTracedAOPasses(const SRayTracedAOFrame& frame, bool bHardw
 		PROFILE_LABEL_SCOPE("RTAO_COMPOSITE");
 		CTexture* const inputs[4] = { pDenoised, m_pRtaoRaw, m_pRtaoTraceDepth[current], m_pRtaoTiles };
 		CTexture* const outputs[3] = { nullptr, nullptr, m_pRtaoOutput };
-		CTexture* const farInputs[2] = { bFarField ? m_pRtaoFarHistory[current].get() : nullptr, nullptr }; // Code Modification - RTAO Far Field: t17
+		CTexture* const farInputs[2] = { bFarField ? m_pRtaoFarHistory[current].get() : nullptr, nullptr }; // RTAO Far Field: t17
 		bOk = bOk && dispatch(CSvoBvhHardwareAOPass::ePass_Composite, inputs, outputs, uint32(width), uint32(height), 0, farInputs);
 	}
 
@@ -682,7 +662,7 @@ bool CSvoRenderer::RayTracedAOPasses(const SRayTracedAOFrame& frame, bool bHardw
 	// The SSDO output is a render target without unordered access; a copy of the same format costs less than giving it one.
 	GetDeviceObjectFactory().GetCoreCommandList().GetCopyInterface()->Copy(m_pRtaoOutput->GetDevTexture(), frame.pScreenAO->GetDevTexture());
 
-	m_bRtaoFarHistoryValid = bFarField; // Code Modification - RTAO Far Field
+	m_bRtaoFarHistoryValid = bFarField; // RTAO Far Field
 	m_rtaoIndex = previous;
 	m_rtaoLastFrame = frameID;
 	m_bRtaoLastHardware = bSceneReady;
@@ -707,4 +687,3 @@ void CSvoRenderer::ReleaseRayTracedAO()
 {
 }
 #endif
-// End of Code Modification - RTAO

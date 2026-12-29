@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Code Modification - Engine Project List: Shared by the GameLauncher and Sandbox so both compute the same identity.
+// Engine Project List: Shared by the GameLauncher and Sandbox so both compute the same identity.
 // Every engine copy keeps its own list of remembered projects. The identity comes from the engine root folder (the
 // folder that holds cryengine.cryengine), so two copies built from the same source with the same version number,
 // a renamed folder or the same folder name on another drive never share or overwrite each other's list.
@@ -45,4 +45,3 @@ inline std::string GetEngineProjectListId(const char* szUtf8EngineRoot)
 	snprintf(szId, sizeof(szId), "%08x", hash);
 	return szId;
 }
-// End of Code Modification - Engine Project List

@@ -252,13 +252,12 @@ CLevelExplorer::CLevelExplorer(QWidget* pParent)
 	CLevelModelsManager::GetInstance().signalLayerModelResetEnd.Connect(this, &CLevelExplorer::OnLayerModelResetEnd);
 }
 
-// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar; exclude Toolbars and Help menus.
+// UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar; exclude Toolbars and Help menus.
 void CLevelExplorer::Initialize()
 {
 	CDockableEditor::Initialize();
 	EnableMenuBar({ "Toolbars", "Help" });
 }
-// End of Code Modification - UI Menu Bar
 
 CLevelExplorer::~CLevelExplorer()
 {
@@ -327,7 +326,7 @@ void CLevelExplorer::InitMenuBar()
 	pEditMenu->AddCommandAction(GetAction("path_utils.copy_name"), section);
 	pEditMenu->AddCommandAction(GetAction("path_utils.copy_path"), section);
 
-	// Code Modification - UI Menu Bar: Classic mode exposes the layer actions through their context menus.
+	// UI Menu Bar: Classic mode exposes the layer actions through their context menus.
 	if (!IsSandboxClassicUiEnabled())
 	{
 		// Layer
@@ -357,7 +356,6 @@ void CLevelExplorer::InitMenuBar()
 		pMoreMenu->AddCommandAction(GetAction("layer.toggle_xbox_one"), section);
 		pMoreMenu->AddCommandAction(GetAction("layer.toggle_ps4"), section);
 	}
-	// End of Code Modification - UI Menu Bar
 
 	//View
 	AddToMenu(CEditor::MenuItems::ViewMenu);
@@ -384,7 +382,7 @@ void CLevelExplorer::InitMenuBar()
 		m_filterPanel->CreateMenu(menuView);
 	}
 
-	// Code Modification - UI Menu Bar: The classic bar uses a text action instead of the hamburger's icon.
+	// UI Menu Bar: The classic bar uses a text action instead of the hamburger's icon.
 	QCommandAction* pFocusAction = GetAction("level_explorer.focus_on_active_layer");
 	if (IsSandboxClassicUiEnabled())
 	{
@@ -393,7 +391,6 @@ void CLevelExplorer::InitMenuBar()
 		pFocusAction->setToolTip("Focus on Active Layer");
 	}
 	GetRootMenu()->AddCommandAction(pFocusAction, 0);
-	// End of Code Modification - UI Menu Bar
 
 	SetActionsEnabled(false);
 }

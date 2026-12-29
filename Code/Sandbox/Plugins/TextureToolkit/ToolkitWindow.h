@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Texture Toolkit Window: Dockable editor with the Converter, Link and DDS to TIF tabs.
+// Texture Toolkit Window: Dockable editor with the Converter, Link and DDS to TIF tabs.
 #pragma once
 
 #include "ConvertPipeline.h"
@@ -59,9 +59,8 @@ public:
 
 	virtual const char* GetEditorName() const override { return "Texture Toolkit"; }
 
-	// Code Modification - Texture Toolkit Menu: Respect ed_HideHamburgerMenus; the pane menu only holds the default Toolbars and Help entries, so with classic UI it is hidden instead of shown as a hamburger button.
+	// Texture Toolkit Menu: Respect ed_HideHamburgerMenus; the pane menu only holds the default Toolbars and Help entries, so with classic UI it is hidden instead of shown as a hamburger button.
 	virtual QMenu* GetPaneMenu() const override { return IsSandboxClassicUiEnabled() ? nullptr : CDockableEditor::GetPaneMenu(); }
-	// End of Code Modification - Texture Toolkit Menu
 
 	static CTextureToolkitWindow* GetInstance();
 
@@ -130,10 +129,9 @@ private:
 	QCheckBox*      m_pResize = nullptr;
 	QDoubleSpinBox* m_pDefaultGloss = nullptr;
 	QCheckBox*      m_pNormalAsDdn = nullptr;
-	// Code Modification - Texture Toolkit Normal From Height
+	// Texture Toolkit Normal From Height
 	QCheckBox*      m_pNormalFromHeight = nullptr;
 	QDoubleSpinBox* m_pNormalFromHeightStrength = nullptr;
-	// End of Code Modification - Texture Toolkit Normal From Height
 	QComboBox*      m_pExisting = nullptr;
 	QComboBox*      m_pSourcePolicy = nullptr;
 	QCheckBox*      m_pTestCompiler = nullptr;
@@ -167,4 +165,3 @@ private:
 	QImage                         m_previewImage; //!< Reduced copy of the previewed file with its alpha.
 	bool                           m_previewHasAlpha = false;
 };
-// End of Code Modification - Texture Toolkit Window

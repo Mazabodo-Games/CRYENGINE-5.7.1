@@ -2,9 +2,8 @@
 
 #include "StdAfx.h"
 #include "DX12SwapChain.hpp"
-// Code Modification - DLSS Streamline
+// DLSS Streamline
 #include <GraphicsPipeline/DLSS/StreamlineDLSS.h>
-// End of Code Modification - DLSS Streamline
 //#define I_WONT_USE_THE_FRAME_DEBUGGER // MSVC frame debugger has different internal ref-counts
 
 namespace NCryDX12
@@ -58,7 +57,7 @@ CSwapChain* CSwapChain::Create(CCommandListPool& commandQueue, IDXGIFactory4ToCa
 	}
 #endif
 
-	// Code Modification - DLSS Reflex and Frame Generation: With sl.dlss_g loaded (r_DLSS_FG at boot) the swap chain is
+	// DLSS Reflex and Frame Generation: With sl.dlss_g loaded (r_DLSS_FG at boot) the swap chain is
 	// created through Streamline's factory proxy so DLSS-G owns the real swap chain; otherwise the native path below.
 	HRESULT hr = E_FAIL;
 	long frameGenResult = 0;
@@ -67,29 +66,26 @@ CSwapChain* CSwapChain::Create(CCommandListPool& commandQueue, IDXGIFactory4ToCa
 		hr = HRESULT(frameGenResult);
 	else
 		hr = pFactory->CreateSwapChain(pQueue12, pDesc, &pDXGISwapChain);
-	// End of Code Modification - DLSS Reflex and Frame Generation
 
 	if (hr == S_OK && pDXGISwapChain)
 	{
 		hr = pDXGISwapChain->QueryInterface(IID_GFX_ARGS(&pDXGISwapChain3));
 		pDXGISwapChain->Release();
 
-		// Code Modification - DLSS Streamline: With manual hooking, SL runs its per-present bookkeeping only through its
+		// DLSS Streamline: With manual hooking, SL runs its per-present bookkeeping only through its
 		// swap chain proxy. This is the native DXGI swap chain under the CryDX12 wrapper; no-op unless SL was loaded.
-		if (hr == S_OK && pDXGISwapChain3 && !bFrameGenSwapChain) // Code Modification - DLSS Reflex and Frame Generation: already SL's proxy
+		if (hr == S_OK && pDXGISwapChain3 && !bFrameGenSwapChain) // DLSS Reflex and Frame Generation: already SL's proxy
 			CStreamlineDLSS::Get().UpgradeSwapChain(reinterpret_cast<void**>(&pDXGISwapChain3));
-		// End of Code Modification - DLSS Streamline
 
 		if (hr == S_OK && pDXGISwapChain3)
 		{
 			auto result = new CSwapChain(commandQueue, pDXGISwapChain3, pDesc);
-			// Code Modification - DX12 Backbuffer Lifetime: Publish a swap chain only after acquiring every buffer.
+			// DX12 Backbuffer Lifetime: Publish a swap chain only after acquiring every buffer.
 			if (FAILED(result->AcquireBuffers()))
 			{
 				delete result;
 				return nullptr;
 			}
-			// End of Code Modification - DX12 Backbuffer Lifetime
 			return result;
 		}
 	}
@@ -111,13 +107,12 @@ CSwapChain* CSwapChain::Create(CCommandListPool& commandQueue, IDXGISwapChain1To
 		if (hr == S_OK && pDXGISwapChain3)
 		{
 			auto result = new CSwapChain(commandQueue, pDXGISwapChain3, nullptr);
-			// Code Modification - DX12 Backbuffer Lifetime: Publish a swap chain only after acquiring every buffer.
+			// DX12 Backbuffer Lifetime: Publish a swap chain only after acquiring every buffer.
 			if (FAILED(result->AcquireBuffers()))
 			{
 				delete result;
 				return nullptr;
 			}
-			// End of Code Modification - DX12 Backbuffer Lifetime
 			return result;
 		}
 	}
@@ -145,22 +140,21 @@ CSwapChain::CSwapChain(CCommandListPool& commandQueue, IDXGISwapChain3ToCall* dx
 	}
 
 	m_PresentResult = S_OK;
-	// Code Modification - DX12 Backbuffer Lifetime: Adopt the reference returned by QueryInterface.
+	// DX12 Backbuffer Lifetime: Adopt the reference returned by QueryInterface.
 	m_pDXGISwapChain.Assign_NoAddRef(dxgiSwapChain);
-	// End of Code Modification - DX12 Backbuffer Lifetime
 }
 
 //---------------------------------------------------------------------------------------------------------------------
 CSwapChain::~CSwapChain()
 {
-	// Code Modification - DX12 Swap Chain Resize: Queued presents still reference this chain's state.
+	// DX12 Swap Chain Resize: Queued presents still reference this chain's state.
 	WaitForPendingPresents();
 	ForfeitBuffers();
 }
 
 HRESULT CSwapChain::ResizeTarget(const DXGI_MODE_DESC* pNewTargetParameters)
 {
-	// Code Modification - DX12 Swap Chain Resize: Serialize native mode changes with queued presents.
+	// DX12 Swap Chain Resize: Serialize native mode changes with queued presents.
 	WaitForPendingPresents();
 	m_bChangedBackBufferIndex = true;
 
@@ -219,7 +213,7 @@ HRESULT CSwapChain::AcquireBuffers()
 	for (int i = 0; i < m_Desc.BufferCount; ++i)
 	{
 		ID3D12Resource* pResource12 = nullptr;
-		// Code Modification - DX12 Backbuffer Lifetime: Keep DXGI indices contiguous and discard an incomplete acquisition.
+		// DX12 Backbuffer Lifetime: Keep DXGI indices contiguous and discard an incomplete acquisition.
 		const HRESULT result = m_pDXGISwapChain->GetBuffer(i, IID_GFX_ARGS(&pResource12));
 		if (FAILED(result) || !pResource12)
 		{
@@ -227,7 +221,6 @@ HRESULT CSwapChain::AcquireBuffers()
 			m_BackBuffers.clear();
 			return FAILED(result) ? result : E_FAIL;
 		}
-		// End of Code Modification - DX12 Backbuffer Lifetime
 		{
 #ifdef DX12_LINKEDADAPTER
 			if (pDevice->IsMultiAdapter())
@@ -331,11 +324,11 @@ void CSwapChain::ForfeitBuffers()
 
 void CSwapChain::FlushAndWaitForBuffers()
 {
-	// Code Modification - DX12 Swap Chain Resize: The last back-buffer fence can signal before Present executes.
+	// DX12 Swap Chain Resize: The last back-buffer fence can signal before Present executes.
 	WaitForPendingPresents();
 	UINT64 fenceValues[CMDQUEUE_NUM] = { 0ULL, 0ULL, 0ULL };
 
-	// Code Modification - DX12 Swap Chain Resize: The description can outlive the allocated back buffers.
+	// DX12 Swap Chain Resize: The description can outlive the allocated back buffers.
 	for (auto& buffer : m_BackBuffers)
 	{
 		std::upr(fenceValues[CMDQUEUE_GRAPHICS], buffer.GetFenceValue(CMDQUEUE_GRAPHICS, CMDTYPE_ANY));
@@ -349,10 +342,9 @@ void CSwapChain::FlushAndWaitForBuffers()
 		auto* pDevice = m_BackBuffers.front().GetDevice();
 		pDevice->FlushAndWaitForGPU(fenceValues);
 	}
-	// End of Code Modification - DX12 Swap Chain Resize
 }
 
-// Code Modification - DX12 Swap Chain Resize: Present tasks borrow the chain descriptor until they return.
+// DX12 Swap Chain Resize: Present tasks borrow the chain descriptor until they return.
 void CSwapChain::WaitForPendingPresents() const
 {
 	while (IsPresentScheduled())
@@ -360,6 +352,5 @@ void CSwapChain::WaitForPendingPresents() const
 		CryMT::CryYieldThread();
 	}
 }
-// End of Code Modification - DX12 Swap Chain Resize
 
 }

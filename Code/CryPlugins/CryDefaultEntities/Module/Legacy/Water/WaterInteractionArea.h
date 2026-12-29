@@ -2,15 +2,14 @@
 // Anyone interested is welcome to use and improve it.
 #pragma once
 
-// Code Modification - Ocean Interaction Area Boxes: Whole file is new.
+// Ocean Interaction Area Boxes: Whole file is new.
 #include "Legacy/Helpers/DesignerEntityComponent.h"
 
 #include <CrySerialization/Math.h>
 
-// Code Modification - Ocean Interaction Area Component: The mode list and every property now live in
+// Ocean Interaction Area Component: The mode list and every property now live in
 // SWaterInteractionAreaSettings, shared with the component, so both save the same names.
 #include "DefaultComponents/Effects/WaterInteractionAreaComponent.h"
-// End of Code Modification - Ocean Interaction Area Component
 
 ////////////////////////////////////////////////////////
 // Box placed in the level that decides where the ocean ripple simulation runs. Its Water Mode decides whether the water
@@ -38,18 +37,15 @@ public:
 	// IEntityPropertyGroup
 	virtual const char* GetLabel() const override { return "WaterInteractionArea Properties"; }
 
-	// Code Modification - Ocean Local Simulation Water Mode: Defined in the .cpp, next to the names of the modes.
+	// Ocean Local Simulation Water Mode: Defined in the .cpp, next to the names of the modes.
 	virtual void SerializeProperties(Serialization::IArchive& archive) override;
-	// End of Code Modification - Ocean Local Simulation Water Mode
 	// ~IEntityPropertyGroup
 
 private:
 	void UpdateArea();
 	void RemoveArea();
 
-	// Code Modification - Ocean Interaction Area Component: Same properties and saved names as the component.
+	// Ocean Interaction Area Component: Same properties and saved names as the component.
 	SWaterInteractionAreaSettings m_settings;
-	// End of Code Modification - Ocean Interaction Area Component
 	bool  m_bRegistered = false;
 };
-// End of Code Modification - Ocean Interaction Area Boxes

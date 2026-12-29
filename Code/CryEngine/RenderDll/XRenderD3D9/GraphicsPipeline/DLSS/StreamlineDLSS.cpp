@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - DLSS Streamline: New file. See StreamlineDLSS.h for the design notes.
+// DLSS Streamline: New file. See StreamlineDLSS.h for the design notes.
 #include "StdAfx.h"
 #include "StreamlineDLSS.h"
 
@@ -32,11 +32,10 @@
 	#include <sl.h>
 	#include <sl_consts.h>
 	#include <sl_dlss.h>
-	// Code Modification - DLSS Reflex and Frame Generation
+	// DLSS Reflex and Frame Generation
 	#include <sl_reflex.h> // includes sl_pcl.h
 	#include <sl_dlss_g.h>
-	// End of Code Modification - DLSS Reflex and Frame Generation
-	#include <sl_dlss_d.h> // Code Modification - DLSS Ray Reconstruction
+	#include <sl_dlss_d.h> // DLSS Ray Reconstruction
 	#include <sl_helpers.h> // getResultAsStr
 	// The signature check uses WINTRUST_SIGNATURE_SETTINGS, which wintrust.h only declares for Windows 8+ targets,
 	// while the engine builds against an older _WIN32_WINNT. Raise the target only for this SDK header.
@@ -79,20 +78,18 @@ struct SStreamlineApi
 	PFun_slFreeResources*           freeResources = nullptr;
 	PFun_slDLSSGetOptimalSettings*  dlssGetOptimalSettings = nullptr;
 	PFun_slDLSSSetOptions*          dlssSetOptions = nullptr;
-	// Code Modification - DLSS Reflex and Frame Generation
+	// DLSS Reflex and Frame Generation
 	PFun_slReflexSetOptions*        reflexSetOptions = nullptr;
 	PFun_slReflexSleep*             reflexSleep = nullptr;
 	PFun_slPCLSetMarker*            pclSetMarker = nullptr;
 	PFun_slDLSSGSetOptions*         dlssgSetOptions = nullptr;
 	PFun_slDLSSGGetState*           dlssgGetState = nullptr;
-	// End of Code Modification - DLSS Reflex and Frame Generation
-	// Code Modification - DLSS Ray Reconstruction
+	// DLSS Ray Reconstruction
 	PFun_slDLSSDSetOptions*         dlssdSetOptions = nullptr;
-	// End of Code Modification - DLSS Ray Reconstruction
 };
 SStreamlineApi g_sl;
 
-// Code Modification - DLSS Reflex and Frame Generation: The markers of one frame come from three threads (main, render,
+// DLSS Reflex and Frame Generation: The markers of one frame come from three threads (main, render,
 // DX12 submission). slGetNewFrameToken hands out slots of one shared ring that every call with a different index
 // advances, so a token fetched on one thread can be renumbered by another before it is used. SL only reads the index
 // through operator uint32_t, so each call gets its own token object with a fixed index instead.
@@ -115,7 +112,6 @@ bool PluginExists(const std::wstring& dir, const wchar_t* name)
 {
 	return ::GetFileAttributesW((dir + L"\\" + name).c_str()) != INVALID_FILE_ATTRIBUTES;
 }
-// End of Code Modification - DLSS Reflex and Frame Generation
 
 const sl::ViewportHandle& MainViewport()
 {
@@ -153,10 +149,9 @@ sl::DLSSPreset ToSLPreset(int preset)
 	// which lets a driver/OTA model update keep working.
 	switch (preset)
 	{
-	// Code Modification - DLSS Model Generation: CNN presets kept selectable for DLSS 3 comparisons.
+	// DLSS Model Generation: CNN presets kept selectable for DLSS 3 comparisons.
 	case 5:  return sl::DLSSPreset::ePresetE;
 	case 6:  return sl::DLSSPreset::ePresetF;
-	// End of Code Modification - DLSS Model Generation
 	case 10: return sl::DLSSPreset::ePresetJ;
 	case 11: return sl::DLSSPreset::ePresetK;
 	case 12: return sl::DLSSPreset::ePresetL;
@@ -213,23 +208,21 @@ CStreamlineDLSS& CStreamlineDLSS::Get()
 	return s_instance;
 }
 
-// Code Modification - DLSS Menu Contract: Mirror the state into read-only CVars for settings menus.
+// DLSS Menu Contract: Mirror the state into read-only CVars for settings menus.
 void CStreamlineDLSS::PublishMenuState()
 {
 	CRendererCVars::CV_r_DLSS_Status = int(m_status);
 	CRendererCVars::CV_r_DLSS_RenderWidth = CRendererCVars::s_DLSSRenderWidth;
 	CRendererCVars::CV_r_DLSS_RenderHeight = CRendererCVars::s_DLSSRenderHeight;
-	// Code Modification - DLSS Reflex and Frame Generation: 0 unless sl.dlss_g was loaded at boot and works here.
+	// DLSS Reflex and Frame Generation: 0 unless sl.dlss_g was loaded at boot and works here.
 	CRendererCVars::CV_r_DLSS_FrameGenMax = m_bFrameGenReady ? m_frameGenMax : 0;
-	// End of Code Modification - DLSS Reflex and Frame Generation
 }
-// End of Code Modification - DLSS Menu Contract
 
 const char* CStreamlineDLSS::GetStatusText() const
 {
 	switch (m_status)
 	{
-	case EStatus::NotRequested:      return "not requested (r_DLSS_Streamline 0, or -1 with DLSS and FG off at boot)"; // Code Modification - DLSS Streamline Auto Load
+	case EStatus::NotRequested:      return "not requested (r_DLSS_Streamline 0, or -1 with DLSS and FG off at boot)"; // DLSS Streamline Auto Load
 	case EStatus::NotCompiled:       return "renderer built without Streamline headers";
 	case EStatus::InterposerMissing: return "sl.interposer.dll not found next to the renderer";
 	case EStatus::SignatureInvalid:  return "sl.interposer.dll signature check failed";
@@ -242,7 +235,7 @@ const char* CStreamlineDLSS::GetStatusText() const
 }
 
 #if DLSS_SL_ENABLED
-// Code Modification - DLSS Auto Load: Cheap adapter check (display device PCI vendor id) done before the device exists.
+// DLSS Auto Load: Cheap adapter check (display device PCI vendor id) done before the device exists.
 // No DXGI call here: Streamline requires its interposer to be loaded before any DXGI/D3D object exists, and a DXGI
 // factory created first made the DX12 launcher exit right after "Creating window" (exit code 1, no frames).
 static bool HasNvidiaAdapter()
@@ -256,10 +249,9 @@ static bool HasNvidiaAdapter()
 	}
 	return false;
 }
-// End of Code Modification - DLSS Auto Load
 #endif
 
-// Code Modification - DLSS Default Mode: r_DLSS_Enable is the on/off switch and r_DLSS_QualityPreset picks the mode
+// DLSS Default Mode: r_DLSS_Enable is the on/off switch and r_DLSS_QualityPreset picks the mode
 // (Quality by default). Preset 0 is the custom mode: r_DLSS_ScalePercent then gives the input size, and the SL mode
 // whose own ratio is closest to it is used for the optimal-settings query and the model preset (DLAA 100%,
 // Quality 66.7%, Balanced 58%, Performance 50%, Ultra Performance 33.3%). Presets 1..5 always ignore the percentage.
@@ -281,46 +273,42 @@ int CStreamlineDLSS::GetSelectedMode()
 	}
 	return crymath::clamp(CRendererCVars::CV_r_DLSS_QualityPreset, 1, 5);
 }
-// End of Code Modification - DLSS Default Mode
 
 void CStreamlineDLSS::PreDeviceInit(bool bD3D12)
 {
 	m_bD3D12 = bD3D12;
-	// Code Modification - DLSS Streamline Boot Arg: "+r_DLSS_Streamline N" on the command line is applied after the
+	// DLSS Streamline Boot Arg: "+r_DLSS_Streamline N" on the command line is applied after the
 	// device exists, which is too late for slInit. Read it from the command line here so a launch argument can also
 	// turn the default (1) off with 0.
 	if (gEnv && gEnv->pSystem && gEnv->pSystem->GetICmdLine())
 	{
 		if (const ICmdLineArg* pArg = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Post, "r_DLSS_Streamline"))
 			CRendererCVars::CV_r_DLSS_Streamline = pArg->GetIValue();
-		// Code Modification - DLSS Streamline Auto Load: The auto mode decides from r_DLSS_Enable and r_DLSS_FG, which
+		// DLSS Streamline Auto Load: The auto mode decides from r_DLSS_Enable and r_DLSS_FG, which
 		// a launch argument also applies only after the device exists, so both are read here as well.
 		if (const ICmdLineArg* pArg = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Post, "r_DLSS_Enable"))
 			CRendererCVars::CV_r_DLSS_Enable = pArg->GetIValue();
 		if (const ICmdLineArg* pArg = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Post, "r_DLSS_FG"))
 			CRendererCVars::CV_r_DLSS_FG = pArg->GetIValue();
 		if (const ICmdLineArg* pArg = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Post, "r_DLSS_FG_Preload"))
-			CRendererCVars::CV_r_DLSS_FG_Preload = pArg->GetIValue(); // Code Modification - DLSS Frame Generation Preload
-		// End of Code Modification - DLSS Streamline Auto Load
+			CRendererCVars::CV_r_DLSS_FG_Preload = pArg->GetIValue(); // DLSS Frame Generation Preload
 	}
-	// End of Code Modification - DLSS Streamline Boot Arg
 	if (!CRendererCVars::CV_r_DLSS_Streamline)
 	{
 		m_status = EStatus::NotRequested;
 		return;
 	}
-	// Code Modification - DLSS Streamline Auto Load: Loading Streamline is not free even while DLSS is off (its swap chain
+	// DLSS Streamline Auto Load: Loading Streamline is not free even while DLSS is off (its swap chain
 	// bookkeeping, and with DLSS-G an extra present queue), so the default -1 loads it only when this launch asks for
 	// DLSS or a real Frame Generation multiplier. Turning DLSS on later in such a session needs a restart (or 1).
 	if (CRendererCVars::CV_r_DLSS_Streamline < 0)
 	{
-		// Code Modification - DLSS Menu: With r_DLSS_Enable 0 in the cfg Streamline was never loaded, so the Performance Debug
+		// DLSS Menu: With r_DLSS_Enable 0 in the cfg Streamline was never loaded, so the Performance Debug
 		// menu (and the console) could not turn DLSS on during the session. Streamline cannot be initialized after the device
 		// exists, so the auto mode now loads it in the game for DLSS Super Resolution only (DLSS-G, the costly plugin, still
 		// follows r_DLSS_FG / r_DLSS_FG_Preload). Measured with DLSS off: same frame time as without Streamline.
 		const bool bLoadForRuntimeToggle = !gEnv->IsEditor(); // the editor keeps the boot-time rule (several swap chains)
 		if (CRendererCVars::CV_r_DLSS_Enable <= 0 && !IsFrameGenValue(CRendererCVars::CV_r_DLSS_FG) && !bLoadForRuntimeToggle)
-		// End of Code Modification - DLSS Menu
 		{
 			m_status = EStatus::NotRequested;
 			CryLogAlways("DLSS: Streamline not loaded (r_DLSS_Streamline -1: r_DLSS_Enable 0 and r_DLSS_FG off at boot)");
@@ -329,12 +317,11 @@ void CStreamlineDLSS::PreDeviceInit(bool bD3D12)
 		CryLogAlways("DLSS: Streamline loaded on demand (r_DLSS_Streamline -1, r_DLSS_Enable %d, r_DLSS_FG %d at boot)",
 		             CRendererCVars::CV_r_DLSS_Enable, CRendererCVars::CV_r_DLSS_FG);
 	}
-	// End of Code Modification - DLSS Streamline Auto Load
 #if !DLSS_SL_ENABLED
 	m_status = EStatus::NotCompiled;
 	CryLogAlways("DLSS: %s", GetStatusText());
 #else
-	// Code Modification - DLSS Auto Load: Streamline is loaded by default so "r_DLSS_Enable 1" works without any cfg. Skip it
+	// DLSS Auto Load: Streamline is loaded by default so "r_DLSS_Enable 1" works without any cfg. Skip it
 	// (no DLL, no hooks, no NGX) when no NVIDIA adapter is present, since DLSS could never run there.
 	if (!HasNvidiaAdapter())
 	{
@@ -342,7 +329,6 @@ void CStreamlineDLSS::PreDeviceInit(bool bD3D12)
 		CryLogAlways("DLSS: no NVIDIA adapter found, Streamline not loaded");
 		return;
 	}
-	// End of Code Modification - DLSS Auto Load
 
 	const std::wstring dir = GetRendererDirectory();
 	const std::wstring interposer = dir + L"\\sl.interposer.dll";
@@ -395,7 +381,7 @@ void CStreamlineDLSS::PreDeviceInit(bool bD3D12)
 		return;
 	}
 
-	// Code Modification - DLSS Reflex and Frame Generation: Reflex/PCL are requested when their DLLs ship next to the renderer.
+	// DLSS Reflex and Frame Generation: Reflex/PCL are requested when their DLLs ship next to the renderer.
 	// DLSS-G only when Frame Generation is asked for at boot (command line or cfg): once loaded it makes the game render
 	// off-screen and adds a present queue even while FG is off, so the default path must not load it. It is also kept
 	// out of the editor (several swap chains, DLSS-G supports one) and D3D11 (DLSS-G is D3D12/Vulkan only).
@@ -404,7 +390,7 @@ void CStreamlineDLSS::PreDeviceInit(bool bD3D12)
 		if (const ICmdLineArg* pArg = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Post, "r_DLSS_FG"))
 			CRendererCVars::CV_r_DLSS_FG = pArg->GetIValue();
 	}
-	static sl::Feature features[4]; // Code Modification - DLSS Ray Reconstruction: one more slot for sl.dlss_d
+	static sl::Feature features[4]; // DLSS Ray Reconstruction: one more slot for sl.dlss_d
 	uint32 numFeatures = 0;
 	features[numFeatures++] = sl::kFeatureDLSS;
 	m_bReflexLoaded = PluginExists(dir, L"sl.reflex.dll") && PluginExists(dir, L"sl.pcl.dll");
@@ -413,14 +399,13 @@ void CStreamlineDLSS::PreDeviceInit(bool bD3D12)
 	else
 		CryLogAlways("DLSS: sl.reflex.dll/sl.pcl.dll not found, Reflex and Frame Generation unavailable");
 	m_bFrameGenLoaded = false;
-	// Code Modification - DLSS Frame Generation Preload: A menu turns FG on at run time, but DLSS-G can only be loaded at
+	// DLSS Frame Generation Preload: A menu turns FG on at run time, but DLSS-G can only be loaded at
 	// boot, so r_DLSS_FG 0 at boot made every later request fail. Measured on the hidden 4K harness (rt-viewanddebug,
 	// FG off): GPU busy time per frame equal with and without sl.dlss_g (native 4.35/4.51 vs 4.64/4.51 ms, DLSS Quality
 	// 5.57 vs 5.62 ms), but it reserves about 440 MiB of video memory (nvidia-smi, 5283 -> 5702 MiB). So preloading is an
 	// opt-in (r_DLSS_FG_Preload 1); by default DLSS-G is only loaded when r_DLSS_FG asks for Frame Generation at boot.
 	const bool bPreloadFrameGen = CRendererCVars::CV_r_DLSS_FG_Preload != 0 && bD3D12 && !gEnv->IsEditor();
-	if (IsFrameGenValue(CRendererCVars::CV_r_DLSS_FG) || bPreloadFrameGen) // Code Modification - DLSS Frame Generation Values: 1 is 1x, nothing to load
-	// End of Code Modification - DLSS Frame Generation Preload
+	if (IsFrameGenValue(CRendererCVars::CV_r_DLSS_FG) || bPreloadFrameGen) // DLSS Frame Generation Values: 1 is 1x, nothing to load
 	{
 		if (!bD3D12)
 			CryLogAlways("DLSS: Frame Generation requires D3D12, sl.dlss_g not loaded");
@@ -433,22 +418,19 @@ void CStreamlineDLSS::PreDeviceInit(bool bD3D12)
 	}
 	if (m_bFrameGenLoaded)
 		features[numFeatures++] = sl::kFeatureDLSS_G;
-	// End of Code Modification - DLSS Reflex and Frame Generation
-	// Code Modification - DLSS Ray Reconstruction: Requested when its DLLs ship next to the renderer (game only; RR needs
+	// DLSS Ray Reconstruction: Requested when its DLLs ship next to the renderer (game only; RR needs
 	// the HDR evaluate, which editor viewports do not use). Loading it creates nothing on the GPU: the NGX feature is
 	// only created by the first RR evaluate (r_DLSS_RR 1).
 	m_bRRLoaded = !gEnv->IsEditor() && PluginExists(dir, L"sl.dlss_d.dll") && PluginExists(dir, L"nvngx_dlssd.dll");
-	// Code Modification - DLSS Ray Reconstruction D3D11: Under D3D11 sl.dlss_d reports support, but every evaluate fails
+	// DLSS Ray Reconstruction D3D11: Under D3D11 sl.dlss_d reports support, but every evaluate fails
 	// with eErrorExceptionHandler and the process then hangs while unloading, so RR is only requested on D3D12.
 	#if (CRY_RENDERER_DIRECT3D < 120)
 	if (m_bRRLoaded)
 		CryLogAlways("DLSS: Ray Reconstruction not requested under D3D11 (evaluate fails there); use D3D12");
 	m_bRRLoaded = false;
 	#endif
-	// End of Code Modification - DLSS Ray Reconstruction D3D11
 	if (m_bRRLoaded)
 		features[numFeatures++] = sl::kFeatureDLSS_RR;
-	// End of Code Modification - DLSS Ray Reconstruction
 	static std::wstring pluginDir;
 	pluginDir = dir;
 	static const wchar_t* pluginPaths[1];
@@ -461,7 +443,7 @@ void CStreamlineDLSS::PreDeviceInit(bool bD3D12)
 	pref.pathsToPlugins = pluginPaths;
 	pref.numPathsToPlugins = 1;
 	pref.featuresToLoad = features;
-	pref.numFeaturesToLoad = numFeatures; // Code Modification - DLSS Reflex and Frame Generation
+	pref.numFeaturesToLoad = numFeatures; // DLSS Reflex and Frame Generation
 	pref.engine = sl::EngineType::eCustom;
 	// NGX refuses to create its context for a custom engine without a project GUID ("Please provide correct
 	// application id when calling slInit"), which disables DLSS. Without an NVIDIA application id, a stable
@@ -487,10 +469,9 @@ void CStreamlineDLSS::PreDeviceInit(bool bD3D12)
 
 	m_status = EStatus::DeviceFailed; // until OnDeviceCreated succeeds
 	CryLogAlways("DLSS: Streamline %u.%u.%u initialized (%s, manual hooking)", SL_VERSION_MAJOR, SL_VERSION_MINOR, SL_VERSION_PATCH, bD3D12 ? "D3D12" : "D3D11");
-	// Code Modification - DLSS Reflex and Frame Generation
-	CryLogAlways("DLSS: plugins requested: DLSS%s%s%s", m_bReflexLoaded ? ", Reflex/PCL" : "", m_bFrameGenLoaded ? (IsFrameGenValue(CRendererCVars::CV_r_DLSS_FG) ? ", DLSS-G (r_DLSS_FG at boot)" : ", DLSS-G (preloaded, r_DLSS_FG_Preload 1)") : "", // Code Modification - DLSS Frame Generation Preload
-	             m_bRRLoaded ? ", DLSS-RR" : ""); // Code Modification - DLSS Ray Reconstruction
-	// End of Code Modification - DLSS Reflex and Frame Generation
+	// DLSS Reflex and Frame Generation
+	CryLogAlways("DLSS: plugins requested: DLSS%s%s%s", m_bReflexLoaded ? ", Reflex/PCL" : "", m_bFrameGenLoaded ? (IsFrameGenValue(CRendererCVars::CV_r_DLSS_FG) ? ", DLSS-G (r_DLSS_FG at boot)" : ", DLSS-G (preloaded, r_DLSS_FG_Preload 1)") : "", // DLSS Frame Generation Preload
+	             m_bRRLoaded ? ", DLSS-RR" : ""); // DLSS Ray Reconstruction
 #endif
 }
 
@@ -500,16 +481,15 @@ void CStreamlineDLSS::OnDeviceCreated(void* pNativeDevice, const void* pAdapterL
 	if (m_status != EStatus::DeviceFailed || !pNativeDevice)
 		return;
 
-	// Code Modification - DLSS Reflex and Frame Generation: With DLSS-G the device was already handed over in
+	// DLSS Reflex and Frame Generation: With DLSS-G the device was already handed over in
 	// OnNativeD3D12DeviceCreated, before the command queues were created.
 	sl::Result res = m_bDeviceSet ? sl::Result::eOk : g_sl.setD3DDevice(pNativeDevice);
-	// End of Code Modification - DLSS Reflex and Frame Generation
 	if (res != sl::Result::eOk)
 	{
 		CryLogAlways("DLSS: slSetD3DDevice failed: %s", sl::getResultAsStr(res));
 		return;
 	}
-	m_bDeviceSet = true; // Code Modification - DLSS Reflex and Frame Generation
+	m_bDeviceSet = true; // DLSS Reflex and Frame Generation
 
 	sl::AdapterInfo adapter{};
 	adapter.deviceLUID = static_cast<uint8_t*>(const_cast<void*>(pAdapterLuid));
@@ -537,7 +517,7 @@ void CStreamlineDLSS::OnDeviceCreated(void* pNativeDevice, const void* pAdapterL
 		return;
 	}
 
-	// Code Modification - DLSS Ray Reconstruction: Optional; Super Resolution works without it.
+	// DLSS Ray Reconstruction: Optional; Super Resolution works without it.
 	m_bRRReady = false;
 	if (m_bRRLoaded)
 	{
@@ -546,11 +526,10 @@ void CStreamlineDLSS::OnDeviceCreated(void* pNativeDevice, const void* pAdapterL
 		CryLogAlways("DLSS: Ray Reconstruction %s%s", m_bRRReady ? "available (r_DLSS_RR 1 with r_DLSS_HDR 1)" : "unavailable: ",
 		             m_bRRReady ? "" : (rrRes != sl::Result::eOk ? sl::getResultAsStr(rrRes) : "slDLSSDSetOptions missing"));
 	}
-	// End of Code Modification - DLSS Ray Reconstruction
 
 	m_status = EStatus::Ready;
 	LogSupportDetails();
-	InitLatencyAndFrameGen(&adapter); // Code Modification - DLSS Reflex and Frame Generation
+	InitLatencyAndFrameGen(&adapter); // DLSS Reflex and Frame Generation
 #endif
 }
 
@@ -587,14 +566,13 @@ void CStreamlineDLSS::UpgradeSwapChain(void** ppSwapChain)
 	    (m_status != EStatus::Ready && m_status != EStatus::DeviceFailed && m_status != EStatus::Unsupported))
 		return;
 
-	// Code Modification - DLSS Swap Chain Refcount: The SL proxy takes its own reference on the native swap chain but
+	// DLSS Swap Chain Refcount: The SL proxy takes its own reference on the native swap chain but
 	// slUpgradeInterface does not release the caller's one (SL's own factory path does). Without this Release the native
 	// swap chain outlives the engine ("native swap chain still has refcount" at quit; D3D11 then hangs on exit).
 	IUnknown* pNativeSwapChain = static_cast<IUnknown*>(*ppSwapChain);
 	const sl::Result res = g_sl.upgradeInterface(ppSwapChain);
 	if (res == sl::Result::eOk && *ppSwapChain != pNativeSwapChain)
 		pNativeSwapChain->Release();
-	// End of Code Modification - DLSS Swap Chain Refcount
 	if (res != sl::Result::eOk)
 		CryLogAlways("DLSS: slUpgradeInterface(swap chain) failed: %s", sl::getResultAsStr(res));
 	else if (CRendererCVars::CV_r_DLSS_Log)
@@ -609,28 +587,25 @@ void CStreamlineDLSS::Shutdown()
 	    m_status != EStatus::SignatureInvalid && m_status != EStatus::InitFailed)
 	{
 		// Resources were released in RT_ShutDown (ReleaseResources); shut SL down before the device goes away.
-		// Code Modification - DLSS Reflex and Frame Generation: Stop interpolating first: no inputs arrive anymore and
+		// DLSS Reflex and Frame Generation: Stop interpolating first: no inputs arrive anymore and
 		// the swap chain still presents while the engine tears down.
 		if (m_bFrameGenReady && g_sl.dlssgSetOptions)
 		{
 			sl::DLSSGOptions off{};
 			g_sl.dlssgSetOptions(MainViewport(), off);
 		}
-		// End of Code Modification - DLSS Reflex and Frame Generation
 		g_sl.shutdown();
 	}
 	g_sl = SStreamlineApi();
-	// Code Modification - DLSS Reflex and Frame Generation: The SL device proxy (if any) is not released: the graphics
+	// DLSS Reflex and Frame Generation: The SL device proxy (if any) is not released: the graphics
 	// queue proxy created from it keeps a raw pointer to it and outlives this call.
 	m_bReflexLoaded = m_bReflexReady = m_bFrameGenLoaded = m_bFrameGenReady = m_bFrameGenRunning = false;
 	m_bMarkersActive = false;
 	m_bDeviceSet = false;
-	// End of Code Modification - DLSS Reflex and Frame Generation
-	m_bRRLoaded = m_bRRReady = m_bRRFeatureHeld = m_bSRFeatureHeld = false; // Code Modification - DLSS Ray Reconstruction
-	// Code Modification - DLSS Streamline Lifetime: The interposer stays mapped until process exit. DXGI/D3D objects that
+	m_bRRLoaded = m_bRRReady = m_bRRFeatureHeld = m_bSRFeatureHeld = false; // DLSS Ray Reconstruction
+	// DLSS Streamline Lifetime: The interposer stays mapped until process exit. DXGI/D3D objects that
 	// the engine releases after this point (deferred swap chain and resource releases) may still call into SL code.
 	m_hInterposer = nullptr;
-	// End of Code Modification - DLSS Streamline Lifetime
 #endif
 	m_status = EStatus::NotRequested;
 	m_bActiveThisFrame = false;
@@ -641,15 +616,14 @@ void CStreamlineDLSS::Shutdown()
 bool CStreamlineDLSS::IsRequested() const
 {
 	// Stereo and supersampling keep the native path: they have their own render-output lifetimes.
-	// Code Modification - DLSS Editor Viewports: Sandbox perspective viewports use DLSS SR/DLAA when r_DLSS_Editor is 1
+	// DLSS Editor Viewports: Sandbox perspective viewports use DLSS SR/DLAA when r_DLSS_Editor is 1
 	// (the default); 0 keeps every editor viewport on the original path. Frame Generation is never loaded in the editor.
 	return m_status == EStatus::Ready && CRendererCVars::CV_r_DLSS_Enable > 0 &&
 	       (!gcpRendD3D->IsEditorMode() || CRendererCVars::CV_r_DLSS_Editor > 0) &&
 	       !gcpRendD3D->IsStereoEnabled() && CRendererCVars::CV_r_Supersampling <= 1;
-	// End of Code Modification - DLSS Editor Viewports
 }
 
-// Code Modification - DLSS Editor Viewports: Per display context state (see SViewportSlot in the header).
+// DLSS Editor Viewports: Per display context state (see SViewportSlot in the header).
 void CStreamlineDLSS::SaveSlot(SViewportSlot& slot) const
 {
 	slot.contextId = m_currentContextId;
@@ -831,24 +805,19 @@ float CStreamlineDLSS::GetFrameMipBias(float nativeBias) const
 	// Kept for 2 s after the last DLSS viewport frame (r_DLSS_Enable 0 or r_DLSS_Editor 0 then restore the native bias).
 	return (gRenDev->GetRenderFrameID() - m_editorMipBiasFrame) < 120 ? m_editorMipBias : nativeBias;
 }
-// End of Code Modification - DLSS Editor Viewports
 
 bool CStreamlineDLSS::UpdateResolution(int displayWidth, int displayHeight, uint32 contextId, bool bEditorViewport)
 {
-	// Code Modification - DLSS Editor Viewports: Swap in the state of this display context (a no-op in the game).
+	// DLSS Editor Viewports: Swap in the state of this display context (a no-op in the game).
 	SelectSlot(contextId, bEditorViewport);
 	m_lastUsedFrame = gRenDev->GetRenderFrameID();
 	UpdateRetired();
-	// End of Code Modification - DLSS Editor Viewports
-	// Code Modification - DLSS Menu Contract: Refresh the read-only menu CVars on every exit path of this per-frame call.
-	// Code Modification - DLSS Reflex and Frame Generation: Reflex and DLSS-G options follow the DLSS state decided below.
+	// DLSS Menu Contract: Refresh the read-only menu CVars on every exit path of this per-frame call.
+	// DLSS Reflex and Frame Generation: Reflex and DLSS-G options follow the DLSS state decided below.
 	struct SPublishOnExit { CStreamlineDLSS& self; ~SPublishOnExit() { self.UpdateLatencyAndFrameGen(); self.PublishMenuState(); } } publishOnExit{ *this };
-	// End of Code Modification - DLSS Reflex and Frame Generation
-	// End of Code Modification - DLSS Menu Contract
-	// Code Modification - DLSS Streamline Lifetime: Release a retired output once SL can no longer reference it.
+	// DLSS Streamline Lifetime: Release a retired output once SL can no longer reference it.
 	if (m_pRetiredOutput && ++m_retiredFrames > 4)
 		SAFE_RELEASE(m_pRetiredOutput);
-	// End of Code Modification - DLSS Streamline Lifetime
 	m_bActiveThisFrame = false;
 	CRendererCVars::s_DLSSDisplayWidth = CRendererCVars::s_DLSSDisplayHeight = 0;
 	CRendererCVars::s_DLSSRenderWidth = CRendererCVars::s_DLSSRenderHeight = 0;
@@ -865,11 +834,10 @@ bool CStreamlineDLSS::UpdateResolution(int displayWidth, int displayHeight, uint
 		return false;
 	}
 
-	const int mode = GetSelectedMode(); // Code Modification - DLSS Default Mode
-	// Code Modification - DLSS Render Scale: A custom percentage of the current output re-queries the range too.
+	const int mode = GetSelectedMode(); // DLSS Default Mode
+	// DLSS Render Scale: A custom percentage of the current output re-queries the range too.
 	const int scalePercent = GetCustomScalePercent(); // only with r_DLSS_QualityPreset 0
 	if (mode != m_cachedMode || displayWidth != m_cachedDisplayWidth || displayHeight != m_cachedDisplayHeight || scalePercent != m_cachedScalePercent)
-	// End of Code Modification - DLSS Render Scale
 	{
 		sl::DLSSOptions options{};
 		options.mode = ToSLMode(mode);
@@ -890,7 +858,7 @@ bool CStreamlineDLSS::UpdateResolution(int displayWidth, int displayHeight, uint
 		m_cachedDisplayHeight = displayHeight;
 		m_renderWidth = int(settings.optimalRenderWidth);
 		m_renderHeight = int(settings.optimalRenderHeight);
-		// Code Modification - DLSS Render Scale: r_DLSS_ScalePercent picks the input size as a percentage of the live
+		// DLSS Render Scale: r_DLSS_ScalePercent picks the input size as a percentage of the live
 		// output (window) size, clamped to the dynamic range DLSS accepts for the selected mode.
 		m_cachedScalePercent = scalePercent;
 		if (scalePercent > 0)
@@ -908,7 +876,6 @@ bool CStreamlineDLSS::UpdateResolution(int displayWidth, int displayHeight, uint
 			else
 				CryLogAlways("DLSS: custom scale %d%% (r_DLSS_QualityPreset 0) -> render %dx%d", scalePercent, m_renderWidth, m_renderHeight);
 		}
-		// End of Code Modification - DLSS Render Scale
 		m_bResetRequested = true;
 		CryLogAlways("DLSS: mode %d -> render %dx%d, output %dx%d (dynamic range %ux%u..%ux%u)", mode, m_renderWidth, m_renderHeight,
 		             displayWidth, displayHeight, settings.renderWidthMin, settings.renderHeightMin, settings.renderWidthMax, settings.renderHeightMax);
@@ -918,7 +885,7 @@ bool CStreamlineDLSS::UpdateResolution(int displayWidth, int displayHeight, uint
 	m_displayHeight = displayHeight;
 	m_lastMode = mode;
 	m_bActiveThisFrame = true;
-	// Code Modification - DLSS Editor Viewports: Own jitter phase per viewport, and one mip bias for all editor contexts
+	// DLSS Editor Viewports: Own jitter phase per viewport, and one mip bias for all editor contexts
 	// (rounded to 1/8 so viewports of slightly different ratios do not rebuild the sampler states on every switch).
 	if (m_bEditorSlot)
 	{
@@ -926,9 +893,8 @@ bool CStreamlineDLSS::UpdateResolution(int displayWidth, int displayHeight, uint
 		m_editorMipBias = floorf(GetMipBias() * 8.0f + 0.5f) / 8.0f;
 		m_editorMipBiasFrame = gRenDev->GetRenderFrameID();
 	}
-	// End of Code Modification - DLSS Editor Viewports
 
-	// Code Modification - DLSS HDR Evaluate: Back on the LDR evaluate (r_DLSS_HDR 0): drop the HDR output so the default
+	// DLSS HDR Evaluate: Back on the LDR evaluate (r_DLSS_HDR 0): drop the HDR output so the default
 	// path keeps no extra allocation. Ray Reconstruction and Super Resolution hold separate NGX features; the one that
 	// is not used this frame is freed (switching back re-creates it and resets the history).
 	if (m_pHDROutputTarget && !IsHDREvaluateRequested())
@@ -942,7 +908,6 @@ bool CStreamlineDLSS::UpdateResolution(int displayWidth, int displayHeight, uint
 		m_bRRFeatureHeld = false;
 		m_bResetRequested = true;
 	}
-	// End of Code Modification - DLSS HDR Evaluate
 
 	CRendererCVars::s_DLSSDisplayWidth = displayWidth;
 	CRendererCVars::s_DLSSDisplayHeight = displayHeight;
@@ -956,27 +921,24 @@ bool CStreamlineDLSS::UpdateResolution(int displayWidth, int displayHeight, uint
 
 CTexture* CStreamlineDLSS::GetOutputTarget(int width, int height, ETEX_Format format)
 {
-	// Code Modification - DLSS Performance: A format change (r_DLSS_OutputCopy toggled) re-creates the output like a resize.
+	// DLSS Performance: A format change (r_DLSS_OutputCopy toggled) re-creates the output like a resize.
 	if (m_pOutputTarget && (m_pOutputTarget->GetWidth() != width || m_pOutputTarget->GetHeight() != height ||
 	                        m_pOutputTarget->GetDstFormat() != format))
-	// End of Code Modification - DLSS Performance
 	{
-		// Code Modification - DLSS Streamline Lifetime: The DLSS feature keeps references to the native output; free it
+		// DLSS Streamline Lifetime: The DLSS feature keeps references to the native output; free it
 		// first, otherwise the engine's deferred release finds an extra ref-count on "$DLSSOutput".
 		ReleaseResources(false);
-		// End of Code Modification - DLSS Streamline Lifetime
 	}
 	if (!m_pOutputTarget)
 	{
 		// R10G10B10A2 supports typed UAV stores everywhere and holds the display-referred phase 1 output.
-		// Code Modification - DLSS Streamline Lifetime: A new name per generation, so a retired output that SL may still
+		// DLSS Streamline Lifetime: A new name per generation, so a retired output that SL may still
 		// reference is never found and resized by GetOrCreateRenderTarget.
 		static uint32 s_outputGeneration = 0;
 		char outputName[32];
 		cry_sprintf(outputName, "$DLSSOutput_%u", s_outputGeneration++);
-		// End of Code Modification - DLSS Streamline Lifetime
 		m_pOutputTarget = CTexture::GetOrCreateRenderTarget(outputName, width, height, Clr_Transparent, eTT_2D,
-		                                                    FT_NOMIPS | FT_DONT_STREAM | FT_USAGE_RENDERTARGET | FT_USAGE_UNORDERED_ACCESS, format); // Code Modification - DLSS Performance
+		                                                    FT_NOMIPS | FT_DONT_STREAM | FT_USAGE_RENDERTARGET | FT_USAGE_UNORDERED_ACCESS, format); // DLSS Performance
 		m_bResetRequested = true;
 	}
 	return CTexture::IsTextureExist(m_pOutputTarget) ? m_pOutputTarget : nullptr;
@@ -984,18 +946,17 @@ CTexture* CStreamlineDLSS::GetOutputTarget(int width, int height, ETEX_Format fo
 
 void CStreamlineDLSS::ReleaseResources(bool bImmediate)
 {
-	// Code Modification - DLSS Streamline Lifetime: Free the SL/NGX feature before the engine releases the output, so
+	// DLSS Streamline Lifetime: Free the SL/NGX feature before the engine releases the output, so
 	// no SL-held reference is left on the native resource when its deferred release runs.
 #if DLSS_SL_ENABLED
 	if (m_status == EStatus::Ready && g_sl.freeResources)
-		g_sl.freeResources(sl::kFeatureDLSS, sl::ViewportHandle(m_currentViewportId)); // Code Modification - DLSS Editor Viewports
-	// Code Modification - DLSS Ray Reconstruction
+		g_sl.freeResources(sl::kFeatureDLSS, sl::ViewportHandle(m_currentViewportId)); // DLSS Editor Viewports
+	// DLSS Ray Reconstruction
 	if (m_status == EStatus::Ready && g_sl.freeResources && m_bRRFeatureHeld)
 		g_sl.freeResources(sl::kFeatureDLSS_RR, sl::ViewportHandle(m_currentViewportId));
 	m_bRRFeatureHeld = false;
-	// End of Code Modification - DLSS Ray Reconstruction
 #endif
-	// Code Modification - DLSS HDR Evaluate: The HDR output follows the lifetime rules of the LDR output.
+	// DLSS HDR Evaluate: The HDR output follows the lifetime rules of the LDR output.
 	if (m_pHDROutputTarget)
 	{
 		if (bImmediate)
@@ -1008,12 +969,11 @@ void CStreamlineDLSS::ReleaseResources(bool bImmediate)
 			m_pHDROutputTarget = nullptr;
 		}
 	}
-	// End of Code Modification - DLSS HDR Evaluate
 	if (bImmediate)
 	{
 		SAFE_RELEASE(m_pRetiredOutput);
 		SAFE_RELEASE(m_pOutputTarget);
-		// Code Modification - DLSS Editor Viewports: Renderer shutdown: every parked viewport goes too.
+		// DLSS Editor Viewports: Renderer shutdown: every parked viewport goes too.
 		for (SViewportSlot& slot : m_slots)
 		{
 #if DLSS_SL_ENABLED
@@ -1027,7 +987,6 @@ void CStreamlineDLSS::ReleaseResources(bool bImmediate)
 		for (auto& retired : m_retiredTextures)
 			SAFE_RELEASE(retired.first);
 		m_retiredTextures.clear();
-		// End of Code Modification - DLSS Editor Viewports
 	}
 	else if (m_pOutputTarget)
 	{
@@ -1037,11 +996,10 @@ void CStreamlineDLSS::ReleaseResources(bool bImmediate)
 		m_pOutputTarget = nullptr;
 		m_retiredFrames = 0;
 	}
-	// End of Code Modification - DLSS Streamline Lifetime
 	m_bResetRequested = true;
 }
 
-// Code Modification - DLSS HDR Evaluate
+// DLSS HDR Evaluate
 bool CStreamlineDLSS::IsHDREvaluateRequested() const
 {
 	// Game context only: editor viewports keep the LDR evaluate (their overlays and previews expect it).
@@ -1104,9 +1062,8 @@ void CStreamlineDLSS::TagHUDLessColor(CTexture* pColor)
 	GetDeviceObjectFactory().GetCoreCommandList().Reset();
 #endif
 }
-// End of Code Modification - DLSS HDR Evaluate
 
-// Code Modification - DLSS Ray Reconstruction
+// DLSS Ray Reconstruction
 bool CStreamlineDLSS::IsRayReconstructionActive() const
 {
 	return m_bRRReady && CRendererCVars::CV_r_DLSS_RR != 0 && IsHDREvaluateRequested();
@@ -1122,7 +1079,6 @@ bool CStreamlineDLSS::HasRayReconstructionGuidesThisFrame() const
 {
 	return m_rrGuidesFrame == gRenDev->GetRenderFrameID();
 }
-// End of Code Modification - DLSS Ray Reconstruction
 
 Vec2 CStreamlineDLSS::GetJitterSample(uint32 frameCounter) const
 {
@@ -1144,7 +1100,7 @@ Vec2 CStreamlineDLSS::GetJitterSample(uint32 frameCounter) const
 	return Vec2(halton(index, 2) - 0.5f, halton(index, 3) - 0.5f);
 }
 
-// Code Modification - DLSS Present Fallback: A frame that was rendered with the DLSS jitter but presented without the
+// DLSS Present Fallback: A frame that was rendered with the DLSS jitter but presented without the
 // DLSS output shows the raw jittered render: edges shake by up to half a render pixel every frame and nothing is
 // antialiased. That used to happen without any log line (only evaluate errors were logged), so say why, throttled.
 void CStreamlineDLSS::LogPresentFallback(int frameId, const char* reason)
@@ -1166,7 +1122,6 @@ void CStreamlineDLSS::LogTrace(int frameId, const Vec2& jitterNDC, int renderWid
 		CryLogAlways("DLSS trace: frame %d viewport %u context %u jitter index %u jitter %.3f %.3f px render %dx%d", frameId, m_currentViewportId,
 		             m_currentContextId, m_jitterIndex, jitterNDC.x * 0.5f * float(renderWidth), jitterNDC.y * 0.5f * float(renderHeight), renderWidth, renderHeight);
 }
-// End of Code Modification - DLSS Present Fallback
 
 float CStreamlineDLSS::GetMipBias() const
 {
@@ -1184,10 +1139,10 @@ bool CStreamlineDLSS::Evaluate(CTexture* pColor, CTexture* pDepth, CTexture* pMo
 	if (!m_bActiveThisFrame || !CTexture::IsTextureExist(pColor) || !CTexture::IsTextureExist(pDepth) ||
 	    !CTexture::IsTextureExist(pMotionVectors) || !CTexture::IsTextureExist(pOutput))
 	{
-		m_lastFailure = "inputs missing"; // Code Modification - DLSS Present Fallback
+		m_lastFailure = "inputs missing"; // DLSS Present Fallback
 		return false;
 	}
-	m_lastFailure = nullptr; // Code Modification - DLSS Present Fallback
+	m_lastFailure = nullptr; // DLSS Present Fallback
 
 	const int renderWidth = pColor->GetWidth();
 	const int renderHeight = pColor->GetHeight();
@@ -1195,18 +1150,17 @@ bool CStreamlineDLSS::Evaluate(CTexture* pColor, CTexture* pDepth, CTexture* pMo
 	// History reset: explicit request, mode/preset/resolution change, skipped frames (loading, pause, Alt+Tab)
 	// or a camera jump larger than r_DLSS_ResetDistance (teleport, cut).
 	bool reset = m_bResetRequested || CRendererCVars::CV_r_DLSS_Reset != 0;
-	// Code Modification - DLSS Editor Viewports: In the editor every open viewport advances the frame id, so a viewport
+	// DLSS Editor Viewports: In the editor every open viewport advances the frame id, so a viewport
 	// sees gaps of the number of viewports; only a longer pause (viewport hidden, editor idle) resets its history.
 	const sl::ViewportHandle viewport(m_currentViewportId);
 	if (m_bEditorSlot)
 		reset |= (m_lastFrameId < 0) || (frameId - m_lastFrameId) < 1 || (frameId - m_lastFrameId) > 8;
 	else
-	// End of Code Modification - DLSS Editor Viewports
 	reset |= (m_lastFrameId < 0) || (frameId - m_lastFrameId) != 1;
 	reset |= (CRendererCVars::CV_r_DLSS_Preset * 100 + CRendererCVars::CV_r_DLSS_Model) != m_lastPreset; // preset or model family changed
 	reset |= CRendererCVars::CV_r_DLSS_ResetDistance > 0.0f &&
 	         viewInfo.cameraOrigin.GetDistance(m_lastCameraPos) > CRendererCVars::CV_r_DLSS_ResetDistance;
-	// Code Modification - DLSS Ray Reconstruction: RR runs only on the HDR evaluate and needs its three guides; without
+	// DLSS Ray Reconstruction: RR runs only on the HDR evaluate and needs its three guides; without
 	// them the frame falls back to Super Resolution.
 	const SRRGuides* pGuides = nullptr;
 	if (bHDR && IsRayReconstructionActive())
@@ -1226,30 +1180,27 @@ bool CStreamlineDLSS::Evaluate(CTexture* pColor, CTexture* pDepth, CTexture* pMo
 		}
 	}
 	const bool bRR = pGuides != nullptr;
-	// End of Code Modification - DLSS Ray Reconstruction
-	// Code Modification - DLSS HDR Evaluate: LDR, HDR and RR inputs are not interchangeable histories.
+	// DLSS HDR Evaluate: LDR, HDR and RR inputs are not interchangeable histories.
 	const int hdrMode = bRR ? 2 : (bHDR ? 1 : 0);
 	reset |= hdrMode != m_lastHDRMode;
 	if (hdrMode != m_lastHDRMode && CRendererCVars::CV_r_DLSS_Log)
 		CryLogAlways("DLSS: evaluate input %s", hdrMode == 2 ? "HDR, Ray Reconstruction" : hdrMode == 1 ? "HDR (before tone mapping)" : "LDR (after tone mapping)");
 	m_lastHDRMode = hdrMode;
-	// End of Code Modification - DLSS HDR Evaluate
 	if (CRendererCVars::CV_r_DLSS_Reset == 1)
 		CRendererCVars::CV_r_DLSS_Reset = 0; // one-shot
 	m_bResetRequested = false;
-	LogTrace(frameId, jitterNDC, renderWidth, renderHeight); // Code Modification - DLSS Present Fallback
+	LogTrace(frameId, jitterNDC, renderWidth, renderHeight); // DLSS Present Fallback
 	m_lastFrameId = frameId;
 	m_lastPreset = CRendererCVars::CV_r_DLSS_Preset * 100 + CRendererCVars::CV_r_DLSS_Model;
 	m_lastCameraPos = viewInfo.cameraOrigin;
 
-	// Code Modification - DLSS Reflex and Frame Generation: The SL frame index is the render frame id, the index the
+	// DLSS Reflex and Frame Generation: The SL frame index is the render frame id, the index the
 	// Reflex/PCL markers and the present use, so DLSS-G finds these constants and tags for the frame it presents.
 	uint32_t frameIndex = uint32_t(gRenDev->GetRenderFrameID());
-	// End of Code Modification - DLSS Reflex and Frame Generation
 	sl::FrameToken* pFrame = nullptr;
 	if (g_sl.getNewFrameToken(pFrame, &frameIndex) != sl::Result::eOk || !pFrame)
 	{
-		m_lastFailure = "slGetNewFrameToken failed"; // Code Modification - DLSS Present Fallback
+		m_lastFailure = "slGetNewFrameToken failed"; // DLSS Present Fallback
 		return false;
 	}
 
@@ -1262,20 +1213,18 @@ bool CStreamlineDLSS::Evaluate(CTexture* pColor, CTexture* pDepth, CTexture* pMo
 
 	// clip(current) -> clip(previous): inverse(view * proj) * prevView * proj, all without jitter.
 	const Matrix44A viewProj = viewInfo.viewMatrix * proj;
-	// Code Modification - DLSS Editor Viewports: The viewport's own previous camera (same one the motion vectors used).
+	// DLSS Editor Viewports: The viewport's own previous camera (same one the motion vectors used).
 	SRenderViewInfo viewportInfo = viewInfo;
 	AdjustPreviousView(viewportInfo);
 	const Matrix44A prevViewProj = viewportInfo.prevCameraMatrix * proj;
-	// End of Code Modification - DLSS Editor Viewports
 	const Matrix44A clipToPrevClip = viewProj.GetInverted() * prevViewProj;
 	ToSL(clipToPrevClip, consts.clipToPrevClip);
 	ToSL(Matrix44A(clipToPrevClip.GetInverted()), consts.prevClipToClip);
 
 	// jitterNDC was added to proj.m20/m21; convert to pixels. Bit 0 of r_DLSS_JitterSign flips X, bit 1 flips Y.
-	// Code Modification - DLSS Jitter Sign: In the row-vector projection clip.w is -z, so adding the offset to m20/m21
+	// DLSS Jitter Sign: In the row-vector projection clip.w is -z, so adding the offset to m20/m21
 	// moves the image by -offset in NDC: -x in pixels, and +y in pixels (NDC +y is up, pixel +y is down). DLSS wants that
 	// pixel shift, hence the default 1 (flip X only); the former default 2 gave DLSS the opposite shift on both axes.
-	// End of Code Modification - DLSS Jitter Sign
 	Vec2 jitterPixels(jitterNDC.x * 0.5f * float(renderWidth), jitterNDC.y * 0.5f * float(renderHeight));
 	if (CRendererCVars::CV_r_DLSS_JitterSign & 1) jitterPixels.x = -jitterPixels.x;
 	if (CRendererCVars::CV_r_DLSS_JitterSign & 2) jitterPixels.y = -jitterPixels.y;
@@ -1299,28 +1248,26 @@ bool CStreamlineDLSS::Evaluate(CTexture* pColor, CTexture* pDepth, CTexture* pMo
 	consts.motionVectorsJittered = sl::Boolean::eFalse;
 	consts.motionVectorsDilated = sl::Boolean::eFalse;
 
-	if (g_sl.setConstants(consts, *pFrame, viewport) != sl::Result::eOk) // Code Modification - DLSS Editor Viewports
+	if (g_sl.setConstants(consts, *pFrame, viewport) != sl::Result::eOk) // DLSS Editor Viewports
 	{
-		m_lastFailure = "slSetConstants failed"; // Code Modification - DLSS Present Fallback
+		m_lastFailure = "slSetConstants failed"; // DLSS Present Fallback
 		return false;
 	}
 
 	// Options ------------------------------------------------------------------------------------------------
 	sl::DLSSOptions options{};
-	// Code Modification - DLSS Toggle Race: Use the mode UpdateResolution chose for this frame. Re-reading the CVars here
+	// DLSS Toggle Race: Use the mode UpdateResolution chose for this frame. Re-reading the CVars here
 	// sees r_DLSS_Enable 0 when it is switched off between the two calls and asks SL to evaluate with eOff
 	// ("evaluate failed: eErrorInvalidIntegration"); the frame was already set up for DLSS and finishes with it.
 	options.mode = ToSLMode(m_cachedMode);
-	// End of Code Modification - DLSS Toggle Race
 	options.outputWidth = pOutput->GetWidth();
 	options.outputHeight = pOutput->GetHeight();
 	// Phase 1 evaluates after tone mapping and the LDR composition (see the report), so the input is display-referred.
-	// Code Modification - DLSS HDR Evaluate: With r_DLSS_HDR 1 the input is the scene-referred HDR target. The engine
+	// DLSS HDR Evaluate: With r_DLSS_HDR 1 the input is the scene-referred HDR target. The engine
 	// computes its exposure inside the tone mapping shader (no exposure texture exists), so DLSS measures its own.
 	options.colorBuffersHDR = bHDR ? sl::Boolean::eTrue : sl::Boolean::eFalse;
 	options.useAutoExposure = bHDR ? sl::Boolean::eTrue : sl::Boolean::eFalse;
-	// End of Code Modification - DLSS HDR Evaluate
-	// Code Modification - DLSS Preset Per Mode: r_DLSS_Preset >= 0 forces one preset on every mode (testing; 0 is the
+	// DLSS Preset Per Mode: r_DLSS_Preset >= 0 forces one preset on every mode (testing; 0 is the
 	// runtime default). The default -1 follows NVIDIA's recommended preset per mode for the r_DLSS_Model family: the
 	// DLSS 4.5 Performance/Ultra Performance models (M, L) are tuned for low input resolutions and trade away detail and
 	// stability at the higher input resolutions of DLAA/Quality/Balanced, where the DLSS 4 transformer (K) is recommended.
@@ -1340,12 +1287,11 @@ bool CStreamlineDLSS::Evaluate(CTexture* pColor, CTexture* pDepth, CTexture* pMo
 		case 4:  // DLSS 4.5 (the latest DLSS 4.x model)
 		case 45: // accepted alias
 		         highResolutionPreset = sl::DLSSPreset::ePresetK;
-		         // Code Modification - DLSS Performance Preset Cost: M made Performance slower than native at 4K on an
+		         // DLSS Performance Preset Cost: M made Performance slower than native at 4K on an
 		         // RTX 5070: its evaluate cost 2.82 ms against 2.03 ms for K (hidden 4K harness, same frame), more than the
 		         // 1080p input saves. K keeps Performance below native where the scene is GPU-bound (r_GI -1 case).
 		         // r_DLSS_Preset 13 still selects M.
 		         performancePreset = sl::DLSSPreset::ePresetK;
-		         // End of Code Modification - DLSS Performance Preset Cost
 		         ultraPerformancePreset = sl::DLSSPreset::ePresetL; break;
 		default: break; // runtime default for every mode
 		}
@@ -1356,8 +1302,7 @@ bool CStreamlineDLSS::Evaluate(CTexture* pColor, CTexture* pDepth, CTexture* pMo
 	// The preset the runtime uses for the mode of this frame (logged below).
 	const sl::DLSSPreset preset = options.mode == sl::DLSSMode::eMaxPerformance ? performancePreset :
 	                              options.mode == sl::DLSSMode::eUltraPerformance ? ultraPerformancePreset : highResolutionPreset;
-	// End of Code Modification - DLSS Preset Per Mode
-	// Code Modification - DLSS Ray Reconstruction: RR takes its own options (same mode/output, HDR, packed normal +
+	// DLSS Ray Reconstruction: RR takes its own options (same mode/output, HDR, packed normal +
 	// roughness and the camera matrices that bring the world-space normals into view space).
 	if (bRR)
 	{
@@ -1371,20 +1316,19 @@ bool CStreamlineDLSS::Evaluate(CTexture* pColor, CTexture* pDepth, CTexture* pMo
 		ToSL(Matrix44A(viewInfo.viewMatrix.GetInverted()), rrOptions.cameraViewToWorld);
 		if (g_sl.dlssdSetOptions(viewport, rrOptions) != sl::Result::eOk)
 		{
-			m_lastFailure = "slDLSSDSetOptions failed"; // Code Modification - DLSS Present Fallback
+			m_lastFailure = "slDLSSDSetOptions failed"; // DLSS Present Fallback
 			return false;
 		}
 	}
 	else
-	// End of Code Modification - DLSS Ray Reconstruction
-	if (g_sl.dlssSetOptions(viewport, options) != sl::Result::eOk) // Code Modification - DLSS Editor Viewports
+	if (g_sl.dlssSetOptions(viewport, options) != sl::Result::eOk) // DLSS Editor Viewports
 	{
-		m_lastFailure = "slDLSSSetOptions failed"; // Code Modification - DLSS Present Fallback
+		m_lastFailure = "slDLSSSetOptions failed"; // DLSS Present Fallback
 		return false;
 	}
-	// Code Modification - DLSS Model Generation: SL exposes no query for the preset NGX finally applies, so log the
+	// DLSS Model Generation: SL exposes no query for the preset NGX finally applies, so log the
 	// request on every change; the NVIDIA on-screen DLSS indicator (NGX registry setting) shows the effective one.
-	// Code Modification - DLSS Preset Per Mode: Log the letter applied to the current mode, not only the enum value.
+	// DLSS Preset Per Mode: Log the letter applied to the current mode, not only the enum value.
 	const int presetKey = int(options.mode) * 1000 + int(preset);
 	if (presetKey != m_lastLoggedPresetKey)
 	{
@@ -1395,8 +1339,6 @@ bool CStreamlineDLSS::Evaluate(CTexture* pColor, CTexture* pDepth, CTexture* pMo
 		             presetLetter, presetValue, presetValue == 0 ? "runtime default" : CRendererCVars::CV_r_DLSS_Preset >= 0 ? "forced" : "recommended for the mode",
 		             int(options.mode), CRendererCVars::CV_r_DLSS_Model, CRendererCVars::CV_r_DLSS_Preset);
 	}
-	// End of Code Modification - DLSS Preset Per Mode
-	// End of Code Modification - DLSS Model Generation
 
 	// Resources ----------------------------------------------------------------------------------------------
 	const DXGI_FORMAT depthSrvFormat = DeviceFormats::ConvertToDepthOnly(DeviceFormats::ConvertFromTexFormat(pDepth->GetDstFormat()));
@@ -1451,19 +1393,18 @@ bool CStreamlineDLSS::Evaluate(CTexture* pColor, CTexture* pDepth, CTexture* pMo
 	sl::Resource mvRes(sl::ResourceType::eTex2d, pNativeMV, mvState);
 	sl::Resource outRes(sl::ResourceType::eTex2d, pNativeOut, outState);
 
-	// Code Modification - DLSS Performance: r_DLSS_TagLifecycle 1 tags the evaluate resources as valid until the evaluate,
+	// DLSS Performance: r_DLSS_TagLifecycle 1 tags the evaluate resources as valid until the evaluate,
 	// which they are (the evaluate is recorded below on the same command list), so SL does not copy them. DLSS-G reads
 	// depth and motion vectors again at present, so frames with Frame Generation keep the original lifecycle.
 	const sl::ResourceLifecycle evalLifecycle = (CRendererCVars::CV_r_DLSS_TagLifecycle == 1 && !m_bFrameGenRunning) ?
 	                                            sl::ResourceLifecycle::eValidUntilEvaluate : sl::ResourceLifecycle::eOnlyValidNow;
-	// End of Code Modification - DLSS Performance
-	// Code Modification - DLSS Ray Reconstruction: Up to five guides after the four common tags.
+	// DLSS Ray Reconstruction: Up to five guides after the four common tags.
 	sl::ResourceTag tags[9] =
 	{
-		sl::ResourceTag(&colorRes, sl::kBufferTypeScalingInputColor, evalLifecycle, &renderExtent), // Code Modification - DLSS Performance
-		sl::ResourceTag(&outRes, sl::kBufferTypeScalingOutputColor, evalLifecycle, &outputExtent),  // Code Modification - DLSS Performance
-		sl::ResourceTag(&depthRes, sl::kBufferTypeDepth, evalLifecycle, &renderExtent),             // Code Modification - DLSS Performance
-		sl::ResourceTag(&mvRes, sl::kBufferTypeMotionVectors, evalLifecycle, &renderExtent),        // Code Modification - DLSS Performance
+		sl::ResourceTag(&colorRes, sl::kBufferTypeScalingInputColor, evalLifecycle, &renderExtent), // DLSS Performance
+		sl::ResourceTag(&outRes, sl::kBufferTypeScalingOutputColor, evalLifecycle, &outputExtent),  // DLSS Performance
+		sl::ResourceTag(&depthRes, sl::kBufferTypeDepth, evalLifecycle, &renderExtent),             // DLSS Performance
+		sl::ResourceTag(&mvRes, sl::kBufferTypeMotionVectors, evalLifecycle, &renderExtent),        // DLSS Performance
 	};
 	uint32 numTags = 4;
 	sl::Resource guideRes[5];
@@ -1489,22 +1430,21 @@ bool CStreamlineDLSS::Evaluate(CTexture* pColor, CTexture* pDepth, CTexture* pMo
 		#else
 			guideRes[slot] = sl::Resource(sl::ResourceType::eTex2d, guide.first->GetDevTexture()->GetBaseTexture(), 0);
 		#endif
-			tags[numTags++] = sl::ResourceTag(&guideRes[slot], guide.second, evalLifecycle, &renderExtent); // Code Modification - DLSS Performance
+			tags[numTags++] = sl::ResourceTag(&guideRes[slot], guide.second, evalLifecycle, &renderExtent); // DLSS Performance
 		}
 	#if (CRY_RENDERER_DIRECT3D >= 120)
 		pDX12CommandList->PendingResourceBarriers();
 	#endif
 	}
-	// End of Code Modification - DLSS Ray Reconstruction
 
-	bool ok = g_sl.setTagForFrame(*pFrame, viewport, tags, numTags, pCmdList) == sl::Result::eOk; // Code Modification - DLSS Editor Viewports
+	bool ok = g_sl.setTagForFrame(*pFrame, viewport, tags, numTags, pCmdList) == sl::Result::eOk; // DLSS Editor Viewports
 	sl::Result evalResult = sl::Result::eErrorInvalidParameter;
 	if (ok)
 	{
-		const sl::BaseStructure* inputs[] = { &viewport }; // Code Modification - DLSS Editor Viewports
-		// Code Modification - DLSS Ray Reconstruction: RR replaces SR; the feature not used keeps no NGX resources.
+		const sl::BaseStructure* inputs[] = { &viewport }; // DLSS Editor Viewports
+		// DLSS Ray Reconstruction: RR replaces SR; the feature not used keeps no NGX resources.
 		evalResult = g_sl.evaluateFeature(bRR ? sl::kFeatureDLSS_RR : sl::kFeatureDLSS, *pFrame, inputs, CRY_ARRAY_COUNT(inputs), pCmdList);
-		// Code Modification - DLSS Editor Viewports: eWarnOutOfVRAM is a warning: SL evaluated and wrote the output, it only
+		// DLSS Editor Viewports: eWarnOutOfVRAM is a warning: SL evaluated and wrote the output, it only
 		// reports that the process is above its VRAM budget (common in the editor with other GPU applications open).
 		// Treating it as a failure discarded the DLSS output and presented the raw jittered render-size image instead,
 		// which made every edge shake and look aliased (r_AntialiasingModeEditor had no say, since DLSS owns the AA).
@@ -1518,8 +1458,7 @@ bool CStreamlineDLSS::Evaluate(CTexture* pColor, CTexture* pDepth, CTexture* pMo
 				CryLogAlways("DLSS: evaluate warning: %s (above the VRAM budget; the output is still used)", sl::getResultAsStr(evalResult));
 			}
 		}
-		// End of Code Modification - DLSS Editor Viewports
-		// Code Modification - DLSS Ray Reconstruction Failure: sl.dlss_d can report support and still fail every evaluate
+		// DLSS Ray Reconstruction Failure: sl.dlss_d can report support and still fail every evaluate
 		// (seen on D3D11: eErrorExceptionHandler). Retrying would alternate HDR RR and the LDR fallback each frame, resetting
 		// the history every frame and stalling on the plugin's exception handling, so RR is turned off for this session and
 		// the next frames use HDR Super Resolution.
@@ -1529,40 +1468,35 @@ bool CStreamlineDLSS::Evaluate(CTexture* pColor, CTexture* pDepth, CTexture* pMo
 			             sl::getResultAsStr(evalResult));
 			m_bRRReady = false;
 		}
-		// End of Code Modification - DLSS Ray Reconstruction Failure
 		if (ok && bRR && m_bSRFeatureHeld)
 		{
 			g_sl.freeResources(sl::kFeatureDLSS, viewport);
 			m_bSRFeatureHeld = false;
 		}
 		(bRR ? m_bRRFeatureHeld : m_bSRFeatureHeld) = true;
-		// End of Code Modification - DLSS Ray Reconstruction
 	}
-	// Code Modification - DLSS Reflex and Frame Generation: The DLSS output is the scene without UI (it is drawn into the
+	// DLSS Reflex and Frame Generation: The DLSS output is the scene without UI (it is drawn into the
 	// back buffer afterwards), i.e. the HUD-less color DLSS-G uses to keep the UI from being interpolated. It has the
 	// back buffer size. Tagged after the evaluate on the same command list, so SL's copy (eOnlyValidNow) sees this
 	// frame's image; depth and motion vectors are already tagged above with the same lifecycle.
-	// Code Modification - DLSS Reflex and Frame Generation: gates FG (inputs flowing); the streak makes FG wait for 8 consecutive evaluated frames.
+	// DLSS Reflex and Frame Generation: gates FG (inputs flowing); the streak makes FG wait for 8 consecutive evaluated frames.
 	if (ok)
 	{
 		m_evaluateStreak = (int(frameIndex) == m_lastEvaluatedFrame + 1) ? m_evaluateStreak + 1 : 1;
 		m_lastEvaluatedFrame = int(frameIndex);
 	}
-	// End of Code Modification - DLSS Reflex and Frame Generation
-	// Code Modification - DLSS Editor Viewports: This viewport's camera becomes its previous camera for its next frame.
+	// DLSS Editor Viewports: This viewport's camera becomes its previous camera for its next frame.
 	if (ok && m_bEditorSlot)
 	{
 		m_prevView = viewInfo.viewMatrix;
 		m_bHasPrevView = true;
 	}
-	// End of Code Modification - DLSS Editor Viewports
-	if (ok && m_bFrameGenRunning && !bHDR) // Code Modification - DLSS HDR Evaluate: HDR output is pre-tone-mapping, see TagHUDLessColor
+	if (ok && m_bFrameGenRunning && !bHDR) // DLSS HDR Evaluate: HDR output is pre-tone-mapping, see TagHUDLessColor
 	{
 		sl::Resource hudlessRes(sl::ResourceType::eTex2d, pNativeOut, outState);
 		sl::ResourceTag hudlessTag(&hudlessRes, sl::kBufferTypeHUDLessColor, sl::ResourceLifecycle::eOnlyValidNow, &outputExtent);
 		g_sl.setTagForFrame(*pFrame, MainViewport(), &hudlessTag, 1, pCmdList);
 	}
-	// End of Code Modification - DLSS Reflex and Frame Generation
 
 	#if (CRY_RENDERER_DIRECT3D >= 120)
 	// SL bound its own heaps, root signature and pipeline: give the engine heaps back and force a full rebind.
@@ -1572,7 +1506,7 @@ bool CStreamlineDLSS::Evaluate(CTexture* pColor, CTexture* pDepth, CTexture* pMo
 
 	if (!ok)
 	{
-		m_lastFailure = "evaluate failed"; // Code Modification - DLSS Present Fallback
+		m_lastFailure = "evaluate failed"; // DLSS Present Fallback
 		static int s_lastLoggedFrame = -1000;
 		if (frameId - s_lastLoggedFrame > 300)
 		{
@@ -1584,18 +1518,17 @@ bool CStreamlineDLSS::Evaluate(CTexture* pColor, CTexture* pDepth, CTexture* pMo
 	{
 		CryLogAlways("DLSS: history reset at frame %d (render %dx%d -> %dx%d, jitter %.3f %.3f px)", frameId, renderWidth, renderHeight,
 		             pOutput->GetWidth(), pOutput->GetHeight(), jitterPixels.x, jitterPixels.y);
-		// Code Modification - DLSS Editor Viewports: Which viewport, so several editor viewports can be told apart.
+		// DLSS Editor Viewports: Which viewport, so several editor viewports can be told apart.
 		if (m_bEditorSlot)
 			CryLogAlways("DLSS: editor viewport %u (display context %u) render %dx%d -> output %dx%d", m_currentViewportId, m_currentContextId,
 			             renderWidth, renderHeight, pOutput->GetWidth(), pOutput->GetHeight());
-		// End of Code Modification - DLSS Editor Viewports
 	}
 	return ok;
 #else
 	return false;
 #endif
 }
-// Code Modification - DLSS Reflex and Frame Generation: Reflex (latency markers + sleep) and DLSS-G (Frame Generation).
+// DLSS Reflex and Frame Generation: Reflex (latency markers + sleep) and DLSS-G (Frame Generation).
 //
 // Why it is built this way:
 //  - DLSS-G requires SL Reflex: the PCL markers tell it which frame index is presented, so it can pick that frame's
@@ -1647,14 +1580,13 @@ void CStreamlineDLSS::UpdateLatencyAndFrameGen()
 		return;
 
 	// Frame Generation ---------------------------------------------------------------------------------------------
-	// Code Modification - DLSS Frame Generation Values: 1 (1x) is handled exactly like 0, so it can never select 2x.
+	// DLSS Frame Generation Values: 1 (1x) is handled exactly like 0, so it can never select 2x.
 	const int requested = IsFrameGenValue(CRendererCVars::CV_r_DLSS_FG) ? CRendererCVars::CV_r_DLSS_FG : 0;
-	// End of Code Modification - DLSS Frame Generation Values
 	bool bFrameGen = false;
 	if (requested != 0 && !m_bFrameGenReady)
 	{
 		if (!m_bFrameGenWarned)
-			CryLogAlways("DLSS: r_DLSS_FG %d ignored: %s", requested, m_bFrameGenLoaded ? "DLSS-G is not supported here" : "DLSS-G was not loaded at boot (needs D3D12, the game, r_DLSS_FG_Preload 1 or r_DLSS_FG 2/3/4/-1 at boot); restart required"); // Code Modification - DLSS Frame Generation Preload
+			CryLogAlways("DLSS: r_DLSS_FG %d ignored: %s", requested, m_bFrameGenLoaded ? "DLSS-G is not supported here" : "DLSS-G was not loaded at boot (needs D3D12, the game, r_DLSS_FG_Preload 1 or r_DLSS_FG 2/3/4/-1 at boot); restart required"); // DLSS Frame Generation Preload
 		m_bFrameGenWarned = true;
 	}
 	else if (requested == 0)
@@ -1731,10 +1663,9 @@ void CStreamlineDLSS::UpdateLatencyAndFrameGen()
 		}
 	}
 	m_bFrameGenRunning = bFrameGen;
-	// Code Modification - DLSS Presented Frame Rate: OnPresent stops measuring with the markers, so clear it here too.
+	// DLSS Presented Frame Rate: OnPresent stops measuring with the markers, so clear it here too.
 	if (!bFrameGen)
 		CRendererCVars::CV_r_DLSS_PresentedFPS = CRendererCVars::CV_r_DLSS_RenderedFPS = 0.0f;
-	// End of Code Modification - DLSS Presented Frame Rate
 
 	// Reflex ---------------------------------------------------------------------------------------------------------
 	if (m_bReflexReady)
@@ -1806,7 +1737,7 @@ void CStreamlineDLSS::OnRenderSubmitEnd(uint32 frameIndex)
 #endif
 }
 
-// Code Modification - DLSS Reflex and Frame Generation: Present markers, FG stop for presents without DLSS inputs and
+// DLSS Reflex and Frame Generation: Present markers, FG stop for presents without DLSS inputs and
 // presented-vs-rendered statistics.
 void CStreamlineDLSS::OnPresent(bool bStart, uint32 frameIndex)
 {
@@ -1827,7 +1758,7 @@ void CStreamlineDLSS::OnPresent(bool bStart, uint32 frameIndex)
 		m_lastFrameGenKey = int(sl::DLSSGMode::eOff) * 100000 + int(options.numFramesToGenerate) * 10000;
 	}
 	SetMarker(uint32(bStart ? sl::PCLMarker::ePresentStart : sl::PCLMarker::ePresentEnd), frameIndex);
-	// Code Modification - DLSS Presented Frame Rate: The engine FPS counters only see rendered frames, so with FG they
+	// DLSS Presented Frame Rate: The engine FPS counters only see rendered frames, so with FG they
 	// showed the rendered rate. The presented rate is now always measured while FG runs (one slDLSSGGetState per
 	// rendered frame, CPU only) and published in r_DLSS_PresentedFPS for r_displayInfo; r_DLSS_Log 1 also logs it.
 	if (!bStart && m_bFrameGenRunning && g_sl.dlssgGetState)
@@ -1862,10 +1793,8 @@ void CStreamlineDLSS::OnPresent(bool bStart, uint32 frameIndex)
 		CRendererCVars::CV_r_DLSS_PresentedFPS = 0.0f;
 		CRendererCVars::CV_r_DLSS_RenderedFPS = 0.0f;
 	}
-	// End of Code Modification - DLSS Presented Frame Rate
 #endif
 }
-// End of Code Modification - DLSS Reflex and Frame Generation
 
 void CStreamlineDLSS::OnNativeD3D12DeviceCreated(void* pNativeDevice)
 {
@@ -1932,5 +1861,3 @@ bool CStreamlineDLSS::CreateFrameGenSwapChain(void* pNativeFactory, void* pQueue
 	return false;
 #endif
 }
-// End of Code Modification - DLSS Reflex and Frame Generation
-// End of Code Modification - DLSS Streamline

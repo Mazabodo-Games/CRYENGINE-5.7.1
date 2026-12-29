@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - SVOGI Triangle Reflections Attribute Packing: Store the UV and normal in eight bytes per triangle
+// SVOGI Triangle Reflections Attribute Packing: Store the UV and normal in eight bytes per triangle
 // corner so triangle hit shading can reconstruct both attributes with less memory and bandwidth.
 // Keep this engine-independent encoding in sync with SvoBvhUnpackUV and SvoBvhDecodeNormal in CommonSVOBvh.cfi.
 // Both reflection backends use these attributes when shading a hit from the packed scene.
@@ -89,4 +89,3 @@ inline uint32_t PackUnitVectorOct(float x, float y, float z)
 	return (uint32_t(px) & 0xFFFFu) | ((uint32_t(py) & 0xFFFFu) << 16);
 }
 }
-// End of Code Modification - SVOGI Triangle Reflections Attribute Packing

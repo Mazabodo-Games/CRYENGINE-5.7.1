@@ -435,7 +435,7 @@ technique WaterVolumeCaustics
 }
 
 ////////////////////////////////////
-// Code Modification - Water Reflections: Ocean "Depth Trace SSR" pass. The ocean is a flat plane at the
+// Water Reflections: Ocean "Depth Trace SSR" pass. The ocean is a flat plane at the
 // water level for this trace (the same plane the planar capture uses), so the reflected ray is traced once per
 // pixel here instead of per ocean tessellated pixel, and the surface shader only offsets the lookup by its ripples.
 
@@ -504,7 +504,7 @@ technique OceanDepthTraceReflection
 	}
 }
 
-// Code Modification - Ocean Trace Reflection Blur: Same one-sided kernel, tap spacing, weights and fixed 610x423
+// Ocean Trace Reflection Blur: Same one-sided kernel, tap spacing, weights and fixed 610x423
 // reference footprint as PlanarReflectionSafeBlur (PostEffects.cfx), so the depth trace and ray trace reflections
 // soften like the planar capture. These targets hold no reflected depth, so coverage (alpha) takes the role of the
 // recursive depth: a traced hit is the analogue of planar geometry, a miss the analogue of planar sky.
@@ -589,7 +589,6 @@ technique OceanTraceReflectionBlur
 		CullMode = None;
 	}
 }
-// End of Code Modification - Ocean Trace Reflection Blur
 
 // Ray traced water reflection resolve: optional spatial filter of this frame's trace, then a history reprojected through
 // the water plane (the reflection moves with the water surface, not with the reflected objects), clamped to the
@@ -685,6 +684,5 @@ technique WaterRayTraceResolve
 		CullMode = None;
 	}
 }
-// End of Code Modification - Water Reflections
 
 /////////////////////// eof ///

@@ -155,18 +155,16 @@ HRESULT STDMETHODCALLTYPE CCryDX12SwapChain::ResizeBuffers(
 	// Submit pending barriers in case the we try to resize in the middle of a frame
 	m_pDX12SwapChain->UnblockBuffers(m_pDevice->GetDeviceContext()->GetCoreGraphicsCommandList());
 
-	// Code Modification - DX12 Swap Chain Resize: Read and wait for the old back-buffer fences while the resources are alive.
+	// DX12 Swap Chain Resize: Read and wait for the old back-buffer fences while the resources are alive.
 	m_pDX12SwapChain->FlushAndWaitForBuffers();
 
 	// Give up the buffers, they are simply dropped and not passed to the release heap (it's an internal resource of DX12)
 	m_pDX12SwapChain->ForfeitBuffers();
-	// End of Code Modification - DX12 Swap Chain Resize
 
 	HRESULT res = m_pDX12SwapChain->ResizeBuffers(BufferCount, Width, Height, NewFormat, SwapChainFlags);
-	// Code Modification - DX12 Backbuffer Lifetime: Propagate either native resize or native acquisition failure.
+	// DX12 Backbuffer Lifetime: Propagate either native resize or native acquisition failure.
 	if (SUCCEEDED(res))
 		res = m_pDX12SwapChain->AcquireBuffers();
-	// End of Code Modification - DX12 Backbuffer Lifetime
 
 	m_pBuffers.resize(m_pDX12SwapChain->GetBackBufferCount());
 	memset(m_pBuffers.data(), 0, m_pBuffers.size() * sizeof(m_pBuffers[0]));

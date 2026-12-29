@@ -41,10 +41,9 @@ CVersionControlMainWindow::CVersionControlMainWindow(QWidget* pParent /*= nullpt
 	SetContent(pView);
 }
 
-// Code Modification - UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar.
+// UI Menu Bar: Replace the hamburger pane menu with a classic QMenuBar.
 void CVersionControlMainWindow::Initialize()
 {
 	CDockableEditor::Initialize();
 	EnableMenuBar();
 }
-// End of Code Modification - UI Menu Bar

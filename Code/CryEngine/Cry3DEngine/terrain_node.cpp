@@ -79,12 +79,11 @@ void CTerrainNode::RequestTextures(const SRenderingPassInfo& passInfo)
 {
 	FUNCTION_PROFILER_3DENGINE;
 
-	// Code Modification - Ocean Planar Reflection Terrain Detail: Allow the tagged reflection view to resolve the same diffuse and light-map sources used by the main terrain view.
+	// Ocean Planar Reflection Terrain Detail: Allow the tagged reflection view to resolve the same diffuse and light-map sources used by the main terrain view.
 	const uint32 shaderRenderingFlags = passInfo.GetIRenderView() ? passInfo.GetIRenderView()->GetShaderRenderingFlags() : 0;
 	const bool isPlanarReflection = passInfo.IsRecursivePass() && (shaderRenderingFlags & SHDF_PLANAR_REFLECTION) != 0;
 	if (passInfo.IsRecursivePass() && !isPlanarReflection)
 		return;
-	// End of Code Modification - Ocean Planar Reflection Terrain Detail
 
 	// check if diffuse need to be updated
 	if (CTerrainNode* pCorrectDiffSourceNode = GetTexuringSourceNode(m_cNodeNewTexMML, ett_Diffuse))
@@ -683,10 +682,9 @@ void CTerrainNode::RenderNodeHeightmap(const SRenderingPassInfo& passInfo, Frust
 	// pre-cache surface types
 	if ((passCullMask & kPassCullMainMask) != 0)
 	{
-		// Code Modification - Terrain Surface Precache Batching: Sectors after the first one of the pass only keep their distance; the
+		// Terrain Surface Precache Batching: Sectors after the first one of the pass only keep their distance; the
 		// terrain sends one merged report when the pass ends. Returns false (loop below runs as before) when the CVar is off.
 		if (!Cry3DEngineBase::GetTerrain()->QueueSurfaceTypePrecache(GetDistance(passInfo), GetDistance(passInfo) < 32.f))
-		// End of Code Modification - Terrain Surface Precache Batching
 		for (int s = 0; s < Cry3DEngineBase::GetTerrain()->m_SSurfaceType.Count(); s++)
 		{
 			SSurfaceType* pSurf = &Cry3DEngineBase::GetTerrain()->m_SSurfaceType[s];
@@ -712,7 +710,7 @@ void CTerrainNode::RenderNodeHeightmap(const SRenderingPassInfo& passInfo, Frust
 	}
 }
 
-// Code Modification - Terrain Surface Precache Batching: Same loop and arguments as the per-sector report in RenderNodeHeightmap.
+// Terrain Surface Precache Batching: Same loop and arguments as the per-sector report in RenderNodeHeightmap.
 void CTerrain::PrecacheSurfaceTypeMaterials(float fDistance, bool bFullUpdate)
 {
 	for (int s = 0; s < m_SSurfaceType.Count(); s++)
@@ -775,7 +773,6 @@ void CTerrain::FlushSurfaceTypePrecache()
 		rBatch = SSurfacePrecacheBatch();
 	}
 }
-// End of Code Modification - Terrain Surface Precache Batching
 
 float CTerrainNode::GetSurfaceTypeAmount(Vec3 vPos, int nSurfType)
 {

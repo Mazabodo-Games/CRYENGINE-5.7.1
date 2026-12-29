@@ -47,7 +47,7 @@ struct v2fOutof
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Code Modification - Water Fog Shadows: Single-tap sun visibility at a world position for the fog march.
+// Water Fog Shadows: Single-tap sun visibility at a world position for the fog march.
 // FXC (D3D11) cannot prove that a comparison sampler stored in ShadowSamplingContext stays a literal once the
 // lookup is called from a loop, so every SampleCmpLevelZero call is written next to the declared sampler.
 // The cascades are tried from nearest to farthest and the first one that contains the point answers.
@@ -110,9 +110,8 @@ float SampleWaterFogSunShadow(float3 worldPos)
 
 	return 1.0f;
 }
-// End of Code Modification - Water Fog Shadows
 
-// Code Modification - Water Fog Shadows: Sun visibility averaged along the view ray inside the water, which is
+// Water Fog Shadows: Sun visibility averaged along the view ray inside the water, which is
 // what forms light shafts; the stock path only tests the surface entry point. Taps are weighted by the water
 // transmittance to the camera, exp2(-density * s), so near water dominates like it does in the fog itself, and
 // the ray is cut where that transmittance falls to 2% (s = 5.64 / density) because nothing behind it is visible.
@@ -141,9 +140,8 @@ float ComputeWaterFogShadowMarch(float3 rayStart, float3 rayDirNorm, float rayLe
 
 	return lerp(1.0f, visibilitySum / max(weightSum, 0.0001f), saturate(strength));
 }
-// End of Code Modification - Water Fog Shadows
 
-// Code Modification - Water Fog Lights: The water stage binds the transparent Forward+ tile light mask at t17 and
+// Water Fog Lights: The water stage binds the transparent Forward+ tile light mask at t17 and
 // the light shade data at t18 for every water pass (Water.cpp, tiled shading resources). They are declared here
 // with the engine's own STiledLightShadeInfo (shadeLib.cfi) instead of including TiledShading.cfi, whose other
 // resources overlap the water fog volume textures at t21-t24.
@@ -234,7 +232,6 @@ float3 ComputeWaterFogLocalLights(float2 pixelPos, float3 rayStart, float3 rayDi
 
 	return min(accumulatedLight * 0.07957747f, 8.0f);
 }
-// End of Code Modification - Water Fog Lights
 
 float3 ComputeWaterFogShadow(
 	float4 worldPos,
@@ -354,22 +351,20 @@ pixout WaterVolumeIntoPS( v2fIn IN )
 	cFogColor.xyz *= ComputeWaterFogShadow( worldPos, sceneDepth, waterDepth, params.cFogColorDensity.w, params.cFogPlane, IN.WPos, screenTC.xy );
 #endif
 
-	// Code Modification - Water Fog Shadows: Shadow march from the water entry point to the scene depth along the
+	// Water Fog Shadows: Shadow march from the water entry point to the scene depth along the
 	// view ray. A pixel with no water in front has volumeDepth 0 and keeps full visibility.
 #if %_RT_SAMPLE1
 	const float3 fogMarchDir = normalize(IN.viewDir);
 	const float fogMarchLength = volumeDepth / max(dot(fogMarchDir, -CV_CameraFrontVector.xyz), 0.001f);
 	cFogColor.xyz *= ComputeWaterFogShadowMarch(IN.viewDir.xyz + g_VS_WorldViewPos.xyz, fogMarchDir, fogMarchLength, params.cFogColorDensity.w, IN.WPos.xy, params.volFogShadowRange.z);
 #endif
-	// End of Code Modification - Water Fog Shadows
 
-	// Code Modification - Water Fog Lights: Light entities add to the fog colour on top of the (shadowed) sun term.
+	// Water Fog Lights: Light entities add to the fog colour on top of the (shadowed) sun term.
 #if %_RT_SAMPLE2
 	const float3 fogLightDir = normalize(IN.viewDir);
 	const float fogLightLength = volumeDepth / max(dot(fogLightDir, -CV_CameraFrontVector.xyz), 0.001f);
 	cFogColor.xyz += params.cFogColorDensity.xyz * ComputeWaterFogLocalLights(IN.WPos.xy, IN.viewDir.xyz + g_VS_WorldViewPos.xyz, fogLightDir, fogLightLength);
 #endif
-	// End of Code Modification - Water Fog Lights
 
 #if %_RT_FOG
 #if !%_RT_VOLUMETRIC_FOG
@@ -490,19 +485,17 @@ pixout WaterVolumeOutofPS( v2fOutof IN )
 	OUT.Color.xyz *= cFogShadow;
 #endif
 
-	// Code Modification - Water Fog Shadows: Camera inside the volume, so the march starts at the camera and runs
+	// Water Fog Shadows: Camera inside the volume, so the march starts at the camera and runs
 	// along the view ray to the surface or the scene depth (volumeDepth is already measured along the ray).
 	// The transmittance weighting replaces the stock 0.05 fade above, which only applies to SAMPLE0.
 #if %_RT_SAMPLE1
 	OUT.Color.xyz *= ComputeWaterFogShadowMarch(g_VS_WorldViewPos.xyz, normalize(cameraToWorldPos), volumeDepth, params.cFogColorDensity.w, IN.hPos.xy, params.volFogShadowRange.z);
 #endif
-	// End of Code Modification - Water Fog Shadows
 
-	// Code Modification - Water Fog Lights: Light entities add to the fog colour after the sun shadow.
+	// Water Fog Lights: Light entities add to the fog colour after the sun shadow.
 #if %_RT_SAMPLE2
 	OUT.Color.xyz += params.cFogColorDensity.xyz * PS_HDR_RANGE_ADAPT_MAX * ComputeWaterFogLocalLights(IN.hPos.xy, g_VS_WorldViewPos.xyz, normalize(cameraToWorldPos), volumeDepth);
 #endif
-	// End of Code Modification - Water Fog Lights
 
 	return OUT;
 }
@@ -596,23 +589,20 @@ pixout OceanIntoPS( v2f IN )
 	inScatter *= ( exp2( t * volumeDepth ) - 1.0f ) / t;
 	
 	float3 col = fogColor * inScatter;
-	// Code Modification - Water Fog Lights: Light entities scatter with the fog colour weighted by the opacity of the
+	// Water Fog Lights: Light entities scatter with the fog colour weighted by the opacity of the
 	// ray, fogColor * (1 - transmittance), which is what the alpha blend gives the water volumes. The sun term above
 	// also fades with the depth below the surface, which must not dim a light placed deep underwater.
 #if %_RT_SAMPLE2
 	const float3 oceanFogLocalLight = fogColor * (1.0f - exp2(-fogDensity * volumeDepth)) * ComputeWaterFogLocalLights(IN.hPos.xy, planePos, viewDirNorm, volumeDepth);
 #endif
-	// End of Code Modification - Water Fog Lights
-	// Code Modification - Water Fog Shadows: Shadow only the sun in-scatter, from the ocean surface to the scene depth.
+	// Water Fog Shadows: Shadow only the sun in-scatter, from the ocean surface to the scene depth.
 #if %_RT_SAMPLE1
 	col *= ComputeWaterFogShadowMarch(planePos, viewDirNorm, volumeDepth, fogDensity, IN.hPos.xy, params.volFogShadowRange.z);
 #endif
-	// End of Code Modification - Water Fog Shadows
-	// Code Modification - Water Fog Lights
+	// Water Fog Lights
 #if %_RT_SAMPLE2
 	col += oceanFogLocalLight;
 #endif
-	// End of Code Modification - Water Fog Lights
 	float a = exp2( -fogDensity * ( volumeDepth + max(0.0f, waterLevel - pixelWorldPos.z ) ) );
 
 	col += fogColorShallow * a * saturate( 0.1f * volumeDepth );
@@ -731,22 +721,19 @@ pixout OceanOutofPS( v2fOutof IN )
 	inScatter *= ( exp2( t * volumeDepth ) - 1.0f ) / t;
 
 	float3 col = fogColor * inScatter;
-	// Code Modification - Water Fog Lights: Same light in-scatter as OceanIntoPS, with the ray starting at the camera.
+	// Water Fog Lights: Same light in-scatter as OceanIntoPS, with the ray starting at the camera.
 #if %_RT_SAMPLE2
 	const float3 oceanFogLocalLight = fogColor * (1.0f - exp2(-fogDensity * volumeDepth)) * ComputeWaterFogLocalLights(IN.hPos.xy, g_VS_WorldViewPos.xyz, viewDirNorm, volumeDepth);
 #endif
-	// End of Code Modification - Water Fog Lights
-	// Code Modification - Water Fog Shadows: Camera underwater, so the march starts at the camera and shadows only the
+	// Water Fog Shadows: Camera underwater, so the march starts at the camera and shadows only the
 	// sun in-scatter. The Underwater Fog Darkness lerp below still applies afterwards.
 #if %_RT_SAMPLE1
 	col *= ComputeWaterFogShadowMarch(g_VS_WorldViewPos.xyz, viewDirNorm, volumeDepth, fogDensity, IN.hPos.xy, params.volFogShadowRange.z);
 #endif
-	// End of Code Modification - Water Fog Shadows
-	// Code Modification - Water Fog Lights
+	// Water Fog Lights
 #if %_RT_SAMPLE2
 	col += oceanFogLocalLight;
 #endif
-	// End of Code Modification - Water Fog Lights
 	float a = exp2( -fogDensity * ( volumeDepth + max( waterLevel - pixelWorldPos.z, 0.0f ) ) );
 
 	col += fogColorShallow * a * saturate( 0.1 * volumeDepth );
@@ -763,14 +750,13 @@ pixout OceanOutofPS( v2fOutof IN )
 	col.xyz = col.xyz + max(0.0f, vf.xyz * thresholdTarget);
 #endif
 
-	// Code Modification - Ocean Underwater Fog Darkness: This pass is used when the
+	// Ocean Underwater Fog Darkness: This pass is used when the
 	// viewer is inside the ocean volume, so apply the material-controlled darkening here
 	// instead of the surface shader where underwater fog is not rendered. Keep a minimum
 	// fog contribution at the high end so looking up through the surface does not collapse
 	// scene visibility into black.
 	const half minimumUnderwaterFogVisibility = 0.35h;
 	col.xyz *= lerp(1.0h, minimumUnderwaterFogVisibility, saturate(params.cUnderWaterInScatterConst.y));
-	// End of Code Modification - Ocean Underwater Fog Darkness
 
 	OUT.Color = float4( col * PS_HDR_RANGE_ADAPT_MAX, a );
 

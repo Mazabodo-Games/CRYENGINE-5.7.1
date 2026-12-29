@@ -38,7 +38,7 @@
 #define REG_PM_PARAM_5  c47
 #define REG_PM_PARAM_6  c48
 #define REG_PM_PARAM_7  c49
-// Code Modification - Water Material Controls: Extra cfx tweakable registers used by
+// Water Material Controls: Extra cfx tweakable registers used by
 // WaterVolume.cfx and Water.cfx for reflection intensity, chromatic refraction, color blend,
 // planar reflection blur, Fresnel and vertex-wave controls.
 // They start after PostEffectsLib.cfi's psParams[16] range and the legacy pixel PF range,
@@ -48,9 +48,8 @@
 #define REG_PM_PARAM_8  c68
 #define REG_PM_PARAM_9  c69
 #define REG_PM_PARAM_10 c70
-// End of Code Modification - Water Material Controls
 
-// Code Modification - Anime Face Material Controls: Reserve explicit per-material registers for
+// Anime Face Material Controls: Reserve explicit per-material registers for
 // the Anime rim, multi-band cel, painted specular, normal-map and painted subsurface controls.
 // Leaving them undefined lets the CryFX parser assign overlapping locations, which Direct3D then
 // rejects with X4019. Shaders that do not reference them keep their original buffer size.
@@ -63,7 +62,6 @@
 #define REG_PM_PARAM_17 c77
 #define REG_PM_PARAM_18 c78
 #define REG_PM_PARAM_19 c79
-// End of Code Modification - Anime Face Material Controls
 
 float4   MatDifColor               : PM_MatDiffuseColor             < register = REG_PM_DIFFUSE_COL; >;
 float4   MatSpecColor                : PM_MatSpecularColor            < register = REG_PM_SPECULAR_COL; >;
@@ -171,14 +169,12 @@ cbuffer CBPerViewGlobal : register(b6)
 	
 	float4x4  CV_ProjMatr;
 	float4x4  CV_ProjMatrUnjittered;
-	// Code Modification - Local Light Material Self Shadows: Keep the HLSL per-view layout synchronized with its C++ counterpart.
+	// Local Light Material Self Shadows: Keep the HLSL per-view layout synchronized with its C++ counterpart.
 	float4    CV_SelfShadowLocalLightPos0;
 	float4    CV_SelfShadowLocalLightPos1;
-	// End of Code Modification - Local Light Material Self Shadows
-	// Code Modification - DLSS Detail Recovery: Keep the HLSL per-view layout synchronized with its C++ counterpart.
+	// DLSS Detail Recovery: Keep the HLSL per-view layout synchronized with its C++ counterpart.
 	// x = explicit material LOD bias, y = previous frame animation time, z = vegetation velocity flag.
 	float4    CV_DLSSParams;
-	// End of Code Modification - DLSS Detail Recovery
 };
 
 cbuffer CBPerPassShadowGen : register(b5)
@@ -195,7 +191,7 @@ cbuffer CBPerPassShadowGen : register(b5)
 cbuffer CBPerPassCustom : register(b5)
 {
 	float4    CP_Custom_ViewMode;
-	// Code Modification - Planar Reflection Clip Plane Depth: Must stay in step with
+	// Planar Reflection Clip Plane Depth: Must stay in step with
 	// PerPassConstantBuffer_Custom in Include_HLSL_CPP_Shared.h. Zero disables the test.
 	float4    CP_PlanarReflectionClipPlane;
 };

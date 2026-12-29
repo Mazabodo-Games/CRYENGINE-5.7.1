@@ -18,11 +18,10 @@ enum ESelectionMode
 	eSelectionMode_NearestAlways = 0,
 	eSelectionMode_FocusedSamples = 1,
 	eSelectionMode_DenseSamples = 2,
-	// Code Modification - Water Volume Planar Reflection Dense Selection: Intentionally
+	// Water Volume Planar Reflection Dense Selection: Intentionally
 	// inefficient legacy path kept only for debug comparison. Remove it after mode 2 is
 	// confirmed on all target systems and the old per-candidate raycasts are no longer needed.
 	eSelectionMode_DenseSamplesLegacyDebug = 3
-	// End of Code Modification - Water Volume Planar Reflection Dense Selection
 };
 
 struct SDominantWaterVolumeSelectionDebugInfo

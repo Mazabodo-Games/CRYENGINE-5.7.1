@@ -49,16 +49,14 @@ void CMinimumGraphicsPipeline::Init()
 	RegisterStage<CSceneCustomStage>();
 	RegisterStage<CComputeSkinningStage>();
 	RegisterStage<CComputeParticlesStage>();
-	// Code Modification - Complete Planar Reflection Effects: The dedicated minimum pipeline needs the same depth, AO, fog, and cloud producers consumed by reflected forward shading.
+	// Complete Planar Reflection Effects: The dedicated minimum pipeline needs the same depth, AO, fog, and cloud producers consumed by reflected forward shading.
 	RegisterStage<CSceneDepthStage>();
 	RegisterStage<CHeightMapAOStage>();
 	RegisterStage<CScreenSpaceObscuranceStage>();
 	RegisterStage<CVolumetricCloudsStage>();
 	RegisterStage<CVolumetricFogStage>();
-	// Code Modification - Pipeline-Local Volumetric Fog Output: Recursive planar rendering must not replace the standard pipeline's world-space fog volume.
+	// Pipeline-Local Volumetric Fog Output: Recursive planar rendering must not replace the standard pipeline's world-space fog volume.
 	GetStage<CVolumetricFogStage>()->SetUsePipelineLocalOutput(true);
-	// End of Code Modification - Pipeline-Local Volumetric Fog Output
-	// End of Code Modification - Complete Planar Reflection Effects
 
 	// Register all common stages
 	CGraphicsPipeline::Init();
@@ -80,12 +78,11 @@ void CMinimumGraphicsPipeline::Init()
 	m_ResolvePass.reset(new CStretchRectPass(this));
 	m_DownscalePass.reset(new CDownsamplePass(this));
 	m_UpscalePass.reset(new CSharpeningUpsamplePass(this));
-	// Code Modification - Planar Reflection Safe Blur: The recursive reflection capture runs on
+	// Planar Reflection Safe Blur: The recursive reflection capture runs on
 	// this pipeline, and the planar reflection blur is executed through it as soon as a material
 	// asks for a non-zero blur. Without this utility pass the call dereferences an empty pointer
 	// on the render thread the moment the slider leaves zero.
 	m_AnisoVBlurPass.reset(new CAnisotropicVerticalBlurPass(this));
-	// End of Code Modification - Planar Reflection Safe Blur
 
 	m_bInitialized = true;
 }
@@ -155,18 +152,17 @@ void CMinimumGraphicsPipeline::Execute()
 	CTexture* pDepthTex = pRenderView->GetDepthTarget();
 
 	const bool bRecursive = pRenderView->IsRecursive();
-	// Code Modification - Complete Planar Reflection Effects: Resolve feature policy from the active recursive family so each 5.5 CVar controls the corresponding 5.7 producer.
+	// Complete Planar Reflection Effects: Resolve feature policy from the active recursive family so each 5.5 CVar controls the corresponding 5.7 producer.
 	const bool bPlanarReflection = (m_renderingFlags & SHDF_PLANAR_REFLECTION) != 0;
-	// Code Modification - Shader Cache Builder: A Perspective cook view gets its reflection family from its dedicated pipeline flags.
+	// Shader Cache Builder: A Perspective cook view gets its reflection family from its dedicated pipeline flags.
 	const bool bCookPlanarReflection = bPlanarReflection && !bRecursive && CRendererCVars::CV_r_ShaderCacheBuilderCapture;
 	const bool bCookWaterVolume = bCookPlanarReflection && (m_renderingFlags & SHDF_WATER_VOLUME_PLANAR_REFLECTION);
 	const bool bOceanPlanarReflection = pRenderView->IsViewFlag(SRenderViewInfo::eFlags_OceanPlanarReflection)
 	                                    || (bCookPlanarReflection && !bCookWaterVolume);
 	const bool bWaterVolumePlanarReflection = pRenderView->IsViewFlag(SRenderViewInfo::eFlags_WaterVolumePlanarReflection)
 	                                          || bCookWaterVolume;
-	// End of Code Modification - Shader Cache Builder
 	const bool bPlanarSSDO = bPlanarReflection && CRendererCVars::CV_r_ssdo > 0 &&
-		((bOceanPlanarReflection && CRendererCVars::CV_r_oceanplanarreflection_ssdo > 0 && !CRendererCVars::IsOceanPlanarSkyOnly()) || // // Code Modification - Water Reflections: Planar geometry 0 is sky, fog and clouds only.
+		((bOceanPlanarReflection && CRendererCVars::CV_r_oceanplanarreflection_ssdo > 0 && !CRendererCVars::IsOceanPlanarSkyOnly()) || // // Water Reflections: Planar geometry 0 is sky, fog and clouds only.
 		 (bWaterVolumePlanarReflection && CRendererCVars::CV_r_watervolumeplanarreflection_ssdo > 0 && !CRendererCVars::IsWaterVolumePlanarSkyOnly()));
 	const bool bPlanarHeightMapAO = bPlanarSSDO && CRendererCVars::CV_r_HeightMapAO > 0 &&
 		((bOceanPlanarReflection && CRendererCVars::CV_r_oceanplanarreflection_heightmapao > 0) ||
@@ -178,17 +174,14 @@ void CMinimumGraphicsPipeline::Execute()
 	const bool bPlanarVolumetricClouds = bPlanarReflection &&
 		((bOceanPlanarReflection && CRendererCVars::CV_r_oceanplanarreflection_volumetric_clouds > 0) ||
 		 (bWaterVolumePlanarReflection && CRendererCVars::CV_r_watervolumeplanarreflection_volumetric_clouds > 0));
-	// Code Modification - Ocean Planar Reflection Exclusive Fog: Clip mode 1 cannot reconstruct its oblique depth in the regular fullscreen fog pass, so reflected receivers sample the voxel volume in forward shading instead.
-	// Code Modification - Water Volume Planar Volumetrics: Use the same depth policy in either dedicated minimum pipeline.
+	// Ocean Planar Reflection Exclusive Fog: Clip mode 1 cannot reconstruct its oblique depth in the regular fullscreen fog pass, so reflected receivers sample the voxel volume in forward shading instead.
+	// Water Volume Planar Volumetrics: Use the same depth policy in either dedicated minimum pipeline.
 	const int clipMode = bWaterVolumePlanarReflection ? CRendererCVars::CV_r_watervolumeplanarreflection_clip_plane
 		: (bOceanPlanarReflection ? CRendererCVars::CV_r_oceanplanarreflection_clip_plane : 0);
 	const bool bPlanarForwardVolumetricFog = bPlanarVolumetricFog && clipMode == 1;
-	// End of Code Modification - Water Volume Planar Volumetrics
-	// End of Code Modification - Ocean Planar Reflection Exclusive Fog
-	// End of Code Modification - Complete Planar Reflection Effects
 	CTexture* pOceanFogDepthOverride = nullptr;
 
-	// Code Modification - Planar Reflection Shadows: The shadow map stage is only active when the 3D engine built sun
+	// Planar Reflection Shadows: The shadow map stage is only active when the 3D engine built sun
 	// cascades for this capture, which needs the ocean or water-volume shadow switch.
 	// The switches are checked again here so turning one off at runtime stops the extra work on this frame.
 	const bool bPlanarSunShadowSwitches =
@@ -196,16 +189,13 @@ void CMinimumGraphicsPipeline::Execute()
 		 (bWaterVolumePlanarReflection && CRendererCVars::CV_r_watervolumeplanarreflection_shadows > 0 && !CRendererCVars::IsWaterVolumePlanarSkyOnly()));
 	const bool bPlanarSunShadows = bPlanarReflection && bRecursive && bPlanarSunShadowSwitches &&
 		GetStage<CShadowMapStage>()->IsStageActive(m_renderingFlags);
-	// End of Code Modification - Planar Reflection Shadows
 
-	// Code Modification - Water Volume Planar Pass Order: The depth, light-mask and fog
+	// Water Volume Planar Pass Order: The depth, light-mask and fog
 	// producers execute inline and must see completed GBuffer draws from this capture.
-	// Code Modification - Planar Reflection Shadows: The opaque passes must be recorded while the forward resource set
+	// Planar Reflection Shadows: The opaque passes must be recorded while the forward resource set
 	// and per-pass constants still describe this capture's cascades; a deferred recording would see the placeholder
 	// bound again by the transparent update and silently drop the reflected shadows.
 	m_renderPassScheduler.SetEnabled(!bWaterVolumePlanarReflection && !bPlanarSunShadows);
-	// End of Code Modification - Planar Reflection Shadows
-	// End of Code Modification - Water Volume Planar Pass Order
 
 	PROFILE_LABEL_PUSH("GRAPHICS_PIPELINE_MINIMUM_FORWARD_SHADING");
 
@@ -226,7 +216,7 @@ void CMinimumGraphicsPipeline::Execute()
 		}
 	}
 
-	// Code Modification - Planar Reflection Shadows: Render the reflected camera's sun cascades before the volumetric
+	// Planar Reflection Shadows: Render the reflected camera's sun cascades before the volumetric
 	// fog and the forward pass read them. Their depth targets are named apart from the main view's (ShadowMap.cpp), and
 	// the forward pass samples them per pixel at the reflected world position, so no screen-space mask is composed.
 	// The forward passes read the cascades from one array (a single resource slot), so they are copied into its slices
@@ -239,15 +229,14 @@ void CMinimumGraphicsPipeline::Execute()
 		pRenderView->GetDrawer().WaitForDrawSubmission();
 		bPlanarSunShadowCascades = GetStage<CSceneForwardStage>()->CopyPlanarSunShadowCascades(pRenderView);
 	}
-	// End of Code Modification - Planar Reflection Shadows
 
-	// Code Modification - Complete Planar Reflection Effects: Reflected screen-space and volumetric passes require the reflected camera's material GBuffer and depth pyramid, not the primary camera's resources.
+	// Complete Planar Reflection Effects: Reflected screen-space and volumetric passes require the reflected camera's material GBuffer and depth pyramid, not the primary camera's resources.
 	if (bPlanarReflection)
 	{
 #if defined(FEATURE_SVO_GI)
-		// Code Modification - Water Volume Planar SVOGI: The SVO shaders reconstruct depth
+		// Water Volume Planar SVOGI: The SVO shaders reconstruct depth
 		// using a regular projection. Restore the oblique camera before the final color pass.
-		if (bWaterVolumePlanarReflection && CRenderer::CV_r_watervolumeplanarreflection_svogi > 0 && !CRenderer::IsWaterVolumePlanarSkyOnly() && CSvoRenderer::IsActive()) // // Code Modification - Water Reflections: Planar geometry 0 is sky, fog and clouds only.
+		if (bWaterVolumePlanarReflection && CRenderer::CV_r_watervolumeplanarreflection_svogi > 0 && !CRenderer::IsWaterVolumePlanarSkyOnly() && CSvoRenderer::IsActive()) // // Water Reflections: Planar geometry 0 is sky, fog and clouds only.
 		{
 			const CCamera clipped = pRenderView->GetCamera(CCamera::eEye_Left);
 			const CCamera clippedPrevious = pRenderView->GetPreviousCamera(CCamera::eEye_Left);
@@ -269,9 +258,8 @@ void CMinimumGraphicsPipeline::Execute()
 			pRenderView->CalculateViewInfo();
 			GenerateMainViewConstantBuffer();
 		}
-		// End of Code Modification - Water Volume Planar SVOGI
 #endif
-		// Code Modification - Planar Reflection Screen Space Occlusion Clipping: Screen-space
+		// Planar Reflection Screen Space Occlusion Clipping: Screen-space
 		// occlusion reconstructs world position from the depth it samples, so it must run under
 		// the same projection that produced that depth. The oblique projection only skews the
 		// near plane, which leaves a remainder of any geometry crossing the water surface in
@@ -310,13 +298,12 @@ void CMinimumGraphicsPipeline::Execute()
 			GetStage<CSceneDepthStage>()->Execute();
 
 
-			// Code Modification - Water Volume Planar Lighting: This pipeline has no tiled
+			// Water Volume Planar Lighting: This pipeline has no tiled
 			// lighting dispatch to fill the forward masks in single-pass mode.
 			if (bWaterVolumePlanarReflection && CRenderer::CV_r_DeferredShadingTiled > CTiledShadingStage::eDeferredMode_Off)
 			{
 				GetStage<CTiledLightVolumesStage>()->Execute(true);
 			}
-			// End of Code Modification - Water Volume Planar Lighting
 
 			if (bPlanarHeightMapAO && GetStage<CHeightMapAOStage>()->IsStageActive(m_renderingFlags))
 				GetStage<CHeightMapAOStage>()->Execute();
@@ -332,15 +319,13 @@ void CMinimumGraphicsPipeline::Execute()
 			pRenderView->CalculateViewInfo();
 			GenerateMainViewConstantBuffer();
 		}
-		// End of Code Modification - Planar Reflection Screen Space Occlusion Clipping
 	}
 	else
 	{
 		GetStage<CSceneGBufferStage>()->ExecuteMinimumZpass();
 	}
-	// End of Code Modification - Complete Planar Reflection Effects
 
-	// Code Modification - Ocean Planar Reflection Depth Bridge: Clip mode 2 renders one additional regular-projection Z pass for volumetric injection while final color keeps the oblique water-plane clip.
+	// Ocean Planar Reflection Depth Bridge: Clip mode 2 renders one additional regular-projection Z pass for volumetric injection while final color keeps the oblique water-plane clip.
 	if ((bOceanPlanarReflection || bWaterVolumePlanarReflection) && bPlanarVolumetricFog && clipMode == 2)
 	{
 		const int width = max(1, pDepthTex ? pDepthTex->GetWidth() : CRendererResources::s_renderWidth);
@@ -373,9 +358,8 @@ void CMinimumGraphicsPipeline::Execute()
 			pOceanFogDepthOverride = m_pOceanPlanarUnclippedDepth;
 		}
 	}
-	// End of Code Modification - Ocean Planar Reflection Depth Bridge
 
-	// Code Modification - Complete Planar Reflection Volumetrics: Build fog volumes before forward shading so reflected opaque and transparent materials bind the current recursive camera resources.
+	// Complete Planar Reflection Volumetrics: Build fog volumes before forward shading so reflected opaque and transparent materials bind the current recursive camera resources.
 	if (bPlanarVolumetricFog && GetStage<CVolumetricFogStage>()->IsStageActive(m_renderingFlags))
 	{
 		// The froxel volume is built under whatever projection the reflected camera
@@ -383,26 +367,23 @@ void CMinimumGraphicsPipeline::Execute()
 		// receivers that sample the volume are generated from the same view constants, so
 		// both sides stay in step. Forcing a regular projection here desynchronizes them.
 
-		// Code Modification - Ocean Planar Reflection Volumetric Fog: The minimum pipeline normally skips clip volumes, but local fog injection needs a current reflected-camera stencil volume before building its independent voxel resources.
+		// Ocean Planar Reflection Volumetric Fog: The minimum pipeline normally skips clip volumes, but local fog injection needs a current reflected-camera stencil volume before building its independent voxel resources.
 		GetStage<CClipVolumesStage>()->Update();
 		GetStage<CClipVolumesStage>()->GenerateClipVolumeInfo();
 		GetStage<CClipVolumesStage>()->Prepare();
 		GetStage<CClipVolumesStage>()->Execute();
-		// End of Code Modification - Ocean Planar Reflection Volumetric Fog
 		GetStage<CVolumetricFogStage>()->SetOceanPlanarDepthOverride(pOceanFogDepthOverride);
 		GetStage<CVolumetricFogStage>()->Execute();
 		GetStage<CVolumetricFogStage>()->SetOceanPlanarDepthOverride(nullptr);
 	}
-	// End of Code Modification - Complete Planar Reflection Volumetrics
 
-	// Code Modification - Planar Reflection Lighting: The minimum recursive pipeline must build a light list for the reflected camera before forward materials sample tiled lighting.
+	// Planar Reflection Lighting: The minimum recursive pipeline must build a light list for the reflected camera before forward materials sample tiled lighting.
 	if (bPlanarReflection && !bWaterVolumePlanarReflection)
 	{
 		GetStage<CTiledLightVolumesStage>()->GenerateLightList();
 	}
-	// End of Code Modification - Planar Reflection Lighting
 
-	// Code Modification - Ocean Planar Reflection Exclusive Fog: Fullscreen voxel fog owns
+	// Ocean Planar Reflection Exclusive Fog: Fullscreen voxel fog owns
 	// opaque, terrain, detail-layer, decal, and sky receivers in modes 0 and 2. Disable
 	// legacy analytical shader fog before any of those receivers draw, then restore it
 	// immediately before the fullscreen composition. Mode 1 instead selects the forward
@@ -410,26 +391,24 @@ void CMinimumGraphicsPipeline::Execute()
 	if (bPlanarVolumetricFog && !bPlanarForwardVolumetricFog)
 		SetPipelineFlags(GetPipelineFlags() | EPipelineFlags::NO_SHADER_FOG);
 
-	// Code Modification - Planar Reflection Shadows: Only the opaque and overlay recursive passes sample the cascades
+	// Planar Reflection Shadows: Only the opaque and overlay recursive passes sample the cascades
 	// rendered above. Clearing the request right after them makes every later update of this stage (sky, transparent,
 	// the next capture) bind the placeholder again and keep Params2.x at 0.
 	GetStage<CSceneForwardStage>()->SetPlanarSunShadowCascades(bPlanarSunShadowCascades);
-	// End of Code Modification - Planar Reflection Shadows
 	GetStage<CSceneForwardStage>()->ExecuteMinimumOpaque(
 		pColorTex,
 		pDepthTex,
 		bPlanarVolumetricFog,
 		bPlanarForwardVolumetricFog);
-	// Code Modification - Planar Reflection Shadows: See above.
+	// Planar Reflection Shadows: See above.
 	GetStage<CSceneForwardStage>()->SetPlanarSunShadowCascades(false);
-	// End of Code Modification - Planar Reflection Shadows
 
 	if (GetStage<CSkyStage>()->IsStageActive(m_renderingFlags))
 		GetStage<CSkyStage>()->Execute(pColorTex, pDepthTex);
 	if (bPlanarVolumetricFog && !bPlanarForwardVolumetricFog)
 		SetPipelineFlags(GetPipelineFlags() & ~EPipelineFlags::NO_SHADER_FOG);
 
-	// Code Modification - Complete Planar Reflection Volumetrics: Fullscreen fog covers reflected sky and opaque receivers, then clouds composite into the external ocean or water-volume color target.
+	// Complete Planar Reflection Volumetrics: Fullscreen fog covers reflected sky and opaque receivers, then clouds composite into the external ocean or water-volume color target.
 	if (bPlanarVolumetricFog && !bPlanarForwardVolumetricFog && GetStage<CFogStage>()->IsStageActive(m_renderingFlags))
 	{
 		GetStage<CFogStage>()->SetOceanPlanarDepthOverride(pOceanFogDepthOverride);
@@ -442,14 +421,12 @@ void CMinimumGraphicsPipeline::Execute()
 		pDepthTex,
 		bPlanarVolumetricFog,
 		bPlanarForwardVolumetricFog);
-	// End of Code Modification - Ocean Planar Reflection Exclusive Fog
 
 	if (bPlanarVolumetricClouds && GetStage<CVolumetricCloudsStage>()->IsStageActive(m_renderingFlags))
 	{
 		GetStage<CVolumetricCloudsStage>()->ExecuteShadowGen();
 		GetStage<CVolumetricCloudsStage>()->Execute(pColorTex);
 	}
-	// End of Code Modification - Complete Planar Reflection Volumetrics
 
 
 	// Insert fence which is used on consoles to prevent overwriting video memory
@@ -477,7 +454,7 @@ void CMinimumGraphicsPipeline::Execute()
 	m_renderPassScheduler.SetEnabled(false);
 	m_renderPassScheduler.Execute(this);
 
-	// Code Modification - Planar Reflection Safe Blur: Finish scene work, then filter mip zero before generating mips or publishing debug color.
+	// Planar Reflection Safe Blur: Finish scene work, then filter mip zero before generating mips or publishing debug color.
 	if (bOceanPlanarReflection)
 		OceanPlanarReflections::ApplyReflectionBlur(*this, pColorTex, pDepthTex, pRenderView->m_oceanPlanarBlurDistance,
 			pRenderView->m_planarReflectionBlurScale);
@@ -485,7 +462,7 @@ void CMinimumGraphicsPipeline::Execute()
 	{
 		WaterVolumePlanarReflections::ApplyReflectionBlur(*this, pRenderView, pColorTex, pDepthTex,
 			&pRenderView->m_planarReflectionBlurPlane, pRenderView->m_planarReflectionBlurScale);
-		// Code Modification - Water Reflection Smoothness Blur: Mips of the filtered capture, so the water surface can blur it by
+		// Water Reflection Smoothness Blur: Mips of the filtered capture, so the water surface can blur it by
 		// smoothness. The capture has mips only while r_WaterVolumeReflections_SmoothnessBlur is on.
 		if (pColorTex->GetNumMips() > 1)
 		{
@@ -493,17 +470,14 @@ void CMinimumGraphicsPipeline::Execute()
 				m_WaterVolumePlanarMipmapGenPass.reset(new CMipmapGenPass(this));
 			m_WaterVolumePlanarMipmapGenPass->Execute(pColorTex);
 		}
-		// End of Code Modification - Water Reflection Smoothness Blur
 	}
-	// End of Code Modification - Planar Reflection Safe Blur
 
-	// Code Modification - Ocean Planar Reflection Debug Target: Publish the completed
+	// Ocean Planar Reflection Debug Target: Publish the completed
 	// capture from the owning minimum pipeline with a persistent copy pass. Reused ocean
 	// captures keep this texture unchanged, avoiding per-frame transient GPU objects.
-	// Code Modification - Ocean Planar Reflection Debug: The ocean material binds its environment target directly.
+	// Ocean Planar Reflection Debug: The ocean material binds its environment target directly.
 	if (bOceanPlanarReflection && OceanPlanarReflections::IsDebugEnabled() &&
 		CTexture::IsTextureExist(pColorTex) && m_OceanPlanarDebugCopyPass)
-	// End of Code Modification - Ocean Planar Reflection Debug
 	{
 		SPostEffectsUtils::GetOrCreateRenderTarget(
 			"$OceanPlanarRefl",
@@ -520,7 +494,6 @@ void CMinimumGraphicsPipeline::Execute()
 		if (CTexture::IsTextureExist(CRendererResources::s_ptexOceanPlanarRefl))
 			m_OceanPlanarDebugCopyPass->Execute(pColorTex, CRendererResources::s_ptexOceanPlanarRefl);
 	}
-	// End of Code Modification - Ocean Planar Reflection Debug Target
 
 	if (CRendererCVars::CV_r_PipelineResourceDiscardAfterFrame > 1)
 	{

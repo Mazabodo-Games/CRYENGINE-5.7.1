@@ -1108,13 +1108,12 @@ void CObjManager::UpdateRenderNodeStreamingPriority(IRenderNode* pObj, float fEn
 	Matrix34A matParent;
 	if (CStatObj* pStatObj = (CStatObj*)pObj->GetEntityStatObj(0, &matParent, false))
 	{
-		// Code Modification - Per-LOD Texture Streaming: Pass the instance override
+		// Per-LOD Texture Streaming: Pass the instance override
 		// separately so PrecacheStatObj can request each companion's own atlas.
 		IMaterial* pStreamingMaterial = pRenderNodeMat;
 		if (!pStreamingMaterial && !pStatObj->m_bLodsAreLoadedFromSeparateFile)
 			pStreamingMaterial = pStatObj->GetMaterial();
 		PrecacheStatObj(pStatObj, nLod, pStreamingMaterial, fImportance, fEntDistanceReal / fObjScale, bFullUpdate, bHighPriority);
-		// End of Code Modification - Per-LOD Texture Streaming
 	}
 	else if (pRenderNodeMat)
 	{

@@ -45,7 +45,7 @@ class EDITOR_COMMON_API CAssetBrowser : public CDockableEditor, public IAssetBro
 public:
 	static CCrySignal<void(CAbstractMenu&, const std::shared_ptr<IUIContext>&)> s_signalMenuCreated;
 	static CCrySignal<void(CAbstractMenu&, const std::vector<CAsset*>&, const std::vector<string>& folders, const std::shared_ptr<IUIContext>&)> s_signalContextMenuRequested;
-	// Code Modification - Texture Source Recovery: Let the texture asset type supply folder actions without extending the asset type ABI.
+	// Texture Source Recovery: Let the texture asset type supply folder actions without extending the asset type ABI.
 	static CCrySignal<void(CAbstractMenu&, const std::vector<string>&)> s_signalFolderRecoveryMenu;
 
 	CAssetBrowser(bool bHideEngineFolder = false, QWidget* pParent = nullptr);
@@ -103,9 +103,8 @@ public:
 	int     GetButtonGroupsSpacing() const  { return m_buttonGroupsSpacing; }
 	void    SetButtonGroupsSpacing(int val) { m_buttonGroupsSpacing = val; }
 
-	// Code Modification - UI Menu Bar: Replace hamburger pane menu with a classic visible QMenuBar, matching 5.5.2 style.
+	// UI Menu Bar: Replace hamburger pane menu with a classic visible QMenuBar, matching 5.5.2 style.
 	virtual void                Initialize() override;
-	// End of Code Modification - UI Menu Bar
 
 signals:
 	//! This signal is emitted whenever the selection of folders or assets changes.

@@ -2,9 +2,8 @@
 
 #include "StdAfx.h"
 #include "WaterRippleManager.h"
-// Code Modification - Ocean Wetness
+// Ocean Wetness
 #include <CryEntitySystem/IEntity.h>
-// End of Code Modification - Ocean Wetness
 
 int CWaterRippleManager::OnEventPhysCollision(const EventPhys* pEvent)
 {
@@ -86,29 +85,24 @@ void CWaterRippleManager::Render(const SRenderingPassInfo& passInfo)
 	const float looseSimGridRadius = simGridRadius * 1.5f;
 	const float looseSimGridRadius2 = looseSimGridRadius * looseSimGridRadius;
 	const Vec3 camPos3D = passInfo.GetCamera().GetPosition();
-	// Code Modification - Ocean Interaction Area: Ripples are kept around the simulated area, which can be placed away from the camera.
+	// Ocean Interaction Area: Ripples are kept around the simulated area, which can be placed away from the camera.
 	const auto* pCVars = Cry3DEngineBase::GetCVars();
-	// Code Modification - Ocean Interaction Area Boxes: In mode 0 object wakes only run while the camera is near a
+	// Ocean Interaction Area Boxes: In mode 0 object wakes only run while the camera is near a
 	// placed box; a level without boxes keeps the original path and pays only for this empty check.
 	const bool areaActive = pCVars->e_WaterOceanInteraction == 0 && !m_interactionAreas.empty() && SelectActiveArea(camPos3D);
 	m_objectWakeCount = 0;
-	// End of Code Modification - Ocean Interaction Area Boxes
-	// Code Modification - Ocean Local Simulation: A simulated box moves the water itself, so the objects in it push the
+	// Ocean Local Simulation: A simulated box moves the water itself, so the objects in it push the
 	// simulation instead of adding ripple wakes on top of it.
 	const bool areaSimulated = areaActive && m_interactionAreas[m_activeAreaIndex].desc.simulateWater;
 	if (pCVars->e_WaterOceanInteraction > 0 || (areaActive && !areaSimulated))
 		AddObjectWakes(passInfo);
-	// End of Code Modification - Ocean Local Simulation
-	// Code Modification - Ocean Interaction Area Boxes: Drawn after the wakes so the overlay reports this frame.
+	// Ocean Interaction Area Boxes: Drawn after the wakes so the overlay reports this frame.
 	if (pCVars->e_WaterOceanInteractionDebug > 0 && passInfo.IsGeneralPass())
 		DrawInteractionAreas(camPos3D);
-	// End of Code Modification - Ocean Interaction Area Boxes
 	const Vec2 camPos2D = GetInteractionCenter(camPos3D);
-	// End of Code Modification - Ocean Interaction Area
 
-	// Code Modification - Ocean Wetness
+	// Ocean Wetness
 	AddOceanWetnessActors(passInfo);
-	// End of Code Modification - Ocean Wetness
 
 	for (auto& ripple : m_waterRippleInfos)
 	{
@@ -121,16 +115,15 @@ void CWaterRippleManager::Render(const SRenderingPassInfo& passInfo)
 	}
 }
 
-// Code Modification - Ocean Interaction Area: Whole functions are new.
+// Ocean Interaction Area: Whole functions are new.
 Vec2 CWaterRippleManager::GetInteractionCenter(const Vec3& cameraPosition) const
 {
 	const auto* pCVars = Cry3DEngineBase::GetCVars();
 	if (pCVars->e_WaterOceanInteraction == 2)
 		return Vec2(pCVars->e_WaterOceanInteractionCenterX, pCVars->e_WaterOceanInteractionCenterY);
-	// Code Modification - Ocean Interaction Area Boxes: The active placed box moves the simulation off the camera.
+	// Ocean Interaction Area Boxes: The active placed box moves the simulation off the camera.
 	if (pCVars->e_WaterOceanInteraction == 0 && m_activeAreaIndex >= 0)
 		return m_activeAreaCenter;
-	// End of Code Modification - Ocean Interaction Area Boxes
 	return Vec2(cameraPosition.x, cameraPosition.y);
 }
 
@@ -152,7 +145,7 @@ void CWaterRippleManager::AddObjectWakes(const SRenderingPassInfo& passInfo)
 	const float halfSize = 0.5f * static_cast<float>(SWaterRippleInfo::WaveSimulationGridSize);
 	Vec3 boxMin(center.x - halfSize, center.y - halfSize, waterLevel - 10.0f);
 	Vec3 boxMax(center.x + halfSize, center.y + halfSize, waterLevel + 10.0f);
-	// Code Modification - Ocean Interaction Area Boxes: Only objects inside the placed box leave wakes; its height
+	// Ocean Interaction Area Boxes: Only objects inside the placed box leave wakes; its height
 	// range replaces the fixed band around the water level.
 	if (pCVars->e_WaterOceanInteraction == 0 && m_activeAreaIndex >= 0)
 	{
@@ -162,16 +155,14 @@ void CWaterRippleManager::AddObjectWakes(const SRenderingPassInfo& passInfo)
 		if (boxMin.x >= boxMax.x || boxMin.y >= boxMax.y || waterLevel < boxMin.z || waterLevel > boxMax.z)
 			return;
 	}
-	// End of Code Modification - Ocean Interaction Area Boxes
 
 	IPhysicalEntity** ppEntities = nullptr;
 	const int count = gEnv->pPhysicalWorld->GetEntitiesInBox(boxMin, boxMax, ppEntities, ent_rigid | ent_living);
 	// The simulation covers WaveSimulationGridSize meters with 256 texels; a ripple scale of 1 spans about 2 texels.
 	const float scalePerMeter = 256.0f / (2.0f * static_cast<float>(SWaterRippleInfo::WaveSimulationGridSize));
-	// Code Modification - Ocean Local Simulation Controls: The wake strength is a property of the placed box; without
+	// Ocean Local Simulation Controls: The wake strength is a property of the placed box; without
 	// a box (the camera or fixed-centre modes) the wakes keep their default strength.
 	const float strengthScale = (pCVars->e_WaterOceanInteraction == 0 && m_activeAreaIndex >= 0) ? m_interactionAreas[m_activeAreaIndex].desc.wakeStrength : 1.0f;
-	// End of Code Modification - Ocean Local Simulation Controls
 
 	for (int i = 0; i < count && m_waterRippleInfos.size() < SWaterRippleInfo::MaxWaterRipplesInScene; ++i)
 	{
@@ -195,19 +186,18 @@ void CWaterRippleManager::AddObjectWakes(const SRenderingPassInfo& passInfo)
 		const float scale = clamp_tpl(radius * scalePerMeter, 1.0f, 24.0f);
 		const float strength = min(speed * (0.5f + radius) * strengthScale, 20.0f);
 		m_waterRippleInfos.emplace_back(Vec3(statusPos.pos.x, statusPos.pos.y, waterLevel), scale, strength);
-		++m_objectWakeCount; // Code Modification - Ocean Interaction Area Boxes: Reported by the debug overlay.
+		++m_objectWakeCount; // Ocean Interaction Area Boxes: Reported by the debug overlay.
 	}
 }
-// End of Code Modification - Ocean Interaction Area
 
-// Code Modification - Ocean Interaction Area Boxes: Whole functions are new.
-// Code Modification - Ocean Local Simulation: The description also carries the local simulation settings.
+// Ocean Interaction Area Boxes: Whole functions are new.
+// Ocean Local Simulation: The description also carries the local simulation settings.
 void CWaterRippleManager::SetInteractionArea(uint32 areaId, const SOceanInteractionAreaDesc& desc)
 {
 	SOceanInteractionAreaDesc sanitized = desc;
 	sanitized.activationDistance = max(desc.activationDistance, 0.0f);
 	sanitized.cellSize = max(desc.cellSize, 0.1f);
-	// Code Modification - Ocean Local Simulation Controls: The look settings of the box are never negative; the edge
+	// Ocean Local Simulation Controls: The look settings of the box are never negative; the edge
 	// keeps the range the border needs (at least a few cells, at most half the box).
 	sanitized.edgeBlend = clamp_tpl(desc.edgeBlend, 0.0f, 0.5f);
 	sanitized.foamAmount = max(desc.foamAmount, 0.0f);
@@ -215,7 +205,6 @@ void CWaterRippleManager::SetInteractionArea(uint32 areaId, const SOceanInteract
 	sanitized.flowDetail = max(desc.flowDetail, 0.0f);
 	sanitized.frontCurl = max(desc.frontCurl, 0.0f);
 	sanitized.wakeStrength = max(desc.wakeStrength, 0.0f);
-	// End of Code Modification - Ocean Local Simulation Controls
 	for (SInteractionArea& area : m_interactionAreas)
 	{
 		if (area.id == areaId)
@@ -248,15 +237,14 @@ const SOceanInteractionAreaDesc* CWaterRippleManager::GetActiveSimulationArea(ui
 		*pAreaId = area.id;
 	return &area.desc;
 }
-// End of Code Modification - Ocean Local Simulation
 
-// Code Modification - Ocean Local Simulation Source: Whole functions are new.
+// Ocean Local Simulation Source: Whole functions are new.
 void CWaterRippleManager::SetWaterSource(uint32 sourceId, const SOceanWaterSourceDesc& desc)
 {
 	SOceanWaterSourceDesc sanitized = desc;
 	sanitized.radius = max(desc.radius, 0.01f);
 	sanitized.flowRate = max(desc.flowRate, 0.0f);
-	sanitized.volumeLimit = max(desc.volumeLimit, 0.0f); // Code Modification - Ocean Local Simulation Source Limit
+	sanitized.volumeLimit = max(desc.volumeLimit, 0.0f); // Ocean Local Simulation Source Limit
 	for (SWaterSource& source : m_waterSources)
 	{
 		if (source.id == sourceId)
@@ -280,15 +268,13 @@ void CWaterRippleManager::RemoveWaterSource(uint32 sourceId)
 	}
 }
 
-// Code Modification - Ocean Local Simulation Source Limit: New water in the box, so every source may pour its whole
+// Ocean Local Simulation Source Limit: New water in the box, so every source may pour its whole
 // volume again.
 void CWaterRippleManager::ResetPouredVolumes()
 {
 	for (SWaterSource& source : m_waterSources)
 		source.pouredVolume = 0.0f;
 }
-// End of Code Modification - Ocean Local Simulation Source Limit
-// End of Code Modification - Ocean Local Simulation Source
 
 void CWaterRippleManager::RemoveInteractionArea(uint32 areaId)
 {
@@ -322,10 +308,9 @@ bool CWaterRippleManager::SelectActiveArea(const Vec3& cameraPosition)
 	{
 		const SInteractionArea& area = m_interactionAreas[i];
 		const float distance2 = Distance::Point_AABBSq(cameraPosition, area.desc.worldBounds);
-		// Code Modification - Ocean Local Simulation Pause: A distance of 0 keeps the box active from anywhere.
+		// Ocean Local Simulation Pause: A distance of 0 keeps the box active from anywhere.
 		const bool inRange = area.desc.activationDistance <= 0.0f || distance2 <= sqr(area.desc.activationDistance);
 		if (inRange && distance2 < bestDistance2)
-		// End of Code Modification - Ocean Local Simulation Pause
 		{
 			bestIndex = static_cast<int>(i);
 			bestDistance2 = distance2;
@@ -382,7 +367,6 @@ void CWaterRippleManager::DrawInteractionAreas(const Vec3& cameraPosition) const
 	IRenderAuxText::Draw2dLabel(8.0f, 40.0f, 1.6f, color, false, "Ocean interaction: mode %d, boxes %d, active box %s, object wakes %d",
 	                            mode, static_cast<int>(m_interactionAreas.size()), activeId ? "yes" : "no", m_objectWakeCount);
 }
-// End of Code Modification - Ocean Interaction Area Boxes
 
 void CWaterRippleManager::AddWaterRipple(const Vec3 position, float scale, float strength)
 {
@@ -392,7 +376,7 @@ void CWaterRippleManager::AddWaterRipple(const Vec3 position, float scale, float
 	}
 }
 
-// Code Modification - Ocean Wetness: Whole function is new.
+// Ocean Wetness: Whole function is new.
 void CWaterRippleManager::AddOceanWetnessActors(const SRenderingPassInfo& passInfo)
 {
 	if (!m_pOceanWetnessCVar)
@@ -593,7 +577,7 @@ void CWaterRippleManager::AddOceanWetnessActors(const SRenderingPassInfo& passIn
 		actor.start = slot.start;
 		actor.bCharacter = candidate.bCharacter;
 		actor.bDisplaced = slot.bDisplaced;
-		// Code Modification - Ocean Wetness Object Ground: Highest terrain at the corners and centre of the bounds.
+		// Ocean Wetness Object Ground: Highest terrain at the corners and centre of the bounds.
 		if (!candidate.bCharacter)
 		{
 			if (const CTerrain* pTerrain = Cry3DEngineBase::GetTerrain())
@@ -604,9 +588,7 @@ void CWaterRippleManager::AddOceanWetnessActors(const SRenderingPassInfo& passIn
 					actor.groundHeight = max(actor.groundHeight, pTerrain->GetZApr(p.x, p.y));
 			}
 		}
-		// End of Code Modification - Ocean Wetness Object Ground
 		pRenderView->AddOceanWetnessActor(actor);
 		++sent;
 	}
 }
-// End of Code Modification - Ocean Wetness

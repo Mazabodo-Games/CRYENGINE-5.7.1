@@ -1000,13 +1000,12 @@ SShaderBin* CShaderManBin::GetBinShader(const char* szName, bool bInclude, uint3
 	if (CRenderer::CV_r_shadersediting)
 		i = 1;
 
-	// Code Modification - Shader Cache Builder: A replacement cache must include its own parsed shaders, and verification must test only the selected cache.
+	// Shader Cache Builder: A replacement cache must include its own parsed shaders, and verification must test only the selected cache.
 	if (gRenDev->IsShaderCacheGenMode() && CParserBin::m_nPlatform == SF_D3D11)
 	{
 		i = CRendererCVars::CV_r_ShaderCacheGenUseReadOnly ? 0 : 1;
 		n = i + 1;
 	}
-	// End of Code Modification - Shader Cache Builder
 
 	string szDst = m_pCEF->m_szUserPath + (nameBin.c_str() + 9); // skip '%ENGINE%/'
 	byte bValid = 0;
@@ -1283,10 +1282,9 @@ bool CShaderManBin::ParseBinFX_Global_Annotations(CParserBin& Parser, SParserFra
 		FX_TOKEN(EyeOverlay)
 		FX_TOKEN(WrinkleBlending)
 		FX_TOKEN(Billboard)
-		// Code Modification - Anime Outline Parser Token: Map the registered directive to a stable
+		// Anime Outline Parser Token: Map the registered directive to a stable
 		// token so the parser can set the material flag below.
 		FX_TOKEN(AnimeOutline)
-		// End of Code Modification - Anime Outline Parser Token
 	FX_END_TOKENS
 
 	int nIndex;
@@ -1403,14 +1401,13 @@ bool CShaderManBin::ParseBinFX_Global_Annotations(CParserBin& Parser, SParserFra
 			ef->m_Flags2 |= EF2_FORCE_ZPASS;
 			break;
 
-		// Code Modification - Anime Outline Marking: A shader-level opt-in lets rigid props,
+		// Anime Outline Marking: A shader-level opt-in lets rigid props,
 		// skinned characters, and independently transformed body parts share the same path.
 		case eT_AnimeOutline:
 			if (!ef)
 				break;
 			ef->m_Flags2 |= EF2_ANIME_OUTLINE;
 			break;
-		// End of Code Modification - Anime Outline Marking
 
 		case eT_ForceWaterPass:
 			if (!ef)

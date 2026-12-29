@@ -39,7 +39,7 @@ public:
 	CTexture*             GetProjectedLightAtlas() const  { return m_spotTexAtlas.texArray; }
 	CTexture*             GetSpecularProbeAtlas()  const  { return m_specularProbeAtlas.texArray; }
 	CTexture*             GetDiffuseProbeAtlas()   const  { return m_diffuseProbeAtlas.texArray; }
-	int                   GetGlobalProbeAtlasIndex() const { return m_globalProbeAtlasIndex; } // Code Modification - Live Sky Global Probe
+	int                   GetGlobalProbeAtlasIndex() const { return m_globalProbeAtlasIndex; } // Live Sky Global Probe
 	CLightVolumeBuffer&   GetLightVolumeBuffer()          { return m_lightVolumeBuffer; }
 
 	STiledLightInfo*      GetTiledLightInfo()             { return m_tileLights; }
@@ -225,7 +225,7 @@ private:
 	uint32                m_numSkippedLights;
 	uint32                m_numAtlasUpdates;
 	uint32                m_numAtlasEvictions;
-	int                   m_globalProbeAtlasIndex = -1; // Code Modification - Live Sky Global Probe: atlas slot of the SVO global probe, -1 = none
+	int                   m_globalProbeAtlasIndex = -1; // Live Sky Global Probe: atlas slot of the SVO global probe, -1 = none
 
 	bool                  m_bApplyCaustics;
 

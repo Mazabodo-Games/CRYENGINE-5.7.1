@@ -36,10 +36,9 @@
 #include "MathUtils.h"
 
 #include "PropertyRowObject.h"
-// Code Modification - Property Reset
+// Property Reset
 #include <algorithm>
 #include <map>
-// End of Code Modification - Property Reset
 
 using yasli::Serializers;
 using std::vector;
@@ -138,7 +137,7 @@ PropertyTreeLegacy::PropertyTreeLegacy(IUIFacade* uiFacade)
 	model_->setFullUndo(config_.fullUndo);
 }
 
-// Code Modification - Property Reset: Reference states registered by editors, restored per row from the context menu.
+// Property Reset: Reference states registered by editors, restored per row from the context menu.
 namespace Private_PropertyReset
 {
 struct SSource
@@ -281,11 +280,10 @@ void PropertyTreeLegacy::appendResetActions(PropertyRow* row, property_tree::IMe
 		}
 	}
 }
-// End of Code Modification - Property Reset
 
 PropertyTreeLegacy::~PropertyTreeLegacy()
 {
-	clearResetSources(); // Code Modification - Property Reset
+	clearResetSources(); // Property Reset
 	clearMenuHandlers();
 	delete ui_;
 }
@@ -1197,7 +1195,7 @@ bool PropertyTreeLegacy::onContextMenu(PropertyRow* r, IMenu& menu)
 			child->onContextMenu(menu, this);
 	}
 	row->onContextMenu(menu, this);
-	appendResetActions(row, menu); // Code Modification - Property Reset
+	appendResetActions(row, menu); // Property Reset
 	if (config_.undoEnabled)
 	{
 		if (!menu.isEmpty())

@@ -2,7 +2,7 @@
 
 #include "StdAfx.h"
 
-// Code Modification - Project Packager: An optional local public key enables encrypted game PAKs before the first mount.
+// Project Packager: An optional local public key enables encrypted game PAKs before the first mount.
 #if CRY_PLATFORM_WINDOWS && defined(INCLUDE_LIBTOMCRYPT)
 	#if __has_include("../../../Tools/PakEncrypt/key.h")
 		#include "../../../Tools/PakEncrypt/key.h"
@@ -15,7 +15,6 @@
 		#define CRY_HAS_PACKAGER_PUBLIC_KEY 1
 	#endif
 #endif
-// End of Code Modification - Project Packager
 #include "SystemInit.h"
 #if defined(MAP_LOADING_SLICING)
 	#include "SystemScheduler.h"
@@ -1846,11 +1845,10 @@ bool CSystem::InitFileSystem(const SSystemInitParams& startupParams)
 
 	m_env.pCryPak->ClosePack(szConfigPakPath);
 
-	// Code Modification - Project Packager: Provide a default key even for projects without a legacy game DLL.
+	// Project Packager: Provide a default key even for projects without a legacy game DLL.
 #if defined(CRY_HAS_PACKAGER_PUBLIC_KEY)
 	static_cast<CCryPak*>(m_env.pCryPak)->SetDecryptionKey(g_rsa_public_key_data, sizeof(g_rsa_public_key_data));
 #endif
-	// End of Code Modification - Project Packager
 
 	// Legacy support for setting decryption key from IGameStartup interface
 	// Should be removed when legacy game dll's are gone
@@ -2803,7 +2801,7 @@ bool CSystem::Initialize(SSystemInitParams& startupParams)
 			m_sys_user_folder->Set(startupParams.szUserPath);
 		}
 
-		// Code Modification - Shader Cache Builder: Apply the job's user alias before CryPak mounts engine and project data.
+		// Shader Cache Builder: Apply the job's user alias before CryPak mounts engine and project data.
 		const auto* shaderCacheJob = startupParams.bShaderCacheGen ? m_pCmdLine->FindArg(eCLAT_Pre, "shadercachejob") : nullptr;
 		if (shaderCacheJob)
 		{
@@ -2814,7 +2812,6 @@ bool CSystem::Initialize(SSystemInitParams& startupParams)
 			}
 			m_sys_user_folder->Set(shaderCacheJob->GetValue());
 		}
-		// End of Code Modification - Shader Cache Builder
 
 		// Set this as soon as the system cvars got initialized.
 		static_cast<CCryPak* const>(m_env.pCryPak)->SetLocalizationFolder(g_cvars.sys_localization_folder->GetString());
@@ -2998,7 +2995,7 @@ bool CSystem::Initialize(SSystemInitParams& startupParams)
 		InitStreamEngine();
 		InlineInitializationProcessing("CSystem::Init StreamEngine");
 
-		// Code Modification - Renderer Startup: Explicit launch arguments take precedence over system.cfg.
+		// Renderer Startup: Explicit launch arguments take precedence over system.cfg.
 		// LoadConfigVar would reject this change outside the initial configuration phase.
 		if (m_pCmdLine->FindArg(eCLAT_Pre, STR_DX11_RENDERER))
 			m_rDriver->Set(STR_DX11_RENDERER);
@@ -3008,13 +3005,12 @@ bool CSystem::Initialize(SSystemInitParams& startupParams)
 			m_rDriver->Set(STR_VK_RENDERER);
 		else if (m_pCmdLine->FindArg(eCLAT_Pre, STR_GNM_RENDERER))
 			m_rDriver->Set(STR_GNM_RENDERER);
-		// End of Code Modification - Renderer Startup
 
 		CryLogAlways("BuildTime: " __DATE__ " " __TIME__);
 
 		InlineInitializationProcessing("CSystem::Init LoadConfigurations");
 
-		// Code Modification - Shader Cache Builder: Job CVars must supersede project defaults before the renderer opens its cache.
+		// Shader Cache Builder: Job CVars must supersede project defaults before the renderer opens its cache.
 		if (shaderCacheJob)
 		{
 			const string jobConfig = PathUtil::Make(shaderCacheJob->GetValue(), "shadercachegen.cfg");
@@ -3025,7 +3021,6 @@ bool CSystem::Initialize(SSystemInitParams& startupParams)
 			}
 			LoadConfiguration(jobConfig.c_str(), nullptr, eLoadConfigInit);
 		}
-		// End of Code Modification - Shader Cache Builder
 
 #if ENABLE_STATOSCOPE
 		if (!m_env.pStatoscope)

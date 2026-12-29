@@ -12,13 +12,12 @@
 #include <QStringList>
 #include <QAtomicInt>
 
-// Code Modification - Binary Configuration Selection: Keep deployment configuration explicit across the UI and worker.
+// Binary Configuration Selection: Keep deployment configuration explicit across the UI and worker.
 enum class EPackagingBinaryConfiguration
 {
 	Profile = 0,
 	Release
 };
-// End of Code Modification - Binary Configuration Selection
 
 // -------------------------------------------------------------------------
 // SPackagingParams — all settings needed to run a build
@@ -26,10 +25,10 @@ enum class EPackagingBinaryConfiguration
 struct SPackagingParams
 {
 	QString     projectDir;
-	// Code Modification - Project Packager: Preserve the active descriptor in folders with multiple projects.
+	// Project Packager: Preserve the active descriptor in folders with multiple projects.
 	QString     projectFile;
 	QString     engineDir;
-	// Code Modification - Project Shader Cache Deployment: The active editor may use a custom or per-instance user root.
+	// Project Shader Cache Deployment: The active editor may use a custom or per-instance user root.
 	QString     shaderUserRoot;
 	EPackagingBinaryConfiguration binaryConfiguration = EPackagingBinaryConfiguration::Profile;
 
@@ -84,7 +83,7 @@ signals:
 private:
 	// ---- Pipeline stages ----
 	void StageClean();
-	// Code Modification - Project Packager Log: Keep the RC and texture steps within their assigned progress ranges.
+	// Project Packager Log: Keep the RC and texture steps within their assigned progress ranges.
 	void StageTextureQuarantine(float baseProgress, float stepWeight);
 	void StagePack();
 	void StageCopyPaksUnencrypted();
@@ -120,5 +119,5 @@ private:
 	QString          m_prepareXmlPath;
 };
 
-// Code Modification - Project Packager: Use the same key and executable lookup in the UI and worker.
+// Project Packager: Use the same key and executable lookup in the UI and worker.
 QString ResolveProjectPackagerEncryptionDirectory(const QString& engineDir);

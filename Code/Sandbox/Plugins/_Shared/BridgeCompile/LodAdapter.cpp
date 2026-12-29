@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Bridge Export Tool LODs: Drives the LOD Generator backends (compiled into the Bridge Export Tool
+// Bridge Export Tool LODs: Drives the LOD Generator backends (compiled into the Bridge Export Tool
 // plugin by path) the way the LOD Generator window chains them: decimate or remesh or fit planes, unwrap and bake when
 // the level needs its own textures, stage every file, then rename and reload. The window class itself is not used,
 // because it owns UI state and runs heavy steps in a nested event loop that would let the pipe server re-enter.
@@ -541,4 +541,3 @@ bool Generate(const SRequest& request, SResult& result, const std::function<bool
 	return true;
 }
 } // namespace BridgeLod
-// End of Code Modification - Bridge Export Tool LODs

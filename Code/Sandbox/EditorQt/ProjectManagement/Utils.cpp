@@ -2,9 +2,8 @@
 
 #include "StdAfx.h"
 #include "Utils.h"
-// Code Modification - Engine Project List: Identity shared with the GameLauncher.
+// Engine Project List: Identity shared with the GameLauncher.
 #include <CrySystem/EngineProjectListId.h>
-// End of Code Modification - Engine Project List
 #include "SplashScreen.h"
 #include "ProjectManagement/Data/ProjectManager.h"
 
@@ -86,7 +85,7 @@ string FindProjectInFolder(const string& folder)
 	return QtUtil::ToString(iterator.fileInfo().absoluteFilePath());
 }
 
-// Code Modification - Sandbox Session Restore: Keep startup state isolated by engine installation and project path.
+// Sandbox Session Restore: Keep startup state isolated by engine installation and project path.
 QString GetSandboxProjectSettingsKey(const char* projectFile)
 {
 	const QFileInfo info(QString::fromUtf8(projectFile));
@@ -148,11 +147,10 @@ static bool WaitForStartupProjectCancel()
 		SplashScreen::SetText("Opening Project Browser...");
 	return cancelled;
 }
-// End of Code Modification - Sandbox Session Restore
 
 string AskUserToSpecifyProject(QWidget* pParent, bool runOnSandboxInit, CSelectProjectDialog::Tab tabToShow)
 {
-	// Code Modification - Sandbox Session Restore: Resolve the saved project without building the browser views on every startup.
+	// Sandbox Session Restore: Resolve the saved project without building the browser views on every startup.
 	if (runOnSandboxInit && tabToShow == CSelectProjectDialog::Tab::Open && GetSandboxStartupCVar("ed_autoLoadProject"))
 	{
 		const CProjectManager projects;
@@ -162,7 +160,6 @@ string AskUserToSpecifyProject(QWidget* pParent, bool runOnSandboxInit, CSelectP
 		if (project.isFile() && project.suffix().compare("cryproject", Qt::CaseInsensitive) == 0 && !WaitForStartupProjectCancel())
 			return QtUtil::ToString(project.absoluteFilePath());
 	}
-	// End of Code Modification - Sandbox Session Restore
 
 	CSelectProjectDialog dlg(pParent, runOnSandboxInit, tabToShow);
 	if (dlg.exec() != QDialog::Accepted)
@@ -175,7 +172,7 @@ string AskUserToSpecifyProject(QWidget* pParent, bool runOnSandboxInit, CSelectP
 
 void AppendProjectPathToCommandLine(const string& projectPath, SSystemInitParams& systemParams)
 {
-	// Code Modification - Sandbox Session Restore: Saved project paths are stored without command-line quoting.
+	// Sandbox Session Restore: Saved project paths are stored without command-line quoting.
 	const bool quoted = projectPath.length() >= 2 && projectPath.front() == '"' && projectPath.back() == '"';
 	cry_strcat(systemParams.szSystemCmdLine, " -project ");
 	if (!quoted)
@@ -183,7 +180,6 @@ void AppendProjectPathToCommandLine(const string& projectPath, SSystemInitParams
 	cry_strcat(systemParams.szSystemCmdLine, projectPath);
 	if (!quoted)
 		cry_strcat(systemParams.szSystemCmdLine, "\"");
-	// End of Code Modification - Sandbox Session Restore
 }
 
 string GetCryEngineProgramDataFolder()
@@ -197,14 +193,13 @@ string GetCryEngineProgramDataFolder()
 	return cryEngineProgramDataFolder;
 }
 
-// Code Modification - Engine Project List: The list folder is named after this engine copy's root folder, the same
+// Engine Project List: The list folder is named after this engine copy's root folder, the same
 // identity the GameLauncher uses for its registry key (see EngineProjectListId.h).
 string GetEngineProjectListFolder()
 {
 	const string engineRoot = FindCryEngineRootFolder();
 	return PathUtil::Make(GetCryEngineProgramDataFolder(), ("Engine_" + GetEngineProjectListId(engineRoot.c_str())).c_str()) + "/";
 }
-// End of Code Modification - Engine Project List
 
 SCryEngineVersion::SCryEngineVersion()
 	: versionMajor(-1)

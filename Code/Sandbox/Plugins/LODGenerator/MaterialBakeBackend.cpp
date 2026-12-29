@@ -1,13 +1,12 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - LOD Generator Material Bake: Rasterize atlas UVs and transfer LOD0 diffuse/geometry normals to one editor-authored material.
+// LOD Generator Material Bake: Rasterize atlas UVs and transfer LOD0 diffuse/geometry normals to one editor-authored material.
 #include "StdAfx.h"
 #include "MaterialBakeBackend.h"
-// Code Modification - LOD Generator Shared BVH: Shared projection tree and background-task helpers.
+// LOD Generator Shared BVH: Shared projection tree and background-task helpers.
 #include "LODGeneratorBvh.h"
 #include "LODGeneratorTasks.h"
-// End of Code Modification - LOD Generator Shared BVH
 
 #include <Cry3DEngine/I3DEngine.h>
 #include <Cry3DEngine/IIndexedMesh.h>
@@ -19,7 +18,7 @@
 #include <CryCore/ToolsHelpers/EngineSettingsManager.inl>
 #include <CryRenderer/IShader.h>
 
-// Code Modification - LOD Generator: Resolve project asset paths via EditorCommon.
+// LOD Generator: Resolve project asset paths via EditorCommon.
 #include <PathUtils.h>
 #include <IEditor.h>
 #include <Material/Material.h>
@@ -33,10 +32,9 @@
 #include <QImage>
 
 #include <algorithm>
-// Code Modification - LOD Generator Parallel Bake: Band counters and progress callbacks.
+// LOD Generator Parallel Bake: Band counters and progress callbacks.
 #include <atomic>
 #include <functional>
-// End of Code Modification - LOD Generator Parallel Bake
 #include <limits>
 #include <memory>
 #include <vector>
@@ -73,13 +71,12 @@ struct SSourceTriangle
 	Vec3 centroid;
 };
 
-// Code Modification - LOD Generator Shared BVH: The private BVH copy now lives in LODGeneratorBvh.h,
+// LOD Generator Shared BVH: The private BVH copy now lives in LODGeneratorBvh.h,
 // shared with normal transfer. SkipEqualDistance keeps this backend's original pruning test.
 using LODGeneratorBvh::MinComponents;
 using LODGeneratorBvh::MaxComponents;
 using SClosestPoint = LODGeneratorBvh::SClosestHit;
 using CSourceBvh = LODGeneratorBvh::TTriangleBvh<SSourceTriangle>;
-// End of Code Modification - LOD Generator Shared BVH
 
 int FindSubsetMaterial(const CMesh& mesh, int indexOffset)
 {
@@ -105,7 +102,7 @@ IMaterial* ResolveSubMaterial(IMaterial* pMaterial, int materialId)
 	return pSubMaterial ? pSubMaterial : pMaterial;
 }
 
-// Code Modification - LOD Generator Background Tasks: Take the texture name instead of the shader
+// LOD Generator Background Tasks: Take the texture name instead of the shader
 // resource so the material query stays on the main thread while the file decoding runs on the worker.
 QImage LoadMaterialTexture(const string& textureName)
 {
@@ -113,13 +110,12 @@ QImage LoadMaterialTexture(const string& textureName)
 	{
 		return QImage();
 	}
-	// End of Code Modification - LOD Generator Background Tasks
 
-	// Code Modification - LOD Generator Source Texture Fidelity: Prefer the original
+	// LOD Generator Source Texture Fidelity: Prefer the original
 	// authoring TIFF when it accompanies a compiled DDS. The TIFF contains conventional
 	// RGB tangent-space channels and avoids decoding BC5's runtime storage swizzle and
 	// compression loss back into data that will immediately be baked and compressed again.
-	string sourcePath = textureName; // Code Modification - LOD Generator Background Tasks: name passed in by the caller.
+	string sourcePath = textureName; // LOD Generator Background Tasks: name passed in by the caller.
 	const string sourceTifGamePath = PathUtil::ReplaceExtension(sourcePath, "tif");
 	QString sourceTifPath = QString::fromUtf8(sourceTifGamePath.c_str());
 	if (QFileInfo(sourceTifPath).isRelative())
@@ -130,8 +126,7 @@ QImage LoadMaterialTexture(const string& textureName)
 	{
 		sourcePath = QDir::toNativeSeparators(sourceTifPath).toUtf8().constData();
 	}
-	// End of Code Modification - LOD Generator Source Texture Fidelity
-	// Code Modification - LOD Generator Compiled Texture Fallback: Materials name the authoring TIFF, but shipped
+	// LOD Generator Compiled Texture Fallback: Materials name the authoring TIFF, but shipped
 	// or archived projects often contain only the compiled DDS. Without this fallback the decoder fails and the
 	// bake silently degrades to the flat material colour.
 	else
@@ -147,28 +142,25 @@ QImage LoadMaterialTexture(const string& textureName)
 			sourcePath = compiledGamePath;
 		}
 	}
-	// End of Code Modification - LOD Generator Compiled Texture Fallback
 
 	CImageEx image;
 	bool qualityLoss = false;
-	// Code Modification - LOD Generator Compiled Texture Fallback: The generic DDS loader keeps only the
+	// LOD Generator Compiled Texture Fallback: The generic DDS loader keeps only the
 	// editor preview mip range; a bake source needs every streamed mip.
 	const bool isCompiledTexture = stricmp(PathUtil::GetExt(sourcePath.c_str()), "dds") == 0;
 	const bool loaded = isCompiledTexture
 		? CImageUtil::LoadFullResolutionDds(sourcePath.c_str(), image)
 		: CImageUtil::LoadImage(sourcePath, image, &qualityLoss);
-	// End of Code Modification - LOD Generator Compiled Texture Fallback
 	if (!loaded || !image.IsValid())
 	{
 		return QImage();
 	}
 
-	// Code Modification - LOD Generator Source Texture Channels: CImageEx stores
+	// LOD Generator Source Texture Channels: CImageEx stores
 	// decoded texture bytes in the engine's RGBA convention, while QImage ARGB32 on
 	// little-endian Windows interprets the same memory as BGRA. Convert explicitly so
 	// albedo red/blue channels and normal-map vectors retain their authored meaning.
 	image.SwapRedAndBlue();
-	// End of Code Modification - LOD Generator Source Texture Channels
 	return image.ToQImage().convertToFormat(QImage::Format_RGBA8888);
 }
 
@@ -193,7 +185,7 @@ bool HasVisibleTransparency(const QImage& image)
 	return false;
 }
 
-// Code Modification - LOD Generator Background Tasks: Shader resources are renderer objects and are read
+// LOD Generator Background Tasks: Shader resources are renderer objects and are read
 // on the main thread; the texture files they name are decoded afterwards on the calling worker thread.
 struct SSourceMaterialTextures
 {
@@ -248,19 +240,17 @@ bool LoadMaterialData(IMaterial* pRootMaterial, int materialCount, std::vector<S
 			return false;
 		}
 		materials[materialId].diffuse = LoadMaterialTexture(textureNames[materialId].diffuse);
-		// Code Modification - LOD Generator Semantic Alpha: RGBA decoding alone does
+		// LOD Generator Semantic Alpha: RGBA decoding alone does
 		// not mean the authored albedo uses opacity. Preserve alpha only when at least
 		// one source texel is non-opaque, avoiding larger alpha-capable LOD textures for
 		// ordinary opaque materials while retaining genuine cutout content.
 		materials[materialId].diffuseHasTransparency = HasVisibleTransparency(materials[materialId].diffuse);
-		// End of Code Modification - LOD Generator Semantic Alpha
 		materials[materialId].normal = LoadMaterialTexture(textureNames[materialId].normal);
 		materials[materialId].specular = LoadMaterialTexture(textureNames[materialId].specular);
 		materials[materialId].smoothnessMap = LoadMaterialTexture(textureNames[materialId].smoothness);
 	}
 	return true;
 }
-// End of Code Modification - LOD Generator Background Tasks
 
 float SrgbToLinear(float value)
 {
@@ -285,7 +275,7 @@ QColor SampleTexture(const QImage& image, const Vec2& uv)
 		return QColor(255, 255, 255, 255);
 	}
 
-	// Code Modification - LOD Generator Texture Filtering: Match runtime bilinear
+	// LOD Generator Texture Filtering: Match runtime bilinear
 	// sampling instead of snapping every bake lookup to one source texel.
 	const float wrappedU = uv.x - floorf(uv.x);
 	const float wrappedV = uv.y - floorf(uv.y);
@@ -317,7 +307,6 @@ QColor SampleTexture(const QImage& image, const Vec2& uv)
 		bilinear(topLeft.greenF(), topRight.greenF(), bottomLeft.greenF(), bottomRight.greenF()),
 		bilinear(topLeft.blueF(), topRight.blueF(), bottomLeft.blueF(), bottomRight.blueF()),
 		bilinear(topLeft.alphaF(), topRight.alphaF(), bottomLeft.alphaF(), bottomRight.alphaF()));
-	// End of Code Modification - LOD Generator Texture Filtering
 }
 
 Vec3 SampleSourceNormal(
@@ -342,7 +331,7 @@ Vec3 SampleSourceNormal(
 		return normal.GetNormalizedSafe(fallbackNormal);
 	}
 
-	// Code Modification - LOD Generator Source Normal Transfer: Convert the source
+	// LOD Generator Source Normal Transfer: Convert the source
 	// tangent-space map through the same interpolated TBN convention used by Illum.
 	// CImageUtil exposes both authoring TIFFs and decompressed BC5 data as conventional
 	// RGB image channels. The renderer's .yx lookup is a runtime storage detail handled
@@ -358,7 +347,6 @@ Vec3 SampleSourceNormal(
 	tangentNormal.NormalizeSafe(Vec3(0.0f, 0.0f, 1.0f));
 	return (tangent * tangentNormal.x + bitangent * tangentNormal.y + normal * tangentNormal.z)
 		.GetNormalizedSafe(normal.GetNormalizedSafe(fallbackNormal));
-	// End of Code Modification - LOD Generator Source Normal Transfer
 }
 
 Vec3 ConvertObjectNormalToTangentSpace(
@@ -367,7 +355,7 @@ Vec3 ConvertObjectNormalToTangentSpace(
 	const Vec3& bitangent,
 	float tangentSign)
 {
-	// Code Modification - LOD Generator Exact TBN Transfer: Illum's interpolated
+	// LOD Generator Exact TBN Transfer: Illum's interpolated
 	// tangent frame is generally neither unit length nor orthogonal. Dot products only
 	// invert an orthonormal frame, so solve the full basis here to make the baked map
 	// reconstruct the requested LOD0 direction through the target LOD's actual frame.
@@ -387,7 +375,6 @@ Vec3 ConvertObjectNormalToTangentSpace(
 	// this condition; clamping protects thin or heavily collapsed geometry gracefully.
 	tangentNormal.z = max(0.0f, tangentNormal.z);
 	return tangentNormal.GetNormalizedSafe(Vec3(0.0f, 0.0f, 1.0f));
-	// End of Code Modification - LOD Generator Exact TBN Transfer
 }
 
 ColorB SampleMaterial(const SSourceMaterial& material, const Vec2& uv)
@@ -417,7 +404,7 @@ ColorB SampleMaterial(const SSourceMaterial& material, const Vec2& uv)
 
 ColorB SampleSpecular(const SSourceMaterial& material, const Vec2& uv)
 {
-	// Code Modification - LOD Generator Specular Fidelity: Material specular colors are
+	// LOD Generator Specular Fidelity: Material specular colors are
 	// already stored in linear space, while Reflectance source TIFFs use sRGB authoring
 	// values and RC converts them to linear at compile time. Perform the multiplication
 	// in linear space and encode the result back to sRGB exactly once; writing the linear
@@ -440,7 +427,6 @@ ColorB SampleSpecular(const SSourceMaterial& material, const Vec2& uv)
 		static_cast<uint8>(LinearToSrgb(color.g) * 255.0f + 0.5f),
 		static_cast<uint8>(LinearToSrgb(color.b) * 255.0f + 0.5f),
 		255);
-	// End of Code Modification - LOD Generator Specular Fidelity
 }
 
 uint8 SampleSmoothness(const SSourceMaterial& material, const Vec2& uv)
@@ -466,7 +452,7 @@ void SetPixel(std::vector<uint8>& image, int pixel, const ColorB& color)
 	image[pixel * 4 + 3] = color.a;
 }
 
-// Code Modification - LOD Generator Infinite Atlas Dilation: Find the exact
+// LOD Generator Infinite Atlas Dilation: Find the exact
 // nearest rasterized texel in linear time so every unused atlas texel receives
 // safe mip content without changing any texel that belongs to a UV island.
 void DistanceTransform1D(
@@ -595,7 +581,6 @@ void DilateToAtlasBounds(
 		}
 	}
 }
-// End of Code Modification - LOD Generator Infinite Atlas Dilation
 
 bool AppendSourceTriangles(
 	CMesh& mesh,
@@ -652,7 +637,7 @@ bool AppendSourceTriangles(
 		}
 		if (!hasSourceTangents)
 		{
-			// Code Modification - LOD Generator Source Tangent Fallback: Older CGFs may
+			// LOD Generator Source Tangent Fallback: Older CGFs may
 			// expose UVs without a tangent stream, so derive a valid per-face basis.
 			const Vec3 edge1 = triangle.position[1] - triangle.position[0];
 			const Vec3 edge2 = triangle.position[2] - triangle.position[0];
@@ -674,7 +659,6 @@ bool AppendSourceTriangles(
 				triangle.bitangent[corner] = faceBitangent;
 				triangle.tangentSign[corner] = faceTangentSign;
 			}
-			// End of Code Modification - LOD Generator Source Tangent Fallback
 		}
 		triangle.boundsMin = MinComponents(triangle.position[0], MinComponents(triangle.position[1], triangle.position[2]));
 		triangle.boundsMax = MaxComponents(triangle.position[0], MaxComponents(triangle.position[1], triangle.position[2]));
@@ -712,7 +696,7 @@ bool BuildSourceTriangles(IStatObj* pReference, std::vector<SSourceTriangle>& tr
 	return !triangles.empty();
 }
 
-// Code Modification - LOD Generator Parallel Bake: Rasterize the atlas in horizontal bands on every core.
+// LOD Generator Parallel Bake: Rasterize the atlas in horizontal bands on every core.
 // Each band walks all target triangles in their original index order but writes only its own rows, so
 // the texel that a later triangle overwrites in the serial loop is overwritten in the same order here
 // and the baked images stay bit-identical to the single-threaded result.
@@ -754,7 +738,7 @@ bool Rasterize(
 	bool& diffuseHasTransparency,
 	float& alphaTest,
 	const std::function<void(float)>& reportProgress,
-	float projectionDistance) // Code Modification - LOD Generator Billboard LOD: ray projection when above zero.
+	float projectionDistance) // LOD Generator Billboard LOD: ray projection when above zero.
 {
 	if (!target.m_pPositions || !target.m_pNorms || !target.m_pTexCoord || !target.m_pIndices)
 	{
@@ -884,13 +868,12 @@ bool Rasterize(
 					const float interpolatedSign = hasTargetTangents
 						? vertexTangentSign[0] * w0 + vertexTangentSign[1] * w1 + vertexTangentSign[2] * w2
 						: triangle.faceTangentSign;
-					// Code Modification - LOD Generator Target Tangent Basis: Reproduce the
+					// LOD Generator Target Tangent Basis: Reproduce the
 					// exact T x B normal reconstruction used by the Illum shader.
 					const Vec3 targetNormal = (targetTangent.Cross(targetBitangent) * (interpolatedSign < 0.0f ? -1.0f : 1.0f))
 						.GetNormalizedSafe(fallbackNormal);
-					// End of Code Modification - LOD Generator Target Tangent Basis
 
-					// Code Modification - LOD Generator Billboard LOD: A billboard texel shows what is seen along its
+					// LOD Generator Billboard LOD: A billboard texel shows what is seen along its
 					// plane normal, not the nearest surface, so cast an orthographic ray from in front of the model.
 					// A miss leaves the texel uncovered; it becomes transparent after dilation.
 					SClosestPoint closest;
@@ -907,7 +890,6 @@ bool Rasterize(
 					{
 						closest = bvh.FindClosest(targetPosition, &targetNormal);
 					}
-					// End of Code Modification - LOD Generator Billboard LOD
 					if (closest.triangle < 0)
 					{
 						continue;
@@ -936,16 +918,15 @@ bool Rasterize(
 						targetBitangent,
 						interpolatedSign);
 					SetPixel(diffuse, pixel, SampleMaterial(sourceMaterial, sourceUv));
-					// Code Modification - LOD Generator Billboard LOD: Albedo alpha is only opacity when the source
+					// LOD Generator Billboard LOD: Albedo alpha is only opacity when the source
 					// material alpha-tests. Otherwise it carries other data (the fridge back panel stores ~0.2 there),
 					// and the billboard's own 0.5 cutout would turn a solid panel into a hole.
 					if (projectionDistance > 0.0f && sourceMaterial.alphaTest <= 0.0f)
 					{
 						diffuse[static_cast<size_t>(pixel) * 4 + 3] = 255;
 					}
-					// End of Code Modification - LOD Generator Billboard LOD
 					SetPixel(specular, pixel, SampleSpecular(sourceMaterial, sourceUv));
-					// Code Modification - LOD Generator DDNA Authoring Convention: Write
+					// LOD Generator DDNA Authoring Convention: Write
 					// conventional tangent-space RGB (R=X, G=Y, B=Z). The Resource Compiler
 					// owns the conversion into CryEngine's signed BC5 runtime layout; applying
 					// the shader's .yx storage convention here would swizzle the normal twice.
@@ -954,7 +935,6 @@ bool Rasterize(
 						static_cast<uint8>(clamp_tpl(bakedTangentNormal.y * 0.5f + 0.5f, 0.0f, 1.0f) * 255.0f),
 						static_cast<uint8>(clamp_tpl(bakedTangentNormal.z * 0.5f + 0.5f, 0.0f, 1.0f) * 255.0f),
 						SampleSmoothness(sourceMaterial, sourceUv)));
-					// End of Code Modification - LOD Generator DDNA Authoring Convention
 					if (!mask[pixel])
 					{
 						++bandResult.coveredPixelCount;
@@ -984,7 +964,7 @@ bool Rasterize(
 	}
 
 	DilateToAtlasBounds(diffuse, normal, specular, mask, resolution, resolution);
-	// Code Modification - LOD Generator Billboard LOD: Dilation spreads colour into the gaps so mips do not
+	// LOD Generator Billboard LOD: Dilation spreads colour into the gaps so mips do not
 	// darken the silhouette, but the cutout itself must stay where LOD0 was not hit.
 	if (projectionDistance > 0.0f)
 	{
@@ -1020,17 +1000,14 @@ bool Rasterize(
 		diffuseHasTransparency = true;
 		alphaTest = max(alphaTest, 0.5f);
 	}
-	// End of Code Modification - LOD Generator Billboard LOD
 	return coveredPixelCount > 0;
 }
-// End of Code Modification - LOD Generator Parallel Bake
 
 struct SBakedTextureSet
 {
-	// Code Modification - LOD Generator Billboard LOD: Shader flags and public parameters of plane LODs.
+	// LOD Generator Billboard LOD: Shader flags and public parameters of plane LODs.
 	string extraStringGenMask;
 	string publicParams;
-	// End of Code Modification - LOD Generator Billboard LOD
 	string diffuseGamePath;
 	string normalGamePath;
 	string specularGamePath;
@@ -1048,10 +1025,9 @@ XmlNodeRef CreateBakedSubMaterial(const char* name, const SBakedTextureSet& text
 	material->setAttr("MtlFlags", 524288);
 	material->setAttr("Shader", "Illum");
 	material->setAttr("GenMask", "40000001");
-	// Code Modification - LOD Generator Billboard LOD: Plane LODs may add shader flags; the engine rebuilds
+	// LOD Generator Billboard LOD: Plane LODs may add shader flags; the engine rebuilds
 	// GenMask from StringGenMask when it loads the material.
 	material->setAttr("StringGenMask", textureSet.extraStringGenMask.empty() ? string("%NORMAL_MAP%") : "%NORMAL_MAP" + textureSet.extraStringGenMask);
-	// End of Code Modification - LOD Generator Billboard LOD
 	material->setAttr("SurfaceType", "");
 	material->setAttr("Diffuse", "1,1,1");
 	material->setAttr("Specular", "1,1,1");
@@ -1059,11 +1035,10 @@ XmlNodeRef CreateBakedSubMaterial(const char* name, const SBakedTextureSet& text
 	material->setAttr("Shininess", "255");
 	if (textureSet.diffuseHasTransparency)
 	{
-		// Code Modification - LOD Generator Alpha-Test Fidelity: The consolidated
+		// LOD Generator Alpha-Test Fidelity: The consolidated
 		// material must use the same cutout threshold as its authored LOD0 content;
 		// otherwise a correctly baked alpha channel still renders with different edges.
 		material->setAttr("AlphaTest", textureSet.alphaTest);
-		// End of Code Modification - LOD Generator Alpha-Test Fidelity
 	}
 
 	XmlNodeRef textures = material->newChild("Textures");
@@ -1076,7 +1051,7 @@ XmlNodeRef CreateBakedSubMaterial(const char* name, const SBakedTextureSet& text
 	XmlNodeRef specular = textures->newChild("Texture");
 	specular->setAttr("Map", "Specular");
 	specular->setAttr("File", textureSet.specularGamePath);
-	// Code Modification - LOD Generator Billboard LOD: Per-asset shader parameters (impostor frame layout).
+	// LOD Generator Billboard LOD: Per-asset shader parameters (impostor frame layout).
 	if (!textureSet.publicParams.empty())
 	{
 		XmlNodeRef publicParams = material->newChild("PublicParams");
@@ -1094,7 +1069,6 @@ XmlNodeRef CreateBakedSubMaterial(const char* name, const SBakedTextureSet& text
 			start = end + 1;
 		}
 	}
-	// End of Code Modification - LOD Generator Billboard LOD
 	return material;
 }
 
@@ -1109,7 +1083,7 @@ bool SaveMaterial(const string& materialPath, const std::vector<SBakedTextureSet
 		return CreateBakedSubMaterial(nullptr, textureSets[0])->saveToFile(materialPath.c_str());
 	}
 
-	// Code Modification - LOD Generator Material Budgets: A multi-material LOD owns
+	// LOD Generator Material Budgets: A multi-material LOD owns
 	// one submaterial and texture set per atlas, preserving the requested draw-call
 	// budget without placing generated LODs inside the source CGF.
 	XmlNodeRef rootMaterial = gEnv->pSystem->CreateXmlNode("Material");
@@ -1121,14 +1095,13 @@ bool SaveMaterial(const string& materialPath, const std::vector<SBakedTextureSet
 		subMaterials->addChild(CreateBakedSubMaterial(materialName.c_str(), textureSets[materialIndex]));
 	}
 	return rootMaterial->saveToFile(materialPath.c_str());
-	// End of Code Modification - LOD Generator Material Budgets
 }
 
 bool CompileTexture(const string& sourcePath)
 {
 	// Loading a material before its DDS exists caches a missing texture and makes a valid atlas
 	// appear unrelated to its UVs until the editor refreshes the resource.
-	// Code Modification - LOD Generator Exact Output Resolution: Disable RC reduction only
+	// LOD Generator Exact Output Resolution: Disable RC reduction only
 	// for atlases compiled by this tool so their DDS dimensions match the authored TIFF.
 	return CResourceCompilerHelper::CallResourceCompiler(
 		sourcePath.c_str(),
@@ -1138,7 +1111,6 @@ bool CompileTexture(const string& sourcePath)
 		CResourceCompilerHelper::eRcExePath_editor,
 		true,
 		true) == CResourceCompilerHelper::eRcCallResult_success;
-	// End of Code Modification - LOD Generator Exact Output Resolution
 }
 
 bool SaveColorTexture(
@@ -1154,7 +1126,7 @@ bool SaveColorTexture(
 			path, rgbaPixels.data(), resolution, resolution, 1, 4, false, preset);
 	}
 
-	// Code Modification - LOD Generator Opaque Albedo Output: Save three tightly
+	// LOD Generator Opaque Albedo Output: Save three tightly
 	// packed channels when LOD0 has no transparent albedo texels. An opaque fourth
 	// channel would make RC select a larger alpha-capable format for no visual benefit.
 	const size_t pixelCount = static_cast<size_t>(resolution) * resolution;
@@ -1167,7 +1139,6 @@ bool SaveColorTexture(
 	}
 	return CImageTIF().SaveRAW(
 		path, rgbPixels.data(), resolution, resolution, 1, 3, false, preset);
-	// End of Code Modification - LOD Generator Opaque Albedo Output
 }
 }
 
@@ -1178,7 +1149,7 @@ bool CMaterialBakeBackend::Generate(
 	SMaterialBakeResult& result) const
 {
 	result = SMaterialBakeResult();
-	// Code Modification - LOD Generator Background Tasks: Engine mesh and material access happens on the
+	// LOD Generator Background Tasks: Engine mesh and material access happens on the
 	// main thread; triangle projection, texture decoding and RC compilation run on the calling worker.
 	CMesh* pTargetMesh = nullptr;
 	std::vector<SSourceTriangle> sourceTriangles;
@@ -1213,7 +1184,6 @@ bool CMaterialBakeBackend::Generate(
 		result.errorMessage = "Cancelled.";
 		return false;
 	}
-	// End of Code Modification - LOD Generator Background Tasks
 	const int resolution = clamp_tpl(settings.resolution, 64, 4096);
 	const string textureDirectory = PathUtil::ToUnixPath(settings.textureOutputDirectory);
 	const string textureBase = textureDirectory + "/" + settings.sourceBaseName + "_lod" + string().Format("%d", settings.lod);
@@ -1228,7 +1198,7 @@ bool CMaterialBakeBackend::Generate(
 	std::vector<SBakedTextureSet> textureSets;
 	textureSets.reserve(outputMaterialCount);
 
-	// Code Modification - LOD Generator Material Budgets: Rasterize every atlas
+	// LOD Generator Material Budgets: Rasterize every atlas
 	// independently because each output material owns the full zero-to-one UV domain.
 	// Combining these domains into one image would overlap unrelated material groups.
 	for (int materialIndex = 0; materialIndex < outputMaterialCount; ++materialIndex)
@@ -1249,21 +1219,19 @@ bool CMaterialBakeBackend::Generate(
 			specularPixels,
 			diffuseHasTransparency,
 			alphaTest,
-			// Code Modification - LOD Generator Parallel Bake: Progress across every atlas of this LOD.
+			// LOD Generator Parallel Bake: Progress across every atlas of this LOD.
 			[materialIndex, outputMaterialCount](float fraction)
 			{
 				LODGeneratorTasks::SetStepProgress((static_cast<float>(materialIndex) + fraction) / static_cast<float>(outputMaterialCount));
 			},
-			settings.projectionDistance)) // Code Modification - LOD Generator Billboard LOD: ray projection for plane LODs.
-			// End of Code Modification - LOD Generator Parallel Bake
+			settings.projectionDistance)) // LOD Generator Billboard LOD: ray projection for plane LODs.
 		{
-			// Code Modification - LOD Generator Cancel: Report a requested stop distinctly from a failure.
+			// LOD Generator Cancel: Report a requested stop distinctly from a failure.
 			if (LODGeneratorTasks::IsCancelRequested())
 			{
 				result.errorMessage = "Cancelled.";
 				return false;
 			}
-			// End of Code Modification - LOD Generator Cancel
 			result.errorMessage = string().Format(
 				"Material atlas %d of LOD%d could not be rasterized.",
 				materialIndex + 1,
@@ -1278,13 +1246,12 @@ bool CMaterialBakeBackend::Generate(
 		const string normalPath = textureBase + materialSuffix + "_ddna.tif";
 		const string specularPath = textureBase + materialSuffix + "_spec.tif";
 		CImageTIF imageWriter;
-		// Code Modification - LOD Generator Background Tasks: The TIFF writer goes through the renderer and
+		// LOD Generator Background Tasks: The TIFF writer goes through the renderer and
 		// may prompt for read-only files, so it runs on the main thread.
 		bool texturesSaved = false;
 		LODGeneratorTasks::RunOnMainThread([&]()
 		{
-		// End of Code Modification - LOD Generator Background Tasks
-		// Code Modification - LOD Generator Exact Output Resolution: Persist the
+		// LOD Generator Exact Output Resolution: Persist the
 		// no-reduce policy in each atlas so its TIFF and DDS dimensions remain equal
 		// even when the asset monitor recompiles it after the synchronous tool pass.
 		texturesSaved = !(!SaveColorTexture(
@@ -1310,10 +1277,9 @@ bool CMaterialBakeBackend::Generate(
 				resolution,
 				false,
 				"Reflectance /reduce=0 /autooptimize=0"));
-		// Code Modification - LOD Generator Background Tasks: Close the main-thread TIFF save.
+		// LOD Generator Background Tasks: Close the main-thread TIFF save.
 		});
 		if (!texturesSaved)
-		// End of Code Modification - LOD Generator Background Tasks
 		{
 			result.errorMessage = string().Format(
 				"Failed to save material atlas %d of LOD%d.",
@@ -1321,14 +1287,12 @@ bool CMaterialBakeBackend::Generate(
 				settings.lod);
 			return false;
 		}
-		// End of Code Modification - LOD Generator Exact Output Resolution
-		// Code Modification - LOD Generator Cancel: Stop before the slow RC pass when a cancel arrived.
+		// LOD Generator Cancel: Stop before the slow RC pass when a cancel arrived.
 		if (LODGeneratorTasks::IsCancelRequested())
 		{
 			result.errorMessage = "Cancelled.";
 			return false;
 		}
-		// End of Code Modification - LOD Generator Cancel
 		if (!CompileTexture(diffusePath) || !CompileTexture(normalPath) || !CompileTexture(specularPath))
 		{
 			result.errorMessage = "The baked textures were saved, but synchronous DDS compilation failed.";
@@ -1341,8 +1305,8 @@ bool CMaterialBakeBackend::Generate(
 		textureSet.specularGamePath = PathUtil::ToUnixPath(PathUtil::AbsolutePathToGamePath(specularPath));
 		textureSet.diffuseHasTransparency = diffuseHasTransparency;
 		textureSet.alphaTest = alphaTest;
-		textureSet.extraStringGenMask = settings.extraStringGenMask; // Code Modification - LOD Generator Billboard LOD: impostor flag.
-		textureSet.publicParams = settings.publicParams;             // Code Modification - LOD Generator Billboard LOD: impostor layout.
+		textureSet.extraStringGenMask = settings.extraStringGenMask; // LOD Generator Billboard LOD: impostor flag.
+		textureSet.publicParams = settings.publicParams;             // LOD Generator Billboard LOD: impostor layout.
 		textureSets.push_back(textureSet);
 		if (materialIndex == 0)
 		{
@@ -1351,11 +1315,10 @@ bool CMaterialBakeBackend::Generate(
 			result.specularTexturePath = specularPath;
 		}
 	}
-	// End of Code Modification - LOD Generator Material Budgets
 
 	const string materialPath = PathUtil::ToUnixPath(settings.sourceDirectory) + "/"
 		+ settings.sourceBaseName + "_lod" + string().Format("%d", settings.lod) + "_baked.mtl";
-	// Code Modification - LOD Generator Background Tasks: XML nodes, the editor material manager and the
+	// LOD Generator Background Tasks: XML nodes, the editor material manager and the
 	// target object's render mesh belong to the main thread.
 	bool succeeded = false;
 	LODGeneratorTasks::RunOnMainThread([&]()
@@ -1389,6 +1352,4 @@ bool CMaterialBakeBackend::Generate(
 	succeeded = true;
 	});
 	return succeeded;
-	// End of Code Modification - LOD Generator Background Tasks
 }
-// End of Code Modification - LOD Generator Material Bake

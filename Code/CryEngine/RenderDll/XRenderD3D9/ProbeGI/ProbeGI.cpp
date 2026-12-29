@@ -28,7 +28,7 @@ bool CellCoordinate(float position, float spacing, int32_t& output)
 }
 Vec3 Position(const ProbeDesc& p) { return Vec3(p.position[0], p.position[1], p.position[2]); }
 
-// Code Modification - Probe Sparse Allocation: A slot is retained only while its world cell remains addressable.
+// Probe Sparse Allocation: A slot is retained only while its world cell remains addressable.
 uint32_t CellIndex(const ClipmapDesc& clip, const int32_t* cell)
 {
     const int32_t n = static_cast<int32_t>(clip.resolution);
@@ -38,7 +38,6 @@ uint32_t CellIndex(const ClipmapDesc& clip, const int32_t* cell)
     return clip.indirectionOffset + uint32_t((cell[2] - clip.minCell[2]) * n * n
         + (cell[1] - clip.minCell[1]) * n + cell[0] - clip.minCell[0]);
 }
-// End of Code Modification - Probe Sparse Allocation
 }
 
 bool Bounds::Contains(Vec3 p) const
@@ -62,12 +61,11 @@ bool Field::Configure(const Config& config, std::string* error)
     if (!std::isfinite(largestCell) || largestCell > 1000000.0f)
         return Fail(error, "largest clipmap cell exceeds the supported range");
     const uint64_t count = uint64_t(config.gridResolution) * config.gridResolution * config.gridResolution * config.clipmapCount;
-    // Code Modification - Probe Sparse Allocation: Only the atlas size constrains the trace budget in sparse mode.
+    // Probe Sparse Allocation: Only the atlas size constrains the trace budget in sparse mode.
     const uint64_t physicalCount = config.sparseSlots ? std::min<uint64_t>(config.sparseSlots, count) : count;
     if (!config.maxPhysicalProbes || config.maxPhysicalProbes > 1048576 || physicalCount > config.maxPhysicalProbes)
         return Fail(error, "the requested field exceeds the physical probe capacity");
     if (!config.updateBudget || config.updateBudget > physicalCount)
-    // End of Code Modification - Probe Sparse Allocation
         return Fail(error, "updateBudget must be positive and no larger than the physical probe count");
     if (!config.rayResolution || config.rayResolution > 32 || !config.irradianceResolution ||
         config.irradianceResolution > 16 || !config.occlusionResolution || config.occlusionResolution > 32)
@@ -81,10 +79,10 @@ bool Field::Configure(const Config& config, std::string* error)
     std::vector<Schedule> schedules;
     try
     {
-        fresh.probes.resize(static_cast<size_t>(physicalCount)); // Code Modification - Probe Sparse Allocation
+        fresh.probes.resize(static_cast<size_t>(physicalCount)); // Probe Sparse Allocation
         fresh.clipmaps.resize(config.clipmapCount);
         fresh.indirection.assign(static_cast<size_t>(count), InvalidProbe);
-        schedules.resize(static_cast<size_t>(physicalCount)); // Code Modification - Probe Sparse Allocation
+        schedules.resize(static_cast<size_t>(physicalCount)); // Probe Sparse Allocation
     }
     catch (const std::bad_alloc&)
     {
@@ -114,7 +112,7 @@ void Field::Reset()
     std::fill(m_schedule.begin(), m_schedule.end(), Schedule{});
     m_previous = Snapshot();
     m_current.frame = 0;
-    m_current.sparseAllocations = m_current.sparseRecycles = 0; // Code Modification - Probe Sparse Residency
+    m_current.sparseAllocations = m_current.sparseRecycles = 0; // Probe Sparse Residency
     m_selectionSerial = 0;
     ++m_lightingRevision;
     m_initialized = false;
@@ -134,7 +132,7 @@ bool Field::BeginFrame(Vec3 cameraPosition, uint64_t frame, std::string* error)
     if (m_initialized && frame < m_current.frame) return Fail(error, "frame numbers must be monotonic");
     const uint32_t n = m_config.gridResolution;
     std::array<std::array<int32_t, 3>, MaxClipmaps> centers{};
-    const int32_t margin = static_cast<int32_t>(std::min(m_config.clipmapScrollMargin, (n - 2u) / 4u)); // Code Modification - Probe Clipmap Anchoring
+    const int32_t margin = static_cast<int32_t>(std::min(m_config.clipmapScrollMargin, (n - 2u) / 4u)); // Probe Clipmap Anchoring
     for (uint32_t level = 0; level < m_config.clipmapCount; ++level)
     {
         const float spacing = m_config.firstCellSize * std::pow(m_config.distributionBase, float(level));
@@ -142,9 +140,9 @@ bool Field::BeginFrame(Vec3 cameraPosition, uint64_t frame, std::string* error)
             !CellCoordinate(cameraPosition.y, spacing, centers[level][1]) ||
             !CellCoordinate(cameraPosition.z, spacing, centers[level][2]))
             return Fail(error, "camera position exceeds the supported cell coordinate range");
-        // Code Modification - Probe GI Clipmap Stability: Keep the field resident during short camera movements.
+        // Probe GI Clipmap Stability: Keep the field resident during short camera movements.
         // Shift only enough to recover coverage, and recenter immediately if the old center is out of range.
-        if (m_initialized && margin > 0) // Code Modification - Probe Clipmap Anchoring
+        if (m_initialized && margin > 0) // Probe Clipmap Anchoring
         {
             const int32_t halfGrid = static_cast<int32_t>(n / 2);
             for (int axis = 0; axis < 3; ++axis)
@@ -155,7 +153,6 @@ bool Field::BeginFrame(Vec3 cameraPosition, uint64_t frame, std::string* error)
                     centers[level][axis] -= std::min(margin, std::max(-margin, offset));
             }
         }
-        // End of Code Modification - Probe GI Clipmap Stability
         // Integer cells can still fit while float world positions collapse.
         // Reject the entire frame before mutating either snapshot or scheduling.
         for (int axis = 0; axis < 3; ++axis)
@@ -175,26 +172,25 @@ bool Field::BeginFrame(Vec3 cameraPosition, uint64_t frame, std::string* error)
     m_previous = m_current;
     m_current.frame = frame;
     m_camera = cameraPosition;
-    bool layoutChanged = false; // Code Modification - Probe Layout Upload: Keep stationary clipmap mappings resident.
+    bool layoutChanged = false; // Probe Layout Upload: Keep stationary clipmap mappings resident.
     for (uint32_t level = 0; level < m_config.clipmapCount; ++level)
     {
         ClipmapDesc& clip = m_current.clipmaps[level];
-        // Code Modification - Probe GI Scheduling: A stationary volume already has the correct slot mapping.
+        // Probe GI Scheduling: A stationary volume already has the correct slot mapping.
         const int32_t halfGrid = static_cast<int32_t>(n / 2);
         const auto& center = centers[level];
         if (m_initialized && clip.minCell[0] == center[0] - halfGrid
             && clip.minCell[1] == center[1] - halfGrid && clip.minCell[2] == center[2] - halfGrid)
             continue;
-        // End of Code Modification - Probe GI Scheduling
-        layoutChanged = true; // Code Modification - Probe Layout Upload: A recentered clipmap changes its lookup table.
+        layoutChanged = true; // Probe Layout Upload: A recentered clipmap changes its lookup table.
         clip.resolution = n;
-        clip.scrollMargin = static_cast<uint32_t>(margin); // Code Modification - Probe Clipmap Anchoring
+        clip.scrollMargin = static_cast<uint32_t>(margin); // Probe Clipmap Anchoring
         clip.cellSize = m_config.firstCellSize * std::pow(m_config.distributionBase, float(level));
         clip.indirectionOffset = level*n*n*n;
-        clip.pad1 = 0; // Code Modification - Probe Clipmap Anchoring
+        clip.pad1 = 0; // Probe Clipmap Anchoring
         for (int a = 0; a < 3; ++a) clip.minCell[a] = center[a] - halfGrid;
 
-        if (m_config.sparseSlots) continue; // Code Modification - Probe Sparse Allocation
+        if (m_config.sparseSlots) continue; // Probe Sparse Allocation
 
         for (uint32_t z = 0; z < n; ++z)
         for (uint32_t y = 0; y < n; ++y)
@@ -224,7 +220,7 @@ bool Field::BeginFrame(Vec3 cameraPosition, uint64_t frame, std::string* error)
             }
         }
     }
-    // Code Modification - Probe Sparse Allocation: Rebuild indirection from surviving slots after a scroll.
+    // Probe Sparse Allocation: Rebuild indirection from surviving slots after a scroll.
     if (layoutChanged && m_config.sparseSlots)
     {
         std::fill(m_current.indirection.begin(), m_current.indirection.end(), InvalidProbe);
@@ -242,16 +238,14 @@ bool Field::BeginFrame(Vec3 cameraPosition, uint64_t frame, std::string* error)
                 m_current.indirection[cell] = slot;
         }
     }
-    // End of Code Modification - Probe Sparse Allocation
-    // Code Modification - Probe Layout Upload: Publish a revision only after all clipmaps are updated.
+    // Probe Layout Upload: Publish a revision only after all clipmaps are updated.
     if (layoutChanged)
         m_current.layoutRevision = ++m_layoutRevision;
-    // End of Code Modification - Probe Layout Upload
     m_initialized = true;
     return true;
 }
 
-// Code Modification - Probe Sparse Allocation: Keep requested slots resident and recycle the oldest unused slots.
+// Probe Sparse Allocation: Keep requested slots resident and recycle the oldest unused slots.
 void Field::AllocateDemand(const std::vector<uint32_t>& logicalMask,
     const std::array<ClipmapDesc, MaxClipmaps>& markedClipmaps, std::vector<uint32_t>& physicalMask)
 {
@@ -300,7 +294,7 @@ void Field::AllocateDemand(const std::vector<uint32_t>& logicalMask,
     if (missing.empty()) return;
     std::vector<uint32_t> available;
     available.reserve(m_schedule.size());
-    // Code Modification - Probe Sparse Residency: A single jitter phase can miss a still-visible surface.
+    // Probe Sparse Residency: A single jitter phase can miss a still-visible surface.
     for (uint32_t slot = 0; slot < m_schedule.size(); ++slot)
     {
         const bool allocated = (m_current.probes[slot].flags & Allocated) != 0;
@@ -310,7 +304,6 @@ void Field::AllocateDemand(const std::vector<uint32_t>& logicalMask,
             (physicalMask[slot / 32u] & (1u << (slot % 32u))) == 0)
             available.push_back(slot);
     }
-    // End of Code Modification - Probe Sparse Residency
     std::sort(available.begin(), available.end(), [this](uint32_t a, uint32_t b)
     {
         const bool activeA = (m_current.probes[a].flags & Allocated) != 0;
@@ -324,14 +317,13 @@ void Field::AllocateDemand(const std::vector<uint32_t>& logicalMask,
     {
         const uint32_t slot = available[i];
         ProbeDesc& probe = m_current.probes[slot];
-        // Code Modification - Probe Sparse Residency: Measure cache pressure without counting cells discarded by scrolling.
+        // Probe Sparse Residency: Measure cache pressure without counting cells discarded by scrolling.
         if (probe.flags & Allocated)
         {
             m_current.indirection[CellIndex(m_current.clipmaps[probe.clipmap], probe.worldCell)] = InvalidProbe;
             ++m_current.sparseRecycles;
         }
         ++m_current.sparseAllocations;
-        // End of Code Modification - Probe Sparse Residency
         const uint32_t generation = NextVersion(probe.generation);
         const Request& request = missing[i];
         const ClipmapDesc& clip = m_current.clipmaps[request.level];
@@ -352,39 +344,36 @@ void Field::AllocateDemand(const std::vector<uint32_t>& logicalMask,
     }
     if (count) m_current.layoutRevision = ++m_layoutRevision;
 }
-// End of Code Modification - Probe Sparse Allocation
 
 std::vector<UpdateToken> Field::BuildUpdateList(uint32_t budget, Vec3 viewDirection, const std::vector<uint32_t>* visibleMask,
     UpdateSelectionStats* stats)
 {
     std::vector<UpdateToken> result;
-    if (stats) *stats = {}; // Code Modification - Probe Surface Priority
+    if (stats) *stats = {}; // Probe Surface Priority
     if (!m_initialized) return result;
     if (!budget) budget = m_config.updateBudget;
     std::vector<uint32_t> priority, fair;
-    std::vector<uint32_t> deferred; // Code Modification - Probe GI Classification: Candidates of the age-only turns only.
+    std::vector<uint32_t> deferred; // Probe GI Classification: Candidates of the age-only turns only.
     priority.reserve(m_schedule.size());
-    // Code Modification - Probe Surface Priority: Track unscheduled cells during the existing candidate scan.
+    // Probe Surface Priority: Track unscheduled cells during the existing candidate scan.
     const bool countInitial = stats && m_config.visiblePriority == VisiblePriority::Initial;
     uint32_t initialRemaining = 0;
     for (uint32_t i = 0; i < m_schedule.size(); ++i)
     {
         if (!(m_current.probes[i].flags & Allocated) || m_schedule[i].inFlight)
             continue;
-        // Code Modification - Probe GI Classification
+        // Probe GI Classification
         if (m_classification && (m_current.probes[i].flags & (InvalidLocation | Inactive)))
         {
             deferred.push_back(i);
             continue;
         }
-        // End of Code Modification - Probe GI Classification
         priority.push_back(i);
         if (countInitial && m_schedule[i].lastSelection == 0)
             ++initialRemaining;
     }
-    // End of Code Modification - Probe Surface Priority
     fair = priority;
-    fair.insert(fair.end(), deferred.begin(), deferred.end()); // Code Modification - Probe GI Classification
+    fair.insert(fair.end(), deferred.begin(), deferred.end()); // Probe GI Classification
     const auto ageFirst = [this](uint32_t a, uint32_t b)
     {
         if (m_schedule[a].lastSelection != m_schedule[b].lastSelection)
@@ -394,11 +383,11 @@ std::vector<UpdateToken> Field::BuildUpdateList(uint32_t budget, Vec3 viewDirect
         const float db = LengthSquared(Position(pb) - m_camera) / (pb.cellSize*pb.cellSize);
         return da != db ? da < db : a < b;
     };
-    // Code Modification - Probe GI Scheduling: Each order can consume at most one budget of unique selections.
-    budget = std::min<uint32_t>(budget, static_cast<uint32_t>(fair.size())); // Code Modification - Probe GI Classification: fair holds every candidate.
+    // Probe GI Scheduling: Each order can consume at most one budget of unique selections.
+    budget = std::min<uint32_t>(budget, static_cast<uint32_t>(fair.size())); // Probe GI Classification: fair holds every candidate.
     std::partial_sort(fair.begin(), fair.begin() + budget, fair.end(), ageFirst);
-    const uint32_t priorityBudget = std::min<uint32_t>(budget, static_cast<uint32_t>(priority.size())); // Code Modification - Probe GI Classification
-    // Code Modification - Probe Update Priority: Bias only first-time updates so visible probes become available sooner.
+    const uint32_t priorityBudget = std::min<uint32_t>(budget, static_cast<uint32_t>(priority.size())); // Probe GI Classification
+    // Probe Update Priority: Bias only first-time updates so visible probes become available sooner.
     const bool viewPriority = IsFinite(viewDirection) && LengthSquared(viewDirection) > 1.0e-8f;
     const Vec3 forward = viewPriority ? Normalize(viewDirection) : Vec3{};
     const auto viewDistance = [this, forward](uint32_t index)
@@ -408,7 +397,7 @@ std::vector<UpdateToken> Field::BuildUpdateList(uint32_t budget, Vec3 viewDirect
         const float ahead = std::max(0.0f, Dot(delta, forward));
         return (LengthSquared(delta) - 0.75f * ahead * ahead) / (probe.cellSize * probe.cellSize);
     };
-    // Code Modification - Probe Surface Priority: Keep the age-only queue independent of visible feedback.
+    // Probe Surface Priority: Keep the age-only queue independent of visible feedback.
     if (visibleMask && (m_config.visiblePriority == VisiblePriority::Disabled || visibleMask->size() != (m_schedule.size() + 31) / 32))
         visibleMask = nullptr;
     const auto surfacePriority = [this, visibleMask](uint32_t index)
@@ -416,12 +405,11 @@ std::vector<UpdateToken> Field::BuildUpdateList(uint32_t budget, Vec3 viewDirect
         return visibleMask && ((*visibleMask)[index / 32u] & (1u << (index % 32u))) != 0 &&
             (m_config.visiblePriority != VisiblePriority::Initial || m_schedule[index].lastSelection == 0);
     };
-    std::partial_sort(priority.begin(), priority.begin() + priorityBudget, priority.end(), // Code Modification - Probe GI Classification
+    std::partial_sort(priority.begin(), priority.begin() + priorityBudget, priority.end(), // Probe GI Classification
         [this, &ageFirst, viewPriority, &viewDistance, &surfacePriority](uint32_t a, uint32_t b)
     {
         const bool visibleA = surfacePriority(a), visibleB = surfacePriority(b);
         if (visibleA != visibleB) return visibleA;
-        // End of Code Modification - Probe Surface Priority
         const uint32_t fa = m_current.probes[a].flags, fb = m_current.probes[b].flags;
         const uint32_t ra = !(fa & Valid) ? 0u : ((fa & Dirty) ? 1u : 2u);
         const uint32_t rb = !(fb & Valid) ? 0u : ((fb & Dirty) ? 1u : 2u);
@@ -433,7 +421,6 @@ std::vector<UpdateToken> Field::BuildUpdateList(uint32_t budget, Vec3 viewDirect
         }
         return ageFirst(a, b);
     });
-    // End of Code Modification - Probe Update Priority
     result.reserve(budget);
     size_t p = 0, f = 0;
     for (uint32_t i = 0; i < budget; ++i)
@@ -443,28 +430,25 @@ std::vector<UpdateToken> Field::BuildUpdateList(uint32_t budget, Vec3 viewDirect
         const bool fairnessTurn = (m_selectionSerial & 3u) == 3u;
         auto& list = fairnessTurn ? fair : priority;
         size_t& cursor = fairnessTurn ? f : p;
-        // Code Modification - Probe GI Classification: The priority list can be shorter than the budget; the original lists are
+        // Probe GI Classification: The priority list can be shorter than the budget; the original lists are
         // equal in size, so this limit is the budget there.
         const size_t limit = fairnessTurn ? budget : priorityBudget;
         while (cursor < limit && m_schedule[list[cursor]].inFlight) ++cursor;
         if (cursor == limit) break;
-        // End of Code Modification - Probe GI Classification
         const uint32_t index = list[cursor++];
         auto& schedule = m_schedule[index];
-        // Code Modification - Probe Surface Priority: Stop marking after all initial candidates have been scheduled.
+        // Probe Surface Priority: Stop marking after all initial candidates have been scheduled.
         if (stats && !fairnessTurn && surfacePriority(index))
             ++stats->visiblePrioritized;
         if (countInitial && schedule.lastSelection == 0)
             --initialRemaining;
-        // End of Code Modification - Probe Surface Priority
         schedule.inFlight = true;
         schedule.lastSelection = ++m_selectionSerial;
         schedule.pendingSequence = m_selectionSerial;
         const ProbeDesc& desc = m_current.probes[index];
         result.push_back(UpdateToken{index, desc.generation, desc.epoch, schedule.pendingSequence, m_lightingRevision, schedule.geometryRevision});
     }
-    if (countInitial) stats->needsInitialMarks = initialRemaining > 0; // Code Modification - Probe Surface Priority
-    // End of Code Modification - Probe GI Scheduling
+    if (countInitial) stats->needsInitialMarks = initialRemaining > 0; // Probe Surface Priority
     return result;
 }
 
@@ -476,7 +460,7 @@ bool Field::TokenMatches(const UpdateToken& token) const
         token.sequence != 0 && m_schedule[token.probe].pendingSequence == token.sequence;
 }
 
-bool Field::Commit(const UpdateToken& token, TraceStatus status, Vec3 cellOffset, bool inactive, uint8_t backfaceRatio) // Code Modification - Probe GI Classification; Probe GI Sphere Debug
+bool Field::Commit(const UpdateToken& token, TraceStatus status, Vec3 cellOffset, bool inactive, uint8_t backfaceRatio) // Probe GI Classification; Probe GI Sphere Debug
 {
     if (!TokenMatches(token) || !m_schedule[token.probe].inFlight)
     {
@@ -486,17 +470,16 @@ bool Field::Commit(const UpdateToken& token, TraceStatus status, Vec3 cellOffset
     ProbeDesc& p = m_current.probes[token.probe];
     Schedule& schedule = m_schedule[token.probe];
     schedule.inFlight = false;
-    if (status != TraceStatus::Relocate && status != TraceStatus::Unknown) schedule.backfaceRatio = std::min<uint8_t>(backfaceRatio, uint8_t(254)); // Code Modification - Probe GI Sphere Debug
-    // Code Modification - Probe Surface Placement: Transfer the slot to the new position before publishing another sample.
-    // Code Modification - Probe GI Relocation: The reserved descriptor word counts the moves; the GPU ignores it. A probe
+    if (status != TraceStatus::Relocate && status != TraceStatus::Unknown) schedule.backfaceRatio = std::min<uint8_t>(backfaceRatio, uint8_t(254)); // Probe GI Sphere Debug
+    // Probe Surface Placement: Transfer the slot to the new position before publishing another sample.
+    // Probe GI Relocation: The reserved descriptor word counts the moves; the GPU ignores it. A probe
     // that used every move and still asks for another keeps its position and is reported as an invalid placement, as
     // without relocation, so it is not re-traced forever.
     if (status == TraceStatus::Relocate && (p.flags & Relocated) && p.reserved >= m_relocationSteps && m_relocationSteps > 1u)
         status = TraceStatus::InvalidPlacement;
-    // End of Code Modification - Probe GI Relocation
     if (status == TraceStatus::Relocate)
     {
-        // Code Modification - Probe GI Relocation: Up to the configured number of moves.
+        // Probe GI Relocation: Up to the configured number of moves.
         if (((p.flags & Relocated) && p.reserved >= m_relocationSteps) || !IsFinite(cellOffset) || std::fabs(cellOffset.x) > 0.45f
             || std::fabs(cellOffset.y) > 0.45f || std::fabs(cellOffset.z) > 0.45f)
             return false;
@@ -506,10 +489,8 @@ bool Field::Commit(const UpdateToken& token, TraceStatus status, Vec3 cellOffset
         p.generation = NextVersion(p.generation);
         p.flags = Allocated | Dirty | Relocated;
         ++p.reserved;
-        // End of Code Modification - Probe GI Relocation
         return true;
     }
-    // End of Code Modification - Probe Surface Placement
     if (status == TraceStatus::Complete)
     {
         // A soft change may arrive while this dispatch is still in flight.
@@ -517,7 +498,7 @@ bool Field::Commit(const UpdateToken& token, TraceStatus status, Vec3 cellOffset
         const bool needsGeometry = token.geometryRevision != schedule.geometryRevision;
         p.flags = Allocated | Valid | (p.flags & Relocated) | (token.lightingRevision == m_lightingRevision ? 0u : Dirty)
             | (needsGeometry ? (Dirty | GeometryDirty) : 0u)
-            | (inactive ? Inactive : 0u); // Code Modification - Probe GI Classification
+            | (inactive ? Inactive : 0u); // Probe GI Classification
         schedule.lastCompletion = m_current.frame;
         ++m_counters.completed;
     }
@@ -547,7 +528,7 @@ void Field::InvalidateProbe(uint32_t index, bool changeGeneration)
 {
     ProbeDesc& p = m_current.probes[index];
     if (!(p.flags & Allocated)) return;
-    // Code Modification - Probe Surface Placement: Geometry changes release the previous surface adjustment.
+    // Probe Surface Placement: Geometry changes release the previous surface adjustment.
     if (changeGeneration)
     {
         p.generation = NextVersion(p.generation);
@@ -556,11 +537,10 @@ void Field::InvalidateProbe(uint32_t index, bool changeGeneration)
             for (int axis = 0; axis < 3; ++axis)
                 p.position[axis] = float(p.worldCell[axis]) * p.cellSize;
             p.flags &= ~Relocated;
-            p.reserved = 0; // Code Modification - Probe GI Relocation
+            p.reserved = 0; // Probe GI Relocation
         }
     }
     p.flags = Allocated | Dirty | (p.flags & Relocated);
-    // End of Code Modification - Probe Surface Placement
     p.epoch = m_current.lightingEpoch;
     m_schedule[index].inFlight = false;
     // Preserve age through invalidation. Restarting every age on each scene
@@ -602,7 +582,7 @@ void Field::InvalidateGeometry(const Bounds& changedGeometry, float influenceDis
         if (affected.Contains(Position(m_current.probes[i]))) InvalidateProbe(i, true);
 }
 
-// Code Modification - Probe GI: Revalidate moving occluders without resetting the entire multibounce field.
+// Probe GI: Revalidate moving occluders without resetting the entire multibounce field.
 void Field::RefreshGeometry(const Bounds& changedGeometry, float influenceDistance)
 {
     if (!IsFinite(changedGeometry.minimum) || !IsFinite(changedGeometry.maximum) ||
@@ -632,7 +612,6 @@ void Field::RefreshGeometry(const Bounds& changedGeometry, float influenceDistan
         }
     }
 }
-// End of Code Modification - Probe GI
 
 Corners Field::FindCorners(Vec3 worldPosition, bool requireValid) const
 {
@@ -655,13 +634,12 @@ Corners Field::FindCorners(Vec3 worldPosition, bool requireValid) const
         bool valid = true;
         for (uint32_t corner = 0; corner < 8; ++corner)
         {
-            // Code Modification - Probe Sparse Allocation: Resolve logical corners through the shared lookup table.
+            // Probe Sparse Allocation: Resolve logical corners through the shared lookup table.
             const int32_t cell[] = {base[0] + int32_t(corner & 1u), base[1] + int32_t((corner >> 1u) & 1u),
                 base[2] + int32_t((corner >> 2u) & 1u)};
             const uint32_t index = m_current.indirection[CellIndex(clip, cell)];
             indices[corner] = index;
             valid = valid && index != InvalidProbe && (m_current.probes[index].flags & Valid);
-            // End of Code Modification - Probe Sparse Allocation
         }
         if (requireValid && !valid) continue;
         const float t[3] = { Clamp(worldPosition.x / clip.cellSize - float(base[0]), 0, 1),

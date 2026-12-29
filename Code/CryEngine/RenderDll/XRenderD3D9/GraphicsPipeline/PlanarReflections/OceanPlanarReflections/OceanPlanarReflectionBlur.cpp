@@ -59,12 +59,11 @@ float GetBlurScale(IShader* pShader, IRenderShaderResources* pShaderResources)
 	return defaultBlurScale;
 }
 
-// Code Modification - Ocean Trace Reflection Blur: Planar footprint formula, shared with the traced reflection blur.
+// Ocean Trace Reflection Blur: Planar footprint formula, shared with the traced reflection blur.
 float ComputeBlurPixelScale(const float anisoScale, const float materialBlurScale)
 {
 	return ClampBlurScale(materialBlurScale) * 8.0f * max(1.0f - min(anisoScale / 100.0f, 1.0f), 0.2f);
 }
-// End of Code Modification - Ocean Trace Reflection Blur
 
 void ApplyReflectionBlur(CGraphicsPipeline& graphicsPipeline, CTexture* pReflectionTex, CTexture* pReflectionDepthTex, const float anisoScale, const float reflectionBlurScale)
 {
@@ -75,21 +74,18 @@ void ApplyReflectionBlur(CGraphicsPipeline& graphicsPipeline, CTexture* pReflect
 	if (materialBlurScale <= 0.0f)
 		return;
 
-	// Code Modification - Ocean Planar Reflection Safe Blur: Slider 0 returns above before
+	// Ocean Planar Reflection Safe Blur: Slider 0 returns above before
 	// allocating a temporary target or submitting GPU work. Enabled values retain the sharp
 	// reflection as the dominant layer and extend only softened copies downward. Recursive depth
 	// adds geometry/sky rejection when available; if that temporary target was already released,
 	// the one-sided copies still run instead of incorrectly collapsing to the sharp base texture.
-	// Code Modification - Ocean Resolution-Invariant Blur: Match WaterVolume by leaving all
+	// Ocean Resolution-Invariant Blur: Match WaterVolume by leaving all
 	// main-resolution and reflection-resolution normalization to the shared fixed-reference
 	// utility pass. Resolution CVars now change texture quality and cost, not artistic radius.
 	const float blurScale = materialBlurScale * 8.0f * max(1.0f - min(anisoScale / 100.0f, 1.0f), 0.2f);
-	// End of Code Modification - Ocean Resolution-Invariant Blur
-	// Code Modification - Ocean Planar Reflection Opacity: Match the WaterVolume composition
+	// Ocean Planar Reflection Opacity: Match the WaterVolume composition
 	// now requested for both planar-water systems. The sharp reflection remains undiluted while
 	// accepted one-sided samples form the tail, avoiding radius-dependent apparent opacity loss.
 	graphicsPipeline.ExecutePlanarReflectionBlur(pReflectionTex, pReflectionDepthTex, blurScale, Vec2(0.0f, 1.0f), true);
-	// End of Code Modification - Ocean Planar Reflection Opacity
-	// End of Code Modification - Ocean Planar Reflection Safe Blur
 }
 }

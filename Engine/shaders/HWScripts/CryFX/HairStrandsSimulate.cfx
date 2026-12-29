@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Strand Hair Simulation: Whole file is new, see HairStrands.h for the purpose.
+// Strand Hair Simulation: Whole file is new, see HairStrands.h for the purpose.
 // Simulates the guide strands of one hair instance and moves every other strand with its guide.
 //  - grid passes: the guide velocities are averaged in a coarse grid around the hair; each guide is pulled towards the
 //    average of its cell, so neighbouring strands move together like real hair (friction between strands).
@@ -37,10 +37,10 @@ cbuffer CBHairSimulate : register(b8)
 	float4 simGravity;                     // xyz m/s^2, w = collision margin (m)
 	float4 simGrid;                        // xyz grid origin (m), w = cell size (m)
 	float4 simCounts;                      // x = point count, y = guide point count, z = capsule count, w = dispatch width (threads)
-	float4 simFlowing;                     // Code Modification - Strand Hair Flowing Physics: x = sub-steps, y = velocity kept per second, z = shaped share of the strand, w = velocity correction
+	float4 simFlowing;                     // Strand Hair Flowing Physics: x = sub-steps, y = velocity kept per second, z = shaped share of the strand, w = velocity correction
 	float4 simCapsuleA[HAIR_MAX_CAPSULES]; // xyz, w = radius (m)
 	float4 simCapsuleB[HAIR_MAX_CAPSULES];
-	float4 simDrawn; // Code Modification - Strand Hair Simulation Draw Counts: x = segments drawn this frame
+	float4 simDrawn; // Strand Hair Simulation Draw Counts: x = segments drawn this frame
 };
 
 struct SHairPoint
@@ -239,7 +239,7 @@ void HairStrandsFollowCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupTh
 	simDeformed[index] = deformed;
 }
 
-// Code Modification - Strand Hair Flowing Physics: r_HairStrands_Simulation 2, soft hair that swings along its length.
+// Strand Hair Flowing Physics: r_HairStrands_Simulation 2, soft hair that swings along its length.
 //  - the step is split in fixed sub-steps (1/120 s); the pinned root moves smoothly over them, so a fast head turn
 //    reaches the strand gradually instead of in one jump.
 //  - the hairstyle pull acts only on the first part of the strand (simFlowing.z of the length) and fades out fast;
@@ -356,7 +356,7 @@ void HairStrandsSimulateFlowingCS(uint3 groupId : SV_GroupID, uint3 threadId : S
 	}
 }
 
-// Code Modification - Strand Hair Simulation Single Dispatch: Each guide is simulated by one thread, point after point, so
+// Strand Hair Simulation Single Dispatch: Each guide is simulated by one thread, point after point, so
 // one character's guides fill only a small part of the GPU, and each character's dispatch waited for the previous one.
 // Up to HAIR_BATCH_SLOTS characters (or grooms) are simulated in one dispatch: every slot has its own constants and
 // buffers, and a thread finds its slot from the first thread of each. The math per guide is the flowing kernel's.
@@ -574,11 +574,10 @@ void HairStrandsSimulateBatchCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_
 	else
 		SimulateFlowingGuide(guideIndex, SimLoadSlot(2), simBatchRest2, simBatchGuides2, simBatchGrid2, simBatchPositions2, simBatchPrevious2);
 }
-// End of Code Modification - Strand Hair Simulation Single Dispatch
 
 
 // Every point moves by the blended displacement of its three guides, at the same share of their length.
-// Code Modification - Strand Hair Simulation Draw Counts: The blend of one point, shared by both follow kernels.
+// Strand Hair Simulation Draw Counts: The blend of one point, shared by both follow kernels.
 void HairFollowBlendPoint(uint index)
 {
 	const uint4 blend = simPointBlends[index];
@@ -607,7 +606,6 @@ void HairFollowBlendPoint(uint index)
 	deformed.radius = rest.radius;
 	simDeformed[index] = deformed;
 }
-// End of Code Modification - Strand Hair Simulation Draw Counts
 
 [numthreads(HAIR_GROUP_SIZE, 1, 1)]
 void HairStrandsFollowBlendCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_GroupThreadID)
@@ -615,10 +613,10 @@ void HairStrandsFollowBlendCS(uint3 groupId : SV_GroupID, uint3 threadId : SV_Gr
 	const uint index = SimThread(groupId, threadId);
 	if (index >= uint(simCounts.x))
 		return;
-	HairFollowBlendPoint(index); // Code Modification - Strand Hair Simulation Draw Counts
+	HairFollowBlendPoint(index); // Strand Hair Simulation Draw Counts
 }
 
-// Code Modification - Strand Hair Simulation Draw Counts: Only the points of the segments drawn this frame (quality tier,
+// Strand Hair Simulation Draw Counts: Only the points of the segments drawn this frame (quality tier,
 // screen-size LOD): each segment moves its start point, and the last segment of a strand also its tip.
 StructuredBuffer<uint> simSegments : register(t7);
 
@@ -634,10 +632,8 @@ void HairStrandsFollowBlendDrawnCS(uint3 groupId : SV_GroupID, uint3 threadId : 
 	if (segment != index)
 		HairFollowBlendPoint(index + 1);
 }
-// End of Code Modification - Strand Hair Simulation Draw Counts
-// End of Code Modification - Strand Hair Flowing Physics
 
-// Code Modification - Strand Hair Skin Binding: Moves every point of a skin-bound strand with the skin under its root:
+// Strand Hair Skin Binding: Moves every point of a skin-bound strand with the skin under its root:
 // the root's joints and weights blend the dual quaternions of the joints (as the skinning of the body does), and the
 // whole strand is carried rigidly by the result. The output is in world space; the simulation then follows it.
 // Constants: simWorldRow = character to world; simParams x = point count, y = joint count, w = dispatch width.
@@ -689,7 +685,6 @@ technique HairStrandsSkin
 		ComputeShader = HairStrandsSkinCS();
 	}
 }
-// End of Code Modification - Strand Hair Skin Binding
 
 technique HairStrandsGridClear
 {
@@ -723,7 +718,7 @@ technique HairStrandsFollow
 	}
 }
 
-// Code Modification - Strand Hair Flowing Physics
+// Strand Hair Flowing Physics
 technique HairStrandsSimulateFlowing
 {
 	pass p0
@@ -732,7 +727,7 @@ technique HairStrandsSimulateFlowing
 	}
 }
 
-// Code Modification - Strand Hair Simulation Single Dispatch
+// Strand Hair Simulation Single Dispatch
 technique HairStrandsSimulateBatch
 {
 	pass p0
@@ -740,7 +735,6 @@ technique HairStrandsSimulateBatch
 		ComputeShader = HairStrandsSimulateBatchCS();
 	}
 }
-// End of Code Modification - Strand Hair Simulation Single Dispatch
 
 technique HairStrandsFollowBlend
 {
@@ -750,7 +744,7 @@ technique HairStrandsFollowBlend
 	}
 }
 
-// Code Modification - Strand Hair Simulation Draw Counts
+// Strand Hair Simulation Draw Counts
 technique HairStrandsFollowBlendDrawn
 {
 	pass p0
@@ -758,6 +752,3 @@ technique HairStrandsFollowBlendDrawn
 		ComputeShader = HairStrandsFollowBlendDrawnCS();
 	}
 }
-// End of Code Modification - Strand Hair Simulation Draw Counts
-// End of Code Modification - Strand Hair Flowing Physics
-// End of Code Modification - Strand Hair Simulation

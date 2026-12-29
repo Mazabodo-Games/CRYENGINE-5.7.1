@@ -241,11 +241,10 @@ void CRenderOutput::InitializeOutputResolution(int outputWidth, int outputHeight
 		if (0 != displayResolution[0] &&
 			0 != displayResolution[1])
 		{
-			// Code Modification - Internal Render Scale: Accept the same range as the display sizing path.
+			// Internal Render Scale: Accept the same range as the display sizing path.
 			const int maxTextureSize = gcpRendD3D->GetMaxTextureSize();
 			CRY_ASSERT(outputWidth == CRendererCVars::GetCustomResWidth(m_pDisplayContext->IsScalable(), maxTextureSize, displayResolution[0]));
 			CRY_ASSERT(outputHeight == CRendererCVars::GetCustomResHeight(m_pDisplayContext->IsScalable(), maxTextureSize, displayResolution[1]));
-			// End of Code Modification - Internal Render Scale
 		}
 	}
 

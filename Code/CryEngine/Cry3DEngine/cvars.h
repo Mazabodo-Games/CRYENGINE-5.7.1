@@ -338,9 +338,8 @@ struct CVars : public Cry3DEngineBase
 	int   e_WaterTessellationAmount;
 	int   e_Entities;
 	int   e_CoverageBuffer;
-	// Code Modification - Cull Mask Direct CVar Read: Selects the cached CVar reads in the octree culling hot path.
+	// Cull Mask Direct CVar Read: Selects the cached CVar reads in the octree culling hot path.
 	int   e_CullMaskDirectCVarRead;
-	// End of Code Modification - Cull Mask Direct CVar Read
 	int   e_ScreenShotQuality;
 	DeclareConstFloatCVar(e_FoliageBranchesDamping);
 	int   e_levelStartupFrameNum;
@@ -353,19 +352,16 @@ struct CVars : public Cry3DEngineBase
 	int   e_ScreenShotHeight;
 	DeclareConstIntCVar(e_VegetationBoneInfo, 0);
 	int   e_WaterOceanFFT;
-	// Code Modification - Ocean Shore Waves: Controls for the shoreline wave mode selected per level.
+	// Ocean Shore Waves: Controls for the shoreline wave mode selected per level.
 	int   e_WaterOceanShoreWaves;
 	int   e_WaterOceanShoreFieldResolution;
 	float e_WaterOceanShoreFieldTexelSize;
 	int   e_WaterOceanShoreFieldDebug;
-	// End of Code Modification - Ocean Shore Waves
-	// Code Modification - Ocean Shore Wave Coverage: 0 = fixed field window, 1 = window covering the tessellated ocean patch.
+	// Ocean Shore Wave Coverage: 0 = fixed field window, 1 = window covering the tessellated ocean patch.
 	int   e_WaterOceanShoreFieldCoverage;
-	// End of Code Modification - Ocean Shore Wave Coverage
-	// Code Modification - Ocean Tessellation Radius: Half size of the tessellated ocean grid, 0 = original 500 m.
+	// Ocean Tessellation Radius: Half size of the tessellated ocean grid, 0 = original 500 m.
 	float e_WaterOceanTessellationRadius;
-	// End of Code Modification - Ocean Tessellation Radius
-	// Code Modification - Ocean Plunging Breaker Controls: Console overrides of the level's shoreline wave shape (-1 =
+	// Ocean Plunging Breaker Controls: Console overrides of the level's shoreline wave shape (-1 =
 	// level value) and the settings of the plunging breaker.
 	float e_WaterOceanShoreWaveHeight;
 	float e_WaterOceanShoreWaveLength;
@@ -373,37 +369,31 @@ struct CVars : public Cry3DEngineBase
 	float e_WaterOceanShoreWaveVariation;
 	float e_WaterOceanShoreWaveFoam;
 	int   e_WaterOceanShoreBreaker;
-	// Code Modification - Ocean Shore Swash: Sheet running up the beach and wave sets of the shoreline waves.
+	// Ocean Shore Swash: Sheet running up the beach and wave sets of the shoreline waves.
 	int   e_WaterOceanShoreSwash;
 	int   e_WaterOceanShoreWaveSets;
-	// End of Code Modification - Ocean Shore Swash
 	float e_WaterOceanShoreBreakerDistance;
 	float e_WaterOceanShoreBreakerLength;
 	float e_WaterOceanShoreBreakerLipThrow;
 	float e_WaterOceanShoreBreakerPeel;
 	float e_WaterOceanShoreBreakerTessellation;
-	// End of Code Modification - Ocean Plunging Breaker Controls
-	// Code Modification - Ocean Shore Wave Time: Fixed animation time of the shoreline waves, -1 = running time.
+	// Ocean Shore Wave Time: Fixed animation time of the shoreline waves, -1 = running time.
 	float e_WaterOceanShoreWavesFixedTime;
-	// End of Code Modification - Ocean Shore Wave Time
-	// Code Modification - Ocean Interaction Area: Simulated ripple area with wakes from moving objects.
+	// Ocean Interaction Area: Simulated ripple area with wakes from moving objects.
 	int   e_WaterOceanInteraction;
 	float e_WaterOceanInteractionCenterX;
 	float e_WaterOceanInteractionCenterY;
-	int   e_WaterOceanInteractionDebug; // Code Modification - Ocean Interaction Area Boxes: Draws the placed boxes and the simulated square.
-	// Code Modification - Ocean Local Simulation: Shallow-water simulation inside placed boxes that ask for it.
+	int   e_WaterOceanInteractionDebug; // Ocean Interaction Area Boxes: Draws the placed boxes and the simulated square.
+	// Ocean Local Simulation: Shallow-water simulation inside placed boxes that ask for it.
 	int   e_WaterOceanLocalSim;
-	// Code Modification - Ocean Local Simulation GPU
+	// Ocean Local Simulation GPU
 	int   e_WaterOceanLocalSimMesh;
-	// End of Code Modification - Ocean Local Simulation GPU
-	int   e_WaterOceanLocalSimGround; // Code Modification - Ocean Local Simulation Ground
-	int   e_WaterOceanLocalSimIndependent; // Code Modification - Ocean Local Simulation River
-	int   e_WaterOceanLocalSimInflow; // Code Modification - Ocean Local Simulation Source: 0 turns the inflow of every box off.
-	int   e_WaterOceanLocalSimOnlyWhenVisible; // Code Modification - Ocean Local Simulation Pause: -1 = box property.
-	int   e_WaterOceanLocalSimBreaking; // Code Modification - Ocean Local Simulation Breaking: 0 = previous solver, 1 = spill or plunge by height.
-	// End of Code Modification - Ocean Local Simulation
-	// End of Code Modification - Ocean Interaction Area
-	// Code Modification - Ocean Clipmap Mesh: World-space ring mesh around the camera for the ocean surface.
+	int   e_WaterOceanLocalSimGround; // Ocean Local Simulation Ground
+	int   e_WaterOceanLocalSimIndependent; // Ocean Local Simulation River
+	int   e_WaterOceanLocalSimInflow; // Ocean Local Simulation Source: 0 turns the inflow of every box off.
+	int   e_WaterOceanLocalSimOnlyWhenVisible; // Ocean Local Simulation Pause: -1 = box property.
+	int   e_WaterOceanLocalSimBreaking; // Ocean Local Simulation Breaking: 0 = previous solver, 1 = spill or plunge by height.
+	// Ocean Clipmap Mesh: World-space ring mesh around the camera for the ocean surface.
 	int   e_WaterOceanMesh;
 	float e_WaterOceanMeshTileSize;
 	int   e_WaterOceanMeshTileQuads;
@@ -412,7 +402,6 @@ struct CVars : public Cry3DEngineBase
 	int   e_WaterOceanMeshQuality;
 	float e_WaterOceanMeshShoreBandWidth;
 	float e_WaterOceanMeshShoreBandFalloff;
-	// End of Code Modification - Ocean Clipmap Mesh
 	DeclareConstFloatCVar(e_MaxViewDistance);
 	DeclareConstIntCVar(e_AutoPrecacheCameraJumpDist, 16);
 	DeclareConstIntCVar(e_LodsForceUse, 1);
@@ -509,9 +498,8 @@ struct CVars : public Cry3DEngineBase
 	DeclareConstFloatCVar(e_LodCompMaxSize);
 	float e_ViewDistRatioDetail;
 	DeclareConstIntCVar(e_TerrainDetailMaterialsDebug, 0);
-	// Code Modification - Terrain Surface Precache Batching: Selects one streaming report per frame instead of one per visible sector.
+	// Terrain Surface Precache Batching: Selects one streaming report per frame instead of one per visible sector.
 	int   e_TerrainSurfacePrecacheBatching;
-	// End of Code Modification - Terrain Surface Precache Batching
 	DeclareConstIntCVar(e_Sleep, 0);
 	DeclareConstIntCVar(e_TerrainOcclusionCullingStepSize, 4);
 	int   e_Wind;
@@ -570,18 +558,16 @@ struct CVars : public Cry3DEngineBase
 	int    e_MergedMeshesPool;
 	int    e_MergedMeshesPoolSpines;
 	int    e_MergedMeshesTesselationSupport;
-	// Code Modification - Auto Merge: Select the fixed simulation rate independently of the frame rate.
+	// Auto Merge: Select the fixed simulation rate independently of the frame rate.
 	int    e_MergedMeshesSimulationFPS;
-	// End of Code Modification - Auto Merge
 	float  e_MergedMeshesViewDistRatio;
 	float  e_MergedMeshesLodRatio;
 	float  e_MergedMeshesInstanceDist;
 	float  e_MergedMeshesActiveDist;
 	float  e_MergedMeshesDeformViewDistMod;
 	int    e_MergedMeshesUseSpines;
-	// Code Modification - Merged Mesh Rebuild Skip: Reuse unchanged simulated merged meshes.
+	// Merged Mesh Rebuild Skip: Reuse unchanged simulated merged meshes.
 	int    e_MergedMeshesReuseUnchanged;
-	// End of Code Modification - Merged Mesh Rebuild Skip
 	float  e_MergedMeshesBulletSpeedFactor;
 	float  e_MergedMeshesBulletScale;
 	float  e_MergedMeshesBulletLifetime;

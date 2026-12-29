@@ -31,7 +31,7 @@ inline static Vec3 MapVertexToFogPlane(const Vec3& v, const Plane& p)
 //////////////////////////////////////////////////////////////////////////
 // CWaterVolumeRenderNode implementation
 
-// Code Modification - Water Volume Planar Selection: Track node lifetime independently of octree registration.
+// Water Volume Planar Selection: Track node lifetime independently of octree registration.
 namespace
 {
 struct SLivePlanarWaterVolumes
@@ -46,7 +46,6 @@ SLivePlanarWaterVolumes& GetLivePlanarWaterVolumes()
 	return registry;
 }
 }
-// End of Code Modification - Water Volume Planar Selection
 
 CWaterVolumeRenderNode::CWaterVolumeRenderNode()
 	: m_volumeType(IWaterVolumeRenderNode::eWVT_Unknown)
@@ -100,22 +99,20 @@ CWaterVolumeRenderNode::CWaterVolumeRenderNode()
 			m_pSurfaceRE[i]->m_pParams = &m_wvParams[i];
 		}
 	}
-	// Code Modification - Water Volume Planar Selection: Publish the volume only once the render elements exist.
+	// Water Volume Planar Selection: Publish the volume only once the render elements exist.
 	auto& registry = GetLivePlanarWaterVolumes();
 	std::lock_guard<std::mutex> guard(registry.lock);
 	registry.nodes.push_back(this);
-	// End of Code Modification - Water Volume Planar Selection
 }
 
 CWaterVolumeRenderNode::~CWaterVolumeRenderNode()
 {
-	// Code Modification - Water Volume Planar Selection: Withdraw the volume before destroying its geometry.
+	// Water Volume Planar Selection: Withdraw the volume before destroying its geometry.
 	{
 		auto& registry = GetLivePlanarWaterVolumes();
 		std::lock_guard<std::mutex> guard(registry.lock);
 		registry.nodes.erase(std::remove(registry.nodes.begin(), registry.nodes.end(), this), registry.nodes.end());
 	}
-	// End of Code Modification - Water Volume Planar Selection
 	GetInstCount(GetRenderNodeType())--;
 
 	Dephysicalize();
@@ -577,7 +574,7 @@ IPhysicalEntity* CWaterVolumeRenderNode::SetAndCreatePhysicsArea(const Vec3* pVe
 	return CreatePhysicsAreaFromSettings();
 }
 
-// Code Modification - Water Volume Planar Selection: Bound snapshot writes across count and copy calls.
+// Water Volume Planar Selection: Bound snapshot writes across count and copy calls.
 uint32 CWaterVolumeRenderNode::GetLiveWaterVolumeRenderNodes(IRenderNode** objects, uint32 capacity)
 {
 	auto& registry = GetLivePlanarWaterVolumes();
@@ -591,11 +588,10 @@ uint32 CWaterVolumeRenderNode::GetLiveWaterVolumeRenderNodes(IRenderNode** objec
 		objects[i] = registry.nodes[i];
 	return copied;
 }
-// End of Code Modification - Water Volume Planar Selection
 
 bool CWaterVolumeRenderNode::GetWaterPlane(Plane& waterPlane) const
 {
-	// Code Modification - Water Volume Planar Reflections: Expose the current world
+	// Water Volume Planar Reflections: Expose the current world
 	// water plane to the renderer so forced nearest-volume reflection selection does
 	// not depend on the water surface being visible in the main view render list.
 	if (m_volumeType == IWaterVolumeRenderNode::eWVT_Unknown)
@@ -608,10 +604,9 @@ bool CWaterVolumeRenderNode::GetWaterPlane(Plane& waterPlane) const
 	// on the same authored water surface.
 	waterPlane.d = -m_fogPlane.d;
 	return waterPlane.n.GetLengthSquared() > 1e-6f;
-	// End of Code Modification - Water Volume Planar Reflections
 }
 
-// Code Modification - Water Volume Planar Reflection Selection Stability: Keep sampled
+// Water Volume Planar Reflection Selection Stability: Keep sampled
 // visibility tied to the persistent WaterVolume mesh instead of EFSLIST_WATER, whose
 // submission can be absent for an individual frame under threaded rendering.
 bool CWaterVolumeRenderNode::GetWaterSurfaceBounds(AABB& waterSurfaceBounds) const
@@ -684,7 +679,6 @@ bool CWaterVolumeRenderNode::IntersectWaterSurface(const Vec3& rayOrigin, const 
 	hitDistance = sqrt_tpl(nearestHitDistanceSq);
 	return true;
 }
-// End of Code Modification - Water Volume Planar Reflection Selection Stability
 
 const char* CWaterVolumeRenderNode::GetEntityClassName() const
 {
@@ -871,11 +865,10 @@ void CWaterVolumeRenderNode::Render_JobEntry(SRendParams rParam, SRenderingPassI
 	m_wvParams[fillThreadID].m_fogColorAffectedBySun = m_fogColorAffectedBySun;
 	m_wvParams[fillThreadID].m_fogPlane = m_fogPlane;
 	m_wvParams[fillThreadID].m_fogShadowing = m_fogShadowing;
-	// Code Modification - Water Fog Froxels: Depth cap and a stable owner key for the water medium in the volumetric fog.
+	// Water Fog Froxels: Depth cap and a stable owner key for the water medium in the volumetric fog.
 	m_wvParams[fillThreadID].m_volumeDepth = m_volumeDepth;
 	m_wvParams[fillThreadID].m_capFogAtVolumeDepth = m_capFogAtVolumeDepth;
 	m_wvParams[fillThreadID].m_pOwnerNode = this;
-	// End of Code Modification - Water Fog Froxels
 
 	m_wvParams[fillThreadID].m_caustics = m_caustics;
 	m_wvParams[fillThreadID].m_causticIntensity = m_causticIntensity;

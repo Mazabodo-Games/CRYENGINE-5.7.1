@@ -9,12 +9,12 @@ extern CD3D9Renderer gcpRendD3D;
 
 #include "XRenderD3D9/D3DHWShader.h" // CHWShader_D3D
 #if (CRY_RENDERER_DIRECT3D >= 120)
-// Code Modification - BVH DXR Shader Diagnostics: Use the existing backend log switch for activation details.
+// BVH DXR Shader Diagnostics: Use the existing backend log switch for activation details.
 #include <CrySystem/ICmdLine.h>
 #endif
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-EShaderStage SDeviceObjectHelpers::GetShaderInstanceInfo(THwShaderInfo& result, ::CShader* pShader, const CCryNameTSCRC& technique, uint64 rtFlags, uint32 mdFlags, EVertexModifier mdvFlags, const UPipelineState pipelineState[eHWSC_Num], bool bAllowTesselation, bool* pShaderPending) // Code Modification - Ray Tracing Warmup
+EShaderStage SDeviceObjectHelpers::GetShaderInstanceInfo(THwShaderInfo& result, ::CShader* pShader, const CCryNameTSCRC& technique, uint64 rtFlags, uint32 mdFlags, EVertexModifier mdvFlags, const UPipelineState pipelineState[eHWSC_Num], bool bAllowTesselation, bool* pShaderPending) // Ray Tracing Warmup
 {
 	if (SShaderTechnique* pShaderTechnique = pShader->mfFindTechnique(technique))
 	{
@@ -96,12 +96,11 @@ EShaderStage SDeviceObjectHelpers::GetShaderInstanceInfo(THwShaderInfo& result, 
 
 				if (!isShaderValid)
 				{
-					// Code Modification - Ray Tracing Warmup: Inspect the exact shader instance requested by the PSO.
+					// Ray Tracing Warmup: Inspect the exact shader instance requested by the PSO.
 					if (pShaderPending)
 						*pShaderPending = pInstance && pInstance->IsAsyncCompiling();
-					// End of Code Modification - Ray Tracing Warmup
 #if (CRY_RENDERER_DIRECT3D >= 120)
-					// Code Modification - BVH DXR Shader Diagnostics: Separate pending compilation from a rejected shader.
+					// BVH DXR Shader Diagnostics: Separate pending compilation from a rejected shader.
 					static const bool logBvhBackend = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Pre, "bvhreflectionbackendlog") != nullptr;
 					static const CCryNameTSCRC rayGen("BvhReflectionRayGenPass");
 					static const CCryNameTSCRC shade("BvhReflectionShadeHardwarePass");
@@ -114,9 +113,8 @@ EShaderStage SDeviceObjectHelpers::GetShaderInstanceInfo(THwShaderInfo& result, 
 							pInstance != nullptr, pInstance ? int(pInstance->m_Handle.m_bStatus) : -1,
 							pInstance && pInstance->m_pAsync, pInstance && pInstance->m_bAsyncActivating);
 					}
-					// End of Code Modification - BVH DXR Shader Diagnostics
 #endif
-					// Code Modification - RT Reflection Probe Permutation Fallback: Report why a reflection trace permutation is
+					// RT Reflection Probe Permutation Fallback: Report why a reflection trace permutation is
 					// rejected on any renderer (missing instance, failed status, or pending compilation), once per mask.
 					{
 						static const bool logReflectionShaders = gEnv->pSystem->GetICmdLine()->FindArg(eCLAT_Pre, "bvhreflectionbackendlog") != nullptr;
@@ -134,7 +132,6 @@ EShaderStage SDeviceObjectHelpers::GetShaderInstanceInfo(THwShaderInfo& result, 
 								pInstance && pInstance->m_pAsync, pInstance && pInstance->m_bAsyncActivating);
 						}
 					}
-					// End of Code Modification - RT Reflection Probe Permutation Fallback
 					return EShaderStage_None;
 				}
 			}
@@ -487,10 +484,9 @@ bool SDeviceObjectHelpers::CShaderConstantManager::SetNamedConstant(const CCryNa
 
 bool SDeviceObjectHelpers::CShaderConstantManager::SetNamedConstantArray(const CCryNameR& paramName, const Vec4 params[], uint32 numParams, EHWShaderClass shaderClass)
 {
-	// Code Modification - Shader Constant Update: A failed primitive compile may leave reflection unavailable for this frame.
+	// Shader Constant Update: A failed primitive compile may leave reflection unavailable for this frame.
 	if (!m_pShaderReflection || !m_pShaderReflection->bValid || !m_isConstantUpdateEnabled)
 		return false;
-	// End of Code Modification - Shader Constant Update
 
 	{
 		static_assert(MaxReflectedBuffers == 2, "Fixme: the following statement works for MaxReflectedBuffers==2");

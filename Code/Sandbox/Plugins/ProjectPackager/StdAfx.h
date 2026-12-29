@@ -7,7 +7,7 @@
 #include <CryCore/Project/CryModuleDefs.h>
 #include <CryCore/Platform/platform.h>
 
-// Code Modification - Project Packager: Use the Windows API without an MFC dependency.
+// Project Packager: Use the Windows API without an MFC dependency.
 #include <CryCore/Platform/CryWindows.h>
 
 #include "EditorCommon.h"

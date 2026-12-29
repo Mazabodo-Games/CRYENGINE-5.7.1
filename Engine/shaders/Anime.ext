@@ -6,7 +6,7 @@
 //
 ////////////////////////////////////////////////////////////////////////////
 
-// Code Modification - Anime Face Shader: Editor permutation properties for the anime body and face material.
+// Anime Face Shader: Editor permutation properties for the anime body and face material.
 
 Version (1.00)
 
@@ -45,7 +45,7 @@ Property
 	Hidden
 }
 
-// Code Modification - Anime Face Shadow Toggle: Faces enable the authored face-map shadow; bodies, hair and
+// Anime Face Shadow Toggle: Faces enable the authored face-map shadow; bodies, hair and
 // clothes leave it off and skip the face-map fetch and the SDF evaluation per light.
 Property
 {
@@ -54,7 +54,6 @@ Property
 	Property    (FaceShadow)
 	Description (Face shadow shape from the Custom face map (SDF Strength); off uses normal-based cel shading only)
 }
-// End of Code Modification - Anime Face Shadow Toggle
 
 Property
 {
@@ -64,4 +63,3 @@ Property
 	Description (Multiply the diffuse texture by vertex colors)
 }
 
-// End of Code Modification - Anime Face Shader

@@ -332,7 +332,7 @@ public:
 
 private:
 	DX12_PTR(NCryDX12::CDevice) m_pDevice;
-	// Code Modification - DX12 Device Removal Diagnostics: Report once even if several queues observe removal.
+	// DX12 Device Removal Diagnostics: Report once even if several queues observe removal.
 	std::atomic<bool> m_reportedDeviceRemoval { false };
 
 	UINT m_numNodes;

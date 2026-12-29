@@ -1098,7 +1098,7 @@ bool CCryEditDoc::LoadLevel(TDocMultiArchive& arrXmlAr, const string& filename)
 	return true;
 }
 
-// Code Modification - Sandbox Session Restore: Validate a saved level against this project's configured asset root.
+// Sandbox Session Restore: Validate a saved level against this project's configured asset root.
 static QString ResolveLastProjectLevel(const QString& level)
 {
 	const auto* project = GetISystem()->GetIProjectManager();
@@ -1127,11 +1127,10 @@ static QString LastProjectLevelKey()
 	const auto* project = GetISystem()->GetIProjectManager();
 	return "Projects/" + GetSandboxProjectSettingsKey(project->GetProjectFilePath()) + "/LastLevel";
 }
-// End of Code Modification - Sandbox Session Restore
 
 QString CCryEditDoc::GetLastLoadedLevelName()
 {
-	// Code Modification - Sandbox Session Restore: Reuse the older per-user preset when the project has no history yet.
+	// Sandbox Session Restore: Reuse the older per-user preset when the project has no history yet.
 	const auto saved = GetSandboxStartupSetting(LastProjectLevelKey());
 	if (saved.isValid())
 		return ResolveLastProjectLevel(saved.toString());
@@ -1139,16 +1138,14 @@ QString CCryEditDoc::GetLastLoadedLevelName()
 	const string settingsPath = string(GetIEditorImpl()->GetUserFolder()) + kLastLoadPathFilename;
 	const auto node = CFileUtil::FileExists(settingsPath) ? XmlHelpers::LoadXmlFromFile(settingsPath) : XmlNodeRef();
 	return node ? ResolveLastProjectLevel(QString::fromUtf8(node->getContent())) : QString();
-	// End of Code Modification - Sandbox Session Restore
 }
 
 void CCryEditDoc::SetLastLoadedLevelName(const char* lastLoadedFileName)
 {
-	// Code Modification - Sandbox Session Restore: A shared user folder must not overwrite another project's last map.
+	// Sandbox Session Restore: A shared user folder must not overwrite another project's last map.
 	const auto level = ResolveLastProjectLevel(QString::fromUtf8(lastLoadedFileName));
 	if (!level.isEmpty())
 		SetSandboxStartupSetting(LastProjectLevelKey(), level);
-	// End of Code Modification - Sandbox Session Restore
 	XmlNodeRef lastUsedLevelPathNode = XmlHelpers::CreateXmlNode("lastusedlevelpath");
 	lastUsedLevelPathNode->setContent(lastLoadedFileName);
 

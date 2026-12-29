@@ -22,14 +22,13 @@ Texture3D<float4>       Fwd_volFogTex          : register(t42);
 TextureCube<float4>     Fwd_volFogEnvTex0      : register(t43);
 TextureCube<float4>     Fwd_volFogEnvTex1      : register(t44);
 TextureCube<float4>     Fwd_GlobalProbe        : register(t45);
-// Code Modification - Planar Reflection Shadows: Sun cascades of an ocean or water-volume capture, sampled per pixel
+// Planar Reflection Shadows: Sun cascades of an ocean or water-volume capture, sampled per pixel
 // at the reflected world position. t26-t29 hold terrain resources in the opaque set, so the capture uses its own
 // slot. The capture copies its cascades into one array (one slice per cascade) because adding four separate slots to
 // the forward resource sets crashed the DX12 driver, while a single extra slot works. The planar pipelines bind it in
 // every forward resource set; outside a capture with cascades it holds a depth-array placeholder of the same type
 // that is never sampled, because cbPlanarReflection.Params2.x stays 0.
 Texture2DArray<float>   Fwd_PlanarShadowMaps   : register(t59);
-// End of Code Modification - Planar Reflection Shadows
 
 // Constants
 cbuffer CBPerPassForward : register(b5)
@@ -96,7 +95,7 @@ cbuffer CBPerPassForward : register(b5)
 		float4 IntegrationMode;
 	} cbSVOGI;
 
-	// Code Modification - Planar Reflection Forward Policy: This layout mirrors CSceneForwardStage::SPlanarReflectionParams and identifies only dedicated planar captures.
+	// Planar Reflection Forward Policy: This layout mirrors CSceneForwardStage::SPlanarReflectionParams and identifies only dedicated planar captures.
 	struct
 	{
 		float4 Params;
@@ -105,7 +104,6 @@ cbuffer CBPerPassForward : register(b5)
 		float4 Params4;
 		float4 ClipPlane;
 	} cbPlanarReflection;
-	// End of Code Modification - Planar Reflection Forward Policy
 };
 
 #include "TiledShading.cfi"
@@ -151,7 +149,7 @@ float Fwd_SampleSunShadowMaps(float3 worldPos)
 	return 1 - ShadowDepthTest(GetShadowSamplingParams(), shadowCascades, samplingContext, worldPos);
 }
 
-// Code Modification - Planar Reflection Shadows: A screen-space mask of a planar capture has to rebuild world positions
+// Planar Reflection Shadows: A screen-space mask of a planar capture has to rebuild world positions
 // from the capture's depth, which misses receivers and shifts shadows under the oblique projection. Sampling the
 // capture's own cascades at the interpolated world position of each reflected pixel avoids that reconstruction.
 // One comparison tap per cascade keeps the cost low; positions outside every cascade stay lit. The capture copies
@@ -222,7 +220,6 @@ float Fwd_SamplePlanarSunShadowMaps(float3 worldPos)
 
 	return 1 - fShadow;
 }
-// End of Code Modification - Planar Reflection Shadows
 
 
 SFogParams GetFogParams()
@@ -388,9 +385,8 @@ void Fwd_ApplyFog(in float4 localFogColor, in float4 WPos, inout float3 color)
 #endif
 }
 
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 void Fwd_StandardOpaqueShading(in MaterialAttribsCommon commonAttribs, inout ForwardShadingAttribs fwdAttribs, inout half3 diffuseAcc, inout half3 specularAcc, bool bSunShadows = true, half3 materialSelfShadow = 0)
-// End of Code Modification - Overlay POM
 {
 	fwdAttribs.normal = commonAttribs.NormalWorld;
 	fwdAttribs.normalSpecProbe = fwdAttribs.normal;
@@ -398,10 +394,9 @@ void Fwd_StandardOpaqueShading(in MaterialAttribsCommon commonAttribs, inout For
 	fwdAttribs.albedo = commonAttribs.Albedo;
 	fwdAttribs.smoothness = commonAttribs.Smoothness;
     fwdAttribs.areaAttribs = (AreaLightShadingAttribs) 0; // will be filled out by TiledForwardShading
-	// Code Modification - Planar Reflection Forward Policy: Secondary cubemaps keep legacy behavior; only explicitly tagged ocean/water-volume views use planar lighting controls.
+	// Planar Reflection Forward Policy: Secondary cubemaps keep legacy behavior; only explicitly tagged ocean/water-volume views use planar lighting controls.
 	const bool bPlanarReflectionView = cbPlanarReflection.Params.z > 0.5f;
-	// End of Code Modification - Planar Reflection Forward Policy
-	// Code Modification - Planar Reflection SSDO: The Sun path runs before tiled
+	// Planar Reflection SSDO: The Sun path runs before tiled
 	// lighting, so sample the reflection-local SceneNormalsBent target explicitly.
 	// This makes terrain and opaque objects consume the same direct-light occlusion
 	// authored by r_ssdoAmountDirect while ambient/probe AO remains in tiled shading.
@@ -413,7 +408,6 @@ void Fwd_StandardOpaqueShading(in MaterialAttribsCommon commonAttribs, inout For
 		planarReflectionDirectOcclusion = 1.0h - saturate(dot(CV_SunLightDir.xyz, planarBentDirection) * cbPlanarReflection.Params3.x);
 		planarReflectionDirectOcclusion *= planarReflectionDirectOcclusion;
 	}
-	// End of Code Modification - Planar Reflection SSDO
 	
 	// Sun shading
 	{
@@ -422,7 +416,7 @@ void Fwd_StandardOpaqueShading(in MaterialAttribsCommon commonAttribs, inout For
 		if (bSunShadows)
 			shadowMask = Fwd_SunShadowMask.Load(int4(fwdAttribs.screenUV * CV_ScreenSize.xy, 0, 0)).r;
 	#endif
-		// Code Modification - Planar Reflection Shadows: Ocean and water-volume captures with sun shadows bind their own
+		// Planar Reflection Shadows: Ocean and water-volume captures with sun shadows bind their own
 		// cascade array at t59 and set Params2.x; every other view keeps it at 0, so the comparison never runs on the
 		// placeholder texture. The recursive Terrain pass reports bSunShadows false because it has no tiled shading,
 		// so opaque permutations sample regardless; blended ones still honor bSunShadows. fwdAttribs.worldPos is
@@ -436,15 +430,13 @@ void Fwd_StandardOpaqueShading(in MaterialAttribsCommon commonAttribs, inout For
 		#endif
 			shadowMask = Fwd_SamplePlanarSunShadowMaps(fwdAttribs.worldPos + GetWorldViewPos());
 	#endif
-		// End of Code Modification - Planar Reflection Shadows
 	
 		ForwardLightParams lightParams;
 		lightParams.type = LIGHT_TYPE_SUN;
 		lightParams.lightVec = CV_SunLightDir.xyz;
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 		lightParams.illuminance = CV_SunColor.xyz * (1 - shadowMask) * planarReflectionDirectOcclusion * (1 - materialSelfShadow.x);
-// End of Code Modification - Overlay POM
-		// Code Modification - Planar Reflection Sun Specular: Secondary reflected views must honor the environment Sun Specular Multiplier independently from diffuse illuminance.
+		// Planar Reflection Sun Specular: Secondary reflected views must honor the environment Sun Specular Multiplier independently from diffuse illuminance.
 		half3 sunDiffuseAcc = 0.0h;
 		half3 sunSpecularAcc = 0.0h;
 		Callback_ShadingDirect(fwdAttribs, lightParams, sunDiffuseAcc, sunSpecularAcc);
@@ -454,12 +446,11 @@ void Fwd_StandardOpaqueShading(in MaterialAttribsCommon commonAttribs, inout For
 	#else
 		specularAcc += sunSpecularAcc;
 	#endif
-		// End of Code Modification - Planar Reflection Sun Specular
   }
 	
 #if %_RT_SECONDARY_VIEW	
 	// Global environment probe
-	// Code Modification - Planar Reflection Scene Probes: Dedicated captures use actual tiled scene probes and never inject the unrelated fallback cubemap.
+	// Planar Reflection Scene Probes: Dedicated captures use actual tiled scene probes and never inject the unrelated fallback cubemap.
 	if (!bPlanarReflectionView)
 	{
 		diffuseAcc += Fwd_GlobalProbe.SampleLevel(ssMaterialTrilinear, fwdAttribs.normal, 8);
@@ -467,10 +458,9 @@ void Fwd_StandardOpaqueShading(in MaterialAttribsCommon commonAttribs, inout For
 		float NdotV = saturate(dot(viewVec, fwdAttribs.normal));
 		specularAcc += GetEnvironmentCMap(Fwd_GlobalProbe, ssMaterialTrilinearClamp, reflect(-viewVec, fwdAttribs.normal), fwdAttribs.smoothness) * GetEnvmapFresnel(fwdAttribs.reflectance, fwdAttribs.smoothness, NdotV);
 	}
-	// End of Code Modification - Planar Reflection Scene Probes
 #endif
 	
-	// Code Modification - Planar Reflection Tiled Lighting: Scene probes, local Light Entities, and SSDO follow their independent runtime CVars in tagged captures.
+	// Planar Reflection Tiled Lighting: Scene probes, local Light Entities, and SSDO follow their independent runtime CVars in tagged captures.
 	const bool bApplyPlanarProbes = !bPlanarReflectionView || cbPlanarReflection.Params2.z > 0.5f;
 	const bool bApplyPlanarLights = !bPlanarReflectionView || cbPlanarReflection.Params4.y > 0.5f;
 	const bool bApplyPlanarSSDO = !bPlanarReflectionView || cbPlanarReflection.Params.y > 0.5f;
@@ -478,7 +468,7 @@ void Fwd_StandardOpaqueShading(in MaterialAttribsCommon commonAttribs, inout For
 	const bool bUsePlanarLinearLightList = bPlanarReflectionView;
 	const uint planarLinearLightCount = (uint)max(cbPlanarReflection.Params4.z, 0.0f);
 #if FEATURE_SVO_GI
-	// Code Modification - Water Volume Planar SVOGI: Compose reflected irradiance
+	// Water Volume Planar SVOGI: Compose reflected irradiance
 	// after the direct light and probe paths, as in the 5.5 water-volume shader.
 	if (cbPlanarReflection.Params.x > 0.5f)
 	{
@@ -492,7 +482,7 @@ void Fwd_StandardOpaqueShading(in MaterialAttribsCommon commonAttribs, inout For
 		float3 localDiffuse = 0.0f;
 		float3 localSpecular = 0.0f;
 #if %_RT_TILED_SHADING
-		// Code Modification - Planar Reflection Cubemap Specular: This view deliberately takes
+		// Planar Reflection Cubemap Specular: This view deliberately takes
 		// its specular from environment probes in EVERY GI integration mode, including mode 2.
 		//
 		// Mode 2 normally hands specular to the voxel pass, but no voxel specular is traced for
@@ -515,9 +505,8 @@ void Fwd_StandardOpaqueShading(in MaterialAttribsCommon commonAttribs, inout For
 		if (bApplyPlanarLights)
 		{
 			TiledForwardShading(fwdAttribs, localDiffuse, localSpecular,
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 				ssFwdBilinearWrap, ssFwdComparison, true, false, true, false, false, 1.0f, 1.5f, bUsePlanarLinearLightList, planarLinearLightCount, materialSelfShadow.yz);
-// End of Code Modification - Overlay POM
 		}
 
 #endif
@@ -538,7 +527,6 @@ void Fwd_StandardOpaqueShading(in MaterialAttribsCommon commonAttribs, inout For
 	}
 	else
 #endif
-	// End of Code Modification - Water Volume Planar SVOGI
 	{
 #if %_RT_TILED_SHADING
 		TiledForwardShading(
@@ -555,12 +543,10 @@ void Fwd_StandardOpaqueShading(in MaterialAttribsCommon commonAttribs, inout For
 			bPlanarReflectionView ? cbPlanarReflection.Params.w : 1.0f,
 			bPlanarReflectionView ? cbPlanarReflection.Params4.x : 1.5f,
 			bUsePlanarLinearLightList,
-// Code Modification - Overlay POM: Preserve directional height occlusion independently of material reflectance.
+// Overlay POM: Preserve directional height occlusion independently of material reflectance.
 			planarLinearLightCount, materialSelfShadow.yz);
-// End of Code Modification - Overlay POM
 #endif
 	}
-	// End of Code Modification - Planar Reflection Tiled Lighting
 
 	// Apply albedo (using simple energy conservation between specular and diffuse)
 	diffuseAcc *= fwdAttribs.albedo * saturate(1 - GetLuminance(fwdAttribs.reflectance));

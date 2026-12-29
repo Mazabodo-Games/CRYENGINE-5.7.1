@@ -56,14 +56,13 @@
 #include <QTimer>
 #include <QUrl>
 
-// Code Modification - Global Shader Cache Builder UI Contract: This class owns the
+// Global Shader Cache Builder UI Contract: This class owns the
 // editor-thread coverage state machine only. It renders selected assets and levels through
 // real engine views, records the resulting shader permutations, persists incremental
 // signatures, restores every temporary CVar/camera/level change, and then hands immutable
 // paths and policy flags to the worker thread. File promotion and cache validation never
 // run from the UI callbacks, while entity spawning and viewport rendering never run from
 // the worker. Cancellation converges through the same restoration path as failure.
-// End of Code Modification - Global Shader Cache Builder UI Contract
 
 namespace
 {
@@ -74,7 +73,7 @@ constexpr const char* kCoverageStateVersion = "coverage-v4-adaptive-perspective-
 constexpr int kLevelCoverageViewCount = 8;
 constexpr int kLevelCoverageFramesPerView = 2;
 
-// Code Modification - Shader Cache Builder Defaults: Classify folder components, keeping names such as Temple eligible.
+// Shader Cache Builder Defaults: Classify folder components, keeping names such as Temple eligible.
 bool IsTemporaryLevel(const QString& relativePath)
 {
 	static const QRegularExpression temporaryFolder(
@@ -94,9 +93,8 @@ QString ProjectLevelSelectionKey(const QString& projectFile)
 	const QByteArray path = QDir::cleanPath(QDir::fromNativeSeparators(projectFile)).toCaseFolded().toUtf8();
 	return QStringLiteral("ProjectLevels/") + QString::fromLatin1(QCryptographicHash::hash(path, QCryptographicHash::Sha1).toHex());
 }
-// End of Code Modification - Shader Cache Builder Defaults
 
-// Code Modification - Shader Cache Builder: Editor documents can store an asset-folder-relative path while the level picker enumerates absolute paths.
+// Shader Cache Builder: Editor documents can store an asset-folder-relative path while the level picker enumerates absolute paths.
 QString OpenLevelPath()
 {
 	const auto* document = GetIEditor()->GetDocument();
@@ -107,7 +105,6 @@ QString OpenLevelPath()
 	const QDir root(QString::fromUtf8(project->GetCurrentProjectDirectoryAbsolute()));
 	return QDir::cleanPath(root.absoluteFilePath(QString::fromUtf8(document->GetPathName().c_str())));
 }
-// End of Code Modification - Shader Cache Builder
 
 struct SStageCoverageDefinition
 {
@@ -120,7 +117,7 @@ struct SStageCoverageDefinition
 	const char* name;
 };
 
-// Code Modification - Full Project Shader Cook: Every batch remains visible in the real Perspective viewport while the
+// Full Project Shader Cook: Every batch remains visible in the real Perspective viewport while the
 // 3DEngine executes each material-bearing scene path. Multiple stabilization frames are reserved only for streaming-heavy
 // main, far-LOD, and underwater views so the cook remains bounded.
 const SStageCoverageDefinition kCoverageDefinitions[] =
@@ -134,7 +131,6 @@ const SStageCoverageDefinition kCoverageDefinitions[] =
 	{ 0, false, false, 45.0f, 270.0f, 2, "Far LOD / tessellation distance" },
 	{ 0, true,  true,  15.0f, 315.0f, 2, "Underwater / after-water camera" }
 };
-// End of Code Modification - Full Project Shader Cook
 
 bool IsCharacterCoverageType(const QString& typeName)
 {
@@ -194,12 +190,11 @@ CGlobalShaderCacheBuilderWindow::~CGlobalShaderCacheBuilderWindow()
 	}
 }
 
-// Code Modification - Shader Cache Builder Menu: The docking framework hides the hamburger when classic menus are enabled.
+// Shader Cache Builder Menu: The docking framework hides the hamburger when classic menus are enabled.
 QMenu* CGlobalShaderCacheBuilderWindow::GetPaneMenu() const
 {
 	return IsSandboxClassicUiEnabled() ? nullptr : CDockableEditor::GetPaneMenu();
 }
-// End of Code Modification - Shader Cache Builder Menu
 
 void CGlobalShaderCacheBuilderWindow::BuildUI()
 {
@@ -208,7 +203,7 @@ void CGlobalShaderCacheBuilderWindow::BuildUI()
 	layout->setContentsMargins(8, 8, 8, 8);
 	layout->setSpacing(7);
 
-	// Code Modification - Shader Cache Builder Layout: Keep paths and run controls visible as discovery options scroll.
+	// Shader Cache Builder Layout: Keep paths and run controls visible as discovery options scroll.
 	QGroupBox* paths = new QGroupBox("Paths", root);
 	QGridLayout* pathsLayout = new QGridLayout(paths);
 	pathsLayout->setColumnStretch(1, 1);
@@ -274,7 +269,7 @@ void CGlobalShaderCacheBuilderWindow::BuildUI()
 	profileLayout->addWidget(m_profileHigh);
 	profileLayout->addWidget(m_profileVeryHigh);
 	profileLayout->addStretch(1);
-	// Code Modification - Shader Cache Builder Render Targets: Offer the second renderer's cache from the same captured permutation list.
+	// Shader Cache Builder Render Targets: Offer the second renderer's cache from the same captured permutation list.
 	profileLayout->addSpacing(24);
 	m_alsoOtherTarget = new QCheckBox(QString("Also build %1 cache").arg(OtherRenderTarget() == "D3D12" ? "DX12" : "DX11"), discovery);
 	m_alsoOtherTarget->setToolTip(
@@ -283,7 +278,6 @@ void CGlobalShaderCacheBuilderWindow::BuildUI()
 		"Missing permutations make that build fail instead of shipping an incomplete cache.");
 	m_alsoOtherTarget->setChecked(true);
 	profileLayout->addWidget(m_alsoOtherTarget);
-	// End of Code Modification - Shader Cache Builder Render Targets
 	discoveryLayout->addLayout(profileLayout, 4, 1, 1, 2);
 
 	m_includeLevels = new QCheckBox("Include additional levels", discovery);
@@ -366,9 +360,8 @@ void CGlobalShaderCacheBuilderWindow::BuildUI()
 	m_log->setMaximumBlockCount(10000);
 	m_log->setMinimumHeight(76);
 	layout->addWidget(m_log, 1);
-	// End of Code Modification - Shader Cache Builder Layout
 
-	// Code Modification - Shader Cache Builder Labels: The Sandbox stylesheet reports a stock button width even for longer text.
+	// Shader Cache Builder Labels: The Sandbox stylesheet reports a stock button width even for longer text.
 	for (auto* button : root->findChildren<QPushButton*>())
 	{
 		button->ensurePolished();
@@ -383,10 +376,9 @@ void CGlobalShaderCacheBuilderWindow::BuildUI()
 		const int labelSpacing = checkBox->style()->pixelMetric(QStyle::PM_CheckBoxLabelSpacing, nullptr, checkBox);
 		checkBox->setMinimumWidth(qMax(checkBox->sizeHint().width(), labelWidth + indicatorWidth + labelSpacing + 12));
 	}
-	// End of Code Modification - Shader Cache Builder Labels
 
 	SetContent(root);
-	// Code Modification - Shader Cache Builder Layout: Floating frames also derive their resize bounds from the Qt widget.
+	// Shader Cache Builder Layout: Floating frames also derive their resize bounds from the Qt widget.
 	setMinimumSize(GetMinSize());
 
 	connect(m_browseScope, &QPushButton::clicked, this, &CGlobalShaderCacheBuilderWindow::OnBrowseScopeFolder);
@@ -461,7 +453,7 @@ void CGlobalShaderCacheBuilderWindow::RefreshPaths()
 
 QString CGlobalShaderCacheBuilderWindow::GetUserRoot() const
 {
-	// Code Modification - Shader Cache Builder: The renderer writes into the active CryPak alias, including per-instance and custom roots.
+	// Shader Cache Builder: The renderer writes into the active CryPak alias, including per-instance and custom roots.
 	const char* userPath = gEnv && gEnv->pCryPak ? gEnv->pCryPak->GetAlias("%USER%") : nullptr;
 	return userPath && *userPath ? QDir::cleanPath(QString::fromUtf8(userPath)) : QString();
 }
@@ -500,7 +492,7 @@ bool CGlobalShaderCacheBuilderWindow::ValidateConfiguration(QString& error, bool
 		error = "No active CRYENGINE project is available.";
 		return false;
 	}
-	// Code Modification - Shader Cache Builder: Permutations are captured by the active renderer, which must be DX11 or DX12.
+	// Shader Cache Builder: Permutations are captured by the active renderer, which must be DX11 or DX12.
 	if (!gEnv->pRenderer
 	    || (gEnv->pRenderer->GetRenderType() != ERenderType::Direct3D11 && gEnv->pRenderer->GetRenderType() != ERenderType::Direct3D12)
 	    || GetUserRoot().isEmpty())
@@ -508,13 +500,12 @@ bool CGlobalShaderCacheBuilderWindow::ValidateConfiguration(QString& error, bool
 		error = "Open the project in the DX11 or DX12 Sandbox with an active user folder.";
 		return false;
 	}
-	// End of Code Modification - Shader Cache Builder
 	if (!QFileInfo::exists(QDir::cleanPath(m_enginePath->text() + "/bin/win_x64/ShaderCacheGen.exe")))
 	{
 		error = "ShaderCacheGen.exe is missing from bin/win_x64.";
 		return false;
 	}
-	// Code Modification - Shader Cache Builder: The offline verifier uses the installed cache's shader list.
+	// Shader Cache Builder: The offline verifier uses the installed cache's shader list.
 	if (verifyRelease)
 		return true;
 	if (!m_profileCurrent->isChecked() && !m_profileHigh->isChecked() && !m_profileVeryHigh->isChecked())
@@ -556,20 +547,19 @@ bool CGlobalShaderCacheBuilderWindow::ValidateConfiguration(QString& error, bool
 			return false;
 		}
 	}
-	// Code Modification - Shader Cache Builder Defaults: Projects with no eligible additional levels can still run asset discovery.
+	// Shader Cache Builder Defaults: Projects with no eligible additional levels can still run asset discovery.
 	if (!m_includeAssetSweep->isChecked() && m_includeLevels->isChecked() && m_selectedLevelFiles.isEmpty())
 	{
 		error = "Choose one or more additional levels, or disable additional level coverage.";
 		return false;
 	}
-	// Code Modification - Full Project Shader Cook: Runtime batches are safe over an unsaved host, but loading another
+	// Full Project Shader Cook: Runtime batches are safe over an unsaved host, but loading another
 	// level would discard editor state and therefore still requires an explicitly saved document.
 	if (m_includeLevels->isChecked() && !m_selectedLevelFiles.isEmpty() && currentDocument->HasUnsavedLevelChanges())
 	{
 		error = "The current level has unsaved changes. Save or discard them before loading additional coverage levels.";
 		return false;
 	}
-	// End of Code Modification - Full Project Shader Cook
 	if (!gEnv->pConsole->GetCVar("r_ShaderCacheBuilderCapture"))
 	{
 		error = "The renderer does not expose r_ShaderCacheBuilderCapture. Rebuild the active renderer before using this tool.";
@@ -660,7 +650,7 @@ void CGlobalShaderCacheBuilderWindow::PopulateLevelList(bool selectDefaults)
 		QListWidgetItem* item = new QListWidgetItem(QDir::toNativeSeparators(relativePath), m_levelList);
 		item->setData(Qt::UserRole, path);
 		item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
-		// Code Modification - Shader Cache Builder Defaults: Temporary levels remain available for manual selection.
+		// Shader Cache Builder Defaults: Temporary levels remain available for manual selection.
 		const bool selected = selectDefaults ? !IsTemporaryLevel(relativePath) : selectedPaths.contains(path.toLower());
 		item->setCheckState(selected ? Qt::Checked : Qt::Unchecked);
 	}
@@ -684,7 +674,7 @@ void CGlobalShaderCacheBuilderWindow::SetAllAdditionalLevelsChecked(bool checked
 	m_updatingLevelList = true;
 	for (int index = 0; index < m_levelList->count(); ++index)
 	{
-		// Code Modification - Shader Cache Builder Defaults: The bulk action uses the same preset as first open.
+		// Shader Cache Builder Defaults: The bulk action uses the same preset as first open.
 		auto* item = m_levelList->item(index);
 		item->setCheckState(checked && !IsTemporaryLevel(item->text()) ? Qt::Checked : Qt::Unchecked);
 	}
@@ -859,12 +849,11 @@ void CGlobalShaderCacheBuilderWindow::StartCoverage()
 			if (CBaseObject* cameraObject = renderViewport->GetCameraObject())
 			{
 				m_originalCameraObjectId = cameraObject->GetId();
-				// Code Modification - Full Project Shader Cook: Detach from a level camera before moving the Perspective
+				// Full Project Shader Cook: Detach from a level camera before moving the Perspective
 				// stage so coverage can never alter a camera entity or create an undo record in the user's level.
 				renderViewport->SetCameraObject(nullptr);
 				renderViewport->SetViewTM(m_originalViewTM);
 				m_detachedCameraObject = true;
-				// End of Code Modification - Full Project Shader Cook
 			}
 		}
 	}
@@ -1366,7 +1355,7 @@ QString CGlobalShaderCacheBuilderWindow::BuildGlobalCookSignature() const
 	return QString::fromLatin1(QCryptographicHash::hash(source, QCryptographicHash::Sha1).toHex());
 }
 
-// Code Modification - Shader Cache Builder Render Targets: Target selection follows the renderer that captured the permutations.
+// Shader Cache Builder Render Targets: Target selection follows the renderer that captured the permutations.
 QString CGlobalShaderCacheBuilderWindow::ActiveRenderTarget() const
 {
 	return gEnv && gEnv->pRenderer && gEnv->pRenderer->GetRenderType() == ERenderType::Direct3D12 ? "D3D12" : "D3D11";
@@ -1387,7 +1376,6 @@ void CGlobalShaderCacheBuilderWindow::BuildTargetQueue()
 	m_targetCount = m_targetQueue.size();
 	m_targetIndex = 0;
 }
-// End of Code Modification - Shader Cache Builder Render Targets
 
 bool CGlobalShaderCacheBuilderWindow::HasUsableIncrementalCache() const
 {
@@ -1399,12 +1387,11 @@ bool CGlobalShaderCacheBuilderWindow::HasUsableIncrementalCache() const
 	const QFileInfo lookupData(cacheRoot + "/lookupdata.bin");
 	if (!lookupData.exists() || lookupData.size() <= 0)
 		return false;
-	// Code Modification - Full Project Shader Cook: Incremental skipping is safe only when the promoted cache carries
+	// Full Project Shader Cook: Incremental skipping is safe only when the promoted cache carries
 	// the exact canonical list needed to retain permutations from unchanged assets in the next replacement build.
 	const QFileInfo persistedShaderList(cacheRoot + "/GlobalShaderCacheShaderList.txt");
 	if (!persistedShaderList.exists() || persistedShaderList.size() <= 0)
 		return false;
-	// End of Code Modification - Full Project Shader Cook
 
 	QFile manifest(cacheRoot + "/GlobalShaderCacheManifest.txt");
 	if (!manifest.open(QIODevice::ReadOnly | QIODevice::Text))
@@ -1621,7 +1608,7 @@ void CGlobalShaderCacheBuilderWindow::ProcessNextCoverageBatchFrame()
 	const SCoveragePass& pass = m_coveragePasses[m_currentAssetPassIndex];
 	if (m_currentBatchFrameIndex == 0)
 	{
-		// Code Modification - Shader Cache Builder: Record the active render pass so an interrupted cook can be diagnosed.
+		// Shader Cache Builder: Record the active render pass so an interrupted cook can be diagnosed.
 		Log(QString("Rendering discovery pass: %1").arg(pass.label));
 		if (ICVar* cookPass = gEnv->pConsole->GetCVar("r_ShaderCacheBuilderRenderPass"))
 			cookPass->Set(pass.renderPass);
@@ -2122,12 +2109,11 @@ SGlobalShaderCacheBuildParams CGlobalShaderCacheBuilderWindow::BuildWorkerParams
 void CGlobalShaderCacheBuilderWindow::StartWorker(bool verify)
 {
 	m_currentWorkerVerify = verify;
-	// Code Modification - Shader Cache Builder Render Targets: Run one worker per selected renderer, in order.
+	// Shader Cache Builder Render Targets: Run one worker per selected renderer, in order.
 	if (m_targetQueue.isEmpty())
 		BuildTargetQueue();
 	m_currentTarget = m_targetQueue.takeFirst();
 	Log(QString("--- %1 cache (%2 of %3) ---").arg(m_currentTarget == "D3D12" ? "DX12" : "DX11").arg(m_targetIndex + 1).arg(m_targetCount));
-	// End of Code Modification - Shader Cache Builder Render Targets
 	m_workerThread = new QThread(this);
 	m_worker = new CGlobalShaderCacheBuilderWorker(BuildWorkerParams());
 	m_worker->moveToThread(m_workerThread);
@@ -2173,7 +2159,7 @@ void CGlobalShaderCacheBuilderWindow::OnClearTemporaryClicked()
 {
 	const QString engineRoot = QDir::cleanPath(QDir::fromNativeSeparators(m_enginePath->text()));
 	const QString expectedParent = QDir::cleanPath(engineRoot + "/Engine/Shaders/Cache/");
-	// Code Modification - Shader Cache Builder Render Targets: Both renderers stage their cache in a .building folder.
+	// Shader Cache Builder Render Targets: Both renderers stage their cache in a .building folder.
 	QStringList existing;
 	for (const char* folder : { "D3D11", "D3D12" })
 	{
@@ -2207,7 +2193,6 @@ void CGlobalShaderCacheBuilderWindow::OnClearTemporaryClicked()
 		else
 			Log(QString("ERROR: Could not remove temporary build data: %1").arg(temporaryPath));
 	}
-	// End of Code Modification - Shader Cache Builder Render Targets
 }
 
 void CGlobalShaderCacheBuilderWindow::OnOpenReportClicked()
@@ -2224,19 +2209,18 @@ void CGlobalShaderCacheBuilderWindow::OnWorkerLog(const QString& message)
 void CGlobalShaderCacheBuilderWindow::OnWorkerProgress(int percent, const QString& status)
 {
 	// Discovery owns 0-60%; compile/stage/promotion owns the remaining 40%.
-	// Code Modification - Shader Cache Builder Render Targets: Selected renderers share the compile/verify range equally.
+	// Shader Cache Builder Render Targets: Selected renderers share the compile/verify range equally.
 	const int targetCount = qMax(1, m_targetCount);
 	const int mappedPercent = m_currentWorkerVerify
 		? (m_targetIndex * 100 + percent) / targetCount
 		: 60 + ((m_targetIndex * 100 + percent) * 40 / 100) / targetCount;
-	// End of Code Modification - Shader Cache Builder Render Targets
 	m_progress->setValue(mappedPercent);
 	m_currentOperation->setText(status);
 }
 
 void CGlobalShaderCacheBuilderWindow::OnWorkerFinished(bool success, const QString& reportPath)
 {
-	// Code Modification - Shader Cache Builder Render Targets: Continue with the next renderer; a failure stops the queue.
+	// Shader Cache Builder Render Targets: Continue with the next renderer; a failure stops the queue.
 	if (success && !m_currentWorkerVerify && m_currentTarget == m_primaryTarget)
 	{
 		SaveCoverageState();
@@ -2256,7 +2240,6 @@ void CGlobalShaderCacheBuilderWindow::OnWorkerFinished(bool success, const QStri
 		return;
 	}
 	m_targetQueue.clear();
-	// End of Code Modification - Shader Cache Builder Render Targets
 	m_currentOperation->setText(success ? "Completed successfully" : (m_cancelRequested ? "Cancelled" : "Failed; inspect the report"));
 	m_progress->setValue(success ? 100 : m_progress->value());
 	Log(QString("Report: %1").arg(QDir::toNativeSeparators(reportPath)));
@@ -2298,7 +2281,7 @@ void CGlobalShaderCacheBuilderWindow::Log(const QString& message)
 
 void CGlobalShaderCacheBuilderWindow::SaveSettings()
 {
-	// Code Modification - Shader Cache Builder Defaults: Keep explicit choices intact when loading a project.
+	// Shader Cache Builder Defaults: Keep explicit choices intact when loading a project.
 	if (m_loadingSettings)
 		return;
 
@@ -2312,7 +2295,6 @@ void CGlobalShaderCacheBuilderWindow::SaveSettings()
 	settings.setValue("BatchSize", m_batchSize->value());
 	settings.setValue("IncludeLevels", m_includeLevels && m_includeLevels->isChecked());
 	settings.setValue(ProjectLevelSelectionKey(m_projectPath->text()), m_selectedLevelFiles);
-	// End of Code Modification - Shader Cache Builder Defaults
 	settings.setValue("AlsoOtherRenderTarget", m_alsoOtherTarget && m_alsoOtherTarget->isChecked());
 	settings.setValue("ProfileCurrent", m_profileCurrent && m_profileCurrent->isChecked());
 	settings.setValue("ProfileHigh", m_profileHigh && m_profileHigh->isChecked());
@@ -2322,7 +2304,7 @@ void CGlobalShaderCacheBuilderWindow::SaveSettings()
 
 void CGlobalShaderCacheBuilderWindow::LoadSettings()
 {
-	// Code Modification - Shader Cache Builder Defaults: Apply the requested preset on first open or when upgrading pre-preset settings.
+	// Shader Cache Builder Defaults: Apply the requested preset on first open or when upgrading pre-preset settings.
 	const QScopedValueRollback<bool> loading(m_loadingSettings, true);
 	QSettings settings(kSettingsOrganization, kSettingsApplication);
 	settings.beginGroup(kSettingsGroup);
@@ -2339,7 +2321,6 @@ void CGlobalShaderCacheBuilderWindow::LoadSettings()
 	m_selectedLevelFiles = settings.value(selectionKey).toStringList();
 	m_includeLevels->setChecked(!restorePreset || settings.value("IncludeLevels", true).toBool());
 	PopulateLevelList(!restorePreset || !settings.contains(selectionKey));
-	// End of Code Modification - Shader Cache Builder Defaults
 	m_alsoOtherTarget->setChecked(settings.value("AlsoOtherRenderTarget", true).toBool());
 	m_profileCurrent->setChecked(settings.value("ProfileCurrent", true).toBool());
 	m_profileHigh->setChecked(settings.value("ProfileHigh", true).toBool());

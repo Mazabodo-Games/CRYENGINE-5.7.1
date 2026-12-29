@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Strand Hair Scene: Whole file is new.
+// Strand Hair Scene: Whole file is new.
 // Hair drawn as individual strands. This part lives on the main thread: it loads .cryhair assets, keeps the spawned
 // hair instances, follows the entity each one is attached to and drives the test motions; the render thread takes a
 // snapshot of it every frame (CHairStrandsStage).
@@ -47,14 +47,13 @@ struct SGpuPointGuide
 	float  coordinate;
 };
 
-// Code Modification - Strand Hair Flowing Physics: Followers blend three guides, so neighbouring clumps do not move
+// Strand Hair Flowing Physics: Followers blend three guides, so neighbouring clumps do not move
 // as separate rigid blocks (r_HairStrands_Simulation 2).
 //! The three guides a strand follows, nearest root first: guide index in the low 24 bits, weight 0-255 in the high 8.
 struct SGuideBlend
 {
 	uint32 guides[3];
 };
-// End of Code Modification - Strand Hair Flowing Physics
 
 struct SStrand
 {
@@ -81,10 +80,10 @@ struct SAsset
 	std::vector<SGpuGuide>      guides;          //!< Simulated strands
 	uint32                      guidePointCount = 0;
 	std::vector<SGpuPointGuide> pointGuides;     //!< Per point: the guide it follows
-	std::vector<SGuideBlend>    guideBlends;     //!< Per strand: its three nearest guides // Code Modification - Strand Hair Flowing Physics
+	std::vector<SGuideBlend>    guideBlends;     //!< Per strand: its three nearest guides // Strand Hair Flowing Physics
 };
 
-// Code Modification - Strand Hair Skin Binding: Hair on a skinned body (fur on a shoulder) follows the skin, not one joint.
+// Strand Hair Skin Binding: Hair on a skinned body (fur on a shoulder) follows the skin, not one joint.
 //! Skin binding of one strand point: the joints and weights of the body vertex nearest the root of its strand, so the
 //! whole strand moves with the skin under its root.
 struct SGpuSkinBinding
@@ -94,7 +93,6 @@ struct SGpuSkinBinding
 	uint32 weights;  //!< 4 x 8 bits, summing to 255
 	uint32 unused;
 };
-// End of Code Modification - Strand Hair Skin Binding
 
 //! A collision capsule of the body the hair rests on, in world space (a sphere when both ends are equal).
 struct SCapsule
@@ -116,21 +114,19 @@ struct SInstanceSnapshot
 	std::shared_ptr<const SAsset> pAsset;
 	Matrix34                      worldTM;
 	uint32                        id;
-	EntityId                      entityId = 0;       // Code Modification - Strand Hair Flowing Physics: Character it is attached to; its grooms share one grid
+	EntityId                      entityId = 0;       // Strand Hair Flowing Physics: Character it is attached to; its grooms share one grid
 	float                         frameTime = 0.0f;   // s, main-thread frame that produced this pose
 	Vec3                          wind = Vec3(ZERO);  // m/s at the hair
 	bool                          bTeleported = false; // The pose jumped: the simulation restarts from the rest shape
 	int                           capsuleCount = 0;
 	SCapsule                      capsules[kMaxCapsules];
-	// Code Modification - Strand Hair Skin Binding: Skin-bound hair: per-point bindings and this frame's skinning
+	// Strand Hair Skin Binding: Skin-bound hair: per-point bindings and this frame's skinning
 	// palette (skeleton joint pose relative to its default pose, character space). worldTM is then the character's.
 	std::shared_ptr<const std::vector<SGpuSkinBinding>> pSkinBindings;
 	std::vector<DualQuat>                               skinPalette;
-	// End of Code Modification - Strand Hair Skin Binding
-	// Code Modification - Strand Hair Physics Tuning: Scales of the simulation's shape stiffness, air drag and grid
+	// Strand Hair Physics Tuning: Scales of the simulation's shape stiffness, air drag and grid
 	// friction, set per instance with r_HairStrands_Physics (an instance property, as the hair has no entity of its own).
 	Vec3                                                physicsScale = Vec3(1.0f);
-	// End of Code Modification - Strand Hair Physics Tuning
 };
 
 bool LoadAsset(const char* szPath, SAsset& asset, string& error);
@@ -139,13 +135,11 @@ void RegisterCommands();
 //! Main thread, once per frame: follows attached entities, applies the test motion, collects the collision capsules
 //! and the wind, draws the debug lines.
 void UpdateMainThread();
-// Code Modification - Strand Hair Frame Sync
+// Strand Hair Frame Sync
 //! Main thread, after UpdateMainThread: the instances as this frame placed them.
 void BuildSnapshot(std::vector<SInstanceSnapshot>& instances);
 //! Render thread, with the render commands of the same frame: the instances to draw.
 void SetRenderSnapshot(const std::vector<SInstanceSnapshot>& instances);
-// End of Code Modification - Strand Hair Frame Sync
 //! Render thread: copies the instances of the frame it renders. Returns false when nothing is spawned.
 bool GetRenderSnapshot(std::vector<SInstanceSnapshot>& instances);
 }
-// End of Code Modification - Strand Hair Scene

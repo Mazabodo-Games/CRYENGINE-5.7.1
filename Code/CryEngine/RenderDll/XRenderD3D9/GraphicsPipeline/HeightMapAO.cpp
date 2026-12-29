@@ -4,7 +4,7 @@
 #include "HeightMapAO.h"
 #include "D3DPostProcess.h"
 #include "GraphicsPipeline/ClipVolumes.h"
-#include "GraphicsPipeline/ScreenSpaceObscurance.h" // Code Modification - Frame Cost Reduction
+#include "GraphicsPipeline/ScreenSpaceObscurance.h" // Frame Cost Reduction
 
 void CHeightMapAOStage::Init()
 {
@@ -219,13 +219,12 @@ void CHeightMapAOStage::Execute()
 			m_passMipmapGen.Execute(m_pHeightMapAODepth[1], 3);
 		}
 
-		// Code Modification - Frame Cost Reduction: The occlusion mask and its blur are read only by the screen space
+		// Frame Cost Reduction: The occlusion mask and its blur are read only by the screen space
 		// obscurance stage. While that stage is off they are written and never read, so they are skipped. The depth mips
 		// above stay current, so turning the stage on again gives the original result from its first frame.
 		if (CRendererCVars::CV_r_HeightMapAOSkipWithoutSSDO
 		    && !m_graphicsPipeline.GetStage<CScreenSpaceObscuranceStage>()->IsStageActive(EShaderRenderingFlags(m_graphicsPipeline.GetRenderFlags())))
 			return;
-		// End of Code Modification - Frame Cost Reduction
 
 		// Generate occlusion
 		{

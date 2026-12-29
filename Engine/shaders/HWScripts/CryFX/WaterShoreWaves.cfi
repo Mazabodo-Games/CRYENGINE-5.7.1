@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Ocean Shore Waves: Whole file is new.
+// Ocean Shore Waves: Whole file is new.
 // Shoreline waves of the Simulated ocean mode. The 3D engine provides a field around the camera
 // with the distance to the shore, the water depth and the direction towards the shore. Crests
 // travel along the distance isolines, grow as the water gets shallower, lean forward (curl) once
@@ -20,21 +20,17 @@ struct SShoreWaveParams
 	float4 field;  // xy = field window min corner, z = 1 / window size, w = 1 when the field is valid
 	float4 shape0; // x = height, y = wavelength, z = speed, w = range
 	float4 shape1; // x = breaking, y = foam, z = variation, w = runup
-	// Code Modification - Ocean Breaking Curl: x = barrel curl amount (0 = plain leaning crest), y = lip size.
+	// Ocean Breaking Curl: x = barrel curl amount (0 = plain leaning crest), y = lip size.
 	float4 shape2;
-	// End of Code Modification - Ocean Breaking Curl
-	// Code Modification - Ocean Shore Wave Coverage: xy = camera position, z = distance from it where the waves end,
+	// Ocean Shore Wave Coverage: xy = camera position, z = distance from it where the waves end,
 	// w = width of their fade. z = 0 leaves the field window as the only limit (original behaviour).
 	float4 coverage;
-	// End of Code Modification - Ocean Shore Wave Coverage
-	// Code Modification - Ocean Plunging Breaker Shape: x = break distance from the shore (0 = from the depth),
+	// Ocean Plunging Breaker Shape: x = break distance from the shore (0 = from the depth),
 	// y = crest travel of one full break, z = lip throw, w = 1 + peel (0 = breaker off).
 	float4 breaker;
-	// End of Code Modification - Ocean Plunging Breaker Shape
-	// Code Modification - Ocean Shore Swash: x = 1 when the waves run up the beach as a sheet over the sand, y = 1 when
+	// Ocean Shore Swash: x = 1 when the waves run up the beach as a sheet over the sand, y = 1 when
 	// they arrive in sets (taller waves close together, then a lull). Both 0 keep the previous waves.
 	float4 swash;
-	// End of Code Modification - Ocean Shore Swash
 };
 
 struct SShoreWave
@@ -42,15 +38,13 @@ struct SShoreWave
 	float3 offset; // world-space displacement of the surface point
 	float  foam;   // 0..1 whitewater amount
 	float  crest;  // 0..1 normalized height above the mean water level, used for the light scattering in crests
-	// Code Modification - Ocean Breaking Curl: 0..1 mask of the curling lip and the inside of the barrel.
+	// Ocean Breaking Curl: 0..1 mask of the curling lip and the inside of the barrel.
 	float  lip;
-	// End of Code Modification - Ocean Breaking Curl
-	// Code Modification - Ocean Plunging Breaker Swirl: weight of the breaker sheet, and the sheet coordinate that
+	// Ocean Plunging Breaker Swirl: weight of the breaker sheet, and the sheet coordinate that
 	// scrolls the foam around the tube (xy = position, direction = scroll axis times weight).
 	float  weight;
 	float2 flowXY;
 	float2 flowDir;
-	// End of Code Modification - Ocean Plunging Breaker Swirl
 };
 
 float ShoreWaveHash(float n)
@@ -75,7 +69,7 @@ float ShoreWaveValueNoise(float2 p)
 	return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
 }
 
-// Code Modification - Ocean Shore Wave Sets: Waves arrive in sets, a few taller crests close together followed by a lull
+// Ocean Shore Wave Sets: Waves arrive in sets, a few taller crests close together followed by a lull
 // of lower, wider spaced ones. The phase is warped by one smooth, strictly increasing function of the distance travelled,
 // so the whole pattern is a fixed shape moving at the wave speed: every crest keeps its speed and order and none jumps.
 // Its local crest density stays between 1 - spacing and 1 + spacing. OceanLocalSim.cpp mirrors these formulas for the
@@ -127,9 +121,8 @@ float ShoreWaveSetHeight(float crestIndex, float sets)
 	const float wave = 0.5f + 0.5f * cos(SHORE_WAVE_TWO_PI * (crestIndex + 0.5f) / SHORE_WAVE_SET_CRESTS);
 	return lerp(1.0f, (0.55f + 0.75f * wave * wave) / 0.83f, sets);
 }
-// End of Code Modification - Ocean Shore Wave Sets
 
-// Code Modification - Ocean Shore Swash: After a wave collapses at the shoreline its whitewater keeps rolling up the
+// Ocean Shore Swash: After a wave collapses at the shoreline its whitewater keeps rolling up the
 // beach as a body of foamy water, a few decimetres thick and rounded at its front, which climbs, stops and slides back
 // before the next wave arrives. The water lies on the sand height the shore field holds at the point, thick enough to
 // stay above the finer terrain; it only thins in the last stretch to the tip, where the sand cuts it. Everything
@@ -198,9 +191,8 @@ void ApplyShoreSwash(inout SShoreWave wave, float2 worldXY, float distanceToShor
 	const float body = lerp(0.3f, 0.6f, uprush) * (1.0f - u);
 	wave.foam = max(wave.foam, saturate(max(tip * lerp(0.4f, 0.85f, uprush), body) * params.shape1.y) * land);
 }
-// End of Code Modification - Ocean Shore Swash
 
-// Code Modification - Ocean Breaking Curl: Profile of the unbroken wave at phase phi (crest at 0, phi > 0 towards the
+// Ocean Breaking Curl: Profile of the unbroken wave at phase phi (crest at 0, phi > 0 towards the
 // sea): x = position along the direction towards the shore relative to the crest, y = height. It lets the barrel attach
 // its arcs to the exact points of the surface it replaces, so both shapes meet without a seam.
 float2 ShoreWaveBaseProfile(float phi, float wavelength, float amplitude, float steepness, float skew)
@@ -306,9 +298,8 @@ float ShoreWaveSplash(float phi, float amplitude, float collapse)
 	const float second = (phi + 2.35f) / 0.2f;
 	return amplitude * strength * (0.7f * exp(-first * first) + 0.4f * exp(-second * second));
 }
-// End of Code Modification - Ocean Breaking Curl
 
-// Code Modification - Ocean Plunging Breaker: Both functions are new. A plunging breaker is a life cycle of the wave
+// Ocean Plunging Breaker: Both functions are new. A plunging breaker is a life cycle of the wave
 // cross-section, driven per crest by the time since that crest reached its break point rather than by the depth under
 // each vertex: a depth driven shape only lasts a moment in the narrow shallow strip of a steep coast. The cross-section
 // is a spline through 14 control points (X towards the shore, Z up, in units of the wave height) blended between key
@@ -395,9 +386,8 @@ void ApplyShoreBreaker(inout SShoreWave wave, float2 worldXY, float time, SShore
 	[unroll] for (int n = 0; n < 2; ++n)
 	{
 		const float index = crestIndex + n;
-		// Code Modification - Ocean Shore Wave Sets: Crests sit where the warped phase is index + 0.5.
+		// Ocean Shore Wave Sets: Crests sit where the warped phase is index + 0.5.
 		const float crestDistance = (ShoreWaveSetCrestPhase(index, params.swash.y) - ShoreWaveCrestOffset(worldXY, wavelength, params.swash.y)) * wavelength - speed * time;
-		// End of Code Modification - Ocean Shore Wave Sets
 		const float2 crestXY = worldXY + referenceDirection * (distanceToShore - crestDistance);
 		const float breakDistance = baseBreakDistance +
 			peel * 6.0f * (2.0f * ShoreWaveValueNoise(crestXY / 40.0f + float2(17.0f * ShoreWaveHash(index), 0.0f)) - 1.0f);
@@ -478,7 +468,7 @@ void ApplyShoreBreaker(inout SShoreWave wave, float2 worldXY, float time, SShore
 
 		// Distance along the sheet from the lip tip: foam scrolled along it runs up the face, under the ceiling of the
 		// tube and over the back, which reads as the roll of the water.
-		const float crestDistance = (ShoreWaveSetCrestPhase(floor(phase), params.swash.y) - ShoreWaveCrestOffset(worldXY, wavelength, params.swash.y)) * wavelength - speed * time; // Code Modification - Ocean Shore Wave Sets
+		const float crestDistance = (ShoreWaveSetCrestPhase(floor(phase), params.swash.y) - ShoreWaveCrestOffset(worldXY, wavelength, params.swash.y)) * wavelength - speed * time; // Ocean Shore Wave Sets
 		const float fromTip = abs(lengthToSegment + segmentT * segmentLength - lengthToTip) * waveHeight;
 		wave.weight = weight;
 		wave.flowXY = worldXY + referenceDirection * (distanceToShore - crestDistance - fromTip);
@@ -492,7 +482,6 @@ void ApplyShoreBreaker(inout SShoreWave wave, float2 worldXY, float time, SShore
 	const float residue = lerp(smoothstep(0.75f, 1.0f, lifeTime.x), smoothstep(0.75f, 1.0f, lifeTime.y), crestBlend);
 	wave.foam = saturate((sheetFoam + 0.75f * boreFoam + 0.2f * residue + 0.45f * edgeFoam) * foamScale * confidence * windowFade);
 }
-// End of Code Modification - Ocean Plunging Breaker
 
 SShoreWave EvaluateShoreWave(float2 worldXY, float time, SShoreWaveParams params)
 {
@@ -503,7 +492,7 @@ SShoreWave EvaluateShoreWave(float2 worldXY, float time, SShoreWaveParams params
 	// Fade over the outer 1/16 of the window so the window edge and its re-centring never show.
 	const float2 border = saturate(min(fieldUV, 1.0f - fieldUV) * 16.0f);
 	// field.w is 1 when valid and 2 in the surface debug view, so only its presence counts here.
-	// Code Modification - Ocean Shore Wave Coverage: With the large window the waves end inside the tessellated patch
+	// Ocean Shore Wave Coverage: With the large window the waves end inside the tessellated patch
 	// instead: a square fade around the camera, matching the square grid, so the skirt to the horizon stays flat.
 	float coverageFade = 1.0f;
 	[branch] if (params.coverage.z > 0.0f)
@@ -513,7 +502,6 @@ SShoreWave EvaluateShoreWave(float2 worldXY, float time, SShoreWaveParams params
 		coverageFade = 1.0f - smoothstep(params.coverage.z - params.coverage.w, params.coverage.z, patchDistance);
 	}
 	const float windowFade = border.x * border.y * saturate(params.field.w) * coverageFade;
-	// End of Code Modification - Ocean Shore Wave Coverage
 	[branch] if (windowFade <= 0.0f)
 		return wave;
 
@@ -540,14 +528,13 @@ SShoreWave EvaluateShoreWave(float2 worldXY, float time, SShoreWaveParams params
 	const float envelope = formation * confidence * beach * windowFade;
 	[branch] if (envelope <= 0.0f)
 	{
-		ApplyShoreSwash(wave, worldXY, distanceToShore, depth, towardsShore, time, params, confidence * windowFade); // Code Modification - Ocean Shore Swash
+		ApplyShoreSwash(wave, worldXY, distanceToShore, depth, towardsShore, time, params, confidence * windowFade); // Ocean Shore Swash
 		return wave;
 	}
 
 	// Crests sit at integer + 0.5 phases and move towards decreasing distance, i.e. onto the beach.
-	// Code Modification - Ocean Shore Wave Sets: The warp groups the crests into sets.
+	// Ocean Shore Wave Sets: The warp groups the crests into sets.
 	const float phase = ShoreWaveSetWarp((distanceToShore + speed * time) / wavelength + ShoreWaveCrestOffset(worldXY, wavelength, params.swash.y), params.swash.y);
-	// End of Code Modification - Ocean Shore Wave Sets
 
 	// Per-wave height: smooth noise with one knot per crest keeps the surface continuous across the
 	// troughs, while the world-space noise breaks the crests up along the coast.
@@ -557,27 +544,25 @@ SShoreWave EvaluateShoreWave(float2 worldXY, float time, SShoreWaveParams params
 	const float waveRandom = lerp(ShoreWaveHash(crestIndex), ShoreWaveHash(crestIndex + 1.0f), crestBlend);
 	const float alongShore = ShoreWaveValueNoise(worldXY * 0.02f + float2(crestCoordinate * 0.37f, 0.0f));
 	float heightVariation = lerp(1.0f, (0.35f + 1.1f * waveRandom) * (0.55f + 0.9f * alongShore), variation);
-	// Code Modification - Ocean Shore Wave Sets: Taller crests in the dense part of a set, lower ones in the lull.
+	// Ocean Shore Wave Sets: Taller crests in the dense part of a set, lower ones in the lull.
 	heightVariation *= lerp(ShoreWaveSetHeight(crestIndex, params.swash.y) * ShoreWaveSetPatch(worldXY, crestIndex, params.swash.y),
 		ShoreWaveSetHeight(crestIndex + 1.0f, params.swash.y) * ShoreWaveSetPatch(worldXY, crestIndex + 1.0f, params.swash.y), crestBlend);
-	// End of Code Modification - Ocean Shore Wave Sets
 
 	// Shoaling: the same energy in shallower water makes taller waves.
 	const float shoaling = 1.0f + 0.6f * saturate(1.0f - distanceToShore / range);
 	float amplitude = 0.5f * height * heightVariation * shoaling * envelope;
 
-	// Code Modification - Ocean Plunging Breaker: The breaker replaces the depth driven curl below with its own profile.
+	// Ocean Plunging Breaker: The breaker replaces the depth driven curl below with its own profile.
 #if %_RT_SAMPLE6
 	[branch] if (params.breaker.w > 0.0f)
 	{
 		const float breakerEdgeFoam = saturate(1.0f - abs(distanceToShore) / (0.35f * runup)) * beach;
 		ApplyShoreBreaker(wave, worldXY, time, params, distanceToShore, depth, towardsShore, amplitude, phase, crestBlend,
 			breakerEdgeFoam, confidence, windowFade);
-		ApplyShoreSwash(wave, worldXY, distanceToShore, depth, towardsShore, time, params, confidence * windowFade); // Code Modification - Ocean Shore Swash
+		ApplyShoreSwash(wave, worldXY, distanceToShore, depth, towardsShore, time, params, confidence * windowFade); // Ocean Shore Swash
 		return wave;
 	}
 #endif
-	// End of Code Modification - Ocean Plunging Breaker
 
 	// Breaking follows the height-to-depth ratio: crests curl from about 0.55 and collapse into a
 	// bore past about 1.0. In the bore the surface keeps only a fraction of the height.
@@ -589,10 +574,9 @@ SShoreWave EvaluateShoreWave(float2 worldXY, float time, SShoreWaveParams params
 	// Asymmetric phase warp: the shoreward face gets steeper and the back longer as the wave breaks.
 	// The warp keeps value and slope continuous at the trough (phi = +-PI) for any skew below 2.
 	const float phi = (frac(phase) - 0.5f) * 2.0f * PI;
-	// Code Modification - Ocean Breaking Curl: With the barrel the back keeps a sloped ramp up to the lip instead of
+	// Ocean Breaking Curl: With the barrel the back keeps a sloped ramp up to the lip instead of
 	// the long plateau the strongest warp gives, which only suited the leaning crest.
 	const float skew = min(0.5f + 1.3f * max(breakAmount, collapse), params.shape2.x > 0.0f ? 1.0f : 1.9f);
-	// End of Code Modification - Ocean Breaking Curl
 	const float warpedPhi = phi - skew * 0.5f * (1.0f - cos(phi));
 	const float cosPhi = cos(warpedPhi);
 	const float sinPhi = sin(warpedPhi);
@@ -606,7 +590,7 @@ SShoreWave EvaluateShoreWave(float2 worldXY, float time, SShoreWaveParams params
 	// overhangs before it collapses into the bore.
 	const float crestTop = pow(saturate(0.5f + 0.5f * cosPhi), 4.0f);
 	const float curl = breakAmount * (1.0f - collapse);
-	// Code Modification - Ocean Breaking Curl: The barrel replaces the leaning crest and attaches to the plain profile,
+	// Ocean Breaking Curl: The barrel replaces the leaning crest and attaches to the plain profile,
 	// so the lean is only kept when the barrel is off.
 	const float curlAmount = params.shape2.x;
 	const float leanWeight = curlAmount > 0.0f ? 0.0f : 1.0f;
@@ -630,14 +614,12 @@ SShoreWave EvaluateShoreWave(float2 worldXY, float time, SShoreWaveParams params
 		vertical += splash;
 		barrelFoam = max(barrelFoam, splash / max(amplitude, 1e-3f));
 	}
-	// End of Code Modification - Ocean Breaking Curl
 
 	wave.offset = float3(towardsShore * forward, vertical);
 	wave.crest = saturate(0.5f + 0.5f * cosPhi) * saturate(amplitude / max(0.5f * height, 1e-3f));
-	// Code Modification - Ocean Breaking Curl: The thin curling lip scatters light like the crest top.
+	// Ocean Breaking Curl: The thin curling lip scatters light like the crest top.
 	wave.crest = max(wave.crest, barrelGlow);
 	wave.lip = barrelGlow;
-	// End of Code Modification - Ocean Breaking Curl
 
 	// Foam: spray on the curling lip, whitewater that starts at a collapsed crest and thins out behind
 	// it (phi > 0 is the water the crest already passed), a faint residue over the whole surf zone and
@@ -647,15 +629,14 @@ SShoreWave EvaluateShoreWave(float2 worldXY, float time, SShoreWaveParams params
 	const float boreFoam = collapse * smoothstep(-0.35f, 0.0f, phi) * exp(-max(phi, 0.0f) * 1.1f);
 	const float residueFoam = 0.2f * collapse;
 	const float edgeFoam = saturate(1.0f - abs(distanceToShore) / (0.35f * runup)) * beach;
-	// Code Modification - Ocean Breaking Curl: barrelFoam adds the spray of the curling and plunging lip.
+	// Ocean Breaking Curl: barrelFoam adds the spray of the curling and plunging lip.
 	wave.foam = saturate((0.8f * lipFoam + 0.9f * barrelFoam + 0.75f * boreFoam + residueFoam + 0.45f * edgeFoam) * foamScale * confidence * windowFade);
-	// End of Code Modification - Ocean Breaking Curl
 
-	ApplyShoreSwash(wave, worldXY, distanceToShore, depth, towardsShore, time, params, confidence * windowFade); // Code Modification - Ocean Shore Swash
+	ApplyShoreSwash(wave, worldXY, distanceToShore, depth, towardsShore, time, params, confidence * windowFade); // Ocean Shore Swash
 	return wave;
 }
 
-// Code Modification - Ocean Clipmap Mesh: 0..1 weight of the zone where shoreline waves shoal, break and run up,
+// Ocean Clipmap Mesh: 0..1 weight of the zone where shoreline waves shoal, break and run up,
 // used to raise the tessellation there: full from the run-up on the beach out to bandWidth meters at sea, then a
 // smooth fade over falloff meters on both sides, so the extra detail never ends in a visible line.
 float ShoreWaveBandWeight(float2 worldXY, SShoreWaveParams params, float bandWidth, float falloff)
@@ -670,17 +651,15 @@ float ShoreWaveBandWeight(float2 worldXY, SShoreWaveParams params, float bandWid
 	const float runup = max(params.shape1.w, 0.01f);
 	const float fade = max(falloff, 1.0f);
 	const float sea = 1.0f - smoothstep(bandWidth, bandWidth + fade, field.x);
-	// Code Modification - Ocean Shore Swash: The band reaches as far up the beach as the tongue does.
+	// Ocean Shore Swash: The band reaches as far up the beach as the tongue does.
 	const float beachEnd = params.swash.x > 0.0f ? max(runup, ShoreSwashMaxReach(params)) : runup;
 	const float beach = smoothstep(-beachEnd - 0.25f * fade, -beachEnd, field.x);
-	// End of Code Modification - Ocean Shore Swash
 	return sea * beach * windowFade;
 }
-// End of Code Modification - Ocean Clipmap Mesh
 
-// Code Modification - Ocean Local Simulation: Shallow-water simulation of the WaterInteractionArea box near the camera,
+// Ocean Local Simulation: Shallow-water simulation of the WaterInteractionArea box near the camera,
 // computed by the 3D engine. x = water surface height above the water level (dry cells hold a height under the
-// ground), y = foam, zw = velocity of the water (m/s, Code Modification - Ocean Local Simulation GPU: written by the GPU
+// ground), y = foam, zw = velocity of the water (m/s, Ocean Local Simulation GPU: written by the GPU
 // solver as well; y is -1 on dry cells, whose surface is not drawn). Bound to black and skipped (params1.z = 0) without a box.
 Texture2D<float4> oceanLocalSimTex : register(t46);
 
@@ -690,10 +669,9 @@ struct SLocalSimSample
 	float  height;
 	float  foam;
 	float3 normal;
-	// Code Modification - Ocean Local Simulation GPU
+	// Ocean Local Simulation GPU
 	float2 velocity; // Drags the surface detail along the flow.
 	bool   dry;      // No water here: the pixel shows the ground.
-	// End of Code Modification - Ocean Local Simulation GPU
 };
 
 // params0: xy = grid minimum corner, zw = 1 / grid size; params1: x = cell size, y = border blend width (meters), z = valid.
@@ -703,11 +681,10 @@ float LocalSimWeight(float2 worldXY, float4 params0, float4 params1)
 		return 0.0f;
 	const float2 uv = (worldXY - params0.xy) * params0.zw;
 	const float2 toEdge = min(uv, 1.0f - uv) / params0.zw;
-	// Code Modification - Ocean Local Simulation River: Water of its own has no blend band (y = 0): it fully rules up
+	// Ocean Local Simulation River: Water of its own has no blend band (y = 0): it fully rules up
 	// to the edge of the box, including the vertices on the edge itself, and nothing outside.
 	[branch] if (params1.y <= 0.0f)
 		return min(toEdge.x, toEdge.y) >= -1e-3f ? 1.0f : 0.0f;
-	// End of Code Modification - Ocean Local Simulation River
 	return smoothstep(0.0f, max(params1.y, 1e-3f), min(toEdge.x, toEdge.y));
 }
 
@@ -728,14 +705,14 @@ SLocalSimSample SampleLocalSim(float2 worldXY, float4 params0, float4 params1)
 	const float up = oceanLocalSimTex.SampleLevel(ssMaterialBilinearClamp, uv + float2(0.0f, texel.y), 0.0f).x;
 
 	result.height = center.x;
-	result.foam = saturate(center.y); // Code Modification - Ocean Local Simulation GPU: Dry cells hold -1.
+	result.foam = saturate(center.y); // Ocean Local Simulation GPU: Dry cells hold -1.
 	result.normal = normalize(float3(left - right, down - up, 2.0f * params1.x));
-	result.velocity = center.zw; // Code Modification - Ocean Local Simulation GPU
-	result.dry = center.y < -0.5f; // Code Modification - Ocean Local Simulation GPU
+	result.velocity = center.zw; // Ocean Local Simulation GPU
+	result.dry = center.y < -0.5f; // Ocean Local Simulation GPU
 	return result;
 }
 
-// Code Modification - Ocean Local Simulation GPU: The simulation seen by a pixel. Its normal comes from a quadratic
+// Ocean Local Simulation GPU: The simulation seen by a pixel. Its normal comes from a quadratic
 // B-spline over the 3 x 3 nearest cells, whose slope is continuous: the slope of the bilinear surface jumps at every
 // cell edge, which close to the camera shows the grid as facets in the reflections.
 SLocalSimSample SampleLocalSimPixel(float2 worldXY, float4 params0, float4 params1)
@@ -751,11 +728,10 @@ SLocalSimSample SampleLocalSimPixel(float2 worldXY, float4 params0, float4 param
 	result.height = center.x;
 	result.foam = saturate(center.y);
 	result.velocity = center.zw;
-	// Code Modification - Ocean Local Simulation River: Water of its own only drops the pixels among dry cells. Its
+	// Ocean Local Simulation River: Water of its own only drops the pixels among dry cells. Its
 	// dry cells hold a surface that dives under the ground ahead or runs flat into a wall, so the ground hides the
 	// edge where they really meet; a cut halfway between the cells would show every cell as a tooth along the banks.
 	result.dry = center.y < (params1.y <= 0.0f ? -0.95f : -0.5f);
-	// End of Code Modification - Ocean Local Simulation River
 
 	uint width, height;
 	oceanLocalSimTex.GetDimensions(width, height);
@@ -780,9 +756,8 @@ SLocalSimSample SampleLocalSimPixel(float2 worldXY, float4 params0, float4 param
 	result.normal = normalize(float3(-gradient / max(params1.x, 1e-3f), 1.0f));
 	return result;
 }
-// End of Code Modification - Ocean Local Simulation GPU
 
-// Code Modification - Ocean Local Simulation Mesh Filter: Spacing of the dense box mesh in meters, with the same quad
+// Ocean Local Simulation Mesh Filter: Spacing of the dense box mesh in meters, with the same quad
 // count as COceanLocalSim (cells per axis clamped to kMinPatchQuads 64 .. kMaxPatchQuads 512) over the box plus margin.
 float LocalSimPatchPitch(float4 params0, float4 params1, float margin)
 {
@@ -790,14 +765,13 @@ float LocalSimPatchPitch(float4 params0, float4 params1, float margin)
 	const float quads = clamp(floor(boxSize / max(params1.x, 1e-3f) + 0.5f), 64.0f, 512.0f);
 	return (boxSize + 2.0f * margin) / quads;
 }
-// End of Code Modification - Ocean Local Simulation Mesh Filter
 
-// Code Modification - Ocean Local Simulation Curl: The height field of the simulation cannot fold, so a bore or a
+// Ocean Local Simulation Curl: The height field of the simulation cannot fold, so a bore or a
 // breaking front is a steep slope at best. Here the crest of a steep, fast front is pushed forward along the flow and
 // slightly down, past the foot of its face, which folds the dense mesh of the box into a curling lip. The front is
 // found by comparing the surface a short distance ahead of and behind the vertex along the flow: a front moving
 // forward is high behind, low ahead. Returns the offset (xyz, meters) and the lip mask (w) for the barrel shading.
-float4 GetLocalSimCurl(float2 worldXY, float4 params0, float4 params1, float amount, float meshPitch) // Code Modification - Ocean Local Simulation Mesh Filter: meshPitch added.
+float4 GetLocalSimCurl(float2 worldXY, float4 params0, float4 params1, float amount, float meshPitch) // Ocean Local Simulation Mesh Filter: meshPitch added.
 {
 	[branch] if (amount <= 0.0f || params1.z <= 0.0f)
 		return 0.0f;
@@ -807,11 +781,10 @@ float4 GetLocalSimCurl(float2 worldXY, float4 params0, float4 params1, float amo
 	[branch] if (center.y < -0.5f || speed < 0.5f)
 		return 0.0f;
 
-	// Code Modification - Ocean Local Simulation Mesh Filter: Taps shorter than one mesh quad let the lip switch from 1 to
+	// Ocean Local Simulation Mesh Filter: Taps shorter than one mesh quad let the lip switch from 1 to
 	// 0 between neighbouring vertices, and the push (longer than a quad) folded them apart into spikes along the crest.
 	const float reach = max(max(3.0f * params1.x, 0.3f), 1.5f * meshPitch);
-	// End of Code Modification - Ocean Local Simulation Mesh Filter
-	// Code Modification - Ocean Local Simulation Curl Smoothing: Single taps across a front only one or two cells wide gave
+	// Ocean Local Simulation Curl Smoothing: Single taps across a front only one or two cells wide gave
 	// every mesh column its own lip and push direction, so neighbouring columns folded forward by different amounts into
 	// a comb of spikes along the crest. Three taps across the flow make all vertices of one crest agree; on a crest that
 	// is uniform along its length the side taps equal the centre, so the curl keeps its size and position.
@@ -846,13 +819,11 @@ float4 GetLocalSimCurl(float2 worldXY, float4 params0, float4 params1, float amo
 	const float onCrest = drop / (drop + riseBehind);
 	const float fast = saturate((meanSpeed - 0.5f) / 1.5f);
 	const float lip = steepness * fast * onCrest * onCrest * wetAhead;
-	// End of Code Modification - Ocean Local Simulation Curl Smoothing
 	const float size = min(drop, 2.0f * crestHeight) * amount;
 	return float4(direction * (0.8f * size * lip), -0.25f * size * lip, lip);
 }
-// End of Code Modification - Ocean Local Simulation Curl
 
-// Code Modification - Ocean Local Simulation GPU: Surface detail moving with the simulated water. Two layers of the
+// Ocean Local Simulation GPU: Surface detail moving with the simulated water. Two layers of the
 // same texture are dragged along the flow, each one restarting while the other is fully visible, so the ripples and
 // the foam travel with the current without stretching without end. Offsets are in meters, to subtract from the
 // position; blend is the weight of the second layer.
@@ -878,17 +849,14 @@ SLocalSimFlowPhases GetLocalSimFlowPhases(float2 velocity, float time, float str
 	result.blend = abs(1.0f - 2.0f * phase0);
 	return result;
 }
-// End of Code Modification - Ocean Local Simulation GPU
-// End of Code Modification - Ocean Local Simulation
 
 // Displacement of a grid point plus the surface normal from the displaced neighbours. The normal
 // has to come from the full displacement because the horizontal curl folds the surface.
 SShoreWave EvaluateShoreWaveWithNormal(float2 worldXY, float time, SShoreWaveParams params, out float3 normal)
 {
-	// Code Modification - Ocean Breaking Curl: The barrel bends the surface over about a meter, so its normals need
+	// Ocean Breaking Curl: The barrel bends the surface over about a meter, so its normals need
 	// closer neighbours than the gentle unbroken profile.
-	const float delta = (params.shape2.x > 0.0f || params.breaker.w > 0.0f) ? 0.12f : 0.35f; // Code Modification - Ocean Plunging Breaker: The thin sheet needs close neighbours.
-	// End of Code Modification - Ocean Breaking Curl
+	const float delta = (params.shape2.x > 0.0f || params.breaker.w > 0.0f) ? 0.12f : 0.35f; // Ocean Plunging Breaker: The thin sheet needs close neighbours.
 	const SShoreWave center = EvaluateShoreWave(worldXY, time, params);
 	const SShoreWave alongX = EvaluateShoreWave(worldXY + float2(delta, 0.0f), time, params);
 	const SShoreWave alongY = EvaluateShoreWave(worldXY + float2(0.0f, delta), time, params);
@@ -900,4 +868,3 @@ SShoreWave EvaluateShoreWaveWithNormal(float2 worldXY, float time, SShoreWavePar
 }
 
 #endif
-// End of Code Modification - Ocean Shore Waves

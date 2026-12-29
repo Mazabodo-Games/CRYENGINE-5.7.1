@@ -9,7 +9,7 @@
 #include <QMenu>
 #include <QStringList>
 
-// Code Modification - UI Menu Bar: Populate the bar immediately and keep it synchronized with later editor menu registrations.
+// UI Menu Bar: Populate the bar immediately and keep it synchronized with later editor menu registrations.
 CMenuBarUpdater::CMenuBarUpdater(CAbstractMenu* pAbstractMenu, QMenuBar* pMenuBar, const std::vector<const char*>& excludedMenus)
 	: m_pAbstractMenu(pAbstractMenu)
 	, m_pMenuBar(pMenuBar)
@@ -52,7 +52,6 @@ CMenuBarUpdater::~CMenuBarUpdater()
 	m_pAbstractMenu->signalMenuAdded.DisconnectById(GetId());
 	m_pAbstractMenu->signalActionAdded.DisconnectById(GetId());
 }
-// End of Code Modification - UI Menu Bar
 
 CMenuUpdater::CMenuUpdater(CAbstractMenu* pAbstractMenu, QMenu* pMenu) : m_pAbstractMenu(pAbstractMenu)
 {
@@ -72,11 +71,10 @@ CMenuUpdater::~CMenuUpdater()
 	m_pAbstractMenu->signalActionAdded.DisconnectById(GetId());
 }
 
-// Code Modification - UI Menu Bar: Stop rebuilding the hidden pane menu once its actions are presented in the classic bar.
+// UI Menu Bar: Stop rebuilding the hidden pane menu once its actions are presented in the classic bar.
 void CMenuUpdater::UseMenuBar(QMenuBar* pMenuBar, const std::vector<const char*>& excludedMenus)
 {
 	m_pAbstractMenu->signalMenuAdded.DisconnectById(GetId());
 	m_pAbstractMenu->signalActionAdded.DisconnectById(GetId());
 	m_pMenuBarUpdater = std::make_unique<CMenuBarUpdater>(m_pAbstractMenu, pMenuBar, excludedMenus);
 }
-// End of Code Modification - UI Menu Bar

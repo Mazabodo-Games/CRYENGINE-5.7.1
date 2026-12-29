@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Code Modification - Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
+<!-- Texture Toolkit Alias Files: editable name lists, read again on every scan (no rebuild needed). -->
 <!--
   Gloss / smoothness maps; they end in the alpha of the normal map.
 
@@ -37,4 +37,3 @@
 		<Alias name="g"/>
 	</Type>
 </NameAliases>
-<!-- End of Code Modification - Texture Toolkit Alias Files -->

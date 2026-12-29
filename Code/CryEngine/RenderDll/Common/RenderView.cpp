@@ -150,9 +150,8 @@ void CRenderView::Clear()
 	}
 
 	m_waterRipples.clear();
-	// Code Modification - Ocean Wetness
+	// Ocean Wetness
 	m_oceanWetnessActors.clear();
-	// End of Code Modification - Ocean Wetness
 
 	m_shadows.Clear();
 
@@ -757,13 +756,12 @@ const std::vector<SWaterRippleInfo>& CRenderView::GetWaterRipples() const
 	return m_waterRipples;
 }
 
-// Code Modification - Ocean Wetness
+// Ocean Wetness
 void CRenderView::AddOceanWetnessActor(const SOceanWetnessActor& actor)
 {
 	if (m_oceanWetnessActors.size() < SOceanWetnessActor::MaxActors && actor.slot >= 0 && actor.slot < SOceanWetnessActor::MaxActors)
 		m_oceanWetnessActors.push_back(actor);
 }
-// End of Code Modification - Ocean Wetness
 
 //////////////////////////////////////////////////////////////////////////
 void CRenderView::AddPolygon(const SRenderPolygonDescription& poly, const SRenderingPassInfo& passInfo)
@@ -976,12 +974,11 @@ void CountRenderItems(T& permanentRenderItems, std::atomic<size_t> (&addedItems)
 		if (!isInvisible)
 		{
 			ERenderListID renderList;
-			// Code Modification - DrawNear Shadows: Count nearest permanent items in their dedicated shadow list.
+			// DrawNear Shadows: Count nearest permanent items in their dedicated shadow list.
 			if (shadowView)
 			{
 				renderList = (pri.m_ObjFlags & FOB_NEAREST) ? EFSLIST_NEAREST_OBJECTS : ERenderListID(frustumSide);
 			}
-			// End of Code Modification - DrawNear Shadows
 			else
 				renderList = pri.m_nRenderList;
 
@@ -1451,12 +1448,11 @@ void CRenderView::AddRenderObject(CRenderElement* pElem, SShaderItem& shaderItem
 	{
 		if (pShader->m_HWTechniques.Num() && pShader->m_HWTechniques[0]->m_nTechnique[TTYPE_SHADOWGEN] >= 0)
 		{
-			// Code Modification - DrawNear Shadows: Route only FOB_NEAREST casters to the dedicated first-person shadow list.
+			// DrawNear Shadows: Route only FOB_NEAREST casters to the dedicated first-person shadow list.
 			const ERenderListID shadowRenderList = (pObj->m_ObjFlags & FOB_NEAREST)
 				? EFSLIST_NEAREST_OBJECTS
 				: ERenderListID(passInfo.ShadowFrustumSide());
 			passInfo.GetRenderView()->AddRenderItem(pElem, pObj, shaderItem, shadowRenderList, FB_GENERAL, passInfo, passInfo.GetRendItemSorter());
-			// End of Code Modification - DrawNear Shadows
 		}
 		return;
 	}
@@ -1517,7 +1513,7 @@ void CRenderView::AddRenderItem(CRenderElement* pElem, CRenderObject* RESTRICT_P
 	pElem->mfGetBBox(aabb);
 	float objDistance = pObj->m_fDistance;
 
-	// Code Modification - DrawNear Local Light Shadows: Keep one canonical first-person caster set on the main
+	// DrawNear Local Light Shadows: Keep one canonical first-person caster set on the main
 	// view while the opt-in feature is active. This removes the local map's dependency on a sun cascade or any
 	// pre-existing shadow-generation view. Mode 0 skips this block entirely.
 	if (!passInfo.IsShadowPass() &&
@@ -1528,7 +1524,6 @@ void CRenderView::AddRenderItem(CRenderElement* pElem, CRenderObject* RESTRICT_P
 		m_shadows.AddNearestCaster(pObj, passInfo);
 		m_shadows.AddNearestLocalCaster(pObj->TransformAABB(pObj->m_ObjFlags, aabb, passInfo.GetCamera().GetPosition()));
 	}
-	// End of Code Modification - DrawNear Local Light Shadows
 
 	ERenderObjectFlags objFlags = pObj->m_ObjFlags;    // last time we read flags from renderObject
 
@@ -1707,7 +1702,7 @@ inline void CRenderView::AddRenderItemToRenderLists(const SRendItem& ri, uint64 
 			UpdateRenderListBatchFlags<isConcurrent>(m_batchFlags[EFSLIST_CUSTOM], nBatchFlags);
 		}
 
-		// Code Modification - Anime Outline Fast Path: Mode zero executes the original selection-list
+		// Anime Outline Fast Path: Mode zero executes the original selection-list
 		// behavior and never reads anime shader metadata. One predictable CPU CVar branch is retained
 		// per submitted item so the feature can still be enabled at runtime without rebuilding render
 		// objects; no anime list insertion or GPU work occurs while it is disabled.
@@ -1729,16 +1724,14 @@ inline void CRenderView::AddRenderItemToRenderLists(const SRendItem& ri, uint64 
 				UpdateRenderListBatchFlags<isConcurrent>(m_batchFlags[EFSLIST_HIGHLIGHT], nBatchFlags);
 			}
 
-			// Code Modification - Anime Outline Collection: Duplicating only explicitly marked items
+			// Anime Outline Collection: Duplicating only explicitly marked items
 			// keeps unrelated geometry out of the mask for both rigid and skinned meshes.
 			if (isAnimeOutlineShader)
 			{
 				m_renderItems[EFSLIST_ANIME_OUTLINE].push_back(PrepareRenderItemForRenderList(ri, nBatchFlags, objFlags, pObj, objDistance, EFSLIST_ANIME_OUTLINE, shaderItem));
 				UpdateRenderListBatchFlags<isConcurrent>(m_batchFlags[EFSLIST_ANIME_OUTLINE], nBatchFlags);
 			}
-			// End of Code Modification - Anime Outline Collection
 		}
-		// End of Code Modification - Anime Outline Fast Path
 	}
 
 	m_renderItems[renderList].push_back(PrepareRenderItemForRenderList(ri, nBatchFlags, objFlags, pObj, objDistance, renderList, shaderItem));
@@ -1866,14 +1859,13 @@ void CRenderView::ExpandPermanentRenderObjects()
 					if (!isInvisible)
 					{
 						ERenderListID renderList;
-						// Code Modification - DrawNear Shadows: Preserve dedicated nearest-shadow routing when permanent objects are expanded.
+						// DrawNear Shadows: Preserve dedicated nearest-shadow routing when permanent objects are expanded.
 						if (renderPassType == CPermanentRenderObject::eRenderPass_Shadows)
 						{
 							renderList = (pri.m_ObjFlags & FOB_NEAREST)
 								? EFSLIST_NEAREST_OBJECTS
 								: ERenderListID(record.shadowFrustumSide);
 						}
-						// End of Code Modification - DrawNear Shadows
 						else
 							renderList = pri.m_nRenderList;
 
@@ -2463,7 +2455,7 @@ void CRenderView::Job_SortRenderItemsInList(ERenderListID renderList)
 			SRendItem::mfSortByLight(&renderItems[nStart], n, true, false, renderList == EFSLIST_DECAL);
 		}
 		break;
-	// Code Modification - Anime Outline Render List: The mask pass only needs state-coherent
+	// Anime Outline Render List: The mask pass only needs state-coherent
 	// batching, so it uses the same light/state sorting as other non-blended scene lists.
 	case EFSLIST_ANIME_OUTLINE:
 		{
@@ -2471,7 +2463,6 @@ void CRenderView::Job_SortRenderItemsInList(ERenderListID renderList)
 			SRendItem::mfSortByLight(&renderItems[nStart], n, true, false, false);
 		}
 		break;
-	// End of Code Modification - Anime Outline Render List
 	case EFSLIST_TERRAINLAYER:
 		{
 			PROFILE_FRAME(State_SortingLight_TerrainLayers);
@@ -2568,10 +2559,9 @@ void CRenderView::PrepareShadowViews()
 		}
 	}
 
-	// Code Modification - DrawNear Local Light Shadows: Pass the owning main view so the opt-in local path can read its
+	// DrawNear Local Light Shadows: Pass the owning main view so the opt-in local path can read its
 	// canonical first-person render items and camera.
 	m_shadows.PrepareNearestShadows(this);
-	// End of Code Modification - DrawNear Local Light Shadows
 	m_shadows.CreateFrustumGroups();
 }
 
@@ -2655,7 +2645,7 @@ struct SCompareFrustumsByLightIds
 //////////////////////////////////////////////////////////////////////////
 void CRenderView::SShadows::GenerateSortedFrustumsForTiledShadingByScreenspaceOverlap()
 {
-	// Code Modification - DrawNear Local Light Shadows: Keep tiled-shadow raw pointers stable when nearest-local frustums are appended later.
+	// DrawNear Local Light Shadows: Keep tiled-shadow raw pointers stable when nearest-local frustums are appended later.
 	// The tiled slice lists below retain addresses of entries in m_renderFrustums. PrepareNearestShadows runs after these lists are built
 	// and can append a bounded number of local-light frustums, so reserve their slots before any entry address escapes this vector.
 	if (CRendererCVars::CV_r_DrawNearShadowsLocalLights > 0)
@@ -2666,7 +2656,6 @@ void CRenderView::SShadows::GenerateSortedFrustumsForTiledShadingByScreenspaceOv
 		  ShadowMapFrustum::MaxNearestLocalShadowMaps);
 		m_renderFrustums.reserve(m_renderFrustums.size() + localShadowLimit);
 	}
-	// End of Code Modification - DrawNear Local Light Shadows
 
 	for (auto& fr : m_renderFrustums)
 	{
@@ -2760,14 +2749,13 @@ void CRenderView::SShadows::CreateFrustumGroups()
 				m_frustumsByType[eShadowFrustumRenderType_Custom].push_back(&fr);
 			}
 			break;
-		// Code Modification - DrawNear Local Light Shadows: Keep the opt-in local nearest map out of the directional custom-shadow group.
+		// DrawNear Local Light Shadows: Keep the opt-in local nearest map out of the directional custom-shadow group.
 		case ShadowMapFrustum::e_NearestLocal:
 			if (fr.pFrustum->ShouldSample())
 			{
 				m_frustumsByType[eShadowFrustumRenderType_LocalNearest].push_back(&fr);
 			}
 			break;
-		// End of Code Modification - DrawNear Local Light Shadows
 		}
 	}
 }
@@ -2782,9 +2770,8 @@ void CRenderView::SShadows::Clear()
 
 	m_pShadowFrustumOwner = nullptr;
 	m_nearestCasterBoxes.clear();
-	// Code Modification - DrawNear Local Light Shadows: Clear the opt-in world-space caster bounds with the owning view.
+	// DrawNear Local Light Shadows: Clear the opt-in world-space caster bounds with the owning view.
 	m_nearestLocalCasterBoxes.clear();
-	// End of Code Modification - DrawNear Local Light Shadows
 	m_frustumsPerTiledShadingSlice.clear();
 }
 
@@ -2798,7 +2785,7 @@ void CRenderView::SShadows::AddNearestCaster(CRenderObject* pObj, const SRenderi
 		           !gRenDev->m_pRT->IsMultithreaded() ||
 		           gRenDev->m_pRT->IsMainThread());
 
-		// Code Modification - DrawNear Shadow Bounds: Match the 5.5.2 nearest-caster fitting path.
+		// DrawNear Shadow Bounds: Match the 5.5.2 nearest-caster fitting path.
 		// World render-node bounds can be stale or incomplete for animated first-person objects and long attachments.
 		// Local bounds combined with the render object's pass-selected matrix keep the fitted map aligned with the geometry.
 		// In 5.7 the render object already stores the nearest matrix selected by the submitting shadow pass.
@@ -2807,11 +2794,10 @@ void CRenderView::SShadows::AddNearestCaster(CRenderObject* pObj, const SRenderi
 		AABB* pObjectBox = m_nearestCasterBoxes.push_back_new();
 		pObj->m_pRenderNode->GetLocalBounds(*pObjectBox);
 		pObjectBox->Move(objectTranslation);
-		// End of Code Modification - DrawNear Shadow Bounds
 	}
 }
 
-// Code Modification - DrawNear Local Light Shadows: Keep the precise main-view bound separate from the
+// DrawNear Local Light Shadows: Keep the precise main-view bound separate from the
 // render-node approximation used by the original sun path. AddRenderItem has already converted this
 // element bound to world space before the copy.
 void CRenderView::SShadows::AddNearestLocalCaster(const AABB& worldElementBounds)
@@ -2819,12 +2805,10 @@ void CRenderView::SShadows::AddNearestLocalCaster(const AABB& worldElementBounds
 	AABB* pLocalObjectBox = m_nearestLocalCasterBoxes.push_back_new();
 	*pLocalObjectBox = worldElementBounds;
 }
-// End of Code Modification - DrawNear Local Light Shadows
 
 //////////////////////////////////////////////////////////////////////////
-// Code Modification - DrawNear Local Light Shadows: The owning main view is required by the opt-in local path below.
+// DrawNear Local Light Shadows: The owning main view is required by the opt-in local path below.
 void CRenderView::SShadows::PrepareNearestShadows(CRenderView* pMainView)
-// End of Code Modification - DrawNear Local Light Shadows
 {
 	FUNCTION_PROFILER_RENDERER();
 	SShadowFrustumToRender* pNearestFrustum = nullptr;
@@ -2854,13 +2838,12 @@ void CRenderView::SShadows::PrepareNearestShadows(CRenderView* pMainView)
 				for(const auto& AABB : pShadowsView->m_shadows.m_nearestCasterBoxes)
 					pNearestFrustum->pFrustum->aabbCasters.Add(AABB);
 
-				// Code Modification - DrawNear Shadows: Copy each nearest item and its batch flags so the dedicated pass is renderable.
+				// DrawNear Shadows: Copy each nearest item and its batch flags so the dedicated pass is renderable.
 				for (auto& ri : pShadowsView->GetRenderItems(EFSLIST_NEAREST_OBJECTS))
 				{
 					nearestRenderItems.lockfree_push_back(ri);
 					UpdateRenderListBatchFlags<false>(pNearestShadowsView->m_batchFlags[0], ri.nBatchFlags);
 				}
-				// End of Code Modification - DrawNear Shadows
 			}
 		}
 
@@ -2870,7 +2853,7 @@ void CRenderView::SShadows::PrepareNearestShadows(CRenderView* pMainView)
 		pNearestShadowsView->SwitchUsageMode(CRenderView::eUsageModeReading);
 	}
 
-	// Code Modification - DrawNear Local Light Shadows: Architecture overview.
+	// DrawNear Local Light Shadows: Architecture overview.
 	// 1. Keep the original sun-nearest block above unchanged.
 	// 2. Read one canonical FOB_NEAREST caster set from the main view, independent of sun intensity.
 	// 3. Rank eligible shadow-casting local lights whose real volumes reach those caster bounds.
@@ -3246,7 +3229,6 @@ void CRenderView::SShadows::PrepareNearestShadows(CRenderView* pMainView)
 	}
 
 	m_nearestLocalLightEntityCount = createdLocalShadowCount;
-	// End of Code Modification - DrawNear Local Light Shadows
 }
 
 //////////////////////////////////////////////////////////////////////////

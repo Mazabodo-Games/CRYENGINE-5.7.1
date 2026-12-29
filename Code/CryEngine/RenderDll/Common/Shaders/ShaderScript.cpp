@@ -765,7 +765,7 @@ CShader* CShaderMan::mfForName(const char* nameSh, int flags, const CShaderResou
 		{
 			RT_ParseShader(pShader, nMaskGen | nMaskGenHW, flags, pResources);
 		},
-		// Code Modification - Shader Cache Builder: The offline caller inspects techniques immediately after mfForName returns.
+		// Shader Cache Builder: The offline caller inspects techniques immediately after mfForName returns.
 		gRenDev->IsShaderCacheGenMode() ? ERenderCommandFlags::FlushAndWait : ERenderCommandFlags::None
 	);
 

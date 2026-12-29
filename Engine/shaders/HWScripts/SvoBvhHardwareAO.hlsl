@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - RTAO: Ray traced ambient occlusion against the triangle BVH, written into the directional
+// RTAO: Ray traced ambient occlusion against the triangle BVH, written into the directional
 // occlusion buffer of the SSDO stage (r_ssdoMethod 4).
 //
 // Pipeline: one cosine distributed ray per traced pixel, temporal reprojection, tile classification, then an edge
@@ -64,7 +64,7 @@ cbuffer SRtaoConstants : register(b0)
 	float4   g_params3;           // xy sample offset of this frame inside a traced cell, zw sample offset of the previous frame
 	uint4    g_params4;           // xy traced resolution of the previous frame, z far-field ray length (float bits, 0 = off, see FarRadius), w instance mask of the rays
 	float4   g_params5;           // x spatial filter on, y max history frames, z seed weight in frames, w GT-SSDO valid in g_screenAO
-	float4   g_params6;           // Code Modification - RTAO Panel Controls: x power, y combined strength, z rays per pixel, w unused
+	float4   g_params6;           // RTAO Panel Controls: x power, y combined strength, z rays per pixel, w unused
 };
 
 // Values that change between dispatches of one frame.
@@ -90,10 +90,9 @@ Texture2D<float4>                 g_inputB         : register(t13);
 Texture2D<float>                  g_inputC         : register(t14);
 Texture2D<float>                  g_inputD         : register(t15);
 Texture2D<float2>                 g_blueNoise      : register(t16);  // 64x64 blue noise, two independent channels
-// Code Modification - RTAO Far Field: inputs of the long-range term (r_RTAO_FarRadius), unbound when it is off.
+// RTAO Far Field: inputs of the long-range term (r_RTAO_FarRadius), unbound when it is off.
 Texture2D<float2>                 g_farA           : register(t17);  // TemporalCS: far raw of this frame; CompositeCS: far history of this frame
 Texture2D<float2>                 g_farB           : register(t18);  // TemporalCS: far history of the previous frame
-// End of Code Modification - RTAO Far Field
 SamplerState                      g_linearWrap     : register(s0);
 
 RWTexture2D<float4>               g_outputA        : register(u0);
@@ -162,7 +161,7 @@ bool IsCellTraced(uint2 cell)
 	return g_params0.y != 0 || ((cell.x + cell.y + g_params0.x) & 1u) == 0;
 }
 
-// Code Modification - RTAO Adaptive Rays: A cell whose history is converged inside a uniform tile (fully open or fully
+// RTAO Adaptive Rays: A cell whose history is converged inside a uniform tile (fully open or fully
 // occluded) casts its ray only every fourth frame. Its tile and history are looked up where the surface was in the previous
 // frame, so the camera can move. A new occluder makes the tile mixed again on the next frame, which restores every ray.
 //   TraceCS inputs: t14 (g_inputC) traced depth of the previous frame, t15 (g_inputD) tile classification of the previous frame
@@ -191,7 +190,6 @@ bool SkipConvergedCell(uint2 cell, uint2 pixel, float depth)
 		return false;  // disoccluded: no history to keep
 	return g_inputD.Load(int3(uint2(c) / kTileSize, 0)) != kTileMixed;
 }
-// End of Code Modification - RTAO Adaptive Rays
 
 // Spatio-temporal blue noise: the 64x64 tile gives blue noise in space, and its values move along the R2 sequence
 // from frame to frame, which keeps every pixel's sequence well distributed in time.
@@ -260,7 +258,7 @@ float HitVisibility(float t)
 	return x * x;
 }
 
-// Code Modification - RTAO Far Field: A second, long ray per traced cell, one cell in four per frame, from the end of the
+// RTAO Far Field: A second, long ray per traced cell, one cell in four per frame, from the end of the
 // near ray to the far radius. The two segments do not overlap, so the visibilities multiply without counting an
 // occluder twice. The falloff is the same quadratic one over the far segment: occluders just past the near radius
 // darken most, distant ones softly, so a long radius gives broad darkening rather than black interiors.
@@ -279,7 +277,6 @@ float FarHitVisibility(float t)
 	const float x = saturate((t - g_params1.x) / max(FarRadius() - g_params1.x, 1e-3));
 	return x * x;
 }
-// End of Code Modification - RTAO Far Field
 
 // Visibility as the GT-SSDO stored it: obscurance a = 1 - sqrt(visibility).
 float ScreenAOVisibility(float4 encoded)
@@ -305,13 +302,12 @@ float3 OcclusionVector(float visibility, float2 octDirection)
 
 float4 HistoryValue(float visibility, float frames, float3 occlusion)
 {
-	// Code Modification - RTAO History Guard: a non-finite value would spread through the filter and the history and
+	// RTAO History Guard: a non-finite value would spread through the filter and the history and
 	// show as a growing black area; it restarts as open.
 	if (!(visibility >= 0.0 && visibility <= 1.0))
 		visibility = 1.0;
 	if (any(!isfinite(occlusion)))
 		occlusion = 0.0;
-	// End of Code Modification - RTAO History Guard
 	return float4(visibility, frames, dot(occlusion, occlusion) > 1e-8 ? OctEncode(normalize(occlusion)) : float2(0.0, 0.0));
 }
 
@@ -364,10 +360,9 @@ void TraceCS(uint3 vThread : SV_DispatchThreadID)
 	const float depth = g_linearDepth.Load(int3(pixel, 0));
 	g_outputB[cell] = depth;
 
-	// Code Modification - RTAO Far Field: cells without a far ray in this frame say so, or stale samples would repeat.
+	// RTAO Far Field: cells without a far ray in this frame say so, or stale samples would repeat.
 	if (FarFieldOn())
 		g_outputA[cell] = float4(1.0, 0.0, 0.0, 0.0);
-	// End of Code Modification - RTAO Far Field
 	if (!IsCellTraced(cell))
 	{
 		g_outputColor[cell] = float4(1.0, kRawUntraced, 0.5, 0.5);
@@ -378,13 +373,12 @@ void TraceCS(uint3 vThread : SV_DispatchThreadID)
 		g_outputColor[cell] = float4(1.0, 0.0, 0.5, 0.5);
 		return;
 	}
-	// Code Modification - RTAO Adaptive Rays: untraced like a checkerboard cell, so the history is kept as it is.
+	// RTAO Adaptive Rays: untraced like a checkerboard cell, so the history is kept as it is.
 	if (SkipConvergedCell(cell, pixel, depth))
 	{
 		g_outputColor[cell] = float4(1.0, kRawUntraced, 0.5, 0.5);
 		return;
 	}
-	// End of Code Modification - RTAO Adaptive Rays
 
 	const float3 normal = DecodeNormal(g_normals.Load(int3(pixel, 0)));
 	const float3 position = WorldPosition(float2(pixel) + 0.5, depth);
@@ -427,7 +421,7 @@ void TraceCS(uint3 vThread : SV_DispatchThreadID)
 		if (query.CommittedStatus() == COMMITTED_TRIANGLE_HIT)
 			visibility = HitVisibility(query.CommittedRayT());
 
-		// Code Modification - RTAO Rays Per Pixel: r_RTAO_RaysPerPixel adds BVH rays along other cosine directions and
+		// RTAO Rays Per Pixel: r_RTAO_RaysPerPixel adds BVH rays along other cosine directions and
 		// averages them with the first; the first keeps the stored direction. One ray (the default) skips the loop.
 		const uint rayCount = uint(g_params6.z);
 		for (uint k = 1; k < rayCount; ++k)
@@ -448,12 +442,11 @@ void TraceCS(uint3 vThread : SV_DispatchThreadID)
 		}
 		if (rayCount > 1)
 			visibility /= float(rayCount);
-		// End of Code Modification - RTAO Rays Per Pixel
 	}
 
 	g_outputColor[cell] = float4(visibility, code, OctEncode(dir) * 0.5 + 0.5);
 
-	// Code Modification - RTAO Far Field: x visibility, y 1 when this cell cast a far ray in this frame.
+	// RTAO Far Field: x visibility, y 1 when this cell cast a far ray in this frame.
 	if (FarFieldOn())
 	{
 		float farVisibility = 1.0;
@@ -482,7 +475,6 @@ void TraceCS(uint3 vThread : SV_DispatchThreadID)
 		}
 		g_outputA[cell] = float4(farVisibility, bFarCell ? 1.0 : 0.0, 0.0, 0.0);
 	}
-	// End of Code Modification - RTAO Far Field
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -529,7 +521,7 @@ bool CurrentSample(uint2 cell, out float visibility, out float3 occlusion)
 	return count > 0.0;
 }
 
-// Code Modification - RTAO Motion Response: g_params6.w. With the camera moving, the history of a surface is resampled every
+// RTAO Motion Response: g_params6.w. With the camera moving, the history of a surface is resampled every
 // frame and newly visible surfaces had only one ray to start from, so they showed as noise next to the converged areas
 // ("dust") and built up over the whole history length. These helpers shorten the history with the motion and give young
 // pixels the average of the rays around them on the same surface.
@@ -581,7 +573,6 @@ bool WideCurrentSample(uint2 cell, float3 normal, float3 position, float viewDep
 	occlusion = weightSum > 1e-4 ? occlusionSum / weightSum : 0.0;
 	return weightSum > 1e-4;
 }
-// End of Code Modification - RTAO Motion Response
 
 groupshared uint gs_tileOpen;
 groupshared uint gs_tileOccluded;
@@ -615,12 +606,11 @@ void TemporalCS(uint3 vThread : SV_DispatchThreadID, uint3 vGroup : SV_GroupID, 
 			float history = -1.0;
 			float frames = 0.0;
 			float3 historyOcclusion = 0.0;
-			// Code Modification - RTAO Motion Response: the surface normal, the depth tolerance and the history cap.
+			// RTAO Motion Response: the surface normal, the depth tolerance and the history cap.
 			const bool bMotionResponse = MotionResponseOn();
 			const float3 normal = bMotionResponse ? DecodeNormal(g_normals.Load(int3(pixel, 0))) : float3(0, 0, 1);
 			const float depthTolerance = bMotionResponse ? HistoryDepthTolerance(normal, position) : g_params2.y;
 			float frameCap = g_params5.y;
-			// End of Code Modification - RTAO Motion Response
 
 			if (g_params2.x > 0.5)
 			{
@@ -637,7 +627,7 @@ void TemporalCS(uint3 vThread : SV_DispatchThreadID, uint3 vGroup : SV_GroupID, 
 					const int2 base = int2(floor(prevCellPos));
 					const float2 f = prevCellPos - float2(base);
 
-					float sum = 0.0, sumFrames = 0.0, sumWeight = 0.0, sumAllWeight = 0.0; // Code Modification - RTAO Motion Response: sumAllWeight
+					float sum = 0.0, sumFrames = 0.0, sumWeight = 0.0, sumAllWeight = 0.0; // RTAO Motion Response: sumAllWeight
 					float3 sumOcclusion = 0.0;
 					[unroll]
 					for (int y = 0; y < 2; ++y)
@@ -646,7 +636,7 @@ void TemporalCS(uint3 vThread : SV_DispatchThreadID, uint3 vGroup : SV_GroupID, 
 						for (int x = 0; x < 2; ++x)
 						{
 							const int2 c = base + int2(x, y);
-							// Code Modification - RTAO Motion Response: every footprint weight counts, so a footprint that is partly
+							// RTAO Motion Response: every footprint weight counts, so a footprint that is partly
 							// off screen or on another surface gives proportionally less history.
 							const float w = (x ? f.x : 1.0 - f.x) * (y ? f.y : 1.0 - f.y) + 1e-3;
 							sumAllWeight += w;
@@ -655,7 +645,6 @@ void TemporalCS(uint3 vThread : SV_DispatchThreadID, uint3 vGroup : SV_GroupID, 
 							const float prevDepth = g_inputD.Load(int3(c, 0)) * g_cameraPos.w;
 							if (abs(prevDepth - prevClip.w) > depthTolerance * prevClip.w)
 								continue;
-							// End of Code Modification - RTAO Motion Response
 							const float4 h = g_inputB.Load(int3(c, 0));
 							sum += h.x * w;
 							sumFrames += h.y * w;
@@ -668,7 +657,7 @@ void TemporalCS(uint3 vThread : SV_DispatchThreadID, uint3 vGroup : SV_GroupID, 
 						history = sum / sumWeight;
 						frames = sumFrames / sumWeight;
 						historyOcclusion = sumOcclusion / sumWeight;
-						// Code Modification - RTAO Motion Response: each resampling blurs the history and the camera reveals
+						// RTAO Motion Response: each resampling blurs the history and the camera reveals
 						// what it held only partly, so the history keeps fewer frames the faster the pixel moves on screen
 						// (32 at rest, about 16 at 6 pixels per frame, 8 from about 20) and in proportion to its valid footprint.
 						if (bMotionResponse)
@@ -677,7 +666,6 @@ void TemporalCS(uint3 vThread : SV_DispatchThreadID, uint3 vGroup : SV_GroupID, 
 							frameCap = max(g_params5.y / (1.0 + motionPixels / 6.0), min(8.0, g_params5.y));
 							frames = min(frames * saturate(sumWeight / max(sumAllWeight, 1e-4)), frameCap);
 						}
-						// End of Code Modification - RTAO Motion Response
 					}
 				}
 			}
@@ -703,7 +691,7 @@ void TemporalCS(uint3 vThread : SV_DispatchThreadID, uint3 vGroup : SV_GroupID, 
 				}
 			}
 
-			// Code Modification - RTAO Motion Response: a pixel with fewer than 8 frames (new, disoccluded, reset or just
+			// RTAO Motion Response: a pixel with fewer than 8 frames (new, disoccluded, reset or just
 			// entered the screen) takes the mean of the rays around it as its sample, worth 4 frames when there is nothing
 			// to blend with, instead of one ray: it shows converged-looking AO at once rather than noise building up.
 			float wideFrames = 0.0;
@@ -724,13 +712,12 @@ void TemporalCS(uint3 vThread : SV_DispatchThreadID, uint3 vGroup : SV_GroupID, 
 				}
 			}
 			frames += wideFrames;
-			// End of Code Modification - RTAO Motion Response
 
 			float visibility = history;
 			float3 occlusion = historyOcclusion;
 			if (bCurrent)
 			{
-				frames = min(frames + 1.0, frameCap); // Code Modification - RTAO Motion Response: frameCap is g_params5.y without it
+				frames = min(frames + 1.0, frameCap); // RTAO Motion Response: frameCap is g_params5.y without it
 				const float blend = 1.0 / max(frames, 1.0);
 				visibility = lerp(history, current, blend);
 				occlusion = lerp(historyOcclusion, currentOcclusion, blend);
@@ -738,7 +725,7 @@ void TemporalCS(uint3 vThread : SV_DispatchThreadID, uint3 vGroup : SV_GroupID, 
 			result = HistoryValue(visibility, frames, occlusion);
 		}
 
-		// Code Modification - RTAO Far Field: its own history, reprojected like the near one but nearest cell only and
+		// RTAO Far Field: its own history, reprojected like the near one but nearest cell only and
 		// longer (64 frames), because each cell gets a new far ray only every fourth frame and the term is smooth.
 		if (FarFieldOn())
 		{
@@ -775,7 +762,6 @@ void TemporalCS(uint3 vThread : SV_DispatchThreadID, uint3 vGroup : SV_GroupID, 
 			}
 			g_outputColor[cell] = float4(farVisibility, farFrames / 64.0, 0.0, 0.0);
 		}
-		// End of Code Modification - RTAO Far Field
 
 		// A tile is uniform only once its history is long enough for single rays to have averaged out.
 		const bool bConverged = depth >= 1.0 || result.y >= 4.0;
@@ -875,7 +861,7 @@ float MultiBounce(float visibility, float albedo)
 	return max(visibility, ((visibility * a + b) * visibility + c) * visibility);
 }
 
-// Code Modification - RTAO Normal Detail: one ray per pixel against the triangles sees the geometry only, so surfaces
+// RTAO Normal Detail: one ray per pixel against the triangles sees the geometry only, so surfaces
 // whose relief lives in the normal map (rocks, bark) come out flat. GT-SSDO adds the self occlusion of a shading normal
 // tilted against the geometry (r_ssdoGTDetail); the same term is applied here, built the same way: the plane of the
 // geometry comes from the depth buffer, the candidate that agrees best with the shading normal is the surface.
@@ -929,7 +915,6 @@ float NormalDetailVisibility(int2 pixel, float depth, float strength)
 	const float reliability = saturate((cosAngle - 0.3) / 0.2);
 	return saturate(1.0 - strength * (1.0 - cosAngle) * 0.5 * reliability);
 }
-// End of Code Modification - RTAO Normal Detail
 
 [numthreads(8, 8, 1)]
 void CompositeCS(uint3 vThread : SV_DispatchThreadID)
@@ -1000,7 +985,7 @@ void CompositeCS(uint3 vThread : SV_DispatchThreadID)
 			occlusion = screenOcclusion;
 		}
 	}
-	// Code Modification - RTAO Max Distance: a distance set by the user (r_RTAO_MaxDistance) ends the rays there even
+	// RTAO Max Distance: a distance set by the user (r_RTAO_MaxDistance) ends the rays there even
 	// without a screen space result to fade to; the automatic one keeps the original behaviour.
 	else if ((g_params0.w & 0x100u) != 0 && g_params2.z > 0.5)
 	{
@@ -1008,9 +993,8 @@ void CompositeCS(uint3 vThread : SV_DispatchThreadID)
 		visibility = lerp(1.0, visibility, coverage);
 		occlusion *= coverage;
 	}
-	// End of Code Modification - RTAO Max Distance
 
-	// Code Modification - RTAO Far Field: the far segment starts where the near ray ends, so the visibilities multiply.
+	// RTAO Far Field: the far segment starts where the near ray ends, so the visibilities multiply.
 	// Its cells are few and smooth: a plain bilinear read of the nearest traced cell's history is enough. Beyond the BVH
 	// coverage the far term fades out with the near one.
 	if (FarFieldOn() && g_params2.z > 0.5)
@@ -1022,20 +1006,17 @@ void CompositeCS(uint3 vThread : SV_DispatchThreadID)
 		// The direction stays the near one; the far occlusion has no preferred side, so it only lowers the coherence.
 		visibility *= farVisibility;
 	}
-	// End of Code Modification - RTAO Far Field
 
 	// How aligned the occluded directions are: the length of their mean against the occlusion they add up to.
 	float coherence = saturate(length(occlusion) / max(1.0 - visibility, 1e-3));
 
-	// Code Modification - RTAO Power: contrast of the ray traced occlusion; 1 (the default) leaves it untouched.
+	// RTAO Power: contrast of the ray traced occlusion; 1 (the default) leaves it untouched.
 	if (g_params6.x != 1.0)
 		visibility = pow(saturate(visibility), g_params6.x);
-	// End of Code Modification - RTAO Power
 
-	// Code Modification - RTAO Normal Detail: g_dispatch.w is r_RTAO_NormalDetailStrength as float bits, 0 when GT-SSDO already adds it.
+	// RTAO Normal Detail: g_dispatch.w is r_RTAO_NormalDetailStrength as float bits, 0 when GT-SSDO already adds it.
 	if (g_dispatch.w != 0)
 		visibility *= NormalDetailVisibility(int2(pixel), depth, asfloat(g_dispatch.w));
-	// End of Code Modification - RTAO Normal Detail
 
 	if (g_params2.w > 0.5)
 	{
@@ -1043,7 +1024,7 @@ void CompositeCS(uint3 vThread : SV_DispatchThreadID)
 		visibility = MultiBounce(visibility, dot(albedo * albedo, float3(0.2126, 0.7152, 0.0722)));
 	}
 
-	// Code Modification - RTAO Screen Detail: with r_RTAO_ScreenDetail the screen space method runs under the rays and draws
+	// RTAO Screen Detail: with r_RTAO_ScreenDetail the screen space method runs under the rays and draws
 	// the small contacts (crevices, grass blades) that one ray per pixel averages away. It is combined after r_RTAO_Power and
 	// the multi-bounce lift, which used to brighten its detail: turning the rays on never removes what the screen space method
 	// alone shows. The darker of both is kept, never their product, so a contact that both find is not darkened twice.
@@ -1059,9 +1040,8 @@ void CompositeCS(uint3 vThread : SV_DispatchThreadID)
 			coherence = saturate(length(occlusion) / max(1.0 - visibility, 1e-3));
 		}
 	}
-	// End of Code Modification - RTAO Screen Detail
 
-	const uint debugMode = g_params0.w & 0xFFu; // Code Modification - RTAO Max Distance: bit 8 is the distance flag
+	const uint debugMode = g_params0.w & 0xFFu; // RTAO Max Distance: bit 8 is the distance flag
 	if (debugMode == 1)
 		visibility = rawSum / weightSum;
 	else if (debugMode == 2)
@@ -1076,17 +1056,15 @@ void CompositeCS(uint3 vThread : SV_DispatchThreadID)
 		const float tile = g_inputD.Load(int3(uint2(clamp(base, int2(0, 0), int2(TraceSize()) - 1)) / kTileSize, 0));
 		visibility = tile == kTileOpen ? 1.0 : (tile == kTileOccluded ? 0.05 : 0.4);
 	}
-	// Code Modification - RTAO Debug Screen Space: the screen space partner alone, before it is combined with the rays.
+	// RTAO Debug Screen Space: the screen space partner alone, before it is combined with the rays.
 	else if (debugMode == 6)
 		visibility = ScreenAOValid() ? ScreenAOVisibility(screenAO) : 1.0;
-	// End of Code Modification - RTAO Debug Screen Space
 
-	// Code Modification - RTAO History Guard: never hand a non-finite value to the lighting.
+	// RTAO History Guard: never hand a non-finite value to the lighting.
 	if (!(visibility >= 0.0))
 		visibility = 1.0;
 	if (any(!isfinite(occlusion)))
 		occlusion = 0.0;
-	// End of Code Modification - RTAO History Guard
 	// The encoding of CTAO_EncodeOutput: the occluded direction with a length of up to the obscurance.
 	const float obscurance = 1.0 - sqrt(saturate(visibility));
 	const float len = length(occlusion);
@@ -1094,4 +1072,3 @@ void CompositeCS(uint3 vThread : SV_DispatchThreadID)
 
 	g_outputColor[pixel] = float4(direction * 0.5 + 0.5, obscurance);
 }
-// End of Code Modification - RTAO

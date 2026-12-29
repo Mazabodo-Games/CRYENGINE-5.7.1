@@ -62,17 +62,15 @@ void CD3D9Renderer::EF_PrepareShadowTasksForRenderView(const SRenderingPassInfo&
 	if ((NumDynLights + NumDeferLights) <= 0)
 		return;
 
-	// Code Modification - Planar Reflection Shadows: A recursive view only reaches this point for an ocean or
+	// Planar Reflection Shadows: A recursive view only reaches this point for an ocean or
 	// water-volume capture with sun shadows. Its local lights still carry the main view's frustums, and the
 	// per-object frustums belong to the main view, so only the reflected sun cascades are prepared here.
 	const bool bSunOnly = pRenderView->IsRecursive();
-	// End of Code Modification - Planar Reflection Shadows
 
 #if defined(ENABLE_PROFILING_CODE)
-	// Code Modification - Planar Reflection Shadows: Captures run after the main view on the same fill thread;
+	// Planar Reflection Shadows: Captures run after the main view on the same fill thread;
 	// resetting here would replace the main view's shadow statistics with those of the last capture.
 	if (!bSunOnly)
-	// End of Code Modification - Planar Reflection Shadows
 	{
 		m_frameRenderStats[m_nFillThreadID].m_NumShadowPoolFrustums = 0;
 		m_frameRenderStats[m_nFillThreadID].m_NumShadowPoolAllocsThisFrame = 0;
@@ -86,10 +84,9 @@ void CD3D9Renderer::EF_PrepareShadowTasksForRenderView(const SRenderingPassInfo&
 		auto itr = arrDynLights.begin();
 		for (uint32 nDynLightID = 0; itr != arrDynLights.end(); ++itr, ++nDynLightID)
 		{
-			// Code Modification - Planar Reflection Shadows: Skip non-sun lights of a planar capture.
+			// Planar Reflection Shadows: Skip non-sun lights of a planar capture.
 			if (bSunOnly && !(itr->m_Flags & DLF_SUN))
 				continue;
-			// End of Code Modification - Planar Reflection Shadows
 
 			EF_PrepareShadowGenForLight(pRenderView, &*itr, nDynLightID);
 
@@ -98,9 +95,8 @@ void CD3D9Renderer::EF_PrepareShadowTasksForRenderView(const SRenderingPassInfo&
 		}
 	}
 
-	// Code Modification - Planar Reflection Shadows: Skip the deferred local lights of a planar capture.
+	// Planar Reflection Shadows: Skip the deferred local lights of a planar capture.
 	if (!bSunOnly)
-	// End of Code Modification - Planar Reflection Shadows
 	{
 		auto itr = arrDeferLights.begin();
 		for (uint32 nDeferLightID = NumDynLights; itr != arrDeferLights.end(); ++itr, ++nDeferLightID)
@@ -109,9 +105,8 @@ void CD3D9Renderer::EF_PrepareShadowTasksForRenderView(const SRenderingPassInfo&
 
 	// add custom frustums
 	const bool haveSun = nSunID >= 0;
-	// Code Modification - Planar Reflection Shadows: Per-object frustums are main-view only.
+	// Planar Reflection Shadows: Per-object frustums are main-view only.
 	if (haveSun && !bSunOnly)
-	// End of Code Modification - Planar Reflection Shadows
 	{
 		ShadowMapFrustum** arrCustomFrustums;
 		int nFrustumCount;
@@ -145,9 +140,8 @@ void CD3D9Renderer::EF_PrepareShadowTasksForRenderView(const SRenderingPassInfo&
 	}
 
 #if defined(ENABLE_PROFILING_CODE)
-	// Code Modification - Planar Reflection Shadows: Only the main view's pool usage is reported.
+	// Planar Reflection Shadows: Only the main view's pool usage is reported.
 	if (!bSunOnly)
-	// End of Code Modification - Planar Reflection Shadows
 	{
 		CDeferredShading* pDeferredShading = pRenderView->GetGraphicsPipeline()->GetDeferredShading();
 		m_frameRenderStats[m_nFillThreadID].m_NumShadowPoolFrustums += pDeferredShading->m_shadowPoolAlloc.Num();
@@ -366,7 +360,7 @@ bool CD3D9Renderer::PrepareShadowGenForFrustum(CRenderView* pRenderView, CRender
 	//////////////////////////////////////////////////////////////////////////
 
 	{
-		// Code Modification - DrawNear Local Light Shadows: Preserve local-light metadata even when the ordinary
+		// DrawNear Local Light Shadows: Preserve local-light metadata even when the ordinary
 		// world-shadow gather found nothing to update or sample. DrawNear objects are absent from that gather, but
 		// PrepareNearestShadows still needs the light, radius, mask slot and source frustum to build its isolated
 		// first-person shadow later in the frame. The kept frustum samples nothing on its own.
@@ -378,13 +372,11 @@ bool CD3D9Renderer::PrepareShadowGenForFrustum(CRenderView* pRenderView, CRender
 		  pCurFrustum->m_eFrustumType == ShadowMapFrustum::e_GsmDynamic &&
 		  (pLight->m_Flags & nearestLocalRequiredFlags) == nearestLocalRequiredFlags &&
 		  (pLight->m_Flags & nearestLocalExcludedFlags) == 0;
-		// End of Code Modification - DrawNear Local Light Shadows
 
 		// Group early outs
 		if ((pCurFrustum->m_eFrustumType == ShadowMapFrustum::e_GsmDynamic) & !pCurFrustum->ShouldProcess())
-			// Code Modification - DrawNear Local Light Shadows: Keep only eligible local lights; mode 0 returns false as before.
+			// DrawNear Local Light Shadows: Keep only eligible local lights; mode 0 returns false as before.
 			return keepAsNearestLocalSource;
-			// End of Code Modification - DrawNear Local Light Shadows
 		if ((pCurFrustum->m_eFrustumType == ShadowMapFrustum::e_GsmDynamic) & !pCurFrustum->ShouldUpdate())
 			return true;
 	}

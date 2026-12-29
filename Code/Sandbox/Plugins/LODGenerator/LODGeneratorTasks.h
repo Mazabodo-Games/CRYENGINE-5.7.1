@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - LOD Generator Background Tasks: Keep the editor responsive while LODs are generated and baked.
+// LOD Generator Background Tasks: Keep the editor responsive while LODs are generated and baked.
 // Heavy CPU work runs on a worker thread while the editor's own event loop keeps running, so the viewport,
 // progress bar and Cancel button stay alive. Engine objects, materials and files that are not thread-safe
 // are touched only through RunOnMainThread, which executes inline when the caller already is the main thread.
@@ -35,4 +35,3 @@ bool IsCancelRequested();
 void  SetStepProgress(float fraction);
 float GetStepProgress();
 } // namespace LODGeneratorTasks
-// End of Code Modification - LOD Generator Background Tasks

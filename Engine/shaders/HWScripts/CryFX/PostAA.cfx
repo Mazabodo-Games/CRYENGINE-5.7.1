@@ -821,7 +821,7 @@ technique PostAA
   }
 }
 
-// Code Modification - DLSS Streamline: Dense motion vectors for DLSS.
+// DLSS Streamline: Dense motion vectors for DLSS.
 // The velocity target only holds dynamic objects (static pixels stay 0 and the TAA rebuilds camera motion from depth).
 // DLSS needs the full field, so camera motion is reconstructed here exactly like PostAA_PS does it, without the depth
 // dilation and history logic. Output is previous UV - current UV (screen normalized, unjittered), which maps to
@@ -854,9 +854,8 @@ technique DLSSMotionVectors
     CullMode = None;
   }
 }
-// End of Code Modification - DLSS Streamline
 
-// Code Modification - DLSS Editor Viewports: Nearest upscale of the render-size device depth into the display-size
+// DLSS Editor Viewports: Nearest upscale of the render-size device depth into the display-size
 // overlay depth of an editor viewport, so helpers and gizmos drawn after DLSS keep their occlusion by the scene.
 Texture2D<float4> DLSSDepthUpscale_Src : register(t0);
 
@@ -877,9 +876,8 @@ technique DLSSDepthUpscale
     CullMode = None;
   }
 }
-// End of Code Modification - DLSS Editor Viewports
 
-// Code Modification - DLSS Detail Recovery: Display-resolution sharpening of the DLSS output, the same filter that
+// DLSS Detail Recovery: Display-resolution sharpening of the DLSS output, the same filter that
 // PostAAComposites applies after native TAA (r_AntialiasingTAASharpening): the centre is extrapolated away from the
 // average of the four diagonal neighbours, in squared (approximately linear) space.
 Texture2D<float4> DLSSSharpen_Src : register(t0);
@@ -908,9 +906,8 @@ technique DLSSSharpen
 		CullMode = None;
 	}
 }
-// End of Code Modification - DLSS Detail Recovery
 
-// Code Modification - DLSS Ray Reconstruction: G-buffer fallback guides for Ray Reconstruction, used only when the ray
+// DLSS Ray Reconstruction: G-buffer fallback guides for Ray Reconstruction, used only when the ray
 // tracing passes provide none. The G-buffer stores encoded normals, gamma-encoded albedo and YCC reflectance; DLSS-RR
 // needs linear values, so they are decoded once at the render size: world normal + roughness (packed mode), diffuse
 // albedo and specular albedo (F0 reflectance, an approximation of the pre-integrated specular albedo).
@@ -947,7 +944,6 @@ technique DLSSRRGuides
     CullMode = None;
   }
 }
-// End of Code Modification - DLSS Ray Reconstruction
 
 // SMAA
 
@@ -1182,9 +1178,8 @@ technique UpscaleImage
 {
 	pass p0
 	{
-		// Code Modification - DX12 Upscale: This pass uses only the procedural triangle UVs, so it needs no legacy screen-size constants.
+		// DX12 Upscale: This pass uses only the procedural triangle UVs, so it needs no legacy screen-size constants.
 		VertexShader = FullscreenTriVS();
-		// End of Code Modification - DX12 Upscale
 		PixelShader = UpscaleImagePS() PostAA_PS;
 	}
 }

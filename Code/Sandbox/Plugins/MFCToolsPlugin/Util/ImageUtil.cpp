@@ -683,12 +683,11 @@ bool CImageUtil::LoadImage(const char* fileName, CImageEx& image, bool* pQuality
 	return LoadImage(string(fileName), image, pQualityLoss);
 }
 
-// Code Modification - Texture Source Recovery: Read all streamed mips rather than the preview range.
+// Texture Source Recovery: Read all streamed mips rather than the preview range.
 bool CImageUtil::LoadFullResolutionDds(const char* fileName, CImageEx& image)
 {
 	return CImage_DXTC().Load(fileName, image, nullptr, FIM_SUPPRESS_DOWNSCALING);
 }
-// End of Code Modification - Texture Source Recovery
 
 //////////////////////////////////////////////////////////////////////////
 bool CImageUtil::SaveImage(const string& fileName, CImageEx& image)

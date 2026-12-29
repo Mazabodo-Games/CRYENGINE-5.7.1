@@ -613,11 +613,10 @@ void CD3D9Renderer::RT_RenderScene(CRenderView* pRenderView)
 		{
 			PROFILE_FRAME(WaitForParticleRendItems);
 			SyncComputeVerticesJobs();
-			// Code Modification - Planar Reflection Particle Multi-View: Preserve populated ranges before recursive unmap.
+			// Planar Reflection Particle Multi-View: Preserve populated ranges before recursive unmap.
 			if (pRenderView->IsRecursive() && (pRenderView->GetShaderRenderingFlags() & SHDF_PLANAR_REFLECTION) &&
 			    CV_r_planarreflection_particles_multiview > 0)
 				GetParticleBufferSet().PreserveForRelock(GetRenderFrameID());
-			// End of Code Modification - Planar Reflection Particle Multi-View
 			UnLockParticleVideoMemory(GetRenderFrameID());
 		}
 
@@ -645,14 +644,13 @@ void CD3D9Renderer::RT_RenderScene(CRenderView* pRenderView)
 		//
 		// This would happen if the back-buffer is HDR and matches the rendering resolution
 		ResolveSupersampledRendering(pActiveGraphicsPipeline);
-		// Code Modification - DLSS Streamline: DLSS writes the display-resolution image itself; the spatial upscale and
+		// DLSS Streamline: DLSS writes the display-resolution image itself; the spatial upscale and
 		// the HDR-display copy only run when it did not (Off, unsupported or a failed evaluation).
 		if (!ResolveDLSS(pActiveGraphicsPipeline))
 		{
 			ResolveSubsampledOutput(pActiveGraphicsPipeline);
 			ResolveHighDynamicRangeDisplay(pActiveGraphicsPipeline);
 		}
-		// End of Code Modification - DLSS Streamline
 		// Everything after this location will render directly into the display buffer/resolution
 		//////////////////////////////////////////////////////////////////////////
 
@@ -704,22 +702,20 @@ void CD3D9Renderer::SubmitRenderViewForRendering(int nFlags, const SRenderingPas
 		}
 	}
 
-	// Code Modification - Water Volume Planar Reflections: Capture on the main thread after the visible water list is ready.
+	// Water Volume Planar Reflections: Capture on the main thread after the visible water list is ready.
 	pRenderView->m_waterVolumePlanarTarget = nullptr;
 	if (passInfo.IsGeneralPass() && (nFlags & SHDF_ALLOWPOSTPROCESS))
 	{
-		if (GetWaterVolumePlanarReflectionLevel() > 0) // Code Modification - Water Reflections: Planar runs only in the Planar mode.
+		if (GetWaterVolumePlanarReflectionLevel() > 0) // Water Reflections: Planar runs only in the Planar mode.
 			SubmitWaterVolumePlanarReflection(passInfo);
 		else if (!m_waterVolumePlanarSchedules.empty())
 			m_waterVolumePlanarSchedules.clear();
-		// Code Modification - Water Reflections: The Ray Trace mode picks the plane only; the trace itself runs with the indirect lighting.
+		// Water Reflections: The Ray Trace mode picks the plane only; the trace itself runs with the indirect lighting.
 		if (GetWaterVolumeReflectionMode() == eWaterReflectionMode_RayTrace)
 			SelectWaterVolumeRayTracePlane(passInfo);
 		else
 			m_waterVolumeRayTraceSelection.valid = false;
-		// End of Code Modification - Water Reflections
 	}
-	// End of Code Modification - Water Volume Planar Reflections
 
 	// Setup stereo rendering context
 	const bool performStereoRendering = m_pStereoRenderer->IsStereoEnabled() && !passInfo.IsRecursivePass();
@@ -799,11 +795,10 @@ void CD3D9Renderer::EF_EndEf3D(const int nPrecacheUpdateIdSlow, const int nPreca
 	}
 
 	int nAsyncShaders = CV_r_shadersasynccompiling;
-	// Code Modification - Shader Async Compile Guard: This runs on the main thread while the render thread may have lowered the
+	// Shader Async Compile Guard: This runs on the main thread while the render thread may have lowered the
 	// value for one of its passes; saving and restoring it unconditionally could write that 0 back for good. With the guard only
 	// views that really request synchronous shaders touch it.
 	const bool bTouchAsyncShaders = !CV_r_ShadersAsyncCompilingGuard || (nRenderFlags & SHDF_NOASYNC) != 0;
-	// End of Code Modification - Shader Async Compile Guard
 	if (nRenderFlags & SHDF_NOASYNC)
 		CV_r_shadersasynccompiling = 0;
 
@@ -816,10 +811,9 @@ void CD3D9Renderer::EF_EndEf3D(const int nPrecacheUpdateIdSlow, const int nPreca
 		RenderFrame(nRenderFlags, passInfo);
 	}
 
-	// Code Modification - Shader Async Compile Guard: Restore only what this function changed.
+	// Shader Async Compile Guard: Restore only what this function changed.
 	if (bTouchAsyncShaders)
 		CV_r_shadersasynccompiling = nAsyncShaders;
-	// End of Code Modification - Shader Async Compile Guard
 }
 
 //////////////////////////////////////////////////////////////////////////

@@ -9,7 +9,7 @@
 
 namespace OceanPlanarReflections
 {
-// Code Modification - Ocean Planar Reflections: Centralize view identification so future ocean-only rendering policies cannot leak into generic recursive targets.
+// Ocean Planar Reflections: Centralize view identification so future ocean-only rendering policies cannot leak into generic recursive targets.
 bool IsRenderView(const CRenderView* pRenderView)
 {
 	return pRenderView &&
@@ -40,12 +40,11 @@ SRenderViewInfo::EFlags BuildViewFlags()
 		SRenderViewInfo::eFlags_DrawToTexure |
 		SRenderViewInfo::eFlags_OceanPlanarReflection);
 
-	// Code Modification - Water Reflections: Planar geometry 0 is sky, fog and clouds only; it never needs the reflection-local lighting resources.
+	// Water Reflections: Planar geometry 0 is sky, fog and clouds only; it never needs the reflection-local lighting resources.
 	if (CRendererCVars::IsOceanPlanarSkyOnly())
 		return flags;
-	// End of Code Modification - Water Reflections
 
-	// Code Modification - Complete Planar Reflection Lighting: Tag only ocean views that require reflection-local lights, probes, shadows, SSDO, or SVOGI.
+	// Complete Planar Reflection Lighting: Tag only ocean views that require reflection-local lights, probes, shadows, SSDO, or SVOGI.
 	if (CRendererCVars::CV_r_oceanplanarreflection_shadows > 0 ||
 	    CRendererCVars::CV_r_oceanplanarreflection_svogi > 0 ||
 	    CRendererCVars::CV_r_oceanplanarreflection_scene_probes > 0 ||
@@ -54,9 +53,7 @@ SRenderViewInfo::EFlags BuildViewFlags()
 	{
 		flags = SRenderViewInfo::EFlags(flags | SRenderViewInfo::eFlags_RecursiveReflectionLighting);
 	}
-	// End of Code Modification - Complete Planar Reflection Lighting
 
 	return flags;
 }
-// End of Code Modification - Ocean Planar Reflections
 }

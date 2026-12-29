@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - LOD Generator UV Atlas: Define the editor-only xatlas unwrap result used by material consolidation.
+// LOD Generator UV Atlas: Define the editor-only xatlas unwrap result used by material consolidation.
 #pragma once
 
 #include <CryCore/smartptr.h>
@@ -46,4 +46,3 @@ class CXAtlasBackend
 public:
 	bool Generate(IStatObj* pSource, const SXAtlasSettings& settings, SXAtlasResult& result) const;
 };
-// End of Code Modification - LOD Generator UV Atlas

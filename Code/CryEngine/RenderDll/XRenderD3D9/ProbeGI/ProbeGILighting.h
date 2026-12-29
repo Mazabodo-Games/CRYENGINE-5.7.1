@@ -20,7 +20,7 @@ struct TrackedLight
     uint32_t type = 0, castsShadow = 1;
     Vec3 position, direction, radiance;
     float range = 0, cosInner = 0, cosOuter = 0;
-    float attenuationBulbSize = 0; // Code Modification - Probe Light Attenuation: Shape changes invalidate old bounces.
+    float attenuationBulbSize = 0; // Probe Light Attenuation: Shape changes invalidate old bounces.
 };
 
 class LightingTracker
@@ -38,7 +38,7 @@ public:
             if (!light.id || (i && light.id == lights[i-1].id) || !IsFinite(light.position) ||
                 !IsFinite(light.direction) || !IsFinite(light.radiance) || !std::isfinite(light.range) ||
                 !std::isfinite(light.cosInner) || !std::isfinite(light.cosOuter) ||
-                !std::isfinite(light.attenuationBulbSize)) // Code Modification - Probe Light Attenuation
+                !std::isfinite(light.attenuationBulbSize)) // Probe Light Attenuation
             {
                 // Invalid identity/data cannot justify reusing a previous solution.
                 Reset();
@@ -65,7 +65,7 @@ public:
                 if (!Same(before, after))
                 {
                     bool reset = before.type != after.type || before.castsShadow != after.castsShadow ||
-                        before.attenuationBulbSize != after.attenuationBulbSize || // Code Modification - Probe Light Attenuation
+                        before.attenuationBulbSize != after.attenuationBulbSize || // Probe Light Attenuation
                         Disappeared(before.radiance, after.radiance);
                     const float scale = std::max(1.0f, std::max(before.range, after.range) * 0.5f);
                     // Small continuous motion keeps the feedback solution. A
@@ -103,7 +103,7 @@ private:
         return a.id == b.id && a.type == b.type && a.castsShadow == b.castsShadow &&
             Same(a.position, b.position) && Same(a.direction, b.direction) && Same(a.radiance, b.radiance) &&
             a.range == b.range && a.cosInner == b.cosInner && a.cosOuter == b.cosOuter &&
-            a.attenuationBulbSize == b.attenuationBulbSize; // Code Modification - Probe Light Attenuation
+            a.attenuationBulbSize == b.attenuationBulbSize; // Probe Light Attenuation
     }
     static void Promote(LightingChange& current, LightingChange change)
     { if (static_cast<int>(change) > static_cast<int>(current)) current = change; }

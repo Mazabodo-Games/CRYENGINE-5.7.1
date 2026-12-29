@@ -17,10 +17,9 @@
 
 struct IPane;
 
-// Code Modification - UI Menu Bar: Share the startup mode between Sandbox and its editor plugins.
+// UI Menu Bar: Share the startup mode between Sandbox and its editor plugins.
 EDITOR_COMMON_API bool IsSandboxClassicUiEnabled();
 EDITOR_COMMON_API void SetSandboxClassicUiEnabled(bool enabled);
-// End of Code Modification - UI Menu Bar
 
 struct IViewPaneClass : public IClassDesc
 {
@@ -85,12 +84,11 @@ struct EDITOR_COMMON_API IPane : IStateSerializable
 	// Get pane menu
 	virtual QMenu* GetPaneMenu() const
 	{
-		// Code Modification - UI Menu Bar: Hide the default Help-only pane button in classic mode.
+		// UI Menu Bar: Hide the default Help-only pane button in classic mode.
 		if (IsSandboxClassicUiEnabled())
 		{
 			return nullptr;
 		}
-		// End of Code Modification - UI Menu Bar
 		QMenu* pMainMenu = new QMenu();
 		QMenu* pHelpMenu = pMainMenu->addMenu("Help");
 		pHelpMenu->addAction(GetIEditor()->GetICommandManager()->GetAction("general.help"));

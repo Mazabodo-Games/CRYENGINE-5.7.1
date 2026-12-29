@@ -2,9 +2,8 @@
 
 #include "StdAfx.h"
 #include "SwapChain.h"
-// Code Modification - DLSS Streamline
+// DLSS Streamline
 #include <GraphicsPipeline/DLSS/StreamlineDLSS.h>
-// End of Code Modification - DLSS Streamline
 
 void CSwapChain::ReadSwapChainSurfaceDesc()
 {
@@ -27,9 +26,8 @@ void CSwapChain::ReadSwapChainSurfaceDesc()
 
 	m_surfaceDesc.Width = (UINT)backBufferSurfaceDesc.BufferDesc.Width;
 	m_surfaceDesc.Height = (UINT)backBufferSurfaceDesc.BufferDesc.Height;
-	// Code Modification - Render Thread Query Cache: Keep the buffer count of this description for the per-frame check.
+	// Render Thread Query Cache: Keep the buffer count of this description for the per-frame check.
 	m_bufferCount = backBufferSurfaceDesc.BufferCount;
-	// End of Code Modification - Render Thread Query Cache
 #if defined(SUPPORT_DEVICE_INFO) || CRY_RENDERER_VULKAN
 	m_surfaceDesc.Format = backBufferSurfaceDesc.BufferDesc.Format;
 	m_surfaceDesc.SampleDesc = backBufferSurfaceDesc.SampleDesc;
@@ -142,12 +140,11 @@ CSwapChain CSwapChain::CreateSwapChain(CRY_HWND hWnd, DXGIOutput* pOutput, uint3
 	CRY_ASSERT(SUCCEEDED(hr) && piSwapChain != nullptr);
 
 #if (CRY_RENDERER_DIRECT3D >= 110) && (CRY_RENDERER_DIRECT3D < 120)
-	// Code Modification - DLSS Streamline: Native D3D11 swap chain -> SL proxy (manual hooking needs it for the
+	// DLSS Streamline: Native D3D11 swap chain -> SL proxy (manual hooking needs it for the
 	// per-present bookkeeping). The D3D12 renderer upgrades its native swap chain in NCryDX12::CSwapChain::Create
 	// instead, because this one is the CryDX12 wrapper there. No-op unless SL was loaded.
 	if (SUCCEEDED(hr) && piSwapChain)
 		CStreamlineDLSS::Get().UpgradeSwapChain(reinterpret_cast<void**>(&piSwapChain));
-	// End of Code Modification - DLSS Streamline
 #endif
 	hr = piSwapChain->QueryInterface(__uuidof(DXGISwapChain), (void**)&pSwapChainRawPtr);
 	CRY_ASSERT(SUCCEEDED(hr) && pSwapChainRawPtr != 0);
@@ -291,7 +288,7 @@ void CSwapChain::UserOverrideDisplayProperties(DXGI_MODE_DESC& desc)
 void CSwapChain::ResizeSwapChain(uint32_t buffers, uint32_t width, uint32_t height, bool isFullscreen, bool isMainContext, bool bResizeTarget /*= false*/)
 {
 #if !CRY_PLATFORM_DURANGO && !CRY_RENDERER_GNM
-	// Code Modification - DX12 Swap Chain Resize: A size taken from a minimized window (-32000 coordinates) or from a
+	// DX12 Swap Chain Resize: A size taken from a minimized window (-32000 coordinates) or from a
 	// failed monitor query reaches here as zero or a wrapped negative value; ResizeBuffers then fails with E_INVALIDARG
 	// and the renderer stops with a fatal error. Such a request is ignored and the current buffers are kept.
 	if (width == 0 || height == 0 || width > 16384 || height > 16384)
@@ -300,7 +297,6 @@ void CSwapChain::ResizeSwapChain(uint32_t buffers, uint32_t width, uint32_t heig
 			width, height, m_surfaceDesc.Width, m_surfaceDesc.Height);
 		return;
 	}
-	// End of Code Modification - DX12 Swap Chain Resize
 
 	// Wait for GPU to finish occupying the resources
 	GetDeviceObjectFactory().GetCoreCommandList().GetGraphicsInterface()->ClearState(true);
@@ -339,12 +335,12 @@ void CSwapChain::ResizeSwapChain(uint32_t buffers, uint32_t width, uint32_t heig
 	// Flip model swapchains (DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL and DXGI_SWAP_EFFECT_FLIP_DISCARD) are required to do so.
 	{
 		HRESULT hr = m_pSwapChain->ResizeBuffers(scDesc.BufferCount, scDesc.BufferDesc.Width, scDesc.BufferDesc.Height, DXGI_FORMAT_UNKNOWN, scDesc.Flags);
-		// Code Modification - DX12 Backbuffer Lifetime: The old buffers were released before resizing.
+		// DX12 Backbuffer Lifetime: The old buffers were released before resizing.
 #if (CRY_RENDERER_DIRECT3D >= 120)
 		if (FAILED(hr))
 		{
 			const HRESULT deviceReason = gcpRendD3D->GetDevice()->GetDeviceRemovedReason();
-			// Code Modification - DX12 Resize Diagnostics: Preserve the status in the renderer log before the editor exits.
+			// DX12 Resize Diagnostics: Preserve the status in the renderer log before the editor exits.
 			CryLogAlways("DX12 swap chain resize to %ux%u failed: HRESULT 0x%08x, device 0x%08x",
 				scDesc.BufferDesc.Width, scDesc.BufferDesc.Height, unsigned(hr), unsigned(deviceReason));
 			CryFatalError("DX12 swap chain resize to %ux%u failed: HRESULT 0x%08x, device 0x%08x",
@@ -354,7 +350,6 @@ void CSwapChain::ResizeSwapChain(uint32_t buffers, uint32_t width, uint32_t heig
 #else
 		CRY_VERIFY(SUCCEEDED(hr));
 #endif
-		// End of Code Modification - DX12 Backbuffer Lifetime
 
 #if (CRY_RENDERER_DIRECT3D >= 120)
 		if (scDesc.Flags & DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT)
@@ -375,10 +370,9 @@ HRESULT CSwapChain::Present(CGnmGraphicsCommandList* pCommandList, CGnmSwapChain
 #else
 HRESULT CSwapChain::Present(unsigned int syncInterval, unsigned int flags)
 {
-	// Code Modification - Unpresented Frames: a test present returns without showing the frame.
+	// Unpresented Frames: a test present returns without showing the frame.
 	if (CRendererCVars::CV_r_SkipPresent)
 		flags |= DXGI_PRESENT_TEST;
-	// End of Code Modification - Unpresented Frames
 	return m_pSwapChain->Present(syncInterval, flags);
 }
 #endif

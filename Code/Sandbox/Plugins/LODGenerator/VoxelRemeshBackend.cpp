@@ -1,10 +1,10 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - LOD Generator Voxel Remesh: Reconstruct a watertight or shell surface before the existing decimation and bake stages.
+// LOD Generator Voxel Remesh: Reconstruct a watertight or shell surface before the existing decimation and bake stages.
 #include "StdAfx.h"
 #include "VoxelRemeshBackend.h"
-#include "LODGeneratorTasks.h" // Code Modification - LOD Generator Background Tasks: main-thread dispatch.
+#include "LODGeneratorTasks.h" // LOD Generator Background Tasks: main-thread dispatch.
 
 #include <Cry3DEngine/I3DEngine.h>
 #include <Cry3DEngine/IIndexedMesh.h>
@@ -893,7 +893,7 @@ bool CreateStatObject(
 		UpdateSubset(subset, mesh);
 	}
 
-	// Code Modification - LOD Generator Background Tasks: Create the engine object on the main thread.
+	// LOD Generator Background Tasks: Create the engine object on the main thread.
 	bool created = false;
 	LODGeneratorTasks::RunOnMainThread([&]()
 	{
@@ -913,7 +913,6 @@ bool CreateStatObject(
 	created = true;
 	});
 	return created;
-	// End of Code Modification - LOD Generator Background Tasks
 }
 }
 
@@ -931,14 +930,13 @@ bool CVoxelRemeshBackend::Generate(
 
 	std::vector<SSourceTriangle> sourceTriangles;
 	AABB sourceBounds;
-	// Code Modification - LOD Generator Background Tasks: Read the engine meshes on the main thread.
+	// LOD Generator Background Tasks: Read the engine meshes on the main thread.
 	bool collected = false;
 	LODGeneratorTasks::RunOnMainThread([&]()
 	{
 		collected = CollectSourceTriangles(pSource, sourceTriangles, sourceBounds);
 	});
 	if (!collected)
-	// End of Code Modification - LOD Generator Background Tasks
 	{
 		result.errorMessage = "The source CGF does not contain voxelizable indexed triangles.";
 		return false;
@@ -956,18 +954,17 @@ bool CVoxelRemeshBackend::Generate(
 	const bool useShell =
 		settings.surfaceMode == EVoxelSurfaceMode::Shell
 		|| (settings.surfaceMode == EVoxelSurfaceMode::Auto && HasOpenBoundary(sourceTriangles));
-	bool openShell = false; // Code Modification - LOD Generator Voxel Shell Fill: set when the fill leaked inside.
+	bool openShell = false; // LOD Generator Voxel Shell Fill: set when the fill leaked inside.
 	if (useShell)
 	{
 		Dilate(grid, max(0, settings.shellThicknessVoxels - 1));
-		// Code Modification - LOD Generator Voxel Shell Fill: Game meshes are rarely watertight (hidden faces are
+		// LOD Generator Voxel Shell Fill: Game meshes are rarely watertight (hidden faces are
 		// deleted), so Auto picks the shell path for most props. A one-voxel shell is then cut open by smoothing and
 		// shows its inner wall. Filling what the outside cannot reach keeps the shell for truly open shapes (the
 		// fill leaks in and changes nothing) while turning nearly closed props into solids with one outer surface.
 		const size_t shellVoxels = std::count(grid.values.begin(), grid.values.end(), 1);
 		FloodFillSolid(grid);
 		openShell = std::count(grid.values.begin(), grid.values.end(), 1) < shellVoxels + shellVoxels / 10;
-		// End of Code Modification - LOD Generator Voxel Shell Fill
 	}
 	else
 	{
@@ -982,21 +979,19 @@ bool CVoxelRemeshBackend::Generate(
 		Dilate(grid, mergePasses);
 		Erode(grid, mergePasses);
 	}
-	// Code Modification - LOD Generator Voxel Shell Fill: Smoothing removes any voxel with fewer than 12 of 27
+	// LOD Generator Voxel Shell Fill: Smoothing removes any voxel with fewer than 12 of 27
 	// neighbours, which deletes a one-voxel wall outright; a shell the fill could not close keeps its walls.
 	if (!openShell || settings.shellThicknessVoxels > 1)
 	{
 		SmoothGrid(grid, clamp_tpl(settings.smoothingPasses, 0, 4));
 	}
-	// End of Code Modification - LOD Generator Voxel Shell Fill
 
-	// Code Modification - LOD Generator Cancel: The surface net is the remaining expensive stage.
+	// LOD Generator Cancel: The surface net is the remaining expensive stage.
 	if (LODGeneratorTasks::IsCancelRequested())
 	{
 		result.errorMessage = "Cancelled.";
 		return false;
 	}
-	// End of Code Modification - LOD Generator Cancel
 	std::vector<Vec3> positions;
 	std::vector<SOutputTriangle> outputTriangles;
 	if (!BuildSurfaceNet(grid, sourceTriangles, positions, outputTriangles, result.errorMessage))
@@ -1010,4 +1005,3 @@ bool CVoxelRemeshBackend::Generate(
 	result.outputTriangles = static_cast<int>(outputTriangles.size());
 	return true;
 }
-// End of Code Modification - LOD Generator Voxel Remesh

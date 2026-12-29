@@ -737,7 +737,7 @@ SResourceDimension CDeviceTexture::GetDimension(uint8 mip /*= 0*/, uint8 slices 
 
 void CDeviceTexture::DownloadToStagingResource(uint32 nSubRes, StagingHook cbTransfer)
 {
-	// Code Modification - DX12 Capture Readback: Resource allocation can fail after device removal.
+	// DX12 Capture Readback: Resource allocation can fail after device removal.
 	if (!m_pNativeResource)
 		return;
 
@@ -750,7 +750,6 @@ void CDeviceTexture::DownloadToStagingResource(uint32 nSubRes, StagingHook cbTra
 
 	if (!pStagingResource)
 		return;
-	// End of Code Modification - DX12 Capture Readback
 
 	if (gcpRendD3D->GetDeviceContext()->CopyStagingResource(pStagingResource, m_pNativeResource, nSubRes, FALSE) == S_OK)
 	{
@@ -760,7 +759,7 @@ void CDeviceTexture::DownloadToStagingResource(uint32 nSubRes, StagingHook cbTra
 		// Map and Unmap invalidate and flush the last level CPU cache on some ARM systems,
 		// to marshal data between the CPU and GPU through memory addresses with write-back behavior.
 		gcpRendD3D->GetDeviceContext()->WaitStagingResource(pStagingResource);
-		// Code Modification - DX12 Capture Readback: Report pixels only from a successful map.
+		// DX12 Capture Readback: Report pixels only from a successful map.
 		if (SUCCEEDED(gcpRendD3D->GetDeviceContext()->MapStagingResource(pStagingResource, FALSE, &pStagingMemory)))
 		{
 			if (pStagingMemory)
@@ -772,7 +771,6 @@ void CDeviceTexture::DownloadToStagingResource(uint32 nSubRes, StagingHook cbTra
 			}
 			gcpRendD3D->GetDeviceContext()->UnmapStagingResource(pStagingResource, FALSE);
 		}
-		// End of Code Modification - DX12 Capture Readback
 	}
 
 	if (!(m_pStagingResource[0]))
@@ -838,7 +836,7 @@ void CDeviceTexture::AccessCurrStagingResource(uint32 nSubRes, bool forUpload, S
 	// Resources on D3D12_HEAP_TYPE_READBACK heaps do not support persistent map.
 	// Applications cannot rely on the address being consistent, unless Map is persistently nested.
 	gcpRendD3D->GetDeviceContext()->WaitStagingResource(m_pStagingResource[forUpload]);
-	// Code Modification - DX12 Staging Readback: A failed map leaves no memory for the transfer callback.
+	// DX12 Staging Readback: A failed map leaves no memory for the transfer callback.
 	void* pMappedMemory = nullptr;
 	if (FAILED(gcpRendD3D->GetDeviceContext()->MapStagingResource(m_pStagingResource[forUpload], forUpload, &pMappedMemory)))
 		return;
@@ -849,7 +847,6 @@ void CDeviceTexture::AccessCurrStagingResource(uint32 nSubRes, bool forUpload, S
 		cbTransfer(pMappedMemory, memoryAlignment.rowStride, memoryAlignment.planeStride);
 	}
 	gcpRendD3D->GetDeviceContext()->UnmapStagingResource(m_pStagingResource[forUpload], forUpload);
-	// End of Code Modification - DX12 Staging Readback
 }
 
 bool CDeviceTexture::AccessCurrStagingResource(uint32 nSubRes, bool forUpload)

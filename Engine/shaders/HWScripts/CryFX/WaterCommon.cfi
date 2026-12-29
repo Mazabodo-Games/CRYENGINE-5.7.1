@@ -53,12 +53,11 @@ cbuffer CBPerPassWater : register(b5)
 		float4x4 causticViewProjMatr;
 		float4   waterRippleLookup;
 		float4   ssrParams;
-		// Code Modification - Water Volume Planar Reflections: Capture coordinates belong to this main view.
+		// Water Volume Planar Reflections: Capture coordinates belong to this main view.
 		float4x4 waterVolumePlanarViewProjection;
 		float4   waterVolumePlanarPlane;
 		float4   waterVolumePlanarParams;
-		// End of Code Modification - Water Volume Planar Reflections
-		// Code Modification - Water Reflections: Water-volume SSR overlay and depth trace settings.
+		// Water Reflections: Water-volume SSR overlay and depth trace settings.
 		// waterVolumeSsrParams: x = SSR (0 off, 1 simple, 2 depth trace), y = 1 when the SSR is a layer over
 		// planar/ray trace (coverage in alpha, no cubemap fill), z = distance, w = samples.
 		// *DepthTraceParams: x = steps, y = thickness (m), z = max distance (m), w = 1 when history is valid.
@@ -66,16 +65,14 @@ cbuffer CBPerPassWater : register(b5)
 		float4   waterVolumeDepthTraceParams;
 		float4   oceanDepthTraceParams;
 		// waterRayTraceParams: x = 1 when the ocean uses the Ray Trace mode, y = 1 for the water volumes,
-		// z = 1 when the water-volume SSR, planar and ray-traced reflections blur with the smoothness like the cubemap (Code Modification - Water Reflection Smoothness Blur).
+		// z = 1 when the water-volume SSR, planar and ray-traced reflections blur with the smoothness like the cubemap (Water Reflection Smoothness Blur).
 		// waterVolumeRayTracePlane: traced water volume plane, dot(plane, float4(p, 1)) = 0 on it.
 		float4   waterRayTraceParams;
 		float4   waterVolumeRayTracePlane;
-		// End of Code Modification - Water Reflections
-		// Code Modification - Ocean Environment Probe: Largest and nearest probe: rgb color, a weight (0 = no probe).
+		// Ocean Environment Probe: Largest and nearest probe: rgb color, a weight (0 = no probe).
 		float4   oceanEnvProbeParams;
 		float4   oceanLocalEnvProbeParams;
-		// End of Code Modification - Ocean Environment Probe
-		float4   oceanSsrSkyParams; // Code Modification - Ocean SSR Sky: x = ocean SSR sky on, y = water-volume SSR sky on, z = 1 in the water-volume Cubemap + SSR mode.
+		float4   oceanSsrSkyParams; // Ocean SSR Sky: x = ocean SSR sky on, y = water-volume SSR sky on, z = 1 in the water-volume Cubemap + SSR mode.
 	} cbPerPassWater;
 
 	// fog parameters
@@ -319,22 +316,19 @@ Texture2D refractionTex  : register(t30) = TS_SceneTarget;
 Texture2D reflectionTex  : register(t31) = TS_WaterVolumeRefl;
 Texture2D linearDepthTex : register(t32) = TS_ZTarget;
 
-// Code Modification - Ocean SSR Fallback: These scene buffers drive a water-local ray march when the planar ocean RT is disabled.
+// Ocean SSR Fallback: These scene buffers drive a water-local ray march when the planar ocean RT is disabled.
 Texture2D oceanSsrLinearDepthTex : register(t38);
 Texture2D oceanSsrSceneNormalsTex : register(t39);
 Texture2D oceanSsrSceneSpecularTex : register(t41);
 Texture2D oceanSsrSceneColorTex : register(t42);
-// End of Code Modification - Ocean SSR Fallback
-// Code Modification - Water Reflections: Result of the ocean depth trace pass (premultiplied rgb, coverage in alpha).
+// Water Reflections: Result of the ocean depth trace pass (premultiplied rgb, coverage in alpha).
 Texture2D oceanDepthTraceTex : register(t51);
 // Ray traced reflection of the ocean and of the traced water volume plane (rgb radiance, coverage in alpha).
 Texture2D oceanRayTraceTex : register(t52);
 Texture2D waterVolumeRayTraceTex : register(t53);
-// End of Code Modification - Water Reflections
-// Code Modification - Ocean Environment Probe: Specular cubemaps of the largest and the nearest probe around the camera.
+// Ocean Environment Probe: Specular cubemaps of the largest and the nearest probe around the camera.
 TextureCube oceanEnvProbeTex : register(t54);
 TextureCube oceanLocalEnvProbeTex : register(t55);
-// End of Code Modification - Ocean Environment Probe
 
 // forward sun shadow
 Texture2D<float4> shadowMapTex0 : register(t33) = TS_Shadow0;
@@ -382,7 +376,7 @@ float wvGetSceneDepth(float2 screenTC)
 	return depth;
 }
 
-// Code Modification - Water Shadow Controls: Keep the expensive/adaptive water shadow filter local
+// Water Shadow Controls: Keep the expensive/adaptive water shadow filter local
 // to water shaders so shared forward shadow users, such as particles, keep their original setup.
 bool WaterShadowCascadeSample(Texture2D depthMap, ShadowSamplingContext samplingContext, SShadowSamplingParams params, float4 p, float2 randDirTC, float depthTestBias, float invShadowMapSize, out float fShadow, out float fCascadeBlend)
 {
@@ -403,10 +397,9 @@ bool WaterShadowCascadeSample(Texture2D depthMap, ShadowSamplingContext sampling
 		filterKernel.noiseLookupPos = randDirTC * (filterKernel.scale.y * 15.h);
 		filterKernel.adaption = float4(0.02f, max(params.fKernelRadius.w, 0.0f) * 250.0f, 0.35f, 0.0f);
 
-		// Code Modification - Water Shadow Cascade Blend: Use the matching texel size for each
+		// Water Shadow Cascade Blend: Use the matching texel size for each
 		// cascade so blur does not jump between cascades with different shadow-map resolution.
 		irregular_filter(depthMap, invShadowMapSize.xx, samplingContext, filterKernel, p, fShadow, params.fKernelRadius.w > 0.0f);
-		// End of Code Modification - Water Shadow Cascade Blend
 		fShadow = pow(fShadow, 2);
 		return true;
 	}
@@ -473,7 +466,7 @@ float WaterShadowDepthTest(SShadowSamplingParams params, ShadowCascades shadowCa
 {
 	const float baseShadow = WaterShadowDepthTestAtPos(params, shadowCascades, samplingContext, worldPos);
 
-	// Code Modification - Water Shadow Normal Distortion: Distortion can break up a shadow edge,
+	// Water Shadow Normal Distortion: Distortion can break up a shadow edge,
 	// but it should never erase the stable caster shadow when the ripple offset misses it.
 	const float normalDistortion = max(params.CloudShadowParams.w, 0.0f);
 	[branch]
@@ -486,7 +479,6 @@ float WaterShadowDepthTest(SShadowSamplingParams params, ShadowCascades shadowCa
 
 	return baseShadow;
 }
-// End of Code Modification - Water Shadow Controls
 
 float wvGetLinearDepthScaled(float2 screenTC)
 {

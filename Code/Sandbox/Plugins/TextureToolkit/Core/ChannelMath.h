@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Texture Toolkit Channel Math: Build the engine texture layout from the source maps.
+// Texture Toolkit Channel Math: Build the engine texture layout from the source maps.
 #pragma once
 
 #include "TextureTypes.h"
@@ -51,4 +51,3 @@ struct SBuiltImage
 //! Produces every output a set allows. Nothing is written to disk here.
 std::vector<SBuiltImage> BuildOutputs(const SSetImages& images, const SConvertOptions& options, std::vector<std::string>& warnings);
 }
-// End of Code Modification - Texture Toolkit Channel Math

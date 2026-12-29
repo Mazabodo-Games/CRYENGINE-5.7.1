@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Surfel GI: Native compute backend of the persistent surfel cache (diffuse GI integration mode 5).
+// Surfel GI: Native compute backend of the persistent surfel cache (diffuse GI integration mode 5).
 // The file is included once by SurfelGIHost.inl inside the renderer translation unit, so it needs no build
 // system entry. It reuses the Probe GI scene, light and shader-source contracts without changing them.
 #pragma once
@@ -52,7 +52,7 @@ struct Settings
     float filterStrength = 1.0f; // Edge-aware cleanup of the gather; 0 skips the pass.
     float visibilityBias = 0.02f; // Meters added to the depth-moment test to avoid self-occlusion.
     uint32_t debug = 0;
-    // Code Modification - Surfel GI Performance Level 4: The default of 3 a-trous passes (steps 1, 2, 4) is the original filter;
+    // Surfel GI Performance Level 4: The default of 3 a-trous passes (steps 1, 2, 4) is the original filter;
     // 2 runs steps 1 and 4 only. The optional marker lets the host time each group of passes (-gipasslog); null records nothing.
     uint32_t filterPasses = 3;
     // Surfel lifetime, cell lists, tracing and integration run on one frame in maintenanceInterval (1 = every frame, the
@@ -60,7 +60,6 @@ struct Settings
     // so fewer rays or updates barely change its cost; skipping it on alternate frames does.
     uint32_t maintenanceInterval = 1;
     void (*passMarker)(const char* name) = nullptr;
-    // End of Code Modification - Surfel GI Performance Level 4
 };
 
 struct ViewInputs
@@ -97,7 +96,7 @@ public:
     void Reset(); // Discards every surfel on the next frame.
     ID3D11Texture2D* GetOutputTexture() const;
     const Statistics& GetStatistics() const;
-    // Code Modification - Surfel Reflection Field: ray-traced reflection hits read the per-cell irradiance summary.
+    // Surfel Reflection Field: ray-traced reflection hits read the per-cell irradiance summary.
     // The host owns that buffer through the engine's buffer wrapper so the reflection pass can bind it; the renderer
     // only creates its views. Call once after Initialize, before the first Render.
     bool UseCellLightBuffer(ID3D11Buffer* buffer, std::string& error);
@@ -109,11 +108,9 @@ public:
         uint32_t cascadeCount = 0;
     };
     bool GetReflectionGrid(ReflectionGrid& grid) const; // False until a frame has built the summary.
-    // End of Code Modification - Surfel Reflection Field
 private:
     struct Impl;
     std::unique_ptr<Impl> m;
 };
 
 }}
-// End of Code Modification - Surfel GI

@@ -8,20 +8,19 @@
 #include "ShadeLib.cfi"
 #include "vertexLib.cfi"
 #include "CommonSVO.cfi"
-// Code Modification - SVOGI Triangle Reflections Traversal
+// SVOGI Triangle Reflections Traversal
 #define SVO_BVH_MATERIAL_ATLAS
-// Code Modification - BVH Glossy Convergence: Expand the cutoff before CryFX extracts individual shader entry points.
+// BVH Glossy Convergence: Expand the cutoff before CryFX extracts individual shader entry points.
 #define SVO_BVH_STABLE_MIN_ROUGHNESS 0.12f
-// Code Modification - BVH Hit Indirect Cache: layout of the hit indirect irradiance cache (cells must match
+// BVH Hit Indirect Cache: layout of the hit indirect irradiance cache (cells must match
 // CSvoRenderer::UpdateBvhIrradianceCache); probing length, trusted and averaged sample counts, frames before a cell is stale.
 #define SVO_BVH_IRRADIANCE_CACHE_SIZE 262144
 #define SVO_BVH_IRRADIANCE_CACHE_PROBES 4
 #define SVO_BVH_IRRADIANCE_CACHE_MIN_SAMPLES 4
 #define SVO_BVH_IRRADIANCE_CACHE_MAX_SAMPLES 16
 #define SVO_BVH_IRRADIANCE_CACHE_STALE 64
-// End of Code Modification - BVH Hit Indirect Cache
 #include "CommonSVOBvh.cfi"
-// Code Modification - BVH Wide Nodes Selection: The wide walk is chosen inside these functions, never at file scope.
+// BVH Wide Nodes Selection: The wide walk is chosen inside these functions, never at file scope.
 // A runtime flag test at file scope around the SVO_BVH_WIDE_NODES define is not evaluated per permutation by the effect
 // parser: the define leaked into every reflection permutation, so the software walk read the four-wide layout even with
 // r_RT_Reflections_BVH_WideNodes 0, when no wide copy is uploaded, and every software ray missed (reflections showed only sky;
@@ -44,12 +43,10 @@ bool SvoBvhTraceReflectionShadow(float3 vOrigin, float3 vDir, float fMaxT, uint2
 	return SvoBvhTraceInternal(vOrigin, vDir, fMaxT, sceneCounts, true).bHit;
 #endif
 }
-// End of Code Modification - BVH Wide Nodes Selection
-// End of Code Modification - SVOGI Triangle Reflections Traversal
 #include "ShadowCommon.cfi"
-#include "ProbeGIReflection.cfi" // Code Modification - Probe GI
-#include "SurfelReflection.cfi" // Code Modification - Surfel Reflection Field: hit irradiance from the Surfel cell summary
-#include "SRCReflection.cfi" // Code Modification - SRC Reflection Field: hit irradiance from the split cascades bounce cache
+#include "ProbeGIReflection.cfi" // Probe GI
+#include "SurfelReflection.cfi" // Surfel Reflection Field: hit irradiance from the Surfel cell summary
+#include "SRCReflection.cfi" // SRC Reflection Field: hit irradiance from the split cascades bounce cache
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // Defines
@@ -109,7 +106,7 @@ Texture2D sceneDiffuseFin: register (t15);
 Texture2D sceneVelocity: register (t8);
 
 Texture2D shadowFromClouds: register (t15);
-// Code Modification - SVOGI Volumetric Cloud Shadows: The shadow volume of the volumetric clouds (CSvoRenderer::
+// SVOGI Volumetric Cloud Shadows: The shadow volume of the volumetric clouds (CSvoRenderer::
 // BindVolumetricCloudShadow). Declared for every permutation; the flag in w keeps the passes that do not bind it on
 // their original path.
 Texture3D svoVolCloudShadow : register(t24);
@@ -124,7 +121,6 @@ float SvoVolumetricCloudShadow(float3 vPos)
 		return 1.0f;
 	return GetVolumetricCloudShadow(svoVolCloudShadow, ssSvoLinearClamp, vPos, SVO_VolCloudShadowSun.xyz, SVO_CloudShadowParams, SVO_CloudShadowAnimParams);
 }
-// End of Code Modification - SVOGI Volumetric Cloud Shadows
 Texture2D noiseMap2D: register (t15);
 Texture2D shadowFromSvoMinMax: register (t15);
 Texture2D shadowFromSvoFinPrev: register (t16);
@@ -391,7 +387,7 @@ float3 GetSkyColor(const float3 vDir, const float fConeSev, const bool bUseDiffu
 {
 	float fAmplifier = 1.f;
 #if %_PS
-	// Code Modification - BVH Hit Indirect: Sky and voxel radiance use the same gain during a diffuse gather.
+	// BVH Hit Indirect: Sky and voxel radiance use the same gain during a diffuse gather.
 	fAmplifier = (IsDiffuseMode() || bUseDiffuseAmplifier) ? SvoParamsDiffuse.w : SvoParamsSpecular.w;
 #endif
 
@@ -413,7 +409,7 @@ float3 GetSkyColor(const float3 vDir, const float fConeSev, const bool bUseDiffu
 	return vAmb * SvoParamsSkyColor.w * fAmplifier;
 }
 
-// Code Modification - SVOGI Reflection Fog: Fog of the level along the reflected path. The fog pass of the screen covers
+// SVOGI Reflection Fog: Fog of the level along the reflected path. The fog pass of the screen covers
 // the path from the camera to the reflecting surface only; the path from the surface to what it reflects is fogged
 // here, in the specular passes of integration modes 2 and 3 (the C++ side, CSvoRenderer::IsReflectionFogActive, selects
 // the %_RT_FOG permutation only for them). Every value comes from the fog parameters the screen fog reads, so changing
@@ -426,12 +422,11 @@ Texture3D   svoReflectFogVolume : register(t21);   // volumetric fog of the came
 TextureCube svoReflectFogProbe0 : register(t22);   // global probes the volumetric fog is lit with
 TextureCube svoReflectFogProbe1 : register(t23);
 
-// Code Modification - SVOGI Reflection Fog Parsing: These functions are declared for every permutation, not inside a
+// SVOGI Reflection Fog Parsing: These functions are declared for every permutation, not inside a
 // file level "#if %_RT_FOG": the shader parser copies such a block as plain text and does not scan the functions in it,
 // so the constants, structures and functions they use were left out of the generated shader (undeclared identifier
 // errors, the specular pass skipped and the reflections black). Only the call sites are guarded by the permutation;
 // the parser drops these functions from the shaders that do not call them.
-// End of Code Modification - SVOGI Reflection Fog Parsing
 float SvoReflectFogAmplifier()
 {
 	// The specular target holds radiance multiplied by the specular amplifier (as GetSkyColor does), so the light the
@@ -583,12 +578,11 @@ bool SvoReflectionFogMediumVolume(float3 vPos, out float fExtinction, out float3
 float4 SvoReflectionVolumetricFog(float3 vStart, float3 vDir, float fLength)
 {
 	int nSteps = clamp((int)SVO_ReflectFogParams.z, 1, 16);
-	// Code Modification - RT Reflections Fog Adaptive Steps: Each step reads the camera fog volume twice. Over a short ray the
+	// RT Reflections Fog Adaptive Steps: Each step reads the camera fog volume twice. Over a short ray the
 	// medium barely changes and its fog is faint, so the steps follow the length (one per 1.5 m, at least two) up to the full
 	// count, which rays of 12 m and more and the sky keep. SVO_ReflectFogParams.w = 0 keeps the fixed count.
 	[flatten] if (SVO_ReflectFogParams.w > 0.0f)
 		nSteps = clamp((int)ceil(fLength * (1.0f / 1.5f)), min(2, nSteps), nSteps);
-	// End of Code Modification - RT Reflections Fog Adaptive Steps
 
 	float fTransmittance = 1.0f;
 	float3 vInscatter = 0;
@@ -643,7 +637,6 @@ float3 SvoApplyReflectionFog(float3 vRadiance, float3 vStart, float3 vDir, float
 	return vRadiance * vFog.a + vFog.rgb;
 }
 // (end of the reflection fog functions)
-// End of Code Modification - SVOGI Reflection Fog
 
 struct Segment
 {
@@ -955,9 +948,8 @@ float ProcessAnalyticalOccluders(float fRayLen, Ray r, inout float4 vC, float fD
 	return fHitDist;
 }
 
-// Code Modification - SVOGI Reflection Fog: bReflectionFog fogs the result along the cone (specular cone trace only).
+// SVOGI Reflection Fog: bReflectionFog fogs the result along the cone (specular cone trace only).
 float4 ConeTraceTreeAndSkyEx(float fRayLen, Ray r, float fConeSev, out float4 vNor1, const float fConesColorSatur = 1.f, const float fMultTriRT = 0, const bool bSpecular = false, bool bForceUseLighting = false, const bool bAllowSkyLight = true, float3 vSurfNorm = 0, const bool bReflectionFog = false, const bool bUseDiffuseAmplifier = false, const float hitConeOffset = 0.0f, const SNodeInfo hitConeStart = (SNodeInfo)0)
-// End of Code Modification - SVOGI Reflection Fog
 {
 	float fAoHitDist = 1000;
 	float fAoOpacity = 0;
@@ -1037,15 +1029,14 @@ float4 ConeTraceTreeAndSkyEx(float fRayLen, Ray r, float fConeSev, out float4 vN
 	float fCloudsShadow = 1.f;
 #if %_PS
 	fCloudsShadow = GetCloudShadowCommon(r.startpoint, shadowFromClouds, ssSvoLinearWrap, SVO_CloudShadowAnimParams, SVO_CloudShadowParams);
-	// Code Modification - SVOGI Volumetric Cloud Shadows: With volumetric clouds the cloud shadow constants describe the
+	// SVOGI Volumetric Cloud Shadows: With volumetric clouds the cloud shadow constants describe the
 	// shadow volume, not the 2D texture, so the volume takes the place of the 2D lookup.
 	[branch]
 	if (SVO_VolCloudShadowSun.w > 0.0f)
 		fCloudsShadow = SvoVolumetricCloudShadow(r.startpoint);
-	// End of Code Modification - SVOGI Volumetric Cloud Shadows
 
 	#if !%_RT_LIGHTVOLUME1
-	// Code Modification - Voxel Reflection Sky Horizon: Diffuse cones still block lower skylight.
+	// Voxel Reflection Sky Horizon: Diffuse cones still block lower skylight.
 	// Only look up the reflected sky above the horizon; keep the cone, fog and voxel hits in their real directions.
 	if (r.direction.z < 0)
 	{
@@ -1054,12 +1045,11 @@ float4 ConeTraceTreeAndSkyEx(float fRayLen, Ray r, float fConeSev, out float4 vN
 		else
 			vC.a = lerp(1.f, vC.a, SvoParamsMisc4.y);
 	}
-	// End of Code Modification - Voxel Reflection Sky Horizon
 	#endif
 #endif
 
 	//float3 vAOTint = lerp(float3(1,1,1), float3(1.5, 1.5, 0), saturate((vC.a-.3)/.7));
-	// Code Modification - SVOGI Reflection Fog: The voxels the cone gathered and the sky behind them are fogged over
+	// SVOGI Reflection Fog: The voxels the cone gathered and the sky behind them are fogged over
 	// their own distances. The voxel part is taken where the cone became mostly opaque (vPos1, written by the brick
 	// trace at 85 % of the maximum opacity), or the whole cone length when it never did. Its fog light is added in
 	// proportion to the opacity of the voxels, the fog light of the sky path to the share the sky shows through.
@@ -1077,20 +1067,18 @@ float4 ConeTraceTreeAndSkyEx(float fRayLen, Ray r, float fConeSev, out float4 vN
 	}
 	else
 #endif
-	// End of Code Modification - SVOGI Reflection Fog
 	vC.xyz = vC.xyz * fCloudsShadow + GetSkyColor(skyDirection, fConeSev, bUseDiffuseAmplifier) * (saturate(1 - vC.a)) * bAllowSkyLight * (fCloudsShadow * 0.2 + 0.8);
 	vC.xyz = lerp((vC.x + vC.y + vC.z) / 3, vC.xyz, fConesColorSatur);
 
 	return vC;
 }
 
-// Code Modification - SVOGI Reflection Fog: Passes bReflectionFog through.
+// SVOGI Reflection Fog: Passes bReflectionFog through.
 float4 ConeTraceTreeAndSky(float fRayLen, const Ray r, const float fConeSev, const float fConesColorSatur = 1.f, const float fMultTriRT = 0, const bool bSpecular = false, const bool bForceUseLighting = false, float3 vSurfNorm = 0, const bool bReflectionFog = false)
 {
 	float4 vNor1 = 0;
 	return ConeTraceTreeAndSkyEx(fRayLen, r, fConeSev, vNor1, fConesColorSatur, fMultTriRT, bSpecular, bForceUseLighting, true, vSurfNorm, bReflectionFog);
 }
-// End of Code Modification - SVOGI Reflection Fog
 
 pixout SvoDebugDrawPS(vert2FragGeneral IN)
 {
@@ -1565,7 +1553,7 @@ pixoutMRTDemosaic DemosaicPS(vtxOutWPOS IN)
 	return OUT;
 }
 
-// Code Modification - BVH Hit Lighting: Keep grazing and mirror hits finite before multiplying by light intensity.
+// BVH Hit Lighting: Keep grazing and mirror hits finite before multiplying by light intensity.
 float3 SvoBvhDirectSpecular(float3 normal, float3 view, float3 light, float4 specularAndGloss, float3 hairTangent = 0)
 {
 	const float3 f0 = saturate(specularAndGloss.rgb);
@@ -1580,10 +1568,9 @@ float3 SvoBvhDirectSpecular(float3 normal, float3 view, float3 light, float4 spe
 		return 0.0f;
 
 	const float3 halfDirection = halfVector * rsqrt(halfLengthSquared);
-	// Code Modification - BVH Hair Lighting: The primary raster highlight follows the strand instead of an isotropic lobe.
+	// BVH Hair Lighting: The primary raster highlight follows the strand instead of an isotropic lobe.
 	if (dot(hairTangent, hairTangent) > 0.0f)
 		return min(f0, 0.045f) * KajiyaKayAnisotropic(hairTangent, halfDirection, exp2(10.0f * specularAndGloss.a + 1.0f));
-	// End of Code Modification - BVH Hair Lighting
 	const float nDotH = saturate(dot(normal, halfDirection));
 	const float alpha = max(SmoothnessToRoughness(saturate(specularAndGloss.a)), 0.001f);
 	const float alphaSquared = alpha * alpha;
@@ -1596,9 +1583,8 @@ float3 SvoBvhDirectSpecular(float3 normal, float3 view, float3 light, float4 spe
 	const float3 fresnel = lerp(f0, f90, pow(1.0f - saturate(dot(light, halfDirection)), 5.0f));
 	return fresnel * (distribution * 0.5f / max(gV + gL, 1e-6f));
 }
-// End of Code Modification - BVH Hit Lighting
 
-// Code Modification - RT Reflection Shadow Terminator: Use the smooth mesh horizon so adjacent faces do not switch direct light on and off.
+// RT Reflection Shadow Terminator: Use the smooth mesh horizon so adjacent faces do not switch direct light on and off.
 float SvoBvhHitLightCosine(float3 meshNormal, float3 shadingNormal, float3 lightDirection)
 {
 	const float shadingCosine = saturate(dot(shadingNormal, lightDirection));
@@ -1607,11 +1593,10 @@ float SvoBvhHitLightCosine(float3 meshNormal, float3 shadingNormal, float3 light
 	const float visibility = saturate(meshCosine / max(shadingCosine, 1e-4f));
 	return shadingCosine * visibility * visibility * (3.0f - 2.0f * visibility);
 }
-// End of Code Modification - RT Reflection Shadow Terminator
 
 void ProcessLights(inout float4 vALD, inout float4 vRGB, in float3 vPos0, in float3 vNor0, in float fOffset, bool bSpec, float3 vReflection, float fSpecPow, float fLightRadMin, bool bAllowDynamicVoxels = true, bool bShadows = true, float fCustomSunConesLen = 0, bool bSkipSun = false,
                    bool bShadeBvhHit = false, float3 hitView = 0, float3 hitMeshNormal = 0, float3 hitAlbedo = 0, float4 hitSpecularAndGloss = 0, float sunSpecularScale = 1, float3 hairTangent = 0,
-                   uint2 triangleShadowScene = 0) // Code Modification - Probe GI Reflections
+                   uint2 triangleShadowScene = 0) // Probe GI Reflections
 {
 #if %_RT_SAMPLE5
 
@@ -1637,7 +1622,7 @@ void ProcessLights(inout float4 vALD, inout float4 vRGB, in float3 vPos0, in flo
 		r.direction = normalize(r.direction);
 
 		float fNdotL = saturate(dot(vNor0, r.direction) + (1.f - length(vNor0)));
-		// Code Modification - RT Reflection Shadow Terminator: Use the same horizon for the sun and local lights.
+		// RT Reflection Shadow Terminator: Use the same horizon for the sun and local lights.
 		if (bShadeBvhHit)
 			fNdotL = SvoBvhHitLightCosine(hitMeshNormal, vNor0, r.direction);
 
@@ -1688,7 +1673,7 @@ void ProcessLights(inout float4 vALD, inout float4 vRGB, in float3 vPos0, in flo
 					float4 vPos1 = 0, vNor1 = 0;
 
 					float4 vC = 0;
-					// Code Modification - Probe GI Reflections: Share the triangle occluders with the diffuse field.
+					// Probe GI Reflections: Share the triangle occluders with the diffuse field.
 #if %_RT_DEBUG3 && %_PS
 					if (vCol.a > 0 && triangleShadowScene.x > 0 && fDist > 0.04f)
 					{
@@ -1699,28 +1684,24 @@ void ProcessLights(inout float4 vALD, inout float4 vRGB, in float3 vPos0, in flo
 					if (vCol.a > 0 && bShadows)
 						vC = ConeTraceTree(r, SvoParamsCommon.x, vPos1, vNor1, 0, fRayLen);
 #endif
-					// End of Code Modification - Probe GI Reflections
 
 					float3 vColorAdd = fNdotL * (1.f - vC.a) * vCol.xyz * saturate(1.f - fDist / vPosR.w) * fFovAtt;// * vShadowCol;
 
 					if (vPosR.w < 5000) // if point light
 						vColorAdd *= SvoParamsMisc2.x;
-								// Code Modification - BVH Hit Lighting Cache: Keep the light before the BRDF for the hit lighting cache.
+								// BVH Hit Lighting Cache: Keep the light before the BRDF for the hit lighting cache.
 				const float3 diffuseIrradiance = vColorAdd;
-				// End of Code Modification - BVH Hit Lighting Cache
-				// Code Modification - BVH Hit Lighting: Evaluate the surface BRDF using the reflected view direction.
+				// BVH Hit Lighting: Evaluate the surface BRDF using the reflected view direction.
 				if (bShadeBvhHit)
 				{
 					const float specularScale = nLightId == 0 && vPosR.w > 2000.0f ? sunSpecularScale : 1.0f;
 					vColorAdd *= hitAlbedo + SvoBvhDirectSpecular(vNor0, hitView, r.direction, hitSpecularAndGloss, hairTangent) * specularScale;
 				}
-								// End of Code Modification - BVH Hit Lighting
 
 					float fSunBr = length(vColorAdd);
-					// Code Modification - BVH Hit Lighting Cache: SvoBvhShadeHitDiffuse ignores the direction sum of a lit hit;
+					// BVH Hit Lighting Cache: SvoBvhShadeHitDiffuse ignores the direction sum of a lit hit;
 					// there it receives the diffuse irradiance of the local lights, which the hit lighting cache stores.
 					vALD.xyz += bShadeBvhHit ? diffuseIrradiance : fSunBr * r.direction;
-					// End of Code Modification - BVH Hit Lighting Cache
 					vALD.w += fSunBr;
 					vRGB.xyz += vColorAdd;
 				}
@@ -2021,9 +2002,8 @@ pixoutMRTTrace ConeTracePS(vtxOutWPOS IN)
 		const bool bUseRT = false;
 #endif
 
-		// Code Modification - SVOGI Reflection Fog: The specular cone is fogged along its path (fog permutation only).
+		// SVOGI Reflection Fog: The specular cone is fogged along its path (fog permutation only).
 		vC = ConeTraceTreeAndSky(fRayLen, r, SvoParamsDiffuse.x + power / 10000, SvoParamsInject.z, bUseRT ? 1 : 0, false, false, bUseRT ? float3(0, 0, 0) : normalize(vNor0), !IsDiffuseMode());
-		// End of Code Modification - SVOGI Reflection Fog
 
 #if %_RT_NO_TESSELLATION
 		vC *= lerp(1.f, SvoParamsInject.w, saturate(fAverTransmittanceY * 8));
@@ -2301,7 +2281,7 @@ void ComputeClearBricks(uint3 Gid : SV_GroupID, uint3 GTid : SV_GroupThreadID, u
 		uint3 coord = coord0 + uint3(GTid.x, GTid.y, Gid.y);
 
 		float4 pixel = 0;
-		// Code Modification - SVOGI DX12 Compute Bindings: Match the optional voxel pool bindings in the clear pass.
+		// SVOGI DX12 Compute Bindings: Match the optional voxel pool bindings in the clear pass.
 #if %_RT_SAMPLE0
 		UAV_7[coord] = FlOAT4_TO_UINT(pixel);
 #endif
@@ -2317,7 +2297,6 @@ void ComputeClearBricks(uint3 Gid : SV_GroupID, uint3 GTid : SV_GroupThreadID, u
 #if %_RT_SAMPLE4
 		UAV_3[coord] = UAV_4[coord];
 #endif
-		// End of Code Modification - SVOGI DX12 Compute Bindings
 	}
 }
 
@@ -2871,7 +2850,7 @@ void ComputePropagateLighting(uint3 Gid : SV_GroupID, uint3 GTid : SV_GroupThrea
 			RWTexture3D<uint> UAV_OutDir = UAV_6;
 			RWTexture3D<uint> UAV_DYNL = UAV_7;
 
-			// Code Modification - SVOGI DX12 Resource States: Propagation only needs read access to the albedo pool.
+			// SVOGI DX12 Resource States: Propagation only needs read access to the albedo pool.
 			float4 vAlbedo = LoadTexel(brickPool_Albe, coord);
 			if (!bSolid)
 				vAlbedo = VOX_AIR_ALBEDO_COLOR;
@@ -2903,11 +2882,10 @@ void ComputePropagateLighting(uint3 Gid : SV_GroupID, uint3 GTid : SV_GroupThrea
 				// second of two passes
 				pixel.xyz = (pixel.xyz + vCollectedLight);
 
-				// Code Modification - SVOGI DX12 Compute Bindings: Declare the direct UAV only for the second pass.
+				// SVOGI DX12 Compute Bindings: Declare the direct UAV only for the second pass.
 #if %_RT_REVERSE_DEPTH && !%_RT_SAMPLE3
 				pixel.xyz = (pixel.xyz + DecodeHDR(UINT_TO_FlOAT4(UAV_Direct[coord])));
 #endif
-				// End of Code Modification - SVOGI DX12 Compute Bindings
 			}
 
 			pixel = EncodeHDR(pixel);
@@ -3293,13 +3271,11 @@ technique UpScalePass
 	}
 }
 
-// Code Modification - Ray Tracing File Layout: Code moved to its own file, included at the same position.
+// Ray Tracing File Layout: Code moved to its own file, included at the same position.
 #include "RayTracedReflections.cfi"
-// End of Code Modification - Ray Tracing File Layout
 
-// Code Modification - Ray Tracing File Layout: Code moved to its own file, included at the same position.
+// Ray Tracing File Layout: Code moved to its own file, included at the same position.
 #include "ReflectionDenoisers.cfi"
-// End of Code Modification - Ray Tracing File Layout
 
 // Copies mesh data that just arrived (in a CPU writable staging buffer) into its place in the persistent buffers the
 // trace reads. One kernel per element type; they differ only in what a buffer element is.
@@ -3366,7 +3342,7 @@ technique BvhReflectionRayGenPass
 	}
 }
 
-// Code Modification - BVH Split Trace
+// BVH Split Trace
 technique BvhReflectionTraceRaysPass
 {
 	pass p0
@@ -3376,7 +3352,6 @@ technique BvhReflectionTraceRaysPass
 		CullMode = None;
 	}
 }
-// End of Code Modification - BVH Split Trace
 
 technique BvhReflectionShadeHardwarePass
 {
@@ -3388,7 +3363,7 @@ technique BvhReflectionShadeHardwarePass
 	}
 }
 
-// Code Modification - Water Reflections
+// Water Reflections
 technique WaterReflectionRayGenPass
 {
 	pass p0
@@ -3408,7 +3383,6 @@ technique WaterReflectionShadePass
 		CullMode = None;
 	}
 }
-// End of Code Modification - Water Reflections
 
 technique BvhReflectionComposePass
 {
@@ -3419,7 +3393,7 @@ technique BvhReflectionComposePass
 		CullMode = None;
 	}
 }
-// Code Modification - Independent Indirect Lighting: Dispatch only while the Default method requests depth trace.
+// Independent Indirect Lighting: Dispatch only while the Default method requests depth trace.
 technique ScreenDepthSpecularPass
 {
 	pass p0
@@ -3429,8 +3403,7 @@ technique ScreenDepthSpecularPass
 		CullMode = None;
 	}
 }
-// End of Code Modification - Independent Indirect Lighting
-// Code Modification - BVH Reflection Denoiser: Specialize the MRT and reconstruction permutations.
+// BVH Reflection Denoiser: Specialize the MRT and reconstruction permutations.
 technique BvhReflectionTraceMetaPass
 {
 	pass p0
@@ -3449,7 +3422,7 @@ technique BvhReflectionShadeHardwareMetaPass
 		CullMode = None;
 	}
 }
-// Code Modification - RT Reflections Lightweight Path
+// RT Reflections Lightweight Path
 technique BvhReflectionShadeLightMetaPass
 {
 	pass p0
@@ -3459,9 +3432,8 @@ technique BvhReflectionShadeLightMetaPass
 		CullMode = None;
 	}
 }
-// End of Code Modification - RT Reflections Lightweight Path
-// Code Modification - BVH Rough Reflection Blur: Reuse the same shader for each filter axis.
-// Code Modification - RT Reflection Glossy Blur: Blurred levels of a reflection, picked per pixel by smoothness, as the screen
+// BVH Rough Reflection Blur: Reuse the same shader for each filter axis.
+// RT Reflection Glossy Blur: Blurred levels of a reflection, picked per pixel by smoothness, as the screen
 // space reflections compose (SSRCompositionPS: smoothness squared, three blends over four levels).
 float4 SVO_GlossyBlurParams; // x = 1 when the source is unpremultiplied (alpha = coverage), y = smoothness where the blur starts, zw = source texel size
 Texture2D svoGlossyBlurSourceRT : register(t59);
@@ -3571,7 +3543,6 @@ technique GlossyBlurCombinePass
 		CullMode = None;
 	}
 }
-// End of Code Modification - RT Reflection Glossy Blur
 
 technique BvhReflectionRoughBlurPass
 {
@@ -3582,9 +3553,8 @@ technique BvhReflectionRoughBlurPass
 		CullMode = None;
 	}
 }
-// End of Code Modification - BVH Rough Reflection Blur
 
-// Code Modification - BVH Reflection Denoiser: Share the same pass chain between both filtered sampling modes.
+// BVH Reflection Denoiser: Share the same pass chain between both filtered sampling modes.
 technique BvhReflectionReconstructPass
 {
 	pass p0
@@ -3595,7 +3565,7 @@ technique BvhReflectionReconstructPass
 	}
 }
 
-// Code Modification - RT Reflections Lightweight Path
+// RT Reflections Lightweight Path
 technique BvhReflectionReconstructLightPass
 {
 	pass p0
@@ -3605,7 +3575,6 @@ technique BvhReflectionReconstructLightPass
 		CullMode = None;
 	}
 }
-// End of Code Modification - RT Reflections Lightweight Path
 
 technique BvhReflectionTemporalPass
 {
@@ -3626,9 +3595,8 @@ technique BvhReflectionComposeReconstructedPass
 		CullMode = None;
 	}
 }
-// End of Code Modification - BVH Reflection Denoiser
 
-// Code Modification - RT Reflections NRD Denoiser
+// RT Reflections NRD Denoiser
 technique BvhReflectionNrdPrepPass
 {
 	pass p0
@@ -3639,7 +3607,7 @@ technique BvhReflectionNrdPrepPass
 	}
 }
 
-// Code Modification - RT Reflection NRD Moving Hit History
+// RT Reflection NRD Moving Hit History
 technique BvhReflectionNrdConfidencePass
 {
 	pass p0
@@ -3649,7 +3617,6 @@ technique BvhReflectionNrdConfidencePass
 		CullMode = None;
 	}
 }
-// End of Code Modification - RT Reflection NRD Moving Hit History
 
 technique BvhReflectionNrdResolvePass
 {
@@ -3660,9 +3627,8 @@ technique BvhReflectionNrdResolvePass
 		CullMode = None;
 	}
 }
-// End of Code Modification - RT Reflections NRD Denoiser
 
-// Code Modification - RT Reflections Ray Reconstruction
+// RT Reflections Ray Reconstruction
 technique BvhReflectionRRHitDistancePass
 {
 	pass p0
@@ -3672,7 +3638,6 @@ technique BvhReflectionRRHitDistancePass
 		CullMode = None;
 	}
 }
-// End of Code Modification - RT Reflections Ray Reconstruction
 
 technique BvhAppendNodes
 {
@@ -3697,7 +3662,6 @@ technique BvhAppendAttributes
 		ComputeShader = BvhAppendAttributesCS();
 	}
 }
-// End of Code Modification - SVOGI Triangle Reflections Passes
 
 // Compute techniques
 
@@ -3741,6 +3705,6 @@ technique
 	}
 }
 
-#include "ProbeGIHost.cfi" // Code Modification - Probe GI
+#include "ProbeGIHost.cfi" // Probe GI
 
 #endif // FEATURE_SVO_GI

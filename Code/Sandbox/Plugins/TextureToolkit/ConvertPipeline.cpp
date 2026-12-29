@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Texture Toolkit Conversion: Scan a folder, plan the sets and write the engine textures.
+// Texture Toolkit Conversion: Scan a folder, plan the sets and write the engine textures.
 // Planning and execution share the same assembly and target rules, so the dry run shows what will happen.
 #include "StdAfx.h"
 #include "ConvertPipeline.h"
@@ -418,9 +418,8 @@ QString SharedKey(const STextureSet& set, EMapType type, const QString& folder)
 			inputs.push_back(EMapType::Albedo);
 	}
 	else if (type == EMapType::Normal)
-		// Code Modification - Texture Toolkit Normal From Height: The height map can decide the normal map content.
+		// Texture Toolkit Normal From Height: The height map can decide the normal map content.
 		inputs = { EMapType::Normal, EMapType::Glossiness, EMapType::Roughness, EMapType::Packed, EMapType::Height };
-		// End of Code Modification - Texture Toolkit Normal From Height
 	else if (type == EMapType::Height)
 		inputs = { EMapType::Height, EMapType::Packed };
 
@@ -1130,4 +1129,3 @@ bool WriteReportCsv(const SConvertReport& report, const QString& path, QString& 
 	return true;
 }
 }
-// End of Code Modification - Texture Toolkit Conversion

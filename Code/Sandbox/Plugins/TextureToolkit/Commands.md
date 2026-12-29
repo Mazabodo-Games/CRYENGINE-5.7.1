@@ -1,4 +1,4 @@
-<!-- Code Modification - Texture Toolkit Documentation: short user guide of the scripting commands and the alias folder. -->
+<!-- Texture Toolkit Documentation: short user guide of the scripting commands and the alias folder. -->
 # Texture Toolkit
 
 Janela: menu **Tools > Texture Toolkit**, com as abas **Converter**, **Link** e **DDS to TIF**.
@@ -79,4 +79,3 @@ Cada XML tem a raiz `<NameAliases>` e é relido a cada análise, sem recompilar:
 - `<Markers>` lista palavras retiradas do nome (`<Ignored>`) e as que indicam o sentido do verde do normal (`<OpenGlNormal>`, `<DirectXNormal>`).
 
 Maiúsculas e os separadores `_ - . espaço` são ignorados. Cada nome só pode existir uma vez na pasta inteira; o nome mais longo no fim do arquivo vence.
-<!-- End of Code Modification - Texture Toolkit Documentation -->

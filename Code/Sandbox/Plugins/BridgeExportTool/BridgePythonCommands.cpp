@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Bridge Export Tool Python Commands: The "bridge_export_tool" module lets tests drive and inspect the bridge
+// Bridge Export Tool Python Commands: The "bridge_export_tool" module lets tests drive and inspect the bridge
 // from Sandbox Python without any DCC or UI. Every command returns JSON text.
 #include "StdAfx.h"
 #include "BridgeImporter.h"
@@ -47,7 +47,7 @@ const char* PyImportPackage(const char* szPath)
 {
 	return ReturnText(CBridgeImporter::ImportPackage(QString::fromUtf8(szPath ? szPath : "")));
 }
-// Code Modification - Bridge Export Tool Collision: Lets tests prove a placed asset really collides: lists the physical
+// Bridge Export Tool Collision: Lets tests prove a placed asset really collides: lists the physical
 // parts of its brush and casts a ray straight down onto its bounding box centre.
 const char* PyCollisionInfo(const char* szObjectName)
 {
@@ -91,9 +91,8 @@ const char* PyCollisionInfo(const char* szObjectName)
 	}
 	return ReturnText(QString::fromUtf8(QJsonDocument(info).toJson(QJsonDocument::Compact)));
 }
-// End of Code Modification - Bridge Export Tool Collision
 
-// Code Modification - Bridge Export Tool Collision Fit: Measures how closely the collision of a placed asset follows its
+// Bridge Export Tool Collision Fit: Measures how closely the collision of a placed asset follows its
 // render mesh, so collision modes can be compared on dense models. Compares filled volume on a voxel grid and the hit
 // distance of rays cast from above and from two sides, plus any rays the caller names in the asset's local space.
 namespace CollisionFit
@@ -397,9 +396,8 @@ const char* PyCollisionFit(const char* szObjectName, const char* szExtraRays)
 	info["measure_ms"] = gEnv->pTimer->GetAsyncTime().GetMilliSeconds() - start;
 	return ReturnText(QString::fromUtf8(QJsonDocument(info).toJson(QJsonDocument::Compact)));
 }
-// End of Code Modification - Bridge Export Tool Collision Fit
 
-// Code Modification - Bridge Export Tool Characters: Test command that loads an exported .cdf/.chr/.skin with the
+// Bridge Export Tool Characters: Test command that loads an exported .cdf/.chr/.skin with the
 // runtime character loader and reports what it built, so the exporter is checked by the engine itself.
 const char* PyCharacterInfo(const char* szPath)
 {
@@ -478,8 +476,7 @@ const char* PyCharacterInfo(const char* szPath)
 	}
 	return ReturnText(QString::fromUtf8(QJsonDocument(info).toJson(QJsonDocument::Compact)));
 }
-// End of Code Modification - Bridge Export Tool Characters
-// Code Modification - Bridge Export Tool LODs: Scripted LOD jobs for tests and tools; the job runs after the call
+// Bridge Export Tool LODs: Scripted LOD jobs for tests and tools; the job runs after the call
 // returns, so callers poll lod_status().
 const char* PyAddLods(const char* szCgf, const char* szLodsJson)
 {
@@ -490,7 +487,6 @@ const char* PyLodStatus()
 {
 	return ReturnText(CBridgeImporter::GetLodStatusJson());
 }
-// End of Code Modification - Bridge Export Tool LODs
 } // namespace Private_BridgePython
 
 DECLARE_PYTHON_MODULE(bridge_export_tool);
@@ -499,14 +495,10 @@ REGISTER_PYTHON_COMMAND_WITH_EXAMPLE(Private_BridgePython::PyStatus, bridge_expo
 REGISTER_PYTHON_COMMAND_WITH_EXAMPLE(Private_BridgePython::PyTimings, bridge_export_tool, timings, "Returns the timings of the last import as JSON.", "json.loads(bridge_export_tool.timings())");
 REGISTER_PYTHON_COMMAND_WITH_EXAMPLE(Private_BridgePython::PyImportPackage, bridge_export_tool, import_package, "Imports a .bridgeexport debug package written by a DCC and places it like a live export.", "bridge_export_tool.import_package('C:/temp/crate.bridgeexport')");
 REGISTER_PYTHON_COMMAND_WITH_EXAMPLE(Private_BridgePython::PyCollisionInfo, bridge_export_tool, collision_info, "Returns the physical parts of a placed object and whether a ray from above hits it, as JSON.", "json.loads(bridge_export_tool.collision_info('Crate'))");
-// Code Modification - Bridge Export Tool Collision Fit: Test command for comparing collision modes.
+// Bridge Export Tool Collision Fit: Test command for comparing collision modes.
 REGISTER_PYTHON_COMMAND_WITH_EXAMPLE(Private_BridgePython::PyCollisionFit, bridge_export_tool, collision_fit, "Measures how closely a placed asset's collision follows its render mesh (volume and ray hits), as JSON. Extra rays: JSON list of {name, o, d} in the asset's local space.", "json.loads(bridge_export_tool.collision_fit('Rock', '[]'))");
-// End of Code Modification - Bridge Export Tool Collision Fit
-// End of Code Modification - Bridge Export Tool Python Commands
-// Code Modification - Bridge Export Tool Characters: Test command for exported characters.
+// Bridge Export Tool Characters: Test command for exported characters.
 REGISTER_PYTHON_COMMAND_WITH_EXAMPLE(Private_BridgePython::PyCharacterInfo, bridge_export_tool, character_info, "Loads a .cdf, .chr or .skin with the runtime character loader and reports joints, attachments and mesh sizes as JSON.", "json.loads(bridge_export_tool.character_info('Objects/Characters/Hero/Hero.cdf'))");
-// End of Code Modification - Bridge Export Tool Characters
-// Code Modification - Bridge Export Tool LODs: LOD commands.
+// Bridge Export Tool LODs: LOD commands.
 REGISTER_PYTHON_COMMAND_WITH_EXAMPLE(Private_BridgePython::PyAddLods, bridge_export_tool, add_lods, "Queues LOD generation (<name>_lod1..5.cgf) for a sent model. Arguments: .cgf game or absolute path, and the options[\"lods\"] JSON. Returns JSON with the job id.", "json.loads(bridge_export_tool.add_lods('Objects/_temp/Crate/Crate.cgf', json.dumps(lods)))");
 REGISTER_PYTHON_COMMAND_WITH_EXAMPLE(Private_BridgePython::PyLodStatus, bridge_export_tool, lod_status, "Returns the LOD queue, the running job and the results of the last jobs as JSON.", "json.loads(bridge_export_tool.lod_status())");
-// End of Code Modification - Bridge Export Tool LODs

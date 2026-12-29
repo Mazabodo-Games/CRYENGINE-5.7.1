@@ -343,13 +343,12 @@ Property
 	Precache = TiledShadingCS
 	Precache = FogPostProcessPS
 	Precache = VolumeLightInjectionCS
-	// Code Modification - Water Fog Froxels: SAMPLE2 selects the water medium in the volumetric fog compute passes;
+	// Water Fog Froxels: SAMPLE2 selects the water medium in the volumetric fog compute passes;
 	// without these entries the bit is masked out of them.
 	Precache = InjectFogDensityCS
 	Precache = BlurHorizontalInscatteringVolumeCS
 	Precache = BlurVerticalInscatteringVolumeCS
 	Precache = ReprojectVolumetricFogCS
-	// End of Code Modification - Water Fog Froxels
 	Precache = VolumetricCloudsPS
 	Precache = ReprojectCloudsPS
 	Precache = CloudShadowGenCS
@@ -374,9 +373,8 @@ Property
   Precache = ParticleDS
   Precache = PostAA_PS
   Precache = HDRPostProcessPS
-  // Code Modification - Motion Blur Static Tile Skip: MotionBlurPS uses SAMPLE3 for its static tile discard; without this entry the bit is masked out.
+  // Motion Blur Static Tile Skip: MotionBlurPS uses SAMPLE3 for its static tile discard; without this entry the bit is masked out.
   Precache = PostMotionBlurPS
-  // End of Code Modification - Motion Blur Static Tile Skip
   Precache = BeamPS
   Precache = DeferredLightPassPS
   Precache = DeferredPassPS

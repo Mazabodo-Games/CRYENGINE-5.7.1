@@ -26,8 +26,8 @@ PodArray<ICVar*> m_arrVars;
 
 #endif
 
-// Code Modification - Ray Tracing CVar Names: List only the public names.
-// Code Modification - Ray Tracing CVar Single Name: Each ray tracing reflection option has one console name, the
+// Ray Tracing CVar Names: List only the public names.
+// Ray Tracing CVar Single Name: Each ray tracing reflection option has one console name, the
 // public r_RT_Reflections_* one. The former hidden e_svoTI_BVH_* aliases are gone: two names for one variable let configs
 // and menus disagree about which one they set. The C++ member keeps its internal name, and the renderer reads the public
 // name (INIT_SVO_CVAR_PUBLIC in D3D_SVO.h). No level stores the old names, so no load-time mapping is needed.
@@ -39,10 +39,8 @@ PodArray<ICVar*> m_arrVars;
 	#define REGISTER_RT_REFLECTION_CVAR(_type, _var, _public, _def_val, _flags, _comment) \
 	  _type _var;
 #endif
-// End of Code Modification - Ray Tracing CVar Single Name
-// End of Code Modification - Ray Tracing CVar Names
 
-// Code Modification - Probe GI: Keep experimental field controls independent of the legacy mode.
+// Probe GI: Keep experimental field controls independent of the legacy mode.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_Enable, 0, VF_NULL, "Enable the experimental Probe GI diffuse producer on DX11");
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ValidatedScene, 0, VF_NULL,
                    "Assertion for a verified supported scene\n"
@@ -53,57 +51,53 @@ REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_AllowSkyMiss, 0, VF_NULL,
                    "only when the test scene justifies this assumption");
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_SparseSlots, 0, VF_NULL,
                    "Physical probe slots reserved for visible surface requests\n"
-                   "Zero uses dense clipmaps"); // Code Modification - Probe Sparse Allocation
+                   "Zero uses dense clipmaps"); // Probe Sparse Allocation
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_SparseKeepFrames, 0, VF_NULL,
                    "Protect recently requested sparse probes from eviction\n"
-                   "for this many frames"); // Code Modification - Probe Sparse Residency
+                   "for this many frames"); // Probe Sparse Residency
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_GridResolution, 14, VF_NULL, "Probe cells per axis, 4 to 64, subject to the total physical capacity");
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_Clipmaps, 4, VF_NULL, "Automatic camera clipmaps, 1 to 6");
-// Code Modification - Probe Clipmap Anchoring: Allow position-only layout for checking direction-dependent lighting.
+// Probe Clipmap Anchoring: Allow position-only layout for checking direction-dependent lighting.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ClipmapScrollMargin, 2, VF_NULL,
                    "Clipmap movement hysteresis in cells, 0 to 2\n"
                    "Zero anchors each level to the current camera cell");
-// Code Modification - Probe Cascade Transition: Make a wider crossfade available for scrolling grids.
+// Probe Cascade Transition: Make a wider crossfade available for scrolling grids.
 REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_ClipmapBlendCells, 1.0f, VF_NULL, "Cascade crossfade width in cells, 1 to 4");
-// Code Modification - Probe Distance Transition: Preserve the close range crossfade while widening distant transitions.
+// Probe Distance Transition: Preserve the close range crossfade while widening distant transitions.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_DistanceBlend, -1, VF_NULL,
                    "Continuous cascade boundaries:\n"
                    "-1 = automatic for sparse probes\n"
                    "0 = off\n"
                    "1 = on\n"
                    "Wider blends apply at distance");
-// Code Modification - Probe GI Default Fine Spacing: Spacings below 2 m flicker and lose distant lighting while the camera moves away.
+// Probe GI Default Fine Spacing: Spacings below 2 m flicker and lose distant lighting while the camera moves away.
 // Levels that relied on the former 0.65 default keep it on load (CTimeOfDay::LoadLevelGIValues).
 REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_CellSize, 2.0f, VF_NULL, "First clipmap spacing in meters (default 2)");
-// End of Code Modification - Probe GI Default Fine Spacing
-// Code Modification - Probe Cascade Spacing: Make intermediate spacing tunable within the existing probe capacity.
+// Probe Cascade Spacing: Make intermediate spacing tunable within the existing probe capacity.
 REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_ClipmapSpacingRatio, 2.0f, VF_NULL, "Ratio of probe spacing between successive clipmaps, 1.25 to 2");
 REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_RayDistance, 32.0f, VF_NULL, "Finite primary and directional shadow ray reach in meters");
-// Code Modification - Probe Update Priority: Optionally warm the field toward the primary view first.
+// Probe Update Priority: Optionally warm the field toward the primary view first.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_PrioritizeView, 0, VF_NULL,
                    "Prefer probes in front of the camera during initial updates\n"
                    "Preserve offscreen updates");
-// Code Modification - Probe Surface Priority: Spend the existing trace budget where visible pixels read the field.
+// Probe Surface Priority: Spend the existing trace budget where visible pixels read the field.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_PrioritizeVisibleSurfaces, 0, VF_NULL,
                    "Visible probe priority:\n"
                    "0 = disabled\n"
                    "1 = continuous\n"
                    "2 = first update only");
-// Code Modification - Probe Bounce Coverage: Test residency at indirect hits without changing the ray budget.
-// Code Modification - Probe GI Surface Defaults: Validated surface-method defaults; only Surface Radiosity and Screen Probe Gather read this control.
+// Probe Bounce Coverage: Test residency at indirect hits without changing the ray budget.
+// Probe GI Surface Defaults: Validated surface-method defaults; only Surface Radiosity and Screen Probe Gather read this control.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_BounceCoverage, 1, VF_NULL,
                    "Request sparse probe cells at nearby indirect hits\n"
                    "for Surface Radiosity and Screen Probe Gather:\n"
                    "0 = off (original path)\n"
                    "1 = on (default)");
-// End of Code Modification - Probe GI Surface Defaults
-// End of Code Modification - Probe Bounce Coverage
-// Code Modification - Surface Ray Budget: Tune surface transport independently of the volumetric ray grid.
+// Surface Ray Budget: Tune surface transport independently of the volumetric ray grid.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_SurfaceRays, 8, VF_NULL, "Cosine-weighted rays per surface anchor update (8 to 64)");
-// End of Code Modification - Surface Ray Budget
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_UpdateBudget, 100, VF_NULL, "Maximum updated probes per frame");
-// Code Modification - Probe GI Performance: One cost level for the probe field of r_GI 3 (Volumetric, Surface and Screen methods).
-// Code Modification - GI Performance Defaults: Start one level below the cheapest, a good cost/look balance at 4K.
+// Probe GI Performance: One cost level for the probe field of r_GI 3 (Volumetric, Surface and Screen methods).
+// GI Performance Defaults: Start one level below the cheapest, a good cost/look balance at 4K.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_Performance, 2, VF_NULL,
                    "Probe GI field cost level (r_GI 3):\n"
                    "0 = original path\n"
@@ -114,30 +108,28 @@ REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_Performance, 2, VF_NULL,
                    "3 = a quarter of the updates and at most 8 x 8 rays per probe\n"
                    "Level 1 keeps the converged field\n"
                    "The smaller ray grid of levels 2 and 3 rebuilds it.");
-// End of Code Modification - GI Performance Defaults
-// End of Code Modification - Probe GI Performance
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_RayResolution, 16, VF_NULL,
                    "Directional ray resolution\n"
                    "Rays per updated probe are the square of this value");
-// Code Modification - Probe Visibility Resolution: Allow independent evaluation of the visibility atlas.
+// Probe Visibility Resolution: Allow independent evaluation of the visibility atlas.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_VisibilityResolution, 0, VF_NULL,
                    "Directional visibility resolution\n"
                    "0 matches the ray grid\n"
                    "Explicit values are clamped to [4,16]");
-// Code Modification - Probe Angular Visibility: Filter one-ray visibility bins without reducing directional resolution.
+// Probe Angular Visibility: Filter one-ray visibility bins without reducing directional resolution.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_FilterMatchedVisibility, 0, VF_NULL,
                    "Visibility for matching angular grids:\n"
                    "0 = per ray\n"
                    "1 = angular filter\n"
-                   "2 = clamp isolated long rays"); // Code Modification - Probe Visibility Outliers
+                   "2 = clamp isolated long rays"); // Probe Visibility Outliers
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_IrradianceResolution, 6, VF_NULL, "Directional irradiance resolution per probe");
-// Code Modification - Probe Surface Placement: Keep the uniform grid available for direct comparisons.
-// Code Modification - Probe Surface Gather: Keep the additional BVH trace pass opt-in.
+// Probe Surface Placement: Keep the uniform grid available for direct comparisons.
+// Probe Surface Gather: Keep the additional BVH trace pass opt-in.
 REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_SurfaceGather, 0.0f, VF_NULL,
                    "Experimental surface hemisphere gather blend\n"
                    "0 disables the additional pass");
-// Code Modification - Probe GI Temporal Resolve: Allow direct comparison with the unfiltered diffuse gather.
-// Code Modification - Probe GI Surface Defaults: Measured at the default field settings, the resolve cut crawling pixels from 0.80% to 0.08%
+// Probe GI Temporal Resolve: Allow direct comparison with the unfiltered diffuse gather.
+// Probe GI Surface Defaults: Measured at the default field settings, the resolve cut crawling pixels from 0.80% to 0.08%
 // (Surface Radiosity) and 0.43% to 0.10% (Screen Probe Gather), the level of Volumetric Probes.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_TemporalResolve, 1, VF_NULL,
                    "Reproject diffuse irradiance on matching receivers:\n"
@@ -146,22 +138,19 @@ REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_TemporalResolve, 1, VF_NULL,
                    "    Split Radiance Cascades while Volumetric Probes keep\n"
                    "    the original output (default)\n"
                    "2 = every method");
-// End of Code Modification - Probe GI Surface Defaults
-// End of Code Modification - Probe GI Temporal Resolve
-REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ScreenTraces, 0, VF_NULL, "Use screen-space tracing first in the Screen Probe Gather method"); // Code Modification - Screen Probe Gather: Keep the experimental trace opt-in.
-// Code Modification - Screen Probe Secondary Fill: On by default at the user's request; without the secondary probes the stair
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ScreenTraces, 0, VF_NULL, "Use screen-space tracing first in the Screen Probe Gather method"); // Screen Probe Gather: Keep the experimental trace opt-in.
+// Screen Probe Secondary Fill: On by default at the user's request; without the secondary probes the stair
 // surfaces behind balusters and the baseboard tops had no screen probe and showed dark bands.
-REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_AdaptiveScreenProbes, 1, VF_NULL, "Add a secondary screen probe where a tile contains distinct surfaces"); // Code Modification - Adaptive Screen Probes
+REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_AdaptiveScreenProbes, 1, VF_NULL, "Add a secondary screen probe where a tile contains distinct surfaces"); // Adaptive Screen Probes
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_SurfacePlacement, 0, VF_NULL, "Use visible surfaces to reposition probes within their logical cells");
-// Code Modification - Probe GI Relocation: On by default at the user's request; 0 restores the original fixed probe positions.
+// Probe GI Relocation: On by default at the user's request; 0 restores the original fixed probe positions.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_Relocation, 1, VF_NULL,
                    "Volumetric Probes: move a probe that sits inside geometry\n"
                    "or against a wall to free space within its cell,\n"
                    "using the rays it already traced (no extra rays).\n"
                    "1 = on (default)\n"
                    "0 = probes stay at their cell centers (original path)");
-// End of Code Modification - Probe GI Relocation
-// Code Modification - Probe GI Classification: 0 keeps the original update queue.
+// Probe GI Classification: 0 keeps the original update queue.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_Classification, 0, VF_NULL,
                    "Volumetric Probes: probes stuck in geometry\n"
                    "or with no surface within sampling reach\n"
@@ -169,8 +158,7 @@ REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_Classification, 0, VF_NULL,
                    "so their updates go to useful probes.\n"
                    "0 = original update queue (default)\n"
                    "1 = on");
-// End of Code Modification - Probe GI Classification
-// Code Modification - Probe GI Smooth Weights: 0 keeps the trilinear probe weights.
+// Probe GI Smooth Weights: 0 keeps the trilinear probe weights.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_SmoothWeights, 0, VF_NULL,
                    "Volumetric Probes: blend about ten overlapping probes\n"
                    "with a smooth distance falloff\n"
@@ -179,23 +167,20 @@ REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_SmoothWeights, 0, VF_NULL,
                    "About three times the probe reads of the gather.\n"
                    "0 = trilinear (default)\n"
                    "1 = on");
-// End of Code Modification - Probe GI Smooth Weights
-// Code Modification - Probe GI Firefly Clamp: 0 keeps the original temporal blend.
+// Probe GI Firefly Clamp: 0 keeps the original temporal blend.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_FireflyClamp, 0, VF_NULL,
                    "Volumetric Probes: within one lighting state,\n"
                    "limit a probe update to twice its history\n"
                    "so a few rays on a small bright spot do not flash.\n"
                    "0 = original blend (default)\n"
                    "1 = on");
-// End of Code Modification - Probe GI Firefly Clamp
-// Code Modification - Screen Probe Full Resolution Gather: On by default at the user's request; it removes the dark lines on
+// Screen Probe Full Resolution Gather: On by default at the user's request; it removes the dark lines on
 // thin faces that the half resolution gather leaves, at the cost of a full resolution gather and compose.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_FullResolutionGather, 1, VF_NULL,
                    "Screen Probe Gather with e_ti_ProbeGI_Downsample 2:\n"
                    "0 = gather at half resolution (original)\n"
                    "1 = gather at full resolution, probes stay at the\n"
                    "    half resolution density (12 pixel tiles)");
-// End of Code Modification - Screen Probe Full Resolution Gather
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_Downsample, 2, VF_NULL,
                    "Gather at half or full width and height\n"
                    "2 uses depth and normal aware upsampling");
@@ -204,9 +189,9 @@ REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_ContactOcclusion, 0.65f, VF_NULL,
                    "Zero bypasses the screen-space taps");
 REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_ContactRadiusPixels, 32.0f, VF_NULL, "Maximum screen-space contact radius at full resolution");
 REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_ContactMaxDistance, 0.65f, VF_NULL, "World-distance limit for contact occlusion in meters");
-// Code Modification - Independent Screen AO: e_ti_ProbeGI_NativeAO, e_ti_ProbeGI_AOMethod, e_ti_ProbeGI_AORadius and
+// Independent Screen AO: e_ti_ProbeGI_NativeAO, e_ti_ProbeGI_AOMethod, e_ti_ProbeGI_AORadius and
 // e_ti_ProbeGI_AOStrength were removed: the screen-space AO is set only by r_ssdo* and r_RTAO_* in every GI mode.
-// Code Modification - Probe GI Translucent Gather: Foliage and skin got almost no field light in r_GI 3 to 6 and showed only the
+// Probe GI Translucent Gather: Foliage and skin got almost no field light in r_GI 3 to 6 and showed only the
 // environment probe. The switch loosens the upsample for the transmittance lighting model and adds the light from behind.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_TranslucentGather, 0, VF_NULL,
                    "r_GI 3 to 6, foliage and skin (transmittance materials):\n"
@@ -215,10 +200,8 @@ REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_TranslucentGather, 0, VF_NULL,
                    "    and contact occlusion faded by transmittance\n"
                    "0 = original upsample (default)\n"
                    "Costs a 3x3 tap footprint on those pixels only");
-// End of Code Modification - Probe GI Translucent Gather
-// End of Code Modification - Independent Screen AO
-// Code Modification - Probe GI Debug: Display placement validity or the active cascade without a GPU readback.
-// Code Modification - Probe Demand Debug: Expose the visible interpolation subset alongside the full volume.
+// Probe GI Debug: Display placement validity or the active cascade without a GPU readback.
+// Probe Demand Debug: Expose the visible interpolation subset alongside the full volume.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_DebugProbes, 0, VF_NULL,
                    "Probe display:\n"
                    "0 = off\n"
@@ -240,8 +223,8 @@ REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_DebugProbes, 0, VF_NULL,
                    "12 = hit distance\n"
                    "13 = history length (red new, blue full)\n"
                    "14 = spatial noise\n"
-                   "15 = BVH traversal cost (blue 0 to red 160 node visits per ray)"); // Code Modification - Surface Radiosity Debug
-// Code Modification - Probe GI Sphere Debug: Debug only; read while e_ti_ProbeGI_DebugProbes is 1 with the Volumetric method.
+                   "15 = BVH traversal cost (blue 0 to red 160 node visits per ray)"); // Surface Radiosity Debug
+// Probe GI Sphere Debug: Debug only; read while e_ti_ProbeGI_DebugProbes is 1 with the Volumetric method.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_DebugProbeView, 0, VF_NULL,
                    "Colouring of the Volumetric probe spheres\n"
                    "(e_ti_ProbeGI_DebugProbes 1).\n"
@@ -271,14 +254,13 @@ REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_DebugProbeNearestCascade, 1, VF_NULL,
                    "    (cheap, the probes that light nearby surfaces)\n"
                    "0 = every cascade\n"
                    "    (e_ti_ProbeGI_DebugClipmap still picks one)");
-// End of Code Modification - Probe GI Sphere Debug
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_DebugClipmap, -1, VF_NULL, "Cascade displayed by the probe overlay; -1 displays all cascades");
-// Code Modification - Probe GI Debug Shape: Keep the overlay geometry independent of what it displays.
+// Probe GI Debug Shape: Keep the overlay geometry independent of what it displays.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_DebugProbeShape, 0, VF_NULL,
                    "Geometry for the probe overlay:\n"
                    "0 = spheres\n"
                    "1 = cubes");
-// Code Modification - Probe GI Debug Lighting: Isolate the energy sources that can tint indirect light.
+// Probe GI Debug Lighting: Isolate the energy sources that can tint indirect light.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_DebugLighting, 0, VF_NULL,
                    "Lighting isolation:\n"
                    "0 = full\n"
@@ -286,48 +268,47 @@ REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_DebugLighting, 0, VF_NULL,
                    "2 = first bounce from direct lights\n"
                    "3 = emissive only\n"
                    "4 = multiple bounces from direct lights");
-// Code Modification - Probe GI Sampling Bias: Let indoor tests tune the two receiver offsets in cell units.
+// Probe GI Sampling Bias: Let indoor tests tune the two receiver offsets in cell units.
 REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_NormalBias, 0.2f, VF_NULL, "Sample offset along the surface normal, in probe cell units");
 REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_ViewBias, 0.2f, VF_NULL, "Maximum diffuse sample offset toward the camera, in probe cell units");
-// Code Modification - Probe Publication Fade: Keep the original gather available for comparison.
+// Probe Publication Fade: Keep the original gather available for comparison.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_PublicationFadeFrames, 8, VF_NULL,
                    "Diffuse gather fade-in for newly valid world-space probes\n"
                    "0 = off\n"
                    "1 to 16 frames");
 REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_FarViewBias, 0.0f, VF_NULL,
                    "Far diffuse sample offset toward the camera, in probe cell units\n"
-                   "Zero keeps ViewBias at every distance"); // Code Modification - Probe Distant Sampling
-// End of Code Modification - Probe GI Sampling Bias
+                   "Zero keeps ViewBias at every distance"); // Probe Distant Sampling
 REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_VisibilityFloor, 0.0f, VF_NULL,
                    "Minimum cached visibility\n"
                    "Zero prevents fully occluded probes from contributing");
 REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_ReflectionIndirect, 1.0f, VF_NULL,
                    "Scale the probe field at ray traced reflection hits\n"
                    "Zero disables this lookup");
-// Code Modification - Probe Light Attenuation: Allow comparison with existing local-light content.
+// Probe Light Attenuation: Allow comparison with existing local-light content.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_PhysicalLightFalloff, 0, VF_NULL, "Use renderer attenuation for regular point and projector lights");
-// Code Modification - Probe Local Lighting History: Opt in to a separate radiance layer for local sources.
+// Probe Local Lighting History: Opt in to a separate radiance layer for local sources.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_SplitLocalHistory, 0, VF_NULL,
                    "Local indirect history:\n"
                    "0 = unified\n"
                    "1 = separate from directional\n"
                    "2 = two independent local groups");
-// Code Modification - Probe Bounce Chroma: Calibrate recurrent color independently of the direct bounce.
+// Probe Bounce Chroma: Calibrate recurrent color independently of the direct bounce.
 REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_RecurrentSaturation, 1.0f, VF_NULL,
                    "Saturation retained by recurrent diffuse illumination\n"
                    "in the main atlas\n"
                    "1 preserves the original path");
 REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_LightScale, 1.3f, VF_NULL, "Indirect sun and local light calibration multiplier");
-// Code Modification - Probe GI Live Sky: Opt in after checking that the trace scene covers occluders.
+// Probe GI Live Sky: Opt in after checking that the trace scene covers occluders.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_LiveSky, 0, VF_NULL, "Use the dynamic sky cubemap for verified Probe GI ray misses");
 REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_SkyScale, 0.0f, VF_NULL,
                    "Upper and lower sky radiance multiplier\n"
                    "Set after calibrating the test scene");
-// Code Modification - Probe GI Surface Stability: Each control keeps the original transport at its default value.
-// Code Modification - Probe GI Method Routing: The override covers the appended methods.
-// Code Modification - GI Integration Modes: Split Radiance Cascades and Surfel GI are chosen with the level's Integration Mode 4 and 5;
+// Probe GI Surface Stability: Each control keeps the original transport at its default value.
+// Probe GI Method Routing: The override covers the appended methods.
+// GI Integration Modes: Split Radiance Cascades and Surfel GI are chosen with the level's Integration Mode 4 and 5;
 // values 3 and 4 here stay as legacy session aliases for test scripts.
-// Code Modification - GI Selector: Legacy alias only; r_GI and r_GI_ProbeMethod are the console path and take precedence.
+// GI Selector: Legacy alias only; r_GI and r_GI_ProbeMethod are the console path and take precedence.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_MethodOverride, -1, VF_NULL,
                    "Legacy, use r_GI / r_GI_ProbeMethod.\n"
                    "-1 = level setting\n"
@@ -335,13 +316,11 @@ REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_MethodOverride, -1, VF_NULL,
                    "1 = Surface Radiosity\n"
                    "2 = Screen Probe Gather (r_GI 3 with that r_GI_ProbeMethod)\n"
                    "3 = Split Radiance Cascades (r_GI 5)\n"
-                   "4 = Surfel GI (r_GI 4)"); // Code Modification - GI Selector Renumber: Values are unchanged. GI Selector Cost Order: their r_GI equivalents follow the cost order.
-// End of Code Modification - GI Selector
-// End of Code Modification - GI Integration Modes
-// Code Modification - GI Selector: One console variable picks the whole GI system, as the level's Integration Mode does, and a
+                   "4 = Surfel GI (r_GI 4)"); // GI Selector Renumber: Values are unchanged. GI Selector Cost Order: their r_GI equivalents follow the cost order.
+// GI Selector: One console variable picks the whole GI system, as the level's Integration Mode does, and a
 // second one picks the Probe GI method. Both are session values: the level keeps its saved choice and they are never written into it.
-// Code Modification - GI Off Mode: Off turns the diffuse GI off while r_GI_Reflections keeps working.
-// Code Modification - GI Selector Renumber: Off is 0 and the systems follow in panel order. These console numbers are never saved;
+// GI Off Mode: Off turns the diffuse GI off while r_GI_Reflections keeps working.
+// GI Selector Renumber: Off is 0 and the systems follow in panel order. These console numbers are never saved;
 // CSvoManager maps them to the level enum, whose saved values do not change.
 REGISTER_CVAR_AUTO(int, r_GI, -1, VF_NULL,
                    "Diffuse GI for this session, without editing the level:\n"
@@ -352,11 +331,9 @@ REGISTER_CVAR_AUTO(int, r_GI, -1, VF_NULL,
                    "2 = SVOGI Advanced\n"
                    "3 = Probe GI\n"
                    "4 = Surfel GI\n"
-                   "5 = Split Radiance Cascades\n" // Code Modification - GI Selector Cost Order
+                   "5 = Split Radiance Cascades\n" // GI Selector Cost Order
                    "Reflections keep their own setting, also with 0,\n"
                    "except Voxel, which falls back to Default.");
-// End of Code Modification - GI Selector Renumber
-// End of Code Modification - GI Off Mode
 REGISTER_CVAR_AUTO(int, r_GI_ProbeMethod, -1, VF_NULL,
                    "Probe GI method for this session,\n"
                    "used when the GI system is Probe GI:\n"
@@ -364,7 +341,7 @@ REGISTER_CVAR_AUTO(int, r_GI_ProbeMethod, -1, VF_NULL,
                    "0 = Volumetric Probes\n"
                    "1 = Surface Radiosity\n"
                    "2 = Screen Probe Gather");
-// Code Modification - GI Shader Disk Cache: The first switch to a GI method froze the frame while its compute shaders compiled.
+// GI Shader Disk Cache: The first switch to a GI method froze the frame while its compute shaders compiled.
 // On by default at the user's request, so a GI switch is instant from the second session on; 0 restores the original path.
 REGISTER_CVAR_AUTO(int, r_GI_ShaderDiskCache, 1, VF_NULL,
                    "GI compute shaders (Probe GI, Split Radiance Cascades, Surfel GI):\n"
@@ -372,8 +349,7 @@ REGISTER_CVAR_AUTO(int, r_GI_ShaderDiskCache, 1, VF_NULL,
                    "1 = (default) keep compiled bytecode in\n"
                    "    %USER%/Shaders/Cache/GICompute, keyed by expanded source,\n"
                    "    defines and compiler, so later sessions load it without compiling");
-// End of Code Modification - GI Shader Disk Cache
-// Code Modification - GI Shader Prewarm: Compile the GI compute shaders on a background thread instead of inside the switch frame.
+// GI Shader Prewarm: Compile the GI compute shaders on a background thread instead of inside the switch frame.
 // On by default at the user's request: every GI mode is ready before it is first selected; 0 restores the original path.
 REGISTER_CVAR_AUTO(int, r_GI_ShaderPrewarm, 1, VF_NULL,
                    "GI compute shaders compiled on below-normal-priority\n"
@@ -390,31 +366,24 @@ REGISTER_CVAR_AUTO(int, r_GI_AsyncModeSwitch, 1, VF_NULL,
                    "0 = compile in that frame and freeze until done (original path)\n"
                    "1 = (default) compile in the background and show that GI once ready,\n"
                    "    without freezing");
-// End of Code Modification - GI Shader Prewarm
 // The r_GI_ prefix is required: the renderer already owns r_Reflections (planar reflections on/off), and a second registration
 // under that name is rejected, which left this selector unregistered and its storage uninitialized.
-// Code Modification - GI Reflections Off: Default can still let the diffuse GI scale the probe specular, Off never does.
-// Code Modification - GI Selector Renumber: Off is 0, the methods follow; the level enum keeps Default 0, Voxel 1, Ray Tracing 2, Off 3.
+// GI Reflections Off: Default can still let the diffuse GI scale the probe specular, Off never does.
+// GI Selector Renumber: Off is 0, the methods follow; the level enum keeps Default 0, Voxel 1, Ray Tracing 2, Off 3.
 REGISTER_CVAR_AUTO(int, r_GI_Reflections, -1, VF_NULL,
                    "Reflections for this session, independent of the diffuse GI\n"
                    "and without editing the level:\n"
                    "-1 = level Reflections setting\n"
-                   // Code Modification - Single Default Reflections: Off (0) is merged into Default, named as in the Environment Editor.
+                   // Single Default Reflections: Off (0) is merged into Default, named as in the Environment Editor.
                    "1 = Default: nearby environment probes (cubemaps), plus SSR\n"
                    "    when r_SSReflections is on and the SVOGI Depth Trace\n"
                    "    when it is above 0 (0 is still accepted as 1)\n"
-                   // End of Code Modification - Single Default Reflections
                    "2 = Voxel (needs voxel GI data;\n"
                    "    with GI Off it falls back to 1 with a warning)\n"
                    "3 = Ray Tracing (BVH; stays available with GI Off)\n"
-                   // Code Modification - Single Default Reflections: the former 0/1 note is one line now that 0 is an alias of 1.
+                   // Single Default Reflections: the former 0/1 note is one line now that 0 is an alias of 1.
                    "with GI Off, 1 stops all scene work");
-                   // End of Code Modification - Single Default Reflections
-// End of Code Modification - GI Selector Renumber
-// End of Code Modification - GI Reflections Off
-// End of Code Modification - GI Selector
-// End of Code Modification - Probe GI Method Routing
-// Code Modification - Probe GI Surface Defaults: The values validated in the Cornell and kitchen stability tests are the defaults for the surface methods; 0 in any control restores the original path.
+// Probe GI Surface Defaults: The values validated in the Cornell and kitchen stability tests are the defaults for the surface methods; 0 in any control restores the original path.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_SurfaceAnchorMode, 1, VF_NULL,
                    "Surface radiosity anchors:\n"
                    "0 = triangle sub-cells read at the tile center (original path)\n"
@@ -450,17 +419,15 @@ REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_EmissionMaps, 1, VF_NULL,
                    "1 = masked for Surface Radiosity and Screen Probe Gather\n"
                    "    while Volumetric Probes keep uniform emission (default)\n"
                    "2 = masked for every method");
-// End of Code Modification - Probe GI Surface Defaults
-// End of Code Modification - Probe GI Surface Stability
-// Code Modification - Screen Probe Filtering: Probe-stage filtering for the Screen Probe Gather method; 0 preserves the shared world-cell path.
-// Code Modification - Probe GI Surface Defaults: Temporal screen probe filtering is the validated default; 0 restores the shared world-cell path.
+// Screen Probe Filtering: Probe-stage filtering for the Screen Probe Gather method; 0 preserves the shared world-cell path.
+// Probe GI Surface Defaults: Temporal screen probe filtering is the validated default; 0 restores the shared world-cell path.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ScreenProbeFiltering, 2, VF_NULL,
                    "Screen Probe Gather filtering:\n"
                    "0 = shared world-cell history (original path)\n"
                    "1 = fresh per-probe traces with spatial filtering\n"
                    "2 = also screen-space temporal accumulation with reprojection\n"
                    "    and disocclusion rejection (default)");
-// Code Modification - Screen Probe Directional Lighting: Probes carry the luminance direction of their rays so receivers with other
+// Screen Probe Directional Lighting: Probes carry the luminance direction of their rays so receivers with other
 // normals (props, corners, curved surfaces) can reuse nearby probes instead of falling back to the volumetric field.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ScreenProbeDirectional, 0, VF_NULL,
                    "Screen Probe Gather with filtering 1 or 2:\n"
@@ -468,22 +435,20 @@ REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ScreenProbeDirectional, 0, VF_NULL,
                    "1 = add a luminance direction per probe and evaluate it\n"
                    "    with each pixel normal, which also accepts neighbor probes\n"
                    "    on differently oriented surfaces");
-// End of Code Modification - Screen Probe Directional Lighting
-// Code Modification - Screen Probe Jitter: A probe fixed at the tile center samples one pixel forever; moving it each frame lets the
+// Screen Probe Jitter: A probe fixed at the tile center samples one pixel forever; moving it each frame lets the
 // temporal accumulation integrate the whole tile, which reduces aliasing on props smaller than a tile.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ScreenProbeJitter, 0, VF_NULL,
                    "Screen Probe Gather with filtering 2:\n"
                    "0 = probes at the tile center (original path)\n"
                    "1 = move each probe inside its tile on a 16-frame pattern");
-// End of Code Modification - Screen Probe Jitter
 REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_ScreenProbeTemporalFrames, 16.0f, VF_NULL,
                    "Maximum accumulated frames for e_ti_ProbeGI_ScreenProbeFiltering 2\n"
                    "(1 to 64, default 16)");
-// Code Modification - Screen Probe History Support: With 0 the accumulated frame count is scaled every frame by the reprojection
+// Screen Probe History Support: With 0 the accumulated frame count is scaled every frame by the reprojection
 // weight, which includes a distance falloff between neighboring probes on the same plane; the count then settles near
 // 1 / (1 - weight) for a still camera and the maximum above has no effect. 1 measures history support by plane and normal
 // agreement only, so a still camera reaches the configured maximum; the change is a few ALU operations per probe.
-// Code Modification - Screen Probe Light Sampling
+// Screen Probe Light Sampling
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ScreenProbeRIS, 0, VF_NULL,
                    "Screen Probe Gather (r_GI_ProbeMethod 2):\n"
                    "1 = each screen probe ray hit shadow tests one local light,\n"
@@ -491,8 +456,7 @@ REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ScreenProbeRIS, 0, VF_NULL,
                    "    (resampled importance sampling, unbiased), instead of every light\n"
                    "    directional lights keep their own ray.\n"
                    "0 = original (one shadow ray per light).");
-// End of Code Modification - Screen Probe Light Sampling
-// Code Modification - Screen Probe Sky
+// Screen Probe Sky
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ScreenProbeOwnsSky, 0, VF_NULL,
                    "Screen Probe Gather (r_GI_ProbeMethod 2):\n"
                    "1 = screen probe rays that leave the scene take the sky\n"
@@ -500,8 +464,7 @@ REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ScreenProbeOwnsSky, 0, VF_NULL,
                    "    the environment ambient is already replaced where the GI covers,\n"
                    "    so the sky is not counted twice.\n"
                    "0 = original (misses are dark).");
-// End of Code Modification - Screen Probe Sky
-// Code Modification - Screen Probe Near Field
+// Screen Probe Near Field
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ScreenProbeNearField, 0, VF_NULL,
                    "Screen Probe Gather (r_GI_ProbeMethod 2):\n"
                    "1 = traces screen probe rays only two finest-cascade cells\n"
@@ -509,8 +472,7 @@ REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ScreenProbeNearField, 0, VF_NULL,
                    "    from the volumetric probe field, where the field has support\n"
                    "    (far rays are the most expensive and the noisiest).\n"
                    "0 = original (full-length rays).");
-// End of Code Modification - Screen Probe Near Field
-// Code Modification - Screen Probe Checkerboard
+// Screen Probe Checkerboard
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ScreenProbeCheckerboard, 0, VF_NULL,
                    "Screen Probe Gather\n"
                    "(r_GI_ProbeMethod 2, e_ti_ProbeGI_ScreenProbeFiltering 2):\n"
@@ -519,21 +481,19 @@ REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ScreenProbeCheckerboard, 0, VF_NULL,
                    "    on the same surface and from its own history,\n"
                    "    which roughly halves the probe ray trace cost.\n"
                    "0 = original (every probe traces every frame).");
-// End of Code Modification - Screen Probe Checkerboard
-// Code Modification - Screen Probe Long History
+// Screen Probe Long History
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ScreenProbeLongHistory, 0, VF_NULL,
                    "Screen Probe Gather (r_GI_ProbeMethod 2):\n"
                    "1 = keeps up to 96 frames of probe history,\n"
                    "    clamped to this frame's 3x3 probe neighbourhood\n"
                    "    so lighting changes still show at once.\n"
                    "0 = original (e_ti_ProbeGI_ScreenProbeTemporalFrames, at most 64).");
-// End of Code Modification - Screen Probe Long History
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ScreenProbeAtrous, 0, VF_NULL,
                    "Screen Probe Gather with filtering 2:\n"
                    "1 = runs two edge-aware a-trous passes (steps of 1 and 2 tiles,\n"
                    "    luminance compared against the local spread)\n"
                    "    over the accumulated probes before the gather\n"
-                   "0 = off (original path, no passes)"); // Code Modification - Screen Probe A-Trous Filter
+                   "0 = off (original path, no passes)"); // Screen Probe A-Trous Filter
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ScreenProbeHistorySupport, 1, VF_NULL,
                    "Screen Probe Gather with filtering 2:\n"
                    "0 = scale the accumulated frame count by the full reprojection weight\n"
@@ -541,17 +501,14 @@ REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_ScreenProbeHistorySupport, 1, VF_NULL,
                    "1 = scale it by plane and normal agreement only\n"
                    "    so a still camera reaches e_ti_ProbeGI_ScreenProbeTemporalFrames\n"
                    "    (default)");
-// End of Code Modification - Screen Probe History Support
-// End of Code Modification - Probe GI Surface Defaults
-// End of Code Modification - Screen Probe Filtering
-// Code Modification - Surface Ray Guiding: Variance reduction for interiors lit by a small bright patch; 0 preserves the original sampling.
-// Code Modification - Probe GI Surface Defaults: Guided sampling and the same-plane filter are the validated defaults; 0 restores cosine-only, unfiltered estimates.
+// Surface Ray Guiding: Variance reduction for interiors lit by a small bright patch; 0 preserves the original sampling.
+// Probe GI Surface Defaults: Guided sampling and the same-plane filter are the validated defaults; 0 restores cosine-only, unfiltered estimates.
 REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_SurfaceRayGuiding, 0.5f, VF_NULL,
                    "Fraction of surface and screen probe rays steered toward directions\n"
                    "that were bright in the previous update\n"
                    "(0 cosine only as in the original path, up to 0.9, default 0.5)\n"
                    "Rays are reweighted so the estimate stays unbiased");
-// Code Modification - Surface Guide Stratification: Guided rays used an independent random point inside their bin, which discards the
+// Surface Guide Stratification: Guided rays used an independent random point inside their bin, which discards the
 // stratification the unguided golden-angle spiral gives eight rays. A per-bin low-discrepancy sequence keeps the same bin probabilities
 // and weights, so the estimate stays unbiased at no extra rays. It is applied to Surface Radiosity only, where it measured lower noise in
 // both test scenes; Screen Probe Gather keeps the original placement because its kitchen noise tail grew.
@@ -560,26 +517,23 @@ REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_SurfaceGuideStratification, 1, VF_NULL,
                    "0 = independent random points (original path)\n"
                    "1 = a low-discrepancy sequence per bin (default)\n"
                    "Screen Probe Gather always uses the original placement");
-// End of Code Modification - Surface Guide Stratification
-// Code Modification - Surface Grazing Coverage: Grazing views compress a projected cell below one gather tile, which used to hand the
+// Surface Grazing Coverage: Grazing views compress a projected cell below one gather tile, which used to hand the
 // pixel to the coarser volumetric field and left blotches on faces such as the top of a box seen from eye height.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_SurfaceGrazingCoverage, 1, VF_NULL,
                    "With e_ti_ProbeGI_SurfaceAnchorMode 1, keep the bilinear surface grid\n"
                    "on surfaces whose cells cover less than one gather tile:\n"
                    "0 = fade to the volumetric field as in the original path\n"
                    "1 = keep the surface grid (default)");
-// End of Code Modification - Surface Grazing Coverage
-// Code Modification - Surface Wide Upsample: Small props and curved receivers rarely contain a tile center, so the nearest four
+// Surface Wide Upsample: Small props and curved receivers rarely contain a tile center, so the nearest four
 // tiles reject them and they flicker between surface and field lighting while the camera pans.
-// Code Modification - Screen Probe Curved Fill: On by default at the user's request, since without it thin edges show dark lines.
+// Screen Probe Curved Fill: On by default at the user's request, since without it thin edges show dark lines.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_SurfaceWideUpsample, 1, VF_NULL,
                    "Surface gather reconstruction:\n"
                    "0 = nearest four tiles (original path)\n"
                    "1 = also search the surrounding tile ring with depth and normal\n"
                    "    weights when the nearest tiles do not support the pixel\n"
                    "    (12 extra taps only for those pixels)");
-// End of Code Modification - Surface Wide Upsample
-// Code Modification - Probe GI Edge Upsample: Thin faces at concave edges are narrower than one gather pixel, so the compose
+// Probe GI Edge Upsample: Thin faces at concave edges are narrower than one gather pixel, so the compose
 // upsample found no tap on their plane and drew them as dark, tile-stepped lines. On by default at the user's request.
 REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_EdgeUpsample, 1, VF_NULL,
                    "Probe GI compose upsample at thin edges:\n"
@@ -587,16 +541,12 @@ REGISTER_CVAR_AUTO(int, e_ti_ProbeGI_EdgeUpsample, 1, VF_NULL,
                    "1 = pixels still unsupported also search 5x5\n"
                    "    and accept nearby parallel planes\n"
                    "    (25 extra taps only for those pixels)");
-// End of Code Modification - Probe GI Edge Upsample
 REGISTER_CVAR_AUTO(float, e_ti_ProbeGI_SurfaceSpatialFilter, 1.0f, VF_NULL,
                    "Weight of accumulated same-plane neighbor cells\n"
                    "mixed into each new estimate with e_ti_ProbeGI_SurfaceAnchorMode 1\n"
                    "(0 off as in the original path, up to 2, default 1)");
-// End of Code Modification - Probe GI Surface Defaults
-// End of Code Modification - Surface Ray Guiding
-// End of Code Modification - Probe GI
 
-// Code Modification - Surfel GI: Controls of the persistent surfel cache. They take effect only while Integration Mode 4
+// Surfel GI: Controls of the persistent surfel cache. They take effect only while Integration Mode 4
 // (Surfel GI) is selected; the other integration modes never run this work.
 REGISTER_CVAR_AUTO(int, e_ti_SurfelGI_MaxSurfels, 131072, VF_NULL,
                    "Surfel GI: capacity of the surfel pool (4096..1048576,\n"
@@ -609,8 +559,8 @@ REGISTER_CVAR_AUTO(int, e_ti_SurfelGI_RayBudget, 65536, VF_NULL,
 REGISTER_CVAR_AUTO(int, e_ti_SurfelGI_RaysPerSurfel, 8, VF_NULL,
                    "Surfel GI: rays per surfel update (1..64),\n"
                    "cosine distributed along a per-surfel low-discrepancy sequence");
-// Code Modification - Surfel GI Performance
-// Code Modification - GI Performance Defaults: Start one level below the cheapest, a good cost/look balance at 4K.
+// Surfel GI Performance
+// GI Performance Defaults: Start one level below the cheapest, a good cost/look balance at 4K.
 REGISTER_CVAR_AUTO(int, e_ti_SurfelGI_Performance, 3, VF_NULL,
                    "Surfel GI cost level (r_GI 4):\n"
                    "0 = original path\n"
@@ -623,9 +573,7 @@ REGISTER_CVAR_AUTO(int, e_ti_SurfelGI_Performance, 3, VF_NULL,
                    "4 = a quarter of the rays and ray budget,\n"
                    "    visible surfels refreshed every 8 frames,\n"
                    "    gather up to 1/6 per axis (360 lines at 4K),\n"
-                   "    two cleanup filter passes"); // Code Modification - Surfel GI Performance Level 4
-// End of Code Modification - GI Performance Defaults
-// End of Code Modification - Surfel GI Performance
+                   "    two cleanup filter passes"); // Surfel GI Performance Level 4
 REGISTER_CVAR_AUTO(int, e_ti_SurfelGI_HistoryFrames, 256, VF_NULL,
                    "Surfel GI: length of the long-term mean in updates\n"
                    "The short mean takes over only when lighting really changes");
@@ -636,13 +584,12 @@ REGISTER_CVAR_AUTO(float, e_ti_SurfelGI_MaxCoverage, 4.0f, VF_NULL,
                    "Surfel GI: surfels whose position is covered more than this\n"
                    "by the others are thinned out\n"
                    "(1.5 keeps about one to one and a half surfels per point)");
-// Code Modification - Surfel GI Surfel Size: 24 gather pixels instead of 16. Each surfel then averages its rays over a
+// Surfel GI Surfel Size: 24 gather pixels instead of 16. Each surfel then averages its rays over a
 // larger area, so a wall reached after moving shows no surfel-sized mottling while its surfels are still converging; the
 // pool also holds fewer surfels, which lowers the trace and gather work.
 REGISTER_CVAR_AUTO(float, e_ti_SurfelGI_SurfelPixelRadius, 24.0f, VF_NULL,
                    "Surfel GI: target surfel radius in gather pixels\n"
                    "at its distance from the camera");
-// End of Code Modification - Surfel GI Surfel Size
 REGISTER_CVAR_AUTO(float, e_ti_SurfelGI_MinRadius, 0.04f, VF_NULL, "Surfel GI: smallest surfel radius in meters");
 REGISTER_CVAR_AUTO(int, e_ti_SurfelGI_MaxLife, 1200, VF_NULL, "Surfel GI: frames a surfel may stay unseen before it is recycled");
 REGISTER_CVAR_AUTO(int, e_ti_SurfelGI_UnseenFrames, 120, VF_NULL,
@@ -676,14 +623,13 @@ REGISTER_CVAR_AUTO(int, e_ti_SurfelGI_MultiBounce, 1, VF_NULL,
                    "Surfel GI: 1 feeds the surfel radiance at ray hits back\n"
                    "for every further bounce\n"
                    "0 = one bounce only");
-// Code Modification - Surfel GI Auto Downsample: auto (0) keeps the 480x270 gather under DLSS at 960x540 and limits native
+// Surfel GI Auto Downsample: auto (0) keeps the 480x270 gather under DLSS at 960x540 and limits native
 // 1080p to a 640x360 gather, which matched the divisor-2 image (P95 2/255) while cutting the pass from 3.3 to about 2.1 ms.
 REGISTER_CVAR_AUTO(int, e_ti_SurfelGI_Downsample, 0, VF_NULL,
                    "Surfel GI: gather resolution divisor (1..4)\n"
                    "before the depth-aware upsample\n"
                    "0 picks the smallest divisor (2..4)\n"
                    "that keeps the gather at or below 360 lines");
-// End of Code Modification - Surfel GI Auto Downsample
 REGISTER_CVAR_AUTO(int, e_ti_SurfelGI_Debug, 0, VF_NULL,
                    "Surfel GI debug view in the diffuse GI output:\n"
                    "0 = off\n"
@@ -703,7 +649,6 @@ REGISTER_CVAR_AUTO(int, e_ti_SurfelGI_Variant, 0, VF_NULL,
                    "1 = shared average (neighbour irradiance sharing,\n"
                    "    full rays for 20 updates, running average)");
 REGISTER_CVAR_AUTO(int, e_ti_SurfelGI_Reset, 0, VF_NULL, "Surfel GI: any change of this value discards every surfel once");
-// End of Code Modification - Surfel GI
 
 REGISTER_CVAR_AUTO(int, e_svoLoadTree, 0, VF_NULL, "Start SVO generation or loading from disk");
 REGISTER_CVAR_AUTO(int, e_svoDispatchX, 64, VF_NULL, "Controls parameters of SVO compute shaders execution");
@@ -711,7 +656,7 @@ REGISTER_CVAR_AUTO(int, e_svoDispatchY, SVO_BRICK_ALLOC_CHUNK_SIZE, VF_NULL, "Co
 REGISTER_CVAR_AUTO(int, e_svoDVR, 0, VF_NULL, "Activate Direct Volume Rendering of SVO (trace and output results to the screen)");
 REGISTER_CVAR_AUTO(float, e_svoDVR_DistRatio, 0, VF_NULL, "Controls voxels LOD ratio for streaming and tracing");
 REGISTER_CVAR_AUTO(int, e_svoEnabled, 0, VF_NULL, "Activates SVO subsystem");
-// Code Modification - SVO GI Albedo Debug: Expose the voxel color separately from lighting and LOD.
+// SVO GI Albedo Debug: Expose the voxel color separately from lighting and LOD.
 REGISTER_CVAR_AUTO(int, e_svoDebug, 0, VF_NULL, "6 = Visualize voxel LOD\n7 = Visualize postponed nodes and not ready meshes\n8 = Visualize stored voxel albedo");
 REGISTER_CVAR_AUTO(int, e_svoMaxBricksOnCPU, /*800*/ 1024 * 8, VF_NULL, "Maximum number of voxel bricks allowed to cache on CPU side");
 REGISTER_CVAR_AUTO(int, e_svoMaxBrickUpdates, 8, VF_NULL, "Limits the number of bricks uploaded from CPU to GPU per frame");
@@ -728,21 +673,20 @@ REGISTER_CVAR_AUTO(float, e_svoTI_PointLightsMultiplier, 1.f, VF_NULL, "Modulate
 REGISTER_CVAR_AUTO(float, e_svoTI_EmissiveMultiplier, 4.f, VF_NULL, "Modulates emissive materials light injection\nAllows controlling emission separately from post process glow");
 REGISTER_CVAR_AUTO(float, e_svoTI_VegetationMaxOpacity, .18f, VF_NULL, "Limits the opacity of vegetation voxels");
 REGISTER_CVAR_AUTO(int, e_svoTI_VoxelizationPostpone, 2, VF_NULL, "1 - Postpone voxelization until all needed meshes are streamed in\n2 - Postpone voxelization and request streaming of missing meshes\nUse e_svoDebug = 7 to visualize postponed nodes and not ready meshes");
-// Code Modification - SVO GI Diffuse Textures: Match the source engine's default diffuse sampling.
+// SVO GI Diffuse Textures: Match the source engine's default diffuse sampling.
 REGISTER_CVAR_AUTO(int, e_svoTI_KeepLowResDiffuse, 1, VF_NULL,
                    "Enable 32-bit diffuse copies and static diffuse UV transforms in SVOGI.\n"
                    "Rebuild voxel geometry after changing.");
-// Code Modification - SVO GI Terrain Detail Layers: Match the source engine's default painted layer sampling.
+// SVO GI Terrain Detail Layers: Match the source engine's default painted layer sampling.
 REGISTER_CVAR_AUTO(int, e_svoTI_TerrainDetailLayerColor, 1, VF_NULL,
                    "Sample painted terrain detail diffuse layers when building voxels.\n"
                    "Rebuild voxel geometry after changing.");
-// Code Modification - SVOGI Distant Terrain: The root heightfield behind local reflection coverage is a fix, not an option,
+// SVOGI Distant Terrain: The root heightfield behind local reflection coverage is a fix, not an option,
 // so it has no console variable; r_RT_Reflections_Terrain 0 still removes terrain from the ray traced reflections.
-// End of Code Modification - SVOGI Distant Terrain
 REGISTER_CVAR_AUTO(float, e_svoTI_MinVoxelOpacity, 0.1f, VF_NULL, "Voxelize only geometry with opacity higher than specified value");
 REGISTER_CVAR_AUTO(float, e_svoTI_MinReflectance, 0.2f, VF_NULL, "Controls light bouncing from very dark surfaces (and from surfaces missing in RSM)");
 REGISTER_CVAR_AUTO(int, e_svoTI_ObjectsLod, 1, VF_NULL, "Mesh LOD used for voxelization\nChanges are visible only after re-voxelization (click <Update geometry> or restart)");
-// Code Modification - SVOGI Diffuse Energy: This changes the diffuse color stored in freshly voxelized geometry.
+// SVOGI Diffuse Energy: This changes the diffuse color stored in freshly voxelized geometry.
 REGISTER_CVAR_AUTO(int, e_svoTI_MaterialDiffuseEnergy, 0, VF_REQUIRE_LEVEL_RELOAD,
                    "Apply Illum diffuse energy conservation to voxelized materials\n"
                    "with constant specular color.\n"
@@ -754,21 +698,19 @@ REGISTER_CVAR_AUTO(float, e_svoTI_AnalyticalOccludersSoftness, 0.5f, VF_NULL, "S
 REGISTER_CVAR_AUTO(int, e_svoRootless, !gEnv->IsEditor(), VF_NULL, "Limits the area covered by SVO. Limits number of tree levels and speedup the tracing.");
 REGISTER_CVAR_AUTO(float, e_svoTI_DistantSsaoAmount, 0.5f, VF_NULL, "Large scale SSAO intensity in the distance");
 REGISTER_CVAR_AUTO(float, e_svoTI_PointLightsMaxDistance, 20.f, VF_NULL, "Maximum distance at which point lights produce light bounces");
-// Code Modification - GI Mode Switch Async Voxelization: The synchronous voxelization is meant for level start. A runtime switch
+// GI Mode Switch Async Voxelization: The synchronous voxelization is meant for level start. A runtime switch
 // from a probe GI mode to SVOGI ran it too and froze the main thread for up to e_svoTI_MaxSyncUpdateTime.
-// Code Modification - RT Scene Ownership: The triangle scene used to be destroyed with the voxel tree on every GI mode switch.
+// RT Scene Ownership: The triangle scene used to be destroyed with the voxel tree on every GI mode switch.
 REGISTER_CVAR_AUTO(int, r_RT_KeepSceneOnGISwitch, 1, VF_NULL,
                    "Ray tracing scene when a GI mode switch rebuilds the voxel tree:\n"
                    "1 = kept (default). A switch to or from a probe GI mode\n"
                    "    changes the gather radius and can still re-layout\n"
                    "    a scene that is at its triangle budget\n"
                    "0 = rebuilt with the voxel tree (original)");
-// End of Code Modification - RT Scene Ownership
 REGISTER_CVAR_AUTO(int, e_svoTI_AsyncModeSwitchVoxelization, 1, VF_NULL,
                    "Voxel tree rebuild after a GI mode switch during play:\n"
                    "1 = streams in the background, no freeze (default)\n"
                    "0 = synchronous update of up to e_svoTI_MaxSyncUpdateTime (original)");
-// End of Code Modification - GI Mode Switch Async Voxelization
 REGISTER_CVAR_AUTO(float, e_svoTI_MaxSyncUpdateTime, 2.f, VF_NULL, "Limit the time (in seconds) allowed for synchronous voxelization (usually happens on level start)");
 
 #ifdef CVAR_CPP
@@ -795,13 +737,12 @@ REGISTER_CVAR_AUTO(int, e_svoTI_IntegrationMode, 0, VF_EXPERIMENTAL,
                    "2 = Full GI mode (very experimental)\n"
                    "      Both ambient diffuse and ambient specular lighting is computed by voxel cone tracing\n"
                    "      This mode works fine only on good modern PC\n"
-                   // Code Modification - SVOGI Triangle Reflections Mode: Describe the new value so the console help matches the code.
+                   // SVOGI Triangle Reflections Mode: Describe the new value so the console help matches the code.
                    "3 = legacy Full GI with triangle-traced reflections when e_svoTI_ReflectionMethod is -1.\n"
                    "For new levels, select diffuse GI with this CVar and select the reflection method independently."
-                   // End of Code Modification - SVOGI Triangle Reflections Mode
                    );
 
-// Code Modification - Independent Indirect Lighting: Default to triangle reflections independently of diffuse GI.
+// Independent Indirect Lighting: Default to triangle reflections independently of diffuse GI.
 REGISTER_CVAR_AUTO(int, e_svoTI_ReflectionMethod, 2, VF_EXPERIMENTAL,
                    "Indirect reflection method:\n"
                    "-1 = follow legacy integration mode\n"
@@ -816,7 +757,6 @@ REGISTER_CVAR_AUTO(int, e_svoTI_LegacyReflectionComposition, 0, VF_EXPERIMENTAL,
                    "1 = preserve the legacy voxel and probe composition\n"
                    "    for migrated levels.\n"
                    "ReflectionMethod -1 also uses legacy composition.");
-// End of Code Modification - Independent Indirect Lighting
 REGISTER_CVAR_AUTO(float, e_svoTI_InjectionMultiplier, 0, VF_NULL,
                    "Modulates light injection (controls the intensity of bounce light)");
 REGISTER_CVAR_AUTO(float, e_svoTI_SkyColorMultiplier, 0, VF_NULL,
@@ -878,7 +818,7 @@ REGISTER_CVAR_AUTO(int, e_svoTI_SunRSMInject, 0, VF_EXPERIMENTAL,
 REGISTER_CVAR_AUTO(float, e_svoTI_SSDepthTrace, 0, VF_EXPERIMENTAL,
                    "SVOGI Depth Trace tests for reflected hits in screen depth and samples valid previous-frame scene color. 0 = off (default).\n"
                    "Works with a compatible reflection method while SVOGI is active and applied. See e_svoTI_SSDepthTraceDisablesSSReflections for SSR priority.");
-// Code Modification - SVOGI Screen Trace Exclusion: The depth trace above and the screen space reflections both
+// SVOGI Screen Trace Exclusion: The depth trace above and the screen space reflections both
 // trace the screen for the same job, so running them together pays twice and layers one result over the other.
 REGISTER_CVAR_AUTO(int, e_svoTI_SSDepthTraceDisablesSSReflections, 1, VF_NULL,
                    "1 = Give e_svoTI_SSDepthTrace priority over r_SSReflections\n"
@@ -886,8 +826,7 @@ REGISTER_CVAR_AUTO(int, e_svoTI_SSDepthTraceDisablesSSReflections, 1, VF_NULL,
                    "Restores the previous r_SSReflections value, including 0,\n"
                    "when the request ends.\n"
                    "0 = Allow both screen space traces when supported.");
-// End of Code Modification - SVOGI Screen Trace Exclusion
-// Code Modification - SVOGI Dynamic Sky Environment: Reflections in integration modes 2 and 3 read the live sky and
+// SVOGI Dynamic Sky Environment: Reflections in integration modes 2 and 3 read the live sky and
 // volumetric clouds where their rays find nothing, instead of a probe captured once or a constant colour.
 REGISTER_CVAR_AUTO(int, e_svoTI_ReflectSkyClouds, 1, VF_NULL,
                    "Show the live sky and volumetric clouds on misses\n"
@@ -902,11 +841,10 @@ REGISTER_CVAR_AUTO(int, e_svoTI_ReflectSkyCloudsQuality, 2, VF_NULL,
                    "2 = 128 and 24 with cloud self shadowing");
 REGISTER_CVAR_AUTO(float, e_svoTI_ReflectSkyCloudsBrightness, 0.5f, VF_NULL,
                    "Brightness of the volumetric clouds in the reflected sky");
-// Code Modification - SVOGI Sky Environment Cadence
+// SVOGI Sky Environment Cadence
 REGISTER_CVAR_AUTO(int, e_svoTI_ReflectSkyCloudsUpdateInterval, 1, VF_NULL,
                    "Frames between full reflected sky cubemap updates (1-8; default 1)");
-// End of Code Modification - SVOGI Sky Environment Cadence
-// Code Modification - Live Sky Global Probe: The global environment probe is a cubemap captured once, so its sky never
+// Live Sky Global Probe: The global environment probe is a cubemap captured once, so its sky never
 // follows time of day or clouds. Its specular can read the live sky cube instead, filtered into mips for rough surfaces.
 REGISTER_CVAR_AUTO(int, e_svoTI_LiveSkyGlobalProbe, 0, VF_NULL,
                    "Global environment probe specular from the live sky:\n"
@@ -914,9 +852,7 @@ REGISTER_CVAR_AUTO(int, e_svoTI_LiveSkyGlobalProbe, 0, VF_NULL,
                    "1 = live sky and volumetric clouds\n"
                    "Needs the live sky cube (Voxel or Ray Tracing\n"
                    "reflections). Local probes keep their cubemaps.");
-// End of Code Modification - Live Sky Global Probe
-// End of Code Modification - SVOGI Dynamic Sky Environment
-// Code Modification - SVOGI Reflection Fog: The screen fog only covers the path from the camera to the reflecting
+// SVOGI Reflection Fog: The screen fog only covers the path from the camera to the reflecting
 // surface; without this the path from that surface to what it reflects stays clear, and far reflections look sharp
 // and bright through fog that hides the same objects on screen.
 REGISTER_CVAR_AUTO(int, e_svoTI_ReflectFog, 1, VF_NULL,
@@ -929,8 +865,7 @@ REGISTER_CVAR_AUTO(int, e_svoTI_ReflectFog, 1, VF_NULL,
                    "the analytic volumetric fog outside it.\n"
                    "Rays that miss are fogged to the far plane, as the sky on screen\n"
                    "0 = disable fog along the reflected path.");
-// End of Code Modification - SVOGI Reflection Fog
-// Code Modification - SVOGI Volumetric Cloud Shadows: The screen sun shadow already reads the shadow volume of the
+// SVOGI Volumetric Cloud Shadows: The screen sun shadow already reads the shadow volume of the
 // volumetric clouds; SVOGI only knew the old 2D cloud shadow texture, so GI and reflections stayed lit under clouds.
 REGISTER_CVAR_AUTO(int, e_svoTI_VolumetricCloudShadows, 1, VF_NULL,
                    "Legacy volumetric cloud shadow policy for diffuse GI and reflections.\n"
@@ -943,7 +878,6 @@ REGISTER_CVAR_AUTO(int, e_svoTI_VoxelReflectionCloudShadows, -1, VF_NULL,
                    "1 = on\n"
                    "Reads the existing cloud shadow volume during the specular cone trace.\n"
                    "Diffuse GI keeps its own policy.");
-// End of Code Modification - SVOGI Volumetric Cloud Shadows
 REGISTER_CVAR_AUTO(int, e_svoTI_AnalyticalOccluders, 0, VF_NULL,
                    "Enable basic support for hand-placed occlusion shapes like box, cylinder and capsule\nThis also enables indirect shadows from characters (shadow capsules are defined in .chrparams file)");
 REGISTER_CVAR_AUTO(int, e_svoTI_AnalyticalGI, 0, VF_EXPERIMENTAL,
@@ -1010,7 +944,7 @@ REGISTER_CVAR_AUTO(int, e_svoStreamVoxels, 0, VF_EXPERIMENTAL,
 
 REGISTER_CVAR_AUTO(float, e_svoTI_VoxelOpacityMultiplier, 1, VF_NULL, "Allows making voxels more opaque, helps reducing light leaks");
 REGISTER_CVAR_AUTO(float, e_svoTI_SkyLightBottomMultiplier, 0, VF_NULL, "Modulates sky light coming from the bottom");
-// Code Modification - RT Reflection Defaults: Enable applying level lighting by default while preserving the runtime debug override.
+// RT Reflection Defaults: Enable applying level lighting by default while preserving the runtime debug override.
 REGISTER_CVAR_AUTO(int, e_svoTI_Apply, 1, VF_NULL, "Apply Total Illumination when active for the level: 1 = apply (default), 0 = temporarily disable for debugging");
 REGISTER_CVAR_AUTO(float, e_svoTI_Diffuse_Spr, 0, VF_NULL, "Adjusts the kernel of diffuse tracing; big value will merge all cones into single vector");
 REGISTER_CVAR_AUTO(int, e_svoTI_Diffuse_Cache, 0, VF_NULL, "Pre-bake lighting in SVO and use it instead of cone tracing");
@@ -1053,9 +987,8 @@ REGISTER_CVAR_AUTO(float, e_svoTI_RT_MaxDistRay, 0, VF_EXPERIMENTAL, "Maximum ra
 REGISTER_CVAR_AUTO(float, e_svoTI_RT_MaxDistCam, 0, VF_EXPERIMENTAL, "Maximum camera distance for mesh tracing");
 REGISTER_CVAR_AUTO(float, e_svoTI_RT_MinGloss, 0, VF_EXPERIMENTAL, "Minimum surface glossiness for mesh tracing");
 REGISTER_CVAR_AUTO(float, e_svoTI_RT_MinRefl, 0, VF_EXPERIMENTAL, "Minimum surface reflectance for mesh tracing");
-// Code Modification - Ray Tracing File Layout: The r_RT_Reflections_* variables live in their own file under RayTracing.
+// Ray Tracing File Layout: The r_RT_Reflections_* variables live in their own file under RayTracing.
 #include "../RayTracing/RayTracingCVars.inl"
-// End of Code Modification - Ray Tracing File Layout
 REGISTER_CVAR_AUTO(int, e_svoTI_RT_MaxTrisPerVoxel, 100, VF_EXPERIMENTAL, "Maximum number of triangles registered per voxel");
 REGISTER_CVAR_AUTO(int, e_svoTI_RT_MaxTexRes, 512, VF_EXPERIMENTAL, "Maximum texture size for GPU tracing");
 REGISTER_CVAR_AUTO(float, e_svoTI_RT_SafetyBorder, 0.25f, VF_EXPERIMENTAL, "Extend the area of voxel to triangle intersection. This makes sure the ray finds all necessary triangles");
@@ -1078,10 +1011,8 @@ const int svoTI_numStreamingThreads = 2;
 
 REGISTER_CVAR_AUTO(int, e_svoTI_NumStreamingThreads, svoTI_numStreamingThreads, VF_NULL, "Set number of voxelization data streaming threads");
 
-// Code Modification - Split Radiance Cascades CVars: Probe GI method 3 settings live in their own file.
+// Split Radiance Cascades CVars: Probe GI method 3 settings live in their own file.
 #include "SceneTreeSRCCVars.inl"
-// End of Code Modification - Split Radiance Cascades CVars
 
-// Code Modification - GI CVar Aliases: Neutral names for the shared GI switches; registration only, no new members.
+// GI CVar Aliases: Neutral names for the shared GI switches; registration only, no new members.
 #include "GICVars.inl"
-// End of Code Modification - GI CVar Aliases

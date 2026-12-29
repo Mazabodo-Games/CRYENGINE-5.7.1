@@ -42,9 +42,8 @@ public:
 		ePass_DepthBufferFill  = 1,
 		ePass_AttrGBufferFill  = 2,
 		ePass_MicroGBufferFill = 3,
-		// Code Modification - Hair Buffer Visualization: Draws blended hair into the r_DebugGBuffer view.
+		// Hair Buffer Visualization: Draws blended hair into the r_DebugGBuffer view.
 		ePass_HairBufferView   = 4,
-		// End of Code Modification - Hair Buffer Visualization
 
 		ePass_Count
 	};
@@ -70,12 +69,10 @@ public:
 
 	void Execute();
 	void ExecuteMinimumZpass();
-	// Code Modification - Ocean Planar Reflection Depth Bridge: Mode 2 records a regular-projection depth field without replacing the clipped final reflection depth.
+	// Ocean Planar Reflection Depth Bridge: Mode 2 records a regular-projection depth field without replacing the clipped final reflection depth.
 	void ExecuteMinimumZpass(CTexture* pDepthTarget);
-	// End of Code Modification - Ocean Planar Reflection Depth Bridge
-	// Code Modification - Planar Reflection Mini GBuffer: Recursive planar pipelines need reflected depth and material attributes before SSDO, HMAO, volumetric fog, and forward lighting execute.
+	// Planar Reflection Mini GBuffer: Recursive planar pipelines need reflected depth and material attributes before SSDO, HMAO, volumetric fog, and forward lighting execute.
 	bool ExecutePlanarReflectionGBuffer();
-	// End of Code Modification - Planar Reflection Mini GBuffer
 	void ExecuteMicroGBuffer();
 	void ExecuteGBufferVisualization();
 
@@ -90,12 +87,11 @@ private:
 	void ExecuteDepthPrepass();
 	void ExecuteSceneOpaque();
 	void ExecuteSceneOverlays();
-	// Code Modification - Hair Buffer Visualization
+	// Hair Buffer Visualization
 	void ExecuteHairBufferVisualization();
-	// End of Code Modification - Hair Buffer Visualization
 
 public:
-	// Code Modification - Planar Reflection Clip Plane Depth: Supplies the water-surface plane
+	// Planar Reflection Clip Plane Depth: Supplies the water-surface plane
 	// so the GBuffer and Z prepass can reject fragments the oblique projection only partly
 	// removes. An all-zero plane, or bEnable false, restores unclipped behaviour.
 	void SetPlanarReflectionClipPlane(const Vec4& plane, bool bEnable);
@@ -106,7 +102,6 @@ private:
 	CConstantBufferPtr       m_pPerPassConstantBuffer;
 	Vec4                     m_planarReflectionClipPlane = Vec4(0.0f, 0.0f, 0.0f, 0.0f);
 	bool                     m_bPlanarReflectionClipPlane = false;
-	// End of Code Modification - Planar Reflection Clip Plane Depth
 	CDeviceResourceLayoutPtr m_pResourceLayout;
 
 	CSceneRenderPass         m_depthPrepass;
@@ -114,9 +109,8 @@ private:
 	CSceneRenderPass         m_opaqueVelocityPass;
 	CSceneRenderPass         m_overlayPass;
 	CSceneRenderPass         m_microGBufferPass;
-	// Code Modification - Hair Buffer Visualization: Submitted only while r_DebugGBuffer is active.
+	// Hair Buffer Visualization: Submitted only while r_DebugGBuffer is active.
 	CSceneRenderPass         m_hairBufferViewPass;
-	// End of Code Modification - Hair Buffer Visualization
 
 	CFullscreenPass          m_passBufferVisualization;
 };

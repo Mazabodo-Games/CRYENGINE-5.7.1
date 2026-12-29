@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - SVOGI Triangle Reflections BVH Builder: Build the packed hierarchy for shader-based triangle traversal.
+// SVOGI Triangle Reflections BVH Builder: Build the packed hierarchy for shader-based triangle traversal.
 // The caller selects the ray-tracing consumers. This builder works independently of the diffuse GI mode.
 // The same engine-independent code builds the per-mesh trees (BLAS, object space) and the instance tree
 // (TLAS, world space). Its depth limits must match the traversal stacks in CommonSVOBvh.cfi.
@@ -435,7 +435,7 @@ inline bool ConvertToWide(const std::vector<SNodeGpu>& nodes, std::vector<SWideN
 	return true;
 }
 
-// Code Modification - SVOGI Deformable Reflections: Keep leaf ranges and mesh offsets stable as vertices move.
+// SVOGI Deformable Reflections: Keep leaf ranges and mesh offsets stable as vertices move.
 // ConvertToWide allocates every child after its parent, allowing a bottom-up refit without rebuilding the topology.
 inline bool RefitWide(std::vector<SWideNodeGpu>& nodes, const std::vector<SBox>& primitiveBounds,
                       std::vector<SBox>& nodeBounds, SBox& rootBounds)
@@ -487,6 +487,4 @@ inline bool RefitWide(std::vector<SWideNodeGpu>& nodes, const std::vector<SBox>&
 	rootBounds = nodeBounds.front();
 	return true;
 }
-// End of Code Modification - SVOGI Deformable Reflections
 }
-// End of Code Modification - SVOGI Triangle Reflections BVH Builder

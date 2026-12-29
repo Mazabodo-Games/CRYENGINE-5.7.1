@@ -151,7 +151,7 @@ void CStatObjFoliage::ComputeSkinningTransformations(uint32 nList)
 	}
 }
 
-// Code Modification - BVH Foliage Physics: Sample the same rope segments as raster skinning, including off-screen foliage.
+// BVH Foliage Physics: Sample the same rope segments as raster skinning, including off-screen foliage.
 bool CStatObjFoliage::GetReflectionSkinningPose(const Matrix34& objectToWorld, std::vector<DualQuat>& pose)
 {
 	if (!m_pStatObj || !m_pRopes)
@@ -191,7 +191,6 @@ bool CStatObjFoliage::GetReflectionSkinningPose(const Matrix34& objectToWorld, s
 	}
 	return true;
 }
-// End of Code Modification - BVH Foliage Physics
 
 SSkinningData* CStatObjFoliage::GetSkinningData(const Matrix34& RenderMat34, const SRenderingPassInfo& passInfo)
 {

@@ -1,16 +1,15 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Texture Toolkit Window: UI of the texture tool. All work is done by the shared services,
+// Texture Toolkit Window: UI of the texture tool. All work is done by the shared services,
 // the window only collects options, asks for confirmation and shows the reports.
 #include "StdAfx.h"
 #include "ToolkitWindow.h"
 
 #include "DdsExport.h"
 #include "ImageIo.h"
-// Code Modification - Texture Toolkit Alias Folder Button: GetAliasFolder() gives the folder the button opens.
+// Texture Toolkit Alias Folder Button: GetAliasFolder() gives the folder the button opens.
 #include "NameAliasLibrary.h"
-// End of Code Modification - Texture Toolkit Alias Folder Button
 #include "SourceCleanup.h"
 #include "Tasks.h"
 
@@ -26,9 +25,8 @@
 
 #include <QApplication>
 #include <QDataStream>
-// Code Modification - Texture Toolkit Alias Folder Button: Opens the folder in the system file browser.
+// Texture Toolkit Alias Folder Button: Opens the folder in the system file browser.
 #include <QDesktopServices>
-// End of Code Modification - Texture Toolkit Alias Folder Button
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
@@ -169,7 +167,7 @@ QStringList FileNames(const QStringList& paths)
 	return names;
 }
 
-// Code Modification - Texture Toolkit Window Style: Colors and metrics of the approved preview page, with flat
+// Texture Toolkit Window Style: Colors and metrics of the approved preview page, with flat
 // table rows, so the window does not depend on how the application theme draws these controls.
 const char* const kStyle = R"(
 QWidget#ToolkitRoot { background: #333333; }
@@ -340,7 +338,7 @@ QPlainTextEdit* CreateLog()
 	return pLog;
 }
 
-// Code Modification - Texture Toolkit Console Toggle: The report stays out of the way until it is asked for.
+// Texture Toolkit Console Toggle: The report stays out of the way until it is asked for.
 QHBoxLayout* StatusRow(QLabel* pStatus, QPlainTextEdit* pLog)
 {
 	const QString closed = QString::fromUtf8("Console \xE2\x96\xB8");
@@ -360,7 +358,6 @@ QHBoxLayout* StatusRow(QLabel* pStatus, QPlainTextEdit* pLog)
 	pRow->addWidget(pToggle);
 	return pRow;
 }
-// End of Code Modification - Texture Toolkit Console Toggle
 
 //! Map names of a set without the repeated set name, e.g. "BaseColor, ORM, Normal".
 QString MapNames(const QStringList& paths, const QString& base)
@@ -423,7 +420,6 @@ QString DdsFormatName(const QString& path)
 	}
 	return name;
 }
-// End of Code Modification - Texture Toolkit Window Style
 
 QCheckBox* CreateCheck(const QString& text, bool checked, const QString& tooltip)
 {
@@ -678,13 +674,12 @@ QWidget* CTextureToolkitWindow::BuildConvertTab()
 	m_pRoughnessSrgb = CreateCheck("Roughness maps are sRGB", defaults.roughnessIsSrgb, "Linearize roughness before inverting it.");
 	m_pResize = CreateCheck("Resize mismatched maps", defaults.resizeMismatched, "");
 	m_pNormalAsDdn = CreateCheck("Normal without gloss as _ddn", defaults.normalWithoutGlossAsDdn, "Off: write _ddna with the default gloss.");
-	// Code Modification - Texture Toolkit Normal From Height
+	// Texture Toolkit Normal From Height
 	m_pNormalFromHeight = CreateCheck("Normal from height", defaults.normalFromHeight, "Only for sets with a height map and no normal or bump map.");
 	m_pNormalFromHeightStrength = CreateSpin(0.0, 100.0, defaults.normalFromHeightStrength, 0.5);
 	m_pNormalFromHeightStrength->setDecimals(1);
 	m_pNormalFromHeightStrength->setFixedWidth(60);
 	m_pNormalFromHeightStrength->setToolTip("Relief depth of the normal map made from the height map.");
-	// End of Code Modification - Texture Toolkit Normal From Height
 	m_pTestCompiler = CreateCheck("Test with Resource Compiler", defaults.testWithResourceCompiler, "Slower. Proves every output compiles before sources are touched.");
 
 	QGroupBox* pOptions = new QGroupBox("Options");
@@ -712,10 +707,9 @@ QWidget* CTextureToolkitWindow::BuildConvertTab()
 	pThird->addWidget(Labeled("Default gloss:", m_pDefaultGloss));
 	pThird->addWidget(m_pRoughnessSrgb);
 	pThird->addWidget(m_pNormalAsDdn);
-	// Code Modification - Texture Toolkit Normal From Height
+	// Texture Toolkit Normal From Height
 	pThird->addWidget(m_pNormalFromHeight);
 	pThird->addWidget(Labeled("Height strength:", m_pNormalFromHeightStrength));
-	// End of Code Modification - Texture Toolkit Normal From Height
 	pInputLayout->addWidget(pOptions);
 
 	QHBoxLayout* pSplit = new QHBoxLayout();
@@ -767,7 +761,7 @@ QWidget* CTextureToolkitWindow::BuildConvertTab()
 	QPushButton* pRestore = ActionButton("RESTORE LAST");
 	pRestore->setToolTip("Put back the files moved, deleted or overwritten by the last conversion or DDS export.");
 	QPushButton* pExport = ActionButton("EXPORT CSV");
-	// Code Modification - Texture Toolkit Alias Folder Button: The alias XML files are edited by hand; the button saves
+	// Texture Toolkit Alias Folder Button: The alias XML files are edited by hand; the button saves
 	// looking for the folder. They are re-read on every analysis, so no restart is needed after editing.
 	QPushButton* pAliases = ActionButton("NAME ALIASES");
 	pAliases->setToolTip("Open the folder of name alias XML files. Changes apply on the next analysis.");
@@ -777,7 +771,6 @@ QWidget* CTextureToolkitWindow::BuildConvertTab()
 		if (!QDir(folder).exists() || !QDesktopServices::openUrl(QUrl::fromLocalFile(folder)))
 			QMessageBox::warning(this, "Texture Toolkit", QString("Cannot open the alias folder:\n%1").arg(QDir::toNativeSeparators(folder)));
 	});
-	// End of Code Modification - Texture Toolkit Alias Folder Button
 	connect(pAnalyze, &QPushButton::clicked, [this]() { OnAnalyze(); });
 	connect(pConvert, &QPushButton::clicked, [this]() { OnConvert(); });
 	connect(m_pCancel, &QPushButton::clicked, [this]() { OnCancel(); });
@@ -788,9 +781,8 @@ QWidget* CTextureToolkitWindow::BuildConvertTab()
 	pButtons->addWidget(m_pCancel);
 	pButtons->addWidget(pRestore);
 	pButtons->addWidget(pExport);
-	// Code Modification - Texture Toolkit Alias Folder Button: Last in the row, after the conversion actions.
+	// Texture Toolkit Alias Folder Button: Last in the row, after the conversion actions.
 	pButtons->addWidget(pAliases);
-	// End of Code Modification - Texture Toolkit Alias Folder Button
 	pLayout->addLayout(pButtons);
 
 	m_statusLabels.push_back(StatusLabel());
@@ -1139,10 +1131,9 @@ SConvertOptions CTextureToolkitWindow::ReadConvertOptions() const
 	options.resizeMismatched = m_pResize->isChecked();
 	options.defaultGloss = static_cast<float>(m_pDefaultGloss->value());
 	options.normalWithoutGlossAsDdn = m_pNormalAsDdn->isChecked();
-	// Code Modification - Texture Toolkit Normal From Height
+	// Texture Toolkit Normal From Height
 	options.normalFromHeight = m_pNormalFromHeight->isChecked();
 	options.normalFromHeightStrength = static_cast<float>(m_pNormalFromHeightStrength->value());
-	// End of Code Modification - Texture Toolkit Normal From Height
 	options.existing = static_cast<EExistingOutput>(m_pExisting->currentData().toInt());
 	options.sourcePolicy = static_cast<ESourcePolicy>(m_pSourcePolicy->currentData().toInt());
 	options.testWithResourceCompiler = m_pTestCompiler->isChecked();
@@ -1842,4 +1833,3 @@ void CTextureToolkitWindow::OnExportDds()
 	}
 	SetStatus(QString("%1: %2 exported, %3 failed.").arg(Tasks::IsCancelRequested() ? "Cancelled" : "Done").arg(exported).arg(failed), failed > 0);
 }
-// End of Code Modification - Texture Toolkit Window

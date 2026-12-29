@@ -28,13 +28,12 @@ float GetUpdateMaxCameraAngle()
 
 bool ShouldForceUpdateForTransition(const int32 selectionMode, const int32 transitionPhase)
 {
-	// Code Modification - Water Volume Planar Reflection Selection: Mode 0 is the
+	// Water Volume Planar Reflection Selection: Mode 0 is the
 	// explicit forced-nearest diagnostic/compatibility path, so it must render the
 	// recursive target every frame even when the main view is looking away from water.
 	// Otherwise the update-rate reuse path makes the RT stop changing and FPS jumps up,
 	// which hides the exact off-screen planar behavior this mode exists to test.
 	return selectionMode == 0 || (selectionMode > 0 && transitionPhase != eTransitionPhase_Stable);
-	// End of Code Modification - Water Volume Planar Reflection Selection
 }
 
 bool HasBlurScaleChanged(float currentBlurScale, float previousBlurScale)

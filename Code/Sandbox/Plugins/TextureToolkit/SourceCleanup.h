@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Texture Toolkit Source Cleanup: Move or delete consumed sources without ever losing one.
+// Texture Toolkit Source Cleanup: Move or delete consumed sources without ever losing one.
 #pragma once
 
 #include "Core/TextureTypes.h"
@@ -71,4 +71,3 @@ bool DescribeLastOperation(QString& when, QStringList& files, QString& error);
 //! Puts back every file of the last committed operation. Existing different files are not overwritten.
 bool RestoreLastOperation(QStringList& restored, QString& error);
 }
-// End of Code Modification - Texture Toolkit Source Cleanup

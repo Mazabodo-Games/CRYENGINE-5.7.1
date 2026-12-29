@@ -1,9 +1,8 @@
 // Copyright 2016-2021 Crytek GmbH / Crytek Group. All rights reserved.
 #include <StdAfx.h>
 #include "TextureAssetType.h"
-// Code Modification - Texture Toolkit Source Decode: Shared DDS decoder.
+// Texture Toolkit Source Decode: Shared DDS decoder.
 #include "TextureSourceDecode.h"
-// End of Code Modification - Texture Toolkit Source Decode
 
 #include <Util/Image.h>
 #include <Util/ImageTIF.h>
@@ -52,7 +51,7 @@ static bool CallRcWithUserDialog(const string& filename, const string& options =
 	return true;
 }
 
-// Code Modification - Texture Source Recovery: Recover a missing editable source and keep the DDS payloads available for rollback.
+// Texture Source Recovery: Recover a missing editable source and keep the DDS payloads available for rollback.
 static bool CanRecoverSource(const CAsset& asset)
 {
 	if (asset.IsImmutable() || asset.GetFilesCount() == 0 || *asset.GetFile(0) == '%'
@@ -229,7 +228,7 @@ static bool SecureBackup(const QDir& backup, const QFileInfoList& files, const Q
 	return parent.rename(QFileInfo(staging.path()).fileName(), location.fileName());
 }
 
-// Code Modification - Texture Conversion Cleanup: Remove the active payload set only after its backup and TIFF are committed.
+// Texture Conversion Cleanup: Remove the active payload set only after its backup and TIFF are committed.
 static QString RemoveDdsPayloads(const QDir& directory, const QDir& backup, const QString& name)
 {
 	const auto files = DdsPayloads(directory, name);
@@ -261,7 +260,6 @@ static QString RemoveDdsPayloads(const QDir& directory, const QDir& backup, cons
 	}
 	return {};
 }
-// End of Code Modification - Texture Conversion Cleanup
 
 static QString RecoverSource(const CAsset& asset, bool removeDds, QString& removalWarning)
 {
@@ -282,7 +280,7 @@ static QString RecoverSource(const CAsset& asset, bool removeDds, QString& remov
 
 	const string dataPath = asset.GetFile(0);
 	const auto diskPath = dds.absoluteFilePath().toUtf8();
-	// Code Modification - Texture Toolkit Source Decode: The decoding is shared with the texture tool plugin.
+	// Texture Toolkit Source Decode: The decoding is shared with the texture tool plugin.
 	TextureSourceDecode::SDecodedTexture decoded;
 	const QString decodeError = TextureSourceDecode::DecodeDds(diskPath.constData(), decoded);
 	if (!decodeError.isEmpty())
@@ -293,7 +291,6 @@ static QString RecoverSource(const CAsset& asset, bool removeDds, QString& remov
 	const int channels = decoded.channels;
 	const std::vector<uint8>& pixels = decoded.pixels;
 	const size_t count = static_cast<size_t>(decoded.width) * decoded.height;
-	// End of Code Modification - Texture Toolkit Source Decode
 
 	QTemporaryDir workspace;
 	if (!workspace.isValid())
@@ -342,7 +339,7 @@ static QString RecoverSource(const CAsset& asset, bool removeDds, QString& remov
 	if (!metadataUpdate.commit())
 		return QObject::tr("Could not save the recovered source reference. The DDS backups were preserved.");
 	published.setAutoRemove(false);
-	// Code Modification - Texture Conversion Cleanup: Apply the DDS policy chosen before conversion.
+	// Texture Conversion Cleanup: Apply the DDS policy chosen before conversion.
 	if (removeDds)
 		removalWarning = RemoveDdsPayloads(directory, backup, dds.fileName());
 	return {};
@@ -350,7 +347,7 @@ static QString RecoverSource(const CAsset& asset, bool removeDds, QString& remov
 
 static void RecoverSources(const QStringList& requestedPaths)
 {
-	// Code Modification - Texture Conversion Confirmation: Resolve the full selection before asking, then apply one policy to the operation.
+	// Texture Conversion Confirmation: Resolve the full selection before asking, then apply one policy to the operation.
 	QStringList metadataPaths;
 	for (const auto& metadata : requestedPaths)
 	{
@@ -385,7 +382,6 @@ static void RecoverSources(const QStringList& requestedPaths)
 			return;
 		removeDds = removeOption->isChecked();
 	}
-	// End of Code Modification - Texture Conversion Confirmation
 
 	QProgressDialog progress(QObject::tr("Recovering texture sources"), QObject::tr("Cancel"), 0, metadataPaths.size());
 	progress.setWindowModality(Qt::ApplicationModal);
@@ -435,7 +431,7 @@ static void AddFolderRecovery(CAbstractMenu& menu, const std::vector<string>& fo
 	if (prefixes.isEmpty())
 		return;
 
-	// Code Modification - Texture Conversion Menu: Name the operation consistently in the File and context menus.
+	// Texture Conversion Menu: Name the operation consistently in the File and context menus.
 	auto* action = menu.CreateAction(QObject::tr("Convert to TIFF in Folders"), menu.GetNextEmptySection());
 	QObject::connect(action, &QAction::triggered, [prefixes]()
 	{
@@ -460,11 +456,10 @@ static void AddFolderRecovery(CAbstractMenu& menu, const std::vector<string>& fo
 		RecoverSources(paths);
 	});
 }
-// End of Code Modification - Texture Source Recovery
 
 } // namespace Private_TextureType
 
-// Code Modification - Texture Source Recovery: Keep the browser independent of the concrete texture asset type.
+// Texture Source Recovery: Keep the browser independent of the concrete texture asset type.
 CTextureType::CTextureType()
 {
 	CAssetBrowser::s_signalFolderRecoveryMenu.Connect(&Private_TextureType::AddFolderRecovery, reinterpret_cast<uintptr_t>(this));
@@ -474,7 +469,6 @@ CTextureType::~CTextureType()
 {
 	CAssetBrowser::s_signalFolderRecoveryMenu.DisconnectById(reinterpret_cast<uintptr_t>(this));
 }
-// End of Code Modification - Texture Source Recovery
 
  // Detail attributes.
 CItemModelAttribute CTextureType::s_widthAttribute("Width", &Attributes::s_intAttributeType, CItemModelAttribute::StartHidden);
@@ -583,7 +577,7 @@ CAssetEditor* CTextureType::Edit(CAsset* pAsset) const
 
 void CTextureType::AppendContextMenuActions(const std::vector<CAsset*>& assets, CAbstractMenu* pMenu) const
 {
-	// Code Modification - Texture Conversion Menu: Keep the action available for multi-selection and explain ineligible sources when invoked.
+	// Texture Conversion Menu: Keep the action available for multi-selection and explain ineligible sources when invoked.
 	QStringList recoveryPaths;
 	const int recoverySection = pMenu->FindSectionByName("Texture Source Recovery");
 	if (recoverySection != CAbstractMenu::eSections_Default)
@@ -596,7 +590,7 @@ void CTextureType::AppendContextMenuActions(const std::vector<CAsset*>& assets, 
 	}
 	if (!recoveryPaths.isEmpty())
 	{
-		// Code Modification - Texture Conversion Menu: Match the format conversion shown to the user.
+		// Texture Conversion Menu: Match the format conversion shown to the user.
 		auto* recover = pMenu->CreateAction(QObject::tr("Convert to TIFF"), recoverySection);
 		QObject::connect(recover, &QAction::triggered, [recoveryPaths]() { Private_TextureType::RecoverSources(recoveryPaths); });
 	}
@@ -623,7 +617,6 @@ void CTextureType::AppendContextMenuActions(const std::vector<CAsset*>& assets, 
 			});
 		}
 	}
-	// End of Code Modification - Texture Source Recovery
 
 	if (assets.size() != 1)
 	{

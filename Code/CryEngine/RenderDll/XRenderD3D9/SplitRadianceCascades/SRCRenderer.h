@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - Split Radiance Cascades: Native compute backend for Probe GI method 3.
+// Split Radiance Cascades: Native compute backend for Probe GI method 3.
 // The host (ProbeGIHost.inl) prepares the G-buffer inputs, scene bindings and lights exactly as for the other
 // Probe GI methods and composes the result; this backend only replaces the diffuse transport.
 #pragma once
@@ -25,10 +25,9 @@ struct FrameStats
 	bool valid = false;
 };
 
-// Code Modification - GI Shader Prewarm: Compiles this backend's compute shaders into the bytecode cache without a device;
+// GI Shader Prewarm: Compiles this backend's compute shaders into the bytecode cache without a device;
 // safe on a worker thread, cancel is polled between shaders.
 bool PrewarmShaders(int performanceLevel, const volatile bool* cancel, std::string& error);
-// End of Code Modification - GI Shader Prewarm
 
 class Renderer
 {
@@ -46,7 +45,7 @@ public:
 	ID3D11Texture2D* GetOutputTexture() const;
 	const FrameStats& GetStats() const;
 
-	// Code Modification - SRC Reflection Field: RT reflection hits read the bounce cache (cascade 0 irradiance, E / pi,
+	// SRC Reflection Field: RT reflection hits read the bounce cache (cascade 0 irradiance, E / pi,
 	// keyed by world-space probe cell), so the cache lives in a buffer the host allocates and the reflection pass can bind.
 	// Without an allocator the cache stays a private buffer, as before.
 	void SetBounceCacheAllocator(ProbeGI::DX11::FieldBufferAllocator allocate, void* context);
@@ -59,15 +58,12 @@ public:
 		uint32_t maxLod = 0;
 	};
 	bool GetReflectionLookup(ReflectionLookup& lookup) const;
-	// End of Code Modification - SRC Reflection Field
 
 private:
 	struct Impl;
 	std::unique_ptr<Impl> m;
-	// Code Modification - SRC Reflection Field: kept outside Impl, which is recreated on a device change.
+	// SRC Reflection Field: kept outside Impl, which is recreated on a device change.
 	ProbeGI::DX11::FieldBufferAllocator bounceCacheAllocate = nullptr;
 	void* bounceCacheAllocateContext = nullptr;
-	// End of Code Modification - SRC Reflection Field
 };
 }
-// End of Code Modification - Split Radiance Cascades

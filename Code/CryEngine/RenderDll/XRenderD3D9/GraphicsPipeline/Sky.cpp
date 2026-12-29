@@ -271,7 +271,7 @@ static void FillSkyTextureData(CTexture* pTexture, const void* pData, const uint
 	GetDeviceObjectFactory().GetCoreCommandList().GetCopyInterface()->Copy(pData, pTexture->GetDevTexture(), layout);
 }
 
-// Code Modification - SVOGI Dynamic Sky Environment: Same tables and constants the visible sky pass uses this frame, so
+// SVOGI Dynamic Sky Environment: Same tables and constants the visible sky pass uses this frame, so
 // the reflected sky follows time of day, moon and stars exactly.
 bool CSkyStage::GetSvoSkyEnvironmentData(SSvoSkyEnvironmentData& data)
 {
@@ -297,9 +297,8 @@ bool CSkyStage::GetSvoSkyEnvironmentData(SSvoSkyEnvironmentData& data)
 	const string moonTextureName = p3DEngine->GetMoonTextureName();
 	data.pMieTexture = m_pSkyDomeTextureMie;
 	data.pRayleighTexture = m_pSkyDomeTextureRayleigh;
-	// Code Modification - RT Reflections Sky Cube Skip Unchanged: Stamp of the table content just uploaded above.
+	// RT Reflections Sky Cube Skip Unchanged: Stamp of the table content just uploaded above.
 	data.skyDomeTextureTimeStamp = m_skyDomeTextureLastTimeStamp;
-	// End of Code Modification - RT Reflections Sky Cube Skip Unchanged
 	data.pMoonTexture = !moonTextureName.empty() ? CTexture::ForName(moonTextureName, FT_DONT_STREAM, eTF_Unknown) : CRendererResources::s_ptexBlack;
 	data.partialMie = pRenderParams->m_partialMieInScatteringConst;
 	data.partialRayleigh = pRenderParams->m_partialRayleighInScatteringConst;
@@ -336,7 +335,6 @@ bool CSkyStage::GetSvoSkyEnvironmentData(SSvoSkyEnvironmentData& data)
 	data.starParams = Vec4(p3DEngine->GetGlobalParameter(E3DPARAM_NIGHSKY_STAR_INTENSITY), m_graphicsPipeline.GetAnimationTime().GetSeconds(), 0.0f, 0.0f);
 	return data.pMieTexture && data.pRayleighTexture && data.pMoonTexture;
 }
-// End of Code Modification - SVOGI Dynamic Sky Environment
 
 void CSkyStage::Execute(CTexture* pColorTex, CTexture* pDepthTex)
 {
@@ -352,7 +350,7 @@ void CSkyStage::Execute(CTexture* pColorTex, CTexture* pDepthTex)
 
 	CRenderView* const pRenderView = RenderView();
 	const bool applyFog = pRenderView->IsGlobalFogEnabled() && !(m_graphicsPipeline.IsPipelineFlag(CGraphicsPipeline::EPipelineFlags::NO_SHADER_FOG));
-	// Code Modification - Ocean Planar Reflection Exclusive Fog: Oblique clip mode 1 cannot use fullscreen depth reconstruction, so sky shares the reflection-local forward voxel volume without enabling analytical normal fog.
+	// Ocean Planar Reflection Exclusive Fog: Oblique clip mode 1 cannot use fullscreen depth reconstruction, so sky shares the reflection-local forward voxel volume without enabling analytical normal fog.
 	const bool applyOceanPlanarForwardVolumetricFog = applyFog && gRenDev->m_bVolumetricFogEnabled &&
 		((pRenderView->IsViewFlag(SRenderViewInfo::eFlags_OceanPlanarReflection) &&
 		  CRendererCVars::CV_r_oceanplanarreflection_volumetric_fog > 0 &&
@@ -360,7 +358,6 @@ void CSkyStage::Execute(CTexture* pColorTex, CTexture* pDepthTex)
 		 (pRenderView->IsViewFlag(SRenderViewInfo::eFlags_WaterVolumePlanarReflection) &&
 		  CRendererCVars::CV_r_watervolumeplanarreflection_volumetric_fog > 0 &&
 		  CRendererCVars::CV_r_watervolumeplanarreflection_clip_plane == 1));
-	// End of Code Modification - Ocean Planar Reflection Exclusive Fog
 
 	CTexture* pSkyDomeTextureMie = CRendererResources::s_ptexBlack;
 	CTexture* pSkyDomeTextureRayleigh = CRendererResources::s_ptexBlack;
@@ -402,9 +399,8 @@ void CSkyStage::Execute(CTexture* pColorTex, CTexture* pDepthTex)
 	if (rtMask == 0) // in case no sky texture is provided, draw black sky
 		rtMask = g_HWSR_MaskBit[HWSR_SAMPLE1];
 	rtMask |= applyFog ? g_HWSR_MaskBit[HWSR_FOG] : 0;
-	// Code Modification - Ocean Planar Reflection Exclusive Fog: With this permutation Fwd_ApplyFog selects voxel fog, so the normal analytical branch cannot affect mode 1.
+	// Ocean Planar Reflection Exclusive Fog: With this permutation Fwd_ApplyFog selects voxel fog, so the normal analytical branch cannot affect mode 1.
 	rtMask |= applyOceanPlanarForwardVolumetricFog ? g_HWSR_MaskBit[HWSR_VOLUMETRIC_FOG] : 0;
-	// End of Code Modification - Ocean Planar Reflection Exclusive Fog
 
 	// TODO: streaming invalidation
 	if (m_skyPass.IsDirty(rtMask, m_skyDomeTextureLastTimeStamp,
@@ -429,17 +425,16 @@ void CSkyStage::Execute(CTexture* pColorTex, CTexture* pDepthTex)
 		m_skyPass.SetSampler(1, samplerStateLinearWrapU);
 	}
 
-	// Code Modification - Ocean Planar Reflection Exclusive Fog: Bind the same reflection-local volume and constants already consumed by terrain and object forward passes.
+	// Ocean Planar Reflection Exclusive Fog: Bind the same reflection-local volume and constants already consumed by terrain and object forward passes.
 	if (applyOceanPlanarForwardVolumetricFog)
 	{
-		// Code Modification - Ocean Planar Reflection Fog Binding: Match the forward fog sampler slot (s4).
+		// Ocean Planar Reflection Fog Binding: Match the forward fog sampler slot (s4).
 		m_graphicsPipeline.GetStage<CVolumetricFogStage>()->BindVolumetricFogResources(m_skyPass, 42, 4);
 		m_skyPass.SetInlineConstantBuffer(
 			eConstantBufferShaderSlot_PerPass,
 			m_graphicsPipeline.GetStage<CSceneForwardStage>()->GetPerPassConstantBuffer(),
 			EShaderStage_AllWithoutCompute);
 	}
-	// End of Code Modification - Ocean Planar Reflection Exclusive Fog
 
 	m_skyPass.BeginConstantUpdate();
 	SetSkyParameters();

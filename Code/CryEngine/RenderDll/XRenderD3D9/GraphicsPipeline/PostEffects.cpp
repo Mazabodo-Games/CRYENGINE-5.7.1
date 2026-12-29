@@ -210,9 +210,8 @@ void CPostEffectStage::Execute()
 
 	const auto& viewInfo = RenderView()->GetViewInfo(CCamera::eEye_Left);
 	std::shared_ptr<CGraphicsPipeline> pGP = RenderView()->GetGraphicsPipeline();
-	// Code Modification - Anime Outline PostAA Integration: Tracks the single composite per frame.
+	// Anime Outline PostAA Integration: Tracks the single composite per frame.
 	bool bAnimeOutlineComposited = false;
-	// End of Code Modification - Anime Outline PostAA Integration
 
 #ifndef _RELEASE
 	CPostEffectDebugVec& activeEffects = m_pPostMgr->GetActiveEffectsDebug();
@@ -226,7 +225,7 @@ void CPostEffectStage::Execute()
 		{
 			const auto id = pCurrEffect->GetID();
 
-			// Code Modification - Anime Outline PostAA Integration: LDR game effects can replace the
+			// Anime Outline PostAA Integration: LDR game effects can replace the
 			// display target, so composite only after they finish and immediately before PostAA consumes
 			// it. The outline therefore receives the selected anti-aliasing like the rest of the scene.
 			if (id >= EPostEffectID::PostAA && !bAnimeOutlineComposited)
@@ -238,7 +237,6 @@ void CPostEffectStage::Execute()
 						pSceneCustomStage->ExecuteAnimeOutline(m_context.GetDstBackBufferTexture());
 				}
 			}
-			// End of Code Modification - Anime Outline PostAA Integration
 
 			// TODO: Do this on the last effect, not after AA (because effects after AA use ptexDisplayTarget)
 			if (id >= EPostEffectID::PostAA)

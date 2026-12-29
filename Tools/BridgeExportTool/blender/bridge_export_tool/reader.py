@@ -228,14 +228,13 @@ def read_material(material, unpack_folder, warnings):
             return
         seen_paths.add(key)
         entry = {"path": path, "role": role, "confirmed": confirmed}
-        # Code Modification - Bridge Export Tool Character Materials: Images packed by the FBX import are written to
+        # Bridge Export Tool Character Materials: Images packed by the FBX import are written to
         # the unpack folder; the folder they were imported from (a Character Creator ".fbm") tells the character
         # material step where the description of the remaining maps is.
         source = os.path.normpath(bpy.path.abspath(image_node.image.filepath, library=image_node.image.library)) \
             if image_node.image.packed_file is not None and image_node.image.filepath else ""
         if source and os.path.normcase(source) != key:
             entry["source"] = source
-        # End of Code Modification - Bridge Export Tool Character Materials
         result["textures"].append(entry)
 
     if principled is not None:
@@ -270,14 +269,13 @@ def read_material(material, unpack_folder, warnings):
                 if role == "Opacity":
                     result["opacity_mode"] = "alpha_test"
 
-    # Code Modification - Bridge Export Tool Find Textures: roles found by "Find textures (selected)" that have no
+    # Bridge Export Tool Find Textures: roles found by "Find textures (selected)" that have no
     # Principled input (ORM, AO, Specular...) travel with their role, like the 3ds Max tool's extra textures.
     for item in _extra_textures.get(material.name, []):
         key = os.path.normcase(item["path"])
         if key not in seen_paths and os.path.isfile(item["path"]):
             seen_paths.add(key)
             result["textures"].append({"path": item["path"], "role": item["role"], "confirmed": False})
-    # End of Code Modification - Bridge Export Tool Find Textures
 
     # Images present in the tree but not connected to a Principled input (height, unused AO...)
     # still travel: the Texture Toolkit classifies them by name.
@@ -291,7 +289,7 @@ def read_material(material, unpack_folder, warnings):
     return result
 
 
-# Code Modification - Bridge Export Tool Find Textures: "Find textures (selected)", the 3ds Max button. The matcher and
+# Bridge Export Tool Find Textures: "Find textures (selected)", the 3ds Max button. The matcher and
 # the loop are shared (bridge_export_core.texlink.link_selected); this part wires the files found into the Principled
 # BSDF, the slots the 3ds Max tool fills on a Physical material (texlink.SLOT_ROLES).
 _extra_textures = {}  # material name -> every texture found for it, with its role
@@ -367,7 +365,6 @@ def _apply_to_material(material, found):
             tree.links.new(displacement.outputs["Displacement"], output.inputs["Displacement"])
         count += 1
     return count
-# End of Code Modification - Bridge Export Tool Find Textures
 
 
 def top_objects(objects):

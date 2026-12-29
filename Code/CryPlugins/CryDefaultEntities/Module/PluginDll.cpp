@@ -25,7 +25,7 @@
 #include "DefaultComponents/Effects/DecalComponent.h"
 #include "DefaultComponents/Effects/FogComponent.h"
 #include "DefaultComponents/Effects/WaterRippleComponent.h"
-#include "DefaultComponents/Effects/WaterInteractionAreaComponent.h" // Code Modification - Ocean Interaction Area Component
+#include "DefaultComponents/Effects/WaterInteractionAreaComponent.h" // Ocean Interaction Area Component
 #include "DefaultComponents/Effects/RainComponent.h"
 #include "DefaultComponents/Effects/ParticleComponent.h"
 #include "DefaultComponents/Geometry/AdvancedAnimationComponent.h"
@@ -260,12 +260,11 @@ void CPlugin_CryDefaultEntities::RegisterComponents(Schematyc::IEnvRegistrar& re
 			Schematyc::CEnvRegistrationScope componentScope = scope.Register(SCHEMATYC_MAKE_ENV_COMPONENT(Cry::DefaultComponents::CWaterRippleComponent));
 			Cry::DefaultComponents::CWaterRippleComponent::Register(componentScope);
 		}
-		// Code Modification - Ocean Interaction Area Component: The water box is placed as a component.
+		// Ocean Interaction Area Component: The water box is placed as a component.
 		{
 			Schematyc::CEnvRegistrationScope componentScope = scope.Register(SCHEMATYC_MAKE_ENV_COMPONENT(Cry::DefaultComponents::CWaterInteractionAreaComponent));
 			Cry::DefaultComponents::CWaterInteractionAreaComponent::Register(componentScope);
 		}
-		// End of Code Modification - Ocean Interaction Area Component
 		{
 			Schematyc::CEnvRegistrationScope componentScope = scope.Register(SCHEMATYC_MAKE_ENV_COMPONENT(Cry::DefaultComponents::CRainComponent));
 			Cry::DefaultComponents::CRainComponent::Register(componentScope);

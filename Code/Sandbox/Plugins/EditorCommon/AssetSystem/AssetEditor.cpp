@@ -249,19 +249,18 @@ int CAssetEditor::GetNewableAssetCount() const
 	return newableAssets;
 }
 
-// Code Modification - UI Menu Bar: Opt in without adding state or virtual entries to the shared asset editor class.
+// UI Menu Bar: Opt in without adding state or virtual entries to the shared asset editor class.
 void CAssetEditor::UsePaneTitleForAssets()
 {
 	setProperty("SandboxUsePaneTitleForAssets", true);
 	UpdateWindowTitle();
 }
-// End of Code Modification - UI Menu Bar
 
 void CAssetEditor::UpdateWindowTitle()
 {
 	if (m_assetBeingEdited)
 	{
-		// Code Modification - UI Menu Bar: Keep the pane label stable while browsing different preset assets.
+		// UI Menu Bar: Keep the pane label stable while browsing different preset assets.
 		if (property("SandboxUsePaneTitleForAssets").toBool())
 		{
 			setWindowTitle(GetPaneTitle());
@@ -273,7 +272,6 @@ void CAssetEditor::UpdateWindowTitle()
 			else
 				setWindowTitle(m_assetBeingEdited->GetName().c_str());
 		}
-		// End of Code Modification - UI Menu Bar
 
 		setWindowIcon(m_assetBeingEdited->GetType()->GetIcon());
 	}

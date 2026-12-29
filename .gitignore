@@ -47,5 +47,5 @@ __pycache__/*
 /sandbox_startup_loop_logs/
 /GitHub_UploadToRepo.exe
 
-# Code Modification - GI Shader Shipped Cache: generated compute bytecode (r_GI_ShaderPrewarm 3); distributed with builds, not versioned.
+# GI Shader Shipped Cache: generated compute bytecode (r_GI_ShaderPrewarm 3); distributed with builds, not versioned.
 /Engine/Shaders/Cache/GICompute/

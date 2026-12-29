@@ -10,10 +10,9 @@
 #include "GraphicsPipeline/SceneGBuffer.h"
 #include "GraphicsPipeline/ShadowMap.h"
 #include "Common/ReverseDepth.h"
-// Code Modification - Water Fog Froxels: The froxel gather reads the water render elements and their render objects.
+// Water Fog Froxels: The froxel gather reads the water render elements and their render objects.
 #include "CompiledRenderObject.h"
 #include <CryRenderer/RenderElements/CREWaterVolume.h>
-// End of Code Modification - Water Fog Froxels
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -66,7 +65,7 @@ struct SVolFogSceneRenderPassConstantBuffer
 	CVolumetricFogStage::SForwardParams cbVolFogInj;
 };
 
-// Code Modification - Water Fog Froxels: Data contract of the water medium in the froxel grid (mirrored in
+// Water Fog Froxels: Data contract of the water medium in the froxel grid (mirrored in
 // VolumeLighting.cfi). Water volumes are kept as their exact world-space surface triangles, so irregular rivers and
 // lakes are not approximated by boxes; the ocean is an analytic half-space below its plane.
 struct SWaterFogVolumeInjectInfo
@@ -360,7 +359,6 @@ void UpdateWaterFogPassBindings(CComputeRenderPass& pass, uint32 passBit, bool b
 		bindingMask &= ~passBit;
 	}
 }
-// End of Code Modification - Water Fog Froxels
 
 uint32 vfGetDownscaledShadowMapSize(uint32& shadowMapTempSize, const ICVar* pCVarShadowMaxTexRes)
 {
@@ -430,7 +428,7 @@ AABB vfRotateAABB(const AABB& aabb, const Matrix33& mat)
 }
 }
 
-// Code Modification - Water Fog Froxels: CPU arrays of the water gather, kept between frames so the per-frame build
+// Water Fog Froxels: CPU arrays of the water gather, kept between frames so the per-frame build
 // does not allocate; created on the first frame value 2 is eligible.
 struct CVolumetricFogStage::SWaterFogScratch
 {
@@ -441,7 +439,6 @@ struct CVolumetricFogStage::SWaterFogScratch
 	std::vector<uint32>                              gridTriangleIndices;
 	std::vector<std::pair<float, const SRendItem*>>  candidates;
 };
-// End of Code Modification - Water Fog Froxels
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -577,7 +574,7 @@ void CVolumetricFogStage::Init()
 	texName = "$VolFogBufInscattering" + m_graphicsPipeline.GetUniqueIdentifierName();
 	m_pInscatteringVolume = CTexture::GetOrCreateTextureObjectPtr(texName.c_str(), 0, 0, 0, eTT_3D, uavFlags, eTF_Unknown);
 
-	// Code Modification - Water Fog Froxels: Texture objects only; the device textures are created on the first frame
+	// Water Fog Froxels: Texture objects only; the device textures are created on the first frame
 	// value 2 is eligible (EnsureWaterFogResources), so values 0 and 1 never allocate them.
 	CRY_ASSERT(m_pWaterFogMedia == nullptr);
 	texName = "$VolFogWaterMedia" + m_graphicsPipeline.GetUniqueIdentifierName();
@@ -586,16 +583,14 @@ void CVolumetricFogStage::Init()
 	CRY_ASSERT(m_pWaterFogLighting == nullptr);
 	texName = "$VolFogWaterLighting" + m_graphicsPipeline.GetUniqueIdentifierName();
 	m_pWaterFogLighting = CTexture::GetOrCreateTextureObjectPtr(texName.c_str(), 0, 0, 0, eTT_3D, uavFlags, eTF_R16G16F);
-	// End of Code Modification - Water Fog Froxels
 
-	// Code Modification - Pipeline-Local Volumetric Fog Output: The minimum reflection pipeline renders asynchronously with the root view and therefore requires a distinct raymarch output.
+	// Pipeline-Local Volumetric Fog Output: The minimum reflection pipeline renders asynchronously with the root view and therefore requires a distinct raymarch output.
 	if (m_usePipelineLocalOutput)
 	{
 		CRY_ASSERT(m_pPipelineLocalVolumetricFog == nullptr);
 		texName = "$VolumetricFog" + m_graphicsPipeline.GetUniqueIdentifierName();
 		m_pPipelineLocalVolumetricFog = CTexture::GetOrCreateTextureObjectPtr(texName.c_str(), 0, 0, 0, eTT_3D, uavFlags, eTF_Unknown);
 	}
-	// End of Code Modification - Pipeline-Local Volumetric Fog Output
 
 	{
 		for (int32 i = 0; i < 2; ++i)
@@ -860,18 +855,16 @@ void CVolumetricFogStage::ResizeResource(int volumeWidth, int volumeHeight, int 
 		releaseDevTexture(m_pDownscaledShadowTemp);
 	}
 
-	// Code Modification - Pipeline-Local Volumetric Fog Output: Resize only this stage's selected output so a low-resolution planar capture cannot resize the root camera volume.
+	// Pipeline-Local Volumetric Fog Output: Resize only this stage's selected output so a low-resolution planar capture cannot resize the root camera volume.
 	CTexture* pVolumetricFogOutput = GetVolumetricFogOutputTexture();
 	CRY_ASSERT(pVolumetricFogOutput);
 	createTexture3D(pVolumetricFogOutput, uavFlags, fmtVolumetricFog);
-	// End of Code Modification - Pipeline-Local Volumetric Fog Output
 
-	// Code Modification - Water Fog Froxels: Follow the grid size only once value 2 has created the water volumes.
+	// Water Fog Froxels: Follow the grid size only once value 2 has created the water volumes.
 	if (CTexture::IsTextureExist(m_pWaterFogMedia))
 		createTexture3D(m_pWaterFogMedia, uavFlags, eTF_R16G16B16A16F);
 	if (CTexture::IsTextureExist(m_pWaterFogLighting))
 		createTexture3D(m_pWaterFogLighting, uavFlags, eTF_R16G16F);
-	// End of Code Modification - Water Fog Froxels
 
 	if (bResetReprojection)
 	{
@@ -886,11 +879,10 @@ void CVolumetricFogStage::Rescale(int resolutionScale, int depthScale)
 	const int32 renderHeight = pRenderView->GetRenderResolution()[1];
 
 	// size for view frustum aligned volume texture.
-	// Code Modification - Volumetric Fog Grid Pixel Cap: Width and height go through the shared helper; with the CVar off it yields the original sizes.
+	// Volumetric Fog Grid Pixel Cap: Width and height go through the shared helper; with the CVar off it yields the original sizes.
 	int32 volumeWidth  = 0;
 	int32 volumeHeight = 0;
 	m_gridPixelCapApplied = CVolumetricFogStage::GetVolumeTextureSizeXY(renderWidth, renderHeight, resolutionScale, CRendererCVars::CV_r_VolumetricFogGridPixelCap, volumeWidth, volumeHeight);
-	// End of Code Modification - Volumetric Fog Grid Pixel Cap
 	const int32 volumeDepth  = CVolumetricFogStage::GetVolumeTextureDepthSize(depthScale);
 
 	ResizeResource(volumeWidth, volumeHeight, volumeDepth);
@@ -903,11 +895,10 @@ void CVolumetricFogStage::Resize(int renderWidth, int renderHeight)
 	const int32 depthScale      = CRendererCVars::CV_r_VolumetricFogTexDepth;
 
 	// size for view frustum aligned volume texture.
-	// Code Modification - Volumetric Fog Grid Pixel Cap: Width and height go through the shared helper; with the CVar off it yields the original sizes.
+	// Volumetric Fog Grid Pixel Cap: Width and height go through the shared helper; with the CVar off it yields the original sizes.
 	int32 volumeWidth  = 0;
 	int32 volumeHeight = 0;
 	m_gridPixelCapApplied = CVolumetricFogStage::GetVolumeTextureSizeXY(renderWidth, renderHeight, resolutionScale, CRendererCVars::CV_r_VolumetricFogGridPixelCap, volumeWidth, volumeHeight);
-	// End of Code Modification - Volumetric Fog Grid Pixel Cap
 	const int32 volumeDepth  = CVolumetricFogStage::GetVolumeTextureDepthSize(depthScale);
 
 	ResizeResource(volumeWidth, volumeHeight, volumeDepth);
@@ -940,12 +931,11 @@ void CVolumetricFogStage::OnCVarsChanged(const CCVarUpdateRecorder& cvarUpdater)
 		hasChanged = true;
 	}
 
-	// Code Modification - Volumetric Fog Grid Pixel Cap: Toggling the cap changes the grid size, so the volumes must be recreated.
+	// Volumetric Fog Grid Pixel Cap: Toggling the cap changes the grid size, so the volumes must be recreated.
 	if (cvarUpdater.GetCVar("r_VolumetricFogGridPixelCap"))
 	{
 		hasChanged = true;
 	}
-	// End of Code Modification - Volumetric Fog Grid Pixel Cap
 
 	// Recreate render targets if quality was changed
 	if (hasChanged)
@@ -967,9 +957,8 @@ void CVolumetricFogStage::Update()
 		// Color 2
 		m_pVolFogBufEmissive);
 
-	// Code Modification - Water Fog Froxels: Select the water media of this frame (no-op if the water stage already did).
+	// Water Fog Froxels: Select the water media of this frame (no-op if the water stage already did).
 	PrepareWaterFogFroxels();
-	// End of Code Modification - Water Fog Froxels
 }
 
 void CVolumetricFogStage::Execute()
@@ -1030,9 +1019,8 @@ void CVolumetricFogStage::BindVolumetricFogResources(RenderPassType& pass, int32
 {
 	if (startTexSlot >= 0)
 	{
-		// Code Modification - Pipeline-Local Volumetric Fog Output: Bind the volume generated by this graphics pipeline.
+		// Pipeline-Local Volumetric Fog Output: Bind the volume generated by this graphics pipeline.
 		pass.SetTexture(startTexSlot++, GetVolumetricFogTex());
-		// End of Code Modification - Pipeline-Local Volumetric Fog Output
 		pass.SetTexture(startTexSlot++, m_globalEnvProveTex0 ? m_globalEnvProveTex0.get() : CRendererResources::s_ptexBlackCM);
 		pass.SetTexture(startTexSlot++, m_globalEnvProveTex1 ? m_globalEnvProveTex1.get() : CRendererResources::s_ptexBlackCM);
 	}
@@ -1137,9 +1125,8 @@ void CVolumetricFogStage::ExecuteInjectParticipatingMedia(const SScopedComputeCo
 {
 	PROFILE_LABEL_SCOPE("INJECT_PARTICIPATING_MEDIA");
 
-	// Code Modification - Water Fog Froxels: Normally done in Update; repeated here only as a guard (no-op once done).
+	// Water Fog Froxels: Normally done in Update; repeated here only as a guard (no-op once done).
 	PrepareWaterFogFroxels();
-	// End of Code Modification - Water Fog Froxels
 
 	GenerateFogVolumeList();
 	ExecuteInjectFogDensity(commandList);
@@ -1225,12 +1212,11 @@ CTexture* CVolumetricFogStage::GetPrevDensityTex() const
 	return (GetTemporalBufferId() ? m_pFogDensityVolume[1] : m_pFogDensityVolume[0]);
 }
 
-// Code Modification - Pipeline-Local Volumetric Fog Output: Keep recursive fog generation isolated while retaining the original global texture for the standard pipeline.
+// Pipeline-Local Volumetric Fog Output: Keep recursive fog generation isolated while retaining the original global texture for the standard pipeline.
 CTexture* CVolumetricFogStage::GetVolumetricFogOutputTexture() const
 {
 	return m_usePipelineLocalOutput ? m_pPipelineLocalVolumetricFog.get() : CRendererResources::s_ptexVolumetricFog;
 }
-// End of Code Modification - Pipeline-Local Volumetric Fog Output
 
 bool CVolumetricFogStage::IsTexturesValid() const
 {
@@ -1298,9 +1284,8 @@ void CVolumetricFogStage::ExecuteDownscaleShadowmap()
 		return;
 	}
 
-	// Code Modification - Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
+	// Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
 	PROFILE_LABEL_SCOPE("DOWNSCALE_SHADOWMAP");
-	// End of Code Modification - Volumetric Fog Profile Labels
 
 	CShader* pShader = CShaderMan::s_shDeferredShading;
 
@@ -1864,9 +1849,8 @@ void CVolumetricFogStage::GenerateLightList()
 
 void CVolumetricFogStage::ExecuteBuildLightListGrid(const SScopedComputeCommandList& commandList)
 {
-	// Code Modification - Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
+	// Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
 	PROFILE_LABEL_SCOPE("BUILD_CLUSTERED_LIGHT_GRID");
-	// End of Code Modification - Volumetric Fog Profile Labels
 
 	const float ndist = GetCurrentViewInfo().nearClipPlane;
 	const float fdist = GetCurrentViewInfo().farClipPlane;
@@ -1936,12 +1920,11 @@ void CVolumetricFogStage::ExecuteBuildLightListGrid(const SScopedComputeCommandL
 
 void CVolumetricFogStage::ExecuteDownscaledDepth(const SScopedComputeCommandList& commandList)
 {
-	// Code Modification - Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
+	// Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
 	PROFILE_LABEL_SCOPE("DOWNSCALE_DEPTH");
-	// End of Code Modification - Volumetric Fog Profile Labels
 
 	CShader* pShader = CShaderMan::s_shDeferredShading;
-	// Code Modification - Ocean Planar Reflection Depth Bridge: Mode 2 must build max-depth from the unclipped reflected projection so fog media remains continuous around clipped terrain and objects.
+	// Ocean Planar Reflection Depth Bridge: Mode 2 must build max-depth from the unclipped reflected projection so fog media remains continuous around clipped terrain and objects.
 	if (m_pOceanPlanarDepthOverride && CTexture::IsTextureExist(m_pOceanPlanarDepthOverride))
 	{
 		m_oceanPlanarDepthDownsamplePass.Execute(
@@ -1951,7 +1934,6 @@ void CVolumetricFogStage::ExecuteDownscaledDepth(const SScopedComputeCommandList
 			true,
 			true);
 	}
-	// End of Code Modification - Ocean Planar Reflection Depth Bridge
 
 	{
 		const int32 nScreenWidth = m_pMaxDepthTemp->GetWidth();
@@ -2019,7 +2001,7 @@ void CVolumetricFogStage::ExecuteDownscaledDepth(const SScopedComputeCommandList
 		const float destW = static_cast<float>(nScreenWidth);
 		const float srcW = static_cast<float>(nSrcTexWidth);
 		static CCryNameR paramDispatchParams("maxDepthDispatchParams");
-		// Code Modification - Volumetric Fog Grid Pixel Cap: This pass reduces along Y, and the original width ratio only equals the height ratio while the grid follows the screen.
+		// Volumetric Fog Grid Pixel Cap: This pass reduces along Y, and the original width ratio only equals the height ratio while the grid follows the screen.
 		// The parameter is no longer const so the capped grid can override it below.
 		Vec4 vParamDispatchParams((srcW / destW), (destW / srcW), 0.0f, 0.0f);
 		// With the capped grid the temp-to-grid height ratio is larger (e.g. 540 -> 108 at 4K), so use it to keep every source row in the conservative max-depth.
@@ -2029,7 +2011,6 @@ void CVolumetricFogStage::ExecuteDownscaledDepth(const SScopedComputeCommandList
 			const float srcH = static_cast<float>(m_pMaxDepthTemp->GetHeight());
 			vParamDispatchParams = Vec4((srcH / destH), (destH / srcH), 0.0f, 0.0f);
 		}
-		// End of Code Modification - Volumetric Fog Grid Pixel Cap
 		pass.SetConstant(paramDispatchParams, vParamDispatchParams);
 
 		const float fScreenWidth = static_cast<float>(nScreenWidth);
@@ -2175,7 +2156,7 @@ void CVolumetricFogStage::GenerateFogVolumeList()
 	m_fogVolumeInjectInfoBuf.UpdateBufferContent(injectInfoArray, injectInfoArrayUploadSize);
 }
 
-// Code Modification - Water Fog Froxels: Value 2 applies to one medium only while the volumetric fog stage really runs
+// Water Fog Froxels: Value 2 applies to one medium only while the volumetric fog stage really runs
 // this frame with the alpha (combined density) inscatter format; otherwise that medium falls back to value 1.
 bool CVolumetricFogStage::IsWaterFogFroxelEligible(bool bOcean) const
 {
@@ -2191,9 +2172,8 @@ bool CVolumetricFogStage::IsWaterFogFroxelEligible(bool bOcean) const
 	       && !m_seperateDensity
 	       && IsTexturesValid();
 }
-// End of Code Modification - Water Fog Froxels
 
-// Code Modification - Water Fog Froxels: Runs once per frame, from the water stage Update (before it fills its per
+// Water Fog Froxels: Runs once per frame, from the water stage Update (before it fills its per
 // pass constants and before the render elements compile) and from this stage. Values 0 and 1 leave on the first test.
 void CVolumetricFogStage::PrepareWaterFogFroxels()
 {
@@ -2217,9 +2197,8 @@ void CVolumetricFogStage::PrepareWaterFogFroxels()
 
 	GenerateWaterVolumeFogList();
 }
-// End of Code Modification - Water Fog Froxels
 
-// Code Modification - Water Fog Froxels: Nothing selected, so every medium uses the value 1 path. Leaving a medium
+// Water Fog Froxels: Nothing selected, so every medium uses the value 1 path. Leaving a medium
 // resets the fog history once, because the history still holds the water.
 void CVolumetricFogStage::ClearWaterFogFroxelState()
 {
@@ -2234,9 +2213,8 @@ void CVolumetricFogStage::ClearWaterFogFroxelState()
 		m_cleared = MaxFrameNum;
 	}
 }
-// End of Code Modification - Water Fog Froxels
 
-// Code Modification - Water Fog Froxels: True when the ocean medium is in the froxels this frame; the water stage
+// Water Fog Froxels: True when the ocean medium is in the froxels this frame; the water stage
 // passes it to the ocean surface shader so it skips its own absorption.
 bool CVolumetricFogStage::IsOceanFroxelSelected() const
 {
@@ -2246,9 +2224,8 @@ bool CVolumetricFogStage::IsOceanFroxelSelected() const
 	       && pRenderView
 	       && pRenderView->GetFrameId() == m_waterFogPreparedFrame;
 }
-// End of Code Modification - Water Fog Froxels
 
-// Code Modification - Water Fog Froxels: The surface and fog render elements of one water volume (and the ocean fog
+// Water Fog Froxels: The surface and fog render elements of one water volume (and the ocean fog
 // element) share their parameter block, so it identifies the medium in CREWaterVolume::Compile.
 bool CVolumetricFogStage::IsWaterFogFroxelSelected(const void* pWaterParams, int frameId) const
 {
@@ -2262,9 +2239,8 @@ bool CVolumetricFogStage::IsWaterFogFroxelSelected(const void* pWaterParams, int
 	}
 	return false;
 }
-// End of Code Modification - Water Fog Froxels
 
-// Code Modification - Water Fog Froxels: The five buffers are created once at the fixed limits (a re-created buffer
+// Water Fog Froxels: The five buffers are created once at the fixed limits (a re-created buffer
 // would leave a stale binding in passes that are not dirty) and the two volumes at the current grid size.
 bool CVolumetricFogStage::EnsureWaterFogResources()
 {
@@ -2311,9 +2287,8 @@ bool CVolumetricFogStage::EnsureWaterFogResources()
 
 	return ensureVolume(m_pWaterFogMedia, eTF_R16G16B16A16F) && ensureVolume(m_pWaterFogLighting, eTF_R16G16F);
 }
-// End of Code Modification - Water Fog Froxels
 
-// Code Modification - Water Fog Froxels: Builds the water media of this frame from the render lists, which are final
+// Water Fog Froxels: Builds the water media of this frame from the render lists, which are final
 // at stage Update time. The ocean comes from its fog render element (present above and below the surface on the
 // regular path) and takes slot 0; the water volumes come from their surface render elements, nearest first, so the
 // volumes past a limit are the far ones. A medium that is not selected (limits, no fog element, resource failure)
@@ -2557,7 +2532,6 @@ void CVolumetricFogStage::GenerateWaterVolumeFogList()
 		m_cleared = MaxFrameNum;
 	}
 }
-// End of Code Modification - Water Fog Froxels
 
 void CVolumetricFogStage::ExecuteInjectFogDensity(const SScopedComputeCommandList& commandList)
 {
@@ -2574,7 +2548,7 @@ void CVolumetricFogStage::ExecuteInjectFogDensity(const SScopedComputeCommandLis
 	CShader* pShader = CShaderMan::s_shDeferredShading;
 	auto& pass = m_passInjectFogDensity;
 
-	// Code Modification - Water Fog Froxels: SAMPLE2 injects the water media into their own volumes. Without water in
+	// Water Fog Froxels: SAMPLE2 injects the water media into their own volumes. Without water in
 	// the froxels the key, the permutation and the bindings are the original ones.
 	const bool bWaterFog = m_bWaterFogFroxelActive;
 	const uint64 waterFogRtMask = bWaterFog ? g_HWSR_MaskBit[HWSR_SAMPLE2] : 0;
@@ -2587,7 +2561,6 @@ void CVolumetricFogStage::ExecuteInjectFogDensity(const SScopedComputeCommandLis
 
 		static CCryNameTSCRC techName("InjectFogDensity");
 		pass.SetTechnique(pShader, techName, waterFogRtMask);
-	// End of Code Modification - Water Fog Froxels
 
 		pass.SetOutputUAV(0, m_pVolFogBufDensity);
 		pass.SetOutputUAV(1, m_pVolFogBufDensityColor);
@@ -2606,7 +2579,7 @@ void CVolumetricFogStage::ExecuteInjectFogDensity(const SScopedComputeCommandLis
 
 		pass.SetInlineConstantBuffer(eConstantBufferShaderSlot_PerView, m_graphicsPipeline.GetMainViewConstantBuffer());
 
-		// Code Modification - Water Fog Froxels: Water media outputs and the water gather buffers.
+		// Water Fog Froxels: Water media outputs and the water gather buffers.
 		if (bWaterFog)
 		{
 			pass.SetOutputUAV(3, m_pWaterFogMedia);
@@ -2617,7 +2590,6 @@ void CVolumetricFogStage::ExecuteInjectFogDensity(const SScopedComputeCommandLis
 			pass.SetBuffer(19, &m_waterFogGridCellRangeBuf);
 			pass.SetBuffer(20, &m_waterFogGridTriangleIndexBuf);
 		}
-		// End of Code Modification - Water Fog Froxels
 	}
 
 	pass.BeginConstantUpdate();
@@ -2640,11 +2612,10 @@ void CVolumetricFogStage::ExecuteInjectFogDensity(const SScopedComputeCommandLis
 	pass.SetConstant(paramFrustumBL, vParamFrustumBL);
 
 	static CCryNameR paramInjectExponentialHeightFogParams("InjectFogDensityParams");
-	// Code Modification - Water Fog Froxels: z = water media count, w = footprint samples per froxel (fixed); 0 without water.
+	// Water Fog Froxels: z = water media count, w = footprint samples per froxel (fixed); 0 without water.
 	const Vec4 vInjectExponentialHeightFogParams(static_cast<float>(volumeDepth), numFogVolumes,
 	                                             bWaterFog ? static_cast<float>(m_numWaterFogVolumes) : 0.0f,
 	                                             bWaterFog ? static_cast<float>(WaterFogFootprintSamples) : 0.0f);
-	// End of Code Modification - Water Fog Froxels
 	pass.SetConstant(paramInjectExponentialHeightFogParams, vInjectExponentialHeightFogParams);
 
 	static CCryNameR paramProj("ProjParams");
@@ -2700,9 +2671,8 @@ void CVolumetricFogStage::ExecuteInjectInscatteringLight(const SScopedComputeCom
 	CRY_ASSERT(pRenderView);
 
 	// calculate fog density and accumulate in-scattering lighting along view ray.
-	// Code Modification - Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
+	// Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
 	PROFILE_LABEL_SCOPE("INJECT_VOLUMETRIC_FOG_INSCATTERING");
-	// End of Code Modification - Volumetric Fog Profile Labels
 
 	auto* tiledLights = m_graphicsPipeline.GetStage<CTiledLightVolumesStage>();
 	auto* clipVolumes = m_graphicsPipeline.GetStage<CClipVolumesStage>();
@@ -2798,19 +2768,17 @@ void CVolumetricFogStage::ExecuteInjectInscatteringLight(const SScopedComputeCom
 	inputFlag |= bSunShadow ? BIT(0) : 0;
 	inputFlag |= bStaticShadowMap ? BIT(1) : 0;
 
-	// Code Modification - Water Fog Froxels: SAMPLE2 adds the water density and source term from the water volumes.
+	// Water Fog Froxels: SAMPLE2 adds the water density and source term from the water volumes.
 	const bool bWaterFog = m_bWaterFogFroxelActive;
 	rtMask |= bWaterFog ? g_HWSR_MaskBit[HWSR_SAMPLE2] : 0;
 	const int waterFogMediaID = bWaterFog ? m_pWaterFogMedia->GetID() : -1;
 	const int waterFogLightingID = bWaterFog ? m_pWaterFogLighting->GetID() : -1;
-	// End of Code Modification - Water Fog Froxels
 
 	int spotLightAtlasID = tiledLights->GetProjectedLightAtlas()->GetID();
 	if (pass.IsDirty(inputFlag, rtMask, spotLightAtlasID, waterFogMediaID, waterFogLightingID))
 	{
-		// Code Modification - Water Fog Froxels
+		// Water Fog Froxels
 		UpdateWaterFogPassBindings(pass, eWaterFogPassBinding_InjectInscatter, bWaterFog, m_waterFogPassBindingMask);
-		// End of Code Modification - Water Fog Froxels
 
 		static CCryNameTSCRC techName("InjectVolumetricInscattering");
 		pass.SetTechnique(pShader, techName, rtMask);
@@ -2850,13 +2818,12 @@ void CVolumetricFogStage::ExecuteInjectInscatteringLight(const SScopedComputeCom
 		pass.SetTexture(20, pShadowMapStage->m_pTexRT_ShadowPool);
 		pass.SetBuffer(23, clipVolumes->GetClipVolumeInfoBuffer());
 
-		// Code Modification - Water Fog Froxels: t16/t17 are not used by this pass otherwise.
+		// Water Fog Froxels: t16/t17 are not used by this pass otherwise.
 		if (bWaterFog)
 		{
 			pass.SetTexture(16, m_pWaterFogMedia);
 			pass.SetTexture(17, m_pWaterFogLighting);
 		}
-		// End of Code Modification - Water Fog Froxels
 	}
 
 	CShadowUtils::SetShadowCascadesToRenderPass(pass, 0, 4, cascades);
@@ -2944,9 +2911,8 @@ void CVolumetricFogStage::ExecuteInjectInscatteringLight(const SScopedComputeCom
 void CVolumetricFogStage::ExecuteBlurDensityVolume(const SScopedComputeCommandList& commandList)
 {
 	// blur density volume texture for removing jitter noise.
-	// Code Modification - Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
+	// Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
 	PROFILE_LABEL_SCOPE("BLUR_DENSITY");
-	// End of Code Modification - Volumetric Fog Profile Labels
 
 	const float ndist = GetCurrentViewInfo().nearClipPlane;
 	const float fdist = GetCurrentViewInfo().farClipPlane;
@@ -3040,9 +3006,8 @@ void CVolumetricFogStage::ExecuteBlurDensityVolume(const SScopedComputeCommandLi
 void CVolumetricFogStage::ExecuteBlurInscatterVolume(const SScopedComputeCommandList& commandList)
 {
 	// blur inscattering volume texture for removing jittering noise.
-	// Code Modification - Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
+	// Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
 	PROFILE_LABEL_SCOPE("BLUR_INSCATTERING");
-	// End of Code Modification - Volumetric Fog Profile Labels
 
 	const float ndist = GetCurrentViewInfo().nearClipPlane;
 	const float fdist = GetCurrentViewInfo().farClipPlane;
@@ -3059,22 +3024,20 @@ void CVolumetricFogStage::ExecuteBlurInscatterVolume(const SScopedComputeCommand
 	if (m_seperateDensity)
 		rtMask |= g_HWSR_MaskBit[HWSR_SAMPLE3];
 
-	// Code Modification - Water Fog Froxels: SAMPLE2 keeps the blur on one side of the water boundary.
+	// Water Fog Froxels: SAMPLE2 keeps the blur on one side of the water boundary.
 	const bool bWaterFog = m_bWaterFogFroxelActive;
 	rtMask |= bWaterFog ? g_HWSR_MaskBit[HWSR_SAMPLE2] : 0;
 	const int waterFogMediaID = bWaterFog ? m_pWaterFogMedia->GetID() : -1;
-	// End of Code Modification - Water Fog Froxels
 
 	{
 		auto& pass = m_passBlurInscatteringHorizontal[bufferId];
 
-		// Code Modification - Water Fog Froxels: The water media texture is part of the key.
+		// Water Fog Froxels: The water media texture is part of the key.
 		if (pass.IsDirty(rtMask, waterFogMediaID))
 		{
 			UpdateWaterFogPassBindings(pass, eWaterFogPassBinding_BlurHorizontal0 << bufferId, bWaterFog, m_waterFogPassBindingMask);
 			if (bWaterFog)
 				pass.SetTexture(3, m_pWaterFogMedia);
-		// End of Code Modification - Water Fog Froxels
 
 			static CCryNameTSCRC techName("BlurHorizontalInscatteringVolume");
 			pass.SetTechnique(pShader, techName, rtMask);
@@ -3118,13 +3081,12 @@ void CVolumetricFogStage::ExecuteBlurInscatterVolume(const SScopedComputeCommand
 	{
 		auto& pass = m_passBlurInscatteringVertical[bufferId];
 
-		// Code Modification - Water Fog Froxels: The water media texture is part of the key.
+		// Water Fog Froxels: The water media texture is part of the key.
 		if (pass.IsDirty(rtMask, waterFogMediaID))
 		{
 			UpdateWaterFogPassBindings(pass, eWaterFogPassBinding_BlurVertical0 << bufferId, bWaterFog, m_waterFogPassBindingMask);
 			if (bWaterFog)
 				pass.SetTexture(3, m_pWaterFogMedia);
-		// End of Code Modification - Water Fog Froxels
 
 			static CCryNameTSCRC techName("BlurVerticalInscatteringVolume");
 			pass.SetTechnique(pShader, techName, rtMask);
@@ -3168,9 +3130,8 @@ void CVolumetricFogStage::ExecuteBlurInscatterVolume(const SScopedComputeCommand
 
 void CVolumetricFogStage::ExecuteTemporalReprojection(const SScopedComputeCommandList& commandList)
 {
-	// Code Modification - Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
+	// Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
 	PROFILE_LABEL_SCOPE("TEMPORAL_REPROJECTION");
-	// End of Code Modification - Volumetric Fog Profile Labels
 
 	const float ndist = GetCurrentViewInfo().nearClipPlane;
 	const float fdist = GetCurrentViewInfo().farClipPlane;
@@ -3197,25 +3158,23 @@ void CVolumetricFogStage::ExecuteTemporalReprojection(const SScopedComputeComman
 		const uint32 bufferId = GetTemporalBufferId();
 		auto& pass = m_passTemporalReprojection[bufferId];
 
-		// Code Modification - Water Fog Froxels: SAMPLE2 rejects the history across the water boundary; the water state
+		// Water Fog Froxels: SAMPLE2 rejects the history across the water boundary; the water state
 		// and texture are part of the key because the permutation is chosen inside the dirty block.
 		const bool bWaterFog = m_bWaterFogFroxelActive;
 		const int waterFogMediaID = bWaterFog ? m_pWaterFogMedia->GetID() : -1;
 		if (pass.IsDirty(CRendererCVars::CV_r_VolumetricFogReprojectionMode, bWaterFog, waterFogMediaID))
 		{
 			UpdateWaterFogPassBindings(pass, eWaterFogPassBinding_Reprojection0 << bufferId, bWaterFog, m_waterFogPassBindingMask);
-		// End of Code Modification - Water Fog Froxels
 			uint64 rtMask = 0;
 			rtMask |= (CRendererCVars::CV_r_VolumetricFogReprojectionMode != 0) ? g_HWSR_MaskBit[HWSR_SAMPLE5] : 0;
 			// set texture format toggle
 			rtMask |= (m_seperateDensity != false) ? g_HWSR_MaskBit[HWSR_SAMPLE3] : 0;
-			// Code Modification - Water Fog Froxels
+			// Water Fog Froxels
 			if (bWaterFog)
 			{
 				rtMask |= g_HWSR_MaskBit[HWSR_SAMPLE2];
 				pass.SetTexture(5, m_pWaterFogMedia);
 			}
-			// End of Code Modification - Water Fog Froxels
 
 			static CCryNameTSCRC techName("ReprojectVolumetricFog");
 			pass.SetTechnique(pShader, techName, rtMask);
@@ -3280,9 +3239,8 @@ void CVolumetricFogStage::ExecuteTemporalReprojection(const SScopedComputeComman
 void CVolumetricFogStage::ExecuteRaymarchVolumetricFog(const SScopedComputeCommandList& commandList)
 {
 	// accumulate in-scattering lighting and transmittance along view ray.
-	// Code Modification - Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
+	// Volumetric Fog Profile Labels: Make each fog sub-pass measurable in GPU captures; labels cost nothing while profiling is off.
 	PROFILE_LABEL_SCOPE("RAYMARCH_VOLUMETRIC_FOG");
-	// End of Code Modification - Volumetric Fog Profile Labels
 
 	const float ndist = GetCurrentViewInfo().nearClipPlane;
 	const float fdist = GetCurrentViewInfo().farClipPlane;
@@ -3305,9 +3263,8 @@ void CVolumetricFogStage::ExecuteRaymarchVolumetricFog(const SScopedComputeComma
 		static CCryNameTSCRC techName("RaymarchVolumetricFog");
 		pass.SetTechnique(pShader, techName, rtMask);
 
-		// Code Modification - Pipeline-Local Volumetric Fog Output: Raymarch into this stage's isolated output instead of corrupting the root camera volume.
+		// Pipeline-Local Volumetric Fog Output: Raymarch into this stage's isolated output instead of corrupting the root camera volume.
 		pass.SetOutputUAV(0, GetVolumetricFogOutputTexture());
-		// End of Code Modification - Pipeline-Local Volumetric Fog Output
 
 		pass.SetInlineConstantBuffer(eConstantBufferShaderSlot_PerView, m_graphicsPipeline.GetMainViewConstantBuffer());
 

@@ -131,9 +131,9 @@ struct SSuperMesh
 		int        texSlotId;
 		uint16     textureWidth;
 		uint16     textureHeight;
-		// Code Modification - SVO GI Diffuse Texture Transform: Store offset XY and tiling ZW with the voxel material.
+		// SVO GI Diffuse Texture Transform: Store offset XY and tiling ZW with the voxel material.
 		Vec4       textureTransform;
-		float      diffuseEnergyLoss; // Code Modification - SVOGI Diffuse Energy: Zero-initialized to preserve legacy material color.
+		float      diffuseEnergyLoss; // SVOGI Diffuse Energy: Zero-initialized to preserve legacy material color.
 		inline bool operator==(const SSvoMatInfo& other) const { return pMat == other.pMat; }
 	};
 
@@ -149,7 +149,7 @@ struct SSuperMesh
 	AABB                                m_boxTris;
 
 protected:
-	// Code Modification - SVO GI Diffuse Textures: Use the same diffuse source for collected and merged geometry.
+	// SVO GI Diffuse Textures: Use the same diffuse source for collected and merged geometry.
 	static void PrepareDiffuseMaterial(SSvoMatInfo& matInfo);
 	int FindVertex(const Vec3& rPos, const Vec2 rTC, const Vec3& rNor, PodArray<SMINDEX> arrVertHash[hashDim][hashDim][hashDim], PodArrayRT<SRayHitVertex>& vertsInArea);
 	int AddVertex(const SRayHitVertex& rVert, PodArray<SMINDEX> arrVertHash[hashDim][hashDim][hashDim], PodArrayRT<SRayHitVertex>& vertsInArea);
@@ -186,9 +186,8 @@ public:
 
 	private:
 		CVoxStreamEngine* m_pStreamingEngine;
-		// Code Modification - Voxel Streaming Shutdown: Written by the main thread and read by the worker without a lock.
+		// Voxel Streaming Shutdown: Written by the main thread and read by the worker without a lock.
 		std::atomic<bool> m_bRun;
-		// End of Code Modification - Voxel Streaming Shutdown
 	};
 
 	CVoxStreamEngine();
@@ -214,8 +213,8 @@ public:
 	CVoxelSegment(class CSvoNode* pNode, bool bDumpToDiskInUse = false, EFileStreamingStatus eStreamingStatus = ecss_Ready, bool bDroppedOnDisk = false);
 	~CVoxelSegment();
 	static int   GetSubSetsNum();
-	static int   GetRequestedSubSetsNum(bool specularOnlyRadiance); // Code Modification - Independent Indirect Lighting
-	static bool  IsSpecularOnlyRadianceRequested(); // Code Modification - Independent Indirect Lighting
+	static int   GetRequestedSubSetsNum(bool specularOnlyRadiance); // Independent Indirect Lighting
+	static bool  IsSpecularOnlyRadianceRequested(); // Independent Indirect Lighting
 	bool         CheckUpdateBrickRenderData(bool bJustCheck);
 	bool         LoadVoxels(byte* pData, int size);
 	void         SaveVoxels(PodArray<byte>& arrData);
@@ -223,7 +222,7 @@ public:
 	bool         UpdateBrickRenderData();
 	ColorF       GetBilinearAt(float iniX, float iniY, const ColorB* pImg, int dimW, int dimH, float multiplier);
 	ColorF       GetColorF_255(int x, int y, const ColorB* pImg, int imgSizeW, int imgSizeH);
-	// Code Modification - SVO GI Terrain Detail Layers: Keep layer samples local to a brick build.
+	// SVO GI Terrain Detail Layers: Keep layer samples local to a brick build.
 	struct STerrainAlbedoCache;
 	ColorF       ProcessMaterial(const SRayHitTriangleIndexed& tr, const Vec3& voxBox, STerrainAlbedoCache* pTerrainAlbedo);
 	const AABB&  GetBoxOS()   { return m_boxOS; }
@@ -250,7 +249,7 @@ public:
 	void         DebugDrawVoxels();
 	void         FindTrianglesForVoxelization(PodArray<int>*& rpNodeTrisXYZ);
 	static bool  CheckCollectObjectsForVoxelization(const AABB& nodeBox, PodArray<SObjInfo>* parrObjects, bool& bThisIsAreaParent, bool& bThisIsLowLodNode, bool bAllowStartStreaming);
-	// Code Modification - SVO GI Diffuse Texture Readiness: Drain the level's texture requests before releasing its materials.
+	// SVO GI Diffuse Texture Readiness: Drain the level's texture requests before releasing its materials.
 	static void  ResetDiffusePrecache();
 	void         FreeAllBrickData();
 	void         FreeBrickLayers();

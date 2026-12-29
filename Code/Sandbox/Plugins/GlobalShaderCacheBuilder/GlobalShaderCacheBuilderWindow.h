@@ -30,7 +30,7 @@ class QSpinBox;
 class QThread;
 class QTimer;
 
-// Code Modification - Global Shader Cache Builder: The dockable Qt tool owns render-based discovery while the worker owns blocking compilation and promotion.
+// Global Shader Cache Builder: The dockable Qt tool owns render-based discovery while the worker owns blocking compilation and promotion.
 class CGlobalShaderCacheBuilderWindow final : public CDockableEditor
 {
 	Q_OBJECT
@@ -40,11 +40,10 @@ public:
 	virtual ~CGlobalShaderCacheBuilderWindow();
 
 	virtual const char* GetEditorName() const override { return "Shader Cache Builder"; }
-	// Code Modification - Shader Cache Builder Layout: Start compact and keep a usable resize limit.
+	// Shader Cache Builder Layout: Start compact and keep a usable resize limit.
 	QRect GetPaneRect() override { return QRect(0, 0, 760, 560); }
 	QSize GetMinSize() override { return QSize(600, 400); }
 	QMenu* GetPaneMenu() const override;
-	// End of Code Modification - Shader Cache Builder Layout
 	virtual IViewPaneClass::EDockingDirection GetDockingDirection() const override
 	{
 		return IViewPaneClass::DOCK_FLOAT;
@@ -82,11 +81,11 @@ private:
 
 	void BuildUI();
 	void RefreshPaths();
-	// Code Modification - Shader Cache Builder Defaults: Seed the level list for projects without a saved selection.
+	// Shader Cache Builder Defaults: Seed the level list for projects without a saved selection.
 	void PopulateLevelList(bool selectDefaults = false);
 	void SyncSelectedLevelsFromList();
 	void SetAllAdditionalLevelsChecked(bool checked);
-	// Code Modification - Shader Cache Builder: Release verification can run without a discovery scene.
+	// Shader Cache Builder: Release verification can run without a discovery scene.
 	bool ValidateConfiguration(QString& error, bool verifyRelease = false) const;
 	void StartCoverage();
 	void StartNextCoverageSpec();
@@ -108,11 +107,10 @@ private:
 	QString BuildFeatureStateSignature(const QString& levelPath) const;
 	QString BuildGlobalCookSignature() const;
 	bool HasUsableIncrementalCache() const;
-	// Code Modification - Shader Cache Builder Render Targets: The active renderer is always built; the other one is optional.
+	// Shader Cache Builder Render Targets: The active renderer is always built; the other one is optional.
 	QString ActiveRenderTarget() const;
 	QString OtherRenderTarget() const;
 	void BuildTargetQueue();
-	// End of Code Modification - Shader Cache Builder Render Targets
 	void LoadCoverageState();
 	void SaveCoverageState() const;
 	void CaptureNewShaderOrigins(const QString& assetMetadata, const QString& passLabel);
@@ -202,7 +200,7 @@ private:
 	int m_targetIndex = 0;
 	int m_targetCount = 1;
 	bool m_updatingLevelList = false;
-	// Code Modification - Shader Cache Builder Defaults: Restore controls without saving partially loaded preferences.
+	// Shader Cache Builder Defaults: Restore controls without saving partially loaded preferences.
 	bool m_loadingSettings = false;
 	QString m_lastReportPath;
 	QString m_coverageOriginsPath;
@@ -224,4 +222,3 @@ private:
 	QThread* m_workerThread = nullptr;
 	CGlobalShaderCacheBuilderWorker* m_worker = nullptr;
 };
-// End of Code Modification - Global Shader Cache Builder

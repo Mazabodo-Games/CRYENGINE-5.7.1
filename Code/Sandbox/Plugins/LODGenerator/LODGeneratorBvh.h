@@ -1,7 +1,7 @@
 // Copyright 2026 Mazabodo. Custom addition to CRYENGINE 5.7.1, shared with the CRYENGINE community.
 // Anyone interested is welcome to use and improve it.
 
-// Code Modification - LOD Generator Shared BVH: One bounding-volume hierarchy for every LOD0 projection query.
+// LOD Generator Shared BVH: One bounding-volume hierarchy for every LOD0 projection query.
 // Material baking and normal transfer previously carried private copies of the same tree. Sharing it keeps
 // their closest-point semantics identical, and the ray query prepares impostor and billboard-cloud baking.
 #pragma once
@@ -417,4 +417,3 @@ private:
 	std::vector<SNode>            m_nodes;
 };
 } // namespace LODGeneratorBvh
-// End of Code Modification - LOD Generator Shared BVH

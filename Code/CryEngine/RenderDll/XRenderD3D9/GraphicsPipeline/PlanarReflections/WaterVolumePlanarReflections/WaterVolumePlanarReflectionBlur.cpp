@@ -29,7 +29,7 @@ void ApplyReflectionBlur(CGraphicsPipeline& graphicsPipeline, CRenderView* pRend
 	if (pReflectionPlane && pRenderView)
 		anisoScale = fabsf(fabsf(pReflectionPlane->w) - pRenderView->GetCamera(CCamera::eEye_Left).GetPosition().z);
 
-	// Code Modification - Water Volume Planar Reflection Safe Blur: Slider 0 returns above
+	// Water Volume Planar Reflection Safe Blur: Slider 0 returns above
 	// before any direction math, temporary allocation, texture read, or GPU pass. Unlike the
 	// horizontal ocean, a WaterVolume plane may be inclined or vertical. Project its camera-facing
 	// normal onto the reflected camera screen and blur away from that normal, so "downward" means
@@ -56,18 +56,15 @@ void ApplyReflectionBlur(CGraphicsPipeline& graphicsPipeline, CRenderView* pRend
 	// The sharp center layer keeps silhouettes readable at high radii. Recursive depth rejects
 	// geometry/sky crossings when available; if its temporary owner has released it already,
 	// the directional color taps remain active and mip generation consumes the filtered result.
-	// Code Modification - Water Volume Resolution-Invariant Blur: The utility pass owns the
+	// Water Volume Resolution-Invariant Blur: The utility pass owns the
 	// approved 610x423 footprint captured with reflection scale 0.5. Keep this caller independent
 	// of both the main and planar-reflection resolutions so either setting changes only RT quality,
 	// not the requested artistic radius. Slider zero returned above before this calculation.
 	const float blurScale = materialBlurScale * 8.0f * max(1.0f - min(anisoScale / 100.0f, 1.0f), 0.2f);
-	// End of Code Modification - Water Volume Resolution-Invariant Blur
-	// Code Modification - Water Volume Planar Reflection Opacity: WaterVolume composites the
+	// Water Volume Planar Reflection Opacity: WaterVolume composites the
 	// blurred RT through refraction and Fresnel afterward. Ask the shared filter to keep the
 	// original center contribution undiluted and use displaced samples only as a visible tail.
 	graphicsPipeline.ExecutePlanarReflectionBlur(pReflectionTex, pReflectionDepthTex, blurScale, blurDirection, true);
-	// End of Code Modification - Water Volume Planar Reflection Opacity
-	// End of Code Modification - Water Volume Planar Reflection Safe Blur
 }
 
 bool TryGetBlurScale(const SShaderItem& shaderItem, float& outBlurScale)
@@ -108,7 +105,7 @@ float GetBlurScale(const SRendItem& renderItem)
 	const float defaultBlurScale = 0.0f;
 	float blurScale = defaultBlurScale;
 
-	// Code Modification - Water Volume Planar Reflection Blur: Compiled render items may not
+	// Water Volume Planar Reflection Blur: Compiled render items may not
 	// expose a reliable material through the render-object union. SortVal is the draw-time shader
 	// item, so it keeps the RT blur slider tied to the surface that submitted this water pass.
 	SShaderItem shaderItem;
@@ -134,7 +131,7 @@ float GetBlurScale(const IRenderNode* pRenderNode)
 	if (!pRenderNode)
 		return defaultBlurScale;
 
-	// Code Modification - Water Volume Planar Reflection Blur: Mode 0 selects from live
+	// Water Volume Planar Reflection Blur: Mode 0 selects from live
 	// WaterVolume render nodes instead of EFSLIST_WATER render items, so it must read the same
 	// material slider directly from the chosen render node.
 	IMaterial* pMaterial = pRenderNode->GetMaterial(nullptr);

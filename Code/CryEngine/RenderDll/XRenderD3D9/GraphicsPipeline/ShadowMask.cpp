@@ -15,20 +15,19 @@
 namespace ShadowMaskInternal
 {
 
-// Code Modification - DrawNear Shadow FOV: Reconstruct nearest-shadow sampling rays with the same projection used by first-person geometry.
+// DrawNear Shadow FOV: Reconstruct nearest-shadow sampling rays with the same projection used by first-person geometry.
 static const CCamera& GetShadowMaskSamplingCamera(const ShadowMapFrustum* pFrustum, const CCamera& sourceCamera, CCamera& drawNearCamera)
 {
-	// Code Modification - DrawNear Local Light Shadows: The local first-person map samples the same DrawNear pixels.
+	// DrawNear Local Light Shadows: The local first-person map samples the same DrawNear pixels.
 	if (pFrustum &&
 	    (pFrustum->m_eFrustumType == ShadowMapFrustum::e_Nearest ||
 	     pFrustum->m_eFrustumType == ShadowMapFrustum::e_NearestLocal))
-	// End of Code Modification - DrawNear Local Light Shadows
 	{
 		const float drawNearFov = gcpRendD3D->GetDrawNearestFOV();
 		if (drawNearFov > 1.0f && drawNearFov < 179.0f)
 		{
 			drawNearCamera = sourceCamera;
-			// Code Modification - DrawNear Local Light Shadows: The linear-depth target stores DrawNear view depth normalized
+			// DrawNear Local Light Shadows: The linear-depth target stores DrawNear view depth normalized
 			// by the engine's maximum view distance. Reconstructing with the ordinary camera far plane scales perspective
 			// local-light samples along the wrong ray and makes the shadow slide or rotate on first-person objects.
 			if (pFrustum->m_eFrustumType == ShadowMapFrustum::e_NearestLocal)
@@ -51,7 +50,6 @@ static const CCamera& GetShadowMaskSamplingCamera(const ShadowMapFrustum* pFrust
 				  sourceCamera.GetAsymT() * nearestAsymmetryScale);
 				return drawNearCamera;
 			}
-			// End of Code Modification - DrawNear Local Light Shadows
 			drawNearCamera.SetFrustum(sourceCamera.GetViewSurfaceX(), sourceCamera.GetViewSurfaceZ(), DEG2RAD(drawNearFov), sourceCamera.GetNearPlane(), sourceCamera.GetFarPlane(), sourceCamera.GetPixelAspectRatio());
 			return drawNearCamera;
 		}
@@ -59,7 +57,6 @@ static const CCamera& GetShadowMaskSamplingCamera(const ShadowMapFrustum* pFrust
 
 	return sourceCamera;
 }
-// End of Code Modification - DrawNear Shadow FOV
 
 class CSunShadows
 {
@@ -134,12 +131,11 @@ public:
 
 	void InitPrimitives();
 	void ResetPrimitives();
-	// Code Modification - Sun Shadow Mode: The mode and quality are stored here because PrepareConstantBuffers is const.
+	// Sun Shadow Mode: The mode and quality are stored here because PrepareConstantBuffers is const.
 	int  PreparePrimitives(CPrimitiveRenderPass& sliceGenPass, int& firstUnusedStencilValue, bool renderCloudShadows, bool renderScreenSpaceShadows, bool renderSvoShadows,
 	                       bool texelRelativeBias, bool extendLastCachedCascade, CPrimitiveRenderPass* pDebugCascadesPass, CRenderView* pRenderView, uint64 qualityFlags,
 	                       int sunShadowMode, EShaderQuality shaderQuality,
-	                       CTexture* pRayTracedSun); // Code Modification - RT Sun Shadows: traced mask of this frame or null
-	// End of Code Modification - Sun Shadow Mode
+	                       CTexture* pRayTracedSun); // RT Sun Shadows: traced mask of this frame or null
 
 	void OnCVarsChanged(const CCVarUpdateRecorder& cvarUpdater);
 
@@ -170,19 +166,18 @@ private:
 	buffer_handle_t         m_nearestFullscreenTri;
 	float                   m_nearestZ;
 
-	// Code Modification - Sun Shadow Mode: Read by the const constant-buffer preparation of this frame.
+	// Sun Shadow Mode: Read by the const constant-buffer preparation of this frame.
 	int                     m_sunShadowMode = 0;
 	EShaderQuality          m_shaderQuality = eSQ_Low;
-	// End of Code Modification - Sun Shadow Mode
-	CTexture*               m_pRayTracedSun = nullptr; // Code Modification - RT Sun Shadows: bound at t7 of the cascade primitives when set
-	bool                    m_bRayTracedSunBound = false; // Code Modification - RT Sun Shadows: t7 was set on the cascade primitives once
+	CTexture*               m_pRayTracedSun = nullptr; // RT Sun Shadows: bound at t7 of the cascade primitives when set
+	bool                    m_bRayTracedSunBound = false; // RT Sun Shadows: t7 was set on the cascade primitives once
 
 	const CShadowMaskStage& shadowMaskStage;
 };
 
 class CLocalLightShadows
 {
-	// Code Modification - DrawNear Local Light Shadows: The standalone local nearest pass uses the same screen-to-shadow basis
+	// DrawNear Local Light Shadows: The standalone local nearest pass uses the same screen-to-shadow basis
 	// and constant layout as the sun nearest pass, because both run the ShadowMaskVolume technique.
 	struct SNearestTypedConstants
 	{
@@ -202,7 +197,6 @@ class CLocalLightShadows
 		Vec4     blendInfo;
 		Vec4     lightPos;
 	};
-	// End of Code Modification - DrawNear Local Light Shadows
 
 	struct STypedConstants
 	{
@@ -239,9 +233,8 @@ class CLocalLightShadows
 
 public:
 	CLocalLightShadows(const CShadowMaskStage& stage);
-	// Code Modification - DrawNear Local Light Shadows: Release the lazily created fullscreen triangle.
+	// DrawNear Local Light Shadows: Release the lazily created fullscreen triangle.
 	~CLocalLightShadows();
-	// End of Code Modification - DrawNear Local Light Shadows
 
 	void InitPrimitives();
 	void ResetPrimitives();
@@ -252,19 +245,17 @@ public:
 private:
 	int  PreparePrimitivesForLight(const CRenderView* pRenderView, CPrimitiveRenderPass& sliceGenPass, int& firstUnusedStencilValue, bool usingScreenSpaceShadows, SShadowFrustumToRender* pFrustumToRender, uint64 qualityFlags, int& volumePrimitiveCount, int& quadPrimitiveCount);
 	void PrepareConstantBuffersForPrimitives(SLocalLightPrimitives& primitives, SShadowFrustumToRender* pFrustumToRender, int side, bool bVolumePrimitive) const;
-	// Code Modification - DrawNear Local Light Shadows: Compose the first-person-only map into the selected light's existing shadow-mask slice.
+	// DrawNear Local Light Shadows: Compose the first-person-only map into the selected light's existing shadow-mask slice.
 	void PrepareNearestLocalPrimitive(CRenderPrimitive& primitive, ShadowMapFrustum* pFrustum, const SRenderLight* pLight, uint64 rtFlags, CGraphicsPipeline* pGraphicsPipeline);
 	void PrepareNearestLocalConstantBuffer(CRenderPrimitive& primitive, ShadowMapFrustum* pFrustum, const SRenderLight* pLight) const;
-	// End of Code Modification - DrawNear Local Light Shadows
 
 	std::array<SLocalLightPrimitives, MAX_SHADOWMAP_FRUSTUMS> volumePrimitives;
 	std::array<SLocalLightPrimitives, MAX_SHADOWMAP_FRUSTUMS> quadPrimitives;
 
-	// Code Modification - DrawNear Local Light Shadows: One primitive per bounded map preserves each light's texture and constants until pass execution.
+	// DrawNear Local Light Shadows: One primitive per bounded map preserves each light's texture and constants until pass execution.
 	std::array<CRenderPrimitive, ShadowMapFrustum::MaxNearestLocalShadowMaps> nearestLocalPrimitives;
 	buffer_handle_t         m_nearestFullscreenTri;
 	float                   m_nearestZ;
-	// End of Code Modification - DrawNear Local Light Shadows
 
 	const CShadowMaskStage& shadowMaskStage;
 
@@ -365,12 +356,12 @@ void CShadowMaskStage::Prepare()
 	const EShaderQuality shaderQuality = rd->m_cEF.m_ShaderProfiles[eST_Shadow].GetShaderQuality();
 	int firstUnusedStencilValue = m_graphicsPipeline.m_nStencilMaskRef;
 
-	// Code Modification - Sun Shadow Mode: Effective mode of this frame. Mode 2 shows mode 1 whenever this frame has no traced
+	// Sun Shadow Mode: Effective mode of this frame. Mode 2 shows mode 1 whenever this frame has no traced
 	// mask (DX11, passes still loading, no ray tracing scene, multi-res projection), so the original hard filter never comes back.
 	const int requestedSunShadowMode = clamp_tpl(CRendererCVars::CV_r_ShadowsSunMode, 0, 2);
 	CTexture* pRayTracedSun = nullptr;
 	int rayTracedState = 4;
-	// Code Modification - RT Sun Shadows: The rays run before the mask primitives are built, so the cascades know whether a
+	// RT Sun Shadows: The rays run before the mask primitives are built, so the cascades know whether a
 	// traced mask exists this frame. Modes 0 and 1 never enter this block and allocate nothing. Multi-res and lens-matched
 	// projections are skipped: WPos.xy is not linear there, so the full-screen traced mask would be read at wrong pixels.
 #if defined(FEATURE_SVO_GI)
@@ -402,10 +393,8 @@ void CShadowMaskStage::Prepare()
 		rayTracedState = pSR->GetRayTracedSunShadowState();
 	}
 #endif
-	// End of Code Modification - RT Sun Shadows
 	const int sunShadowMode = (requestedSunShadowMode == 2 && !pRayTracedSun) ? 1 : requestedSunShadowMode;
 	CRendererCVars::CV_r_ShadowsSunModeActiveState = (requestedSunShadowMode == 2 && !pRayTracedSun) ? rayTracedState : sunShadowMode;
-	// End of Code Modification - Sun Shadow Mode
 
 	if (CRendererCVars::CV_r_ShadowsMask == 1 || CRendererCVars::CV_r_ShadowsMask == 2)
 	{
@@ -420,10 +409,9 @@ void CShadowMaskStage::Prepare()
 			debugCascades ? &m_debugCascadesPass : nullptr,
 			pRenderView,
 			rtFlagsByQuality[shaderQuality],
-			// Code Modification - Sun Shadow Mode: Mode and quality for the search radius table.
+			// Sun Shadow Mode: Mode and quality for the search radius table.
 			sunShadowMode, shaderQuality,
-			pRayTracedSun); // Code Modification - RT Sun Shadows
-			// End of Code Modification - Sun Shadow Mode
+			pRayTracedSun); // RT Sun Shadows
 	}
 
 	if (CRendererCVars::CV_r_ShadowsMask == 1 || CRendererCVars::CV_r_ShadowsMask == 3)
@@ -544,7 +532,7 @@ CSunShadows::~CSunShadows()
 
 int CSunShadows::PreparePrimitives(CPrimitiveRenderPass& sliceGenPass, int& firstUnusedStencilValue, bool renderCloudShadows, bool renderScreenSpaceShadows, bool renderSvoShadows,
                                    bool useTexelRelativeBias, bool extendLastCachedCascade, CPrimitiveRenderPass* pDebugCascadesPass, CRenderView* pRenderView, uint64 qualityFlags,
-                                   int sunShadowMode, EShaderQuality shaderQuality, CTexture* pRayTracedSun) // Code Modification - Sun Shadow Mode / RT Sun Shadows
+                                   int sunShadowMode, EShaderQuality shaderQuality, CTexture* pRayTracedSun) // Sun Shadow Mode / RT Sun Shadows
 {
 	const bool bPrepareCustomPrimitives  = !pRenderView->GetShadowFrustumsByType(CRenderView::eShadowFrustumRenderType_Custom).empty();
 	const bool bPrepareCascadePrimitives = !pRenderView->GetShadowFrustumsByType(CRenderView::eShadowFrustumRenderType_SunDynamic).empty() ||
@@ -555,15 +543,15 @@ int CSunShadows::PreparePrimitives(CPrimitiveRenderPass& sliceGenPass, int& firs
 	rtFlags |= gcpRendD3D->GetShadowJittering() > 0.0f ? g_HWSR_MaskBit[HWSR_SHADOW_JITTERING] : 0;
 	rtFlags |= g_HWSR_MaskBit[HWSR_SAMPLE0]; // TODO: can be removed once legacy pipeline is gone
 
-	// Code Modification - Sun Shadow Mode: The soft filter replaces the VeryHigh contact hardening (it has its own blocker
+	// Sun Shadow Mode: The soft filter replaces the VeryHigh contact hardening (it has its own blocker
 	// search). SAMPLE5 is valid for ShadowMaskGenPS in RunTime.ext and unread by every original permutation. Mode 0 leaves
 	// rtFlags as before.
 	m_sunShadowMode = sunShadowMode;
 	m_shaderQuality = shaderQuality;
-	const uint64 rtFlagsBeforeSunMode = rtFlags; // Code Modification - RT Sun Shadows Far Range: restores SAMPLE1 for the original far filter
+	const uint64 rtFlagsBeforeSunMode = rtFlags; // RT Sun Shadows Far Range: restores SAMPLE1 for the original far filter
 	if (sunShadowMode >= 1)
 		rtFlags = (rtFlags & ~g_HWSR_MaskBit[HWSR_SAMPLE1]) | g_HWSR_MaskBit[HWSR_SAMPLE5];
-	// Code Modification - RT Sun Shadows: SAMPLE2 on cascade primitives selects the composition with the traced mask; it is free
+	// RT Sun Shadows: SAMPLE2 on cascade primitives selects the composition with the traced mask; it is free
 	// there because the cascade context below is always built with renderScreenspaceShadows = false.
 	m_pRayTracedSun = sunShadowMode == 2 ? pRayTracedSun : nullptr;
 	if (m_pRayTracedSun)
@@ -571,13 +559,10 @@ int CSunShadows::PreparePrimitives(CPrimitiveRenderPass& sliceGenPass, int& firs
 		rtFlags |= g_HWSR_MaskBit[HWSR_SAMPLE2];
 		m_bRayTracedSunBound = true;
 	}
-	// End of Code Modification - RT Sun Shadows
-	// Code Modification - RT Sun Shadows Far Range: Original filter beyond the traced range: SAMPLE2 without SAMPLE5, and SAMPLE1
+	// RT Sun Shadows Far Range: Original filter beyond the traced range: SAMPLE2 without SAMPLE5, and SAMPLE1
 	// (VeryHigh contact hardening) comes back exactly as in mode 0.
 	if (m_pRayTracedSun && CRendererCVars::CV_r_RTShadows_FarFilter == 0)
 		rtFlags = (rtFlags & ~g_HWSR_MaskBit[HWSR_SAMPLE5]) | (rtFlagsBeforeSunMode & g_HWSR_MaskBit[HWSR_SAMPLE1]);
-	// End of Code Modification - RT Sun Shadows Far Range
-	// End of Code Modification - Sun Shadow Mode
 
 	if (bPrepareCascadePrimitives)
 	{
@@ -604,14 +589,12 @@ int CSunShadows::PreparePrimitives(CPrimitiveRenderPass& sliceGenPass, int& firs
 	{
 		customPrimitiveCount = 0;
 		rtFlags &= ~g_HWSR_MaskBit[HWSR_SAMPLE1]; // disable contact hardening for custom frustums
-		// Code Modification - DrawNear Soft Shadows: The first-person (nearest) map takes the soft filter in modes 1 and 2 too, so the
+		// DrawNear Soft Shadows: The first-person (nearest) map takes the soft filter in modes 1 and 2 too, so the
 		// weapon and arms match the soft world shadows. It never gets the traced composition: the first-person geometry is not in
 		// the ray tracing scene. Mode 0 keeps the original flags.
 		const uint64 rtFlagsNearest = rtFlags & ~g_HWSR_MaskBit[HWSR_SAMPLE2];
-		// End of Code Modification - DrawNear Soft Shadows
-		// Code Modification - Sun Shadow Mode: Per-object maps keep the original filter in every mode.
-		rtFlags &= ~(g_HWSR_MaskBit[HWSR_SAMPLE5] | g_HWSR_MaskBit[HWSR_SAMPLE2]); // Code Modification - RT Sun Shadows: and no traced composition
-		// End of Code Modification - Sun Shadow Mode
+		// Sun Shadow Mode: Per-object maps keep the original filter in every mode.
+		rtFlags &= ~(g_HWSR_MaskBit[HWSR_SAMPLE5] | g_HWSR_MaskBit[HWSR_SAMPLE2]); // RT Sun Shadows: and no traced composition
 
 		for (auto& pFrustumToRender : pRenderView->GetShadowFrustumsByType(CRenderView::eShadowFrustumRenderType_Custom))
 		{
@@ -619,7 +602,7 @@ int CSunShadows::PreparePrimitives(CPrimitiveRenderPass& sliceGenPass, int& firs
 
 			if (pFrustum->m_eFrustumType == ShadowMapFrustum::e_Nearest)
 			{
-				PrepareNearestPrimitive(nearestShadowPrimitive, pFrustum, rtFlagsNearest, pRenderView->GetGraphicsPipeline().get()); // Code Modification - DrawNear Soft Shadows: soft filter flags
+				PrepareNearestPrimitive(nearestShadowPrimitive, pFrustum, rtFlagsNearest, pRenderView->GetGraphicsPipeline().get()); // DrawNear Soft Shadows: soft filter flags
 				nearestShadowPrimitive.Compile(sliceGenPass);
 
 				sliceGenPass.AddPrimitive(&nearestShadowPrimitive);
@@ -725,11 +708,10 @@ void CSunShadows::PrepareCascadePrimitivesWithPrepass(CPrimitiveRenderPass& slic
 		primSampling.SetTexture(0, pFrustum->pDepthTex ? pFrustum->pDepthTex : CRendererResources::s_ptexFarPlane);
 		primSampling.SetTexture(1, CRendererResources::s_ptexShadowJitterMap);
 		primSampling.SetTexture(2, pipelineResource.m_pTexLinearDepth);
-		// Code Modification - RT Sun Shadows: t7 is read only by the SAMPLE2 permutation. Once a traced mask was bound, frames
+		// RT Sun Shadows: t7 is read only by the SAMPLE2 permutation. Once a traced mask was bound, frames
 		// without one bind black instead, so the cached primitive never keeps a released target.
 		if (m_pRayTracedSun || m_bRayTracedSunBound)
 			primSampling.SetTexture(7, m_pRayTracedSun ? m_pRayTracedSun : CRendererResources::s_ptexBlack);
-		// End of Code Modification - RT Sun Shadows
 		primSampling.SetTexture(3, CRendererResources::s_ptexFarPlane);
 		primSampling.SetTexture(4, pipelineResource.m_pTexSceneNormalsMap);
 		primSampling.SetTexture(5, pipelineResource.m_pTexSceneDiffuse);
@@ -793,11 +775,10 @@ void CSunShadows::PrepareCascadePrimitivesNoBlending(CPrimitiveRenderPass& slice
 		primSampling.SetTexture(0, pFrustum->pDepthTex ? pFrustum->pDepthTex : CRendererResources::s_ptexFarPlane);
 		primSampling.SetTexture(1, CRendererResources::s_ptexShadowJitterMap);
 		primSampling.SetTexture(2, pipelineResource.m_pTexLinearDepth);
-		// Code Modification - RT Sun Shadows: t7 is read only by the SAMPLE2 permutation. Once a traced mask was bound, frames
+		// RT Sun Shadows: t7 is read only by the SAMPLE2 permutation. Once a traced mask was bound, frames
 		// without one bind black instead, so the cached primitive never keeps a released target.
 		if (m_pRayTracedSun || m_bRayTracedSunBound)
 			primSampling.SetTexture(7, m_pRayTracedSun ? m_pRayTracedSun : CRendererResources::s_ptexBlack);
-		// End of Code Modification - RT Sun Shadows
 		primSampling.SetTexture(3, CRendererResources::s_ptexFarPlane);
 		primSampling.SetTexture(4, pipelineResource.m_pTexSceneNormalsMap);
 		primSampling.SetTexture(5, pipelineResource.m_pTexSceneDiffuse);
@@ -853,11 +834,10 @@ void CSunShadows::PrepareCascadePrimitivesWithBlending(CPrimitiveRenderPass& sli
 			primSampling.SetTexture(0, pFrustum->pDepthTex ? pFrustum->pDepthTex : CRendererResources::s_ptexFarPlane);
 			primSampling.SetTexture(1, CRendererResources::s_ptexShadowJitterMap);
 			primSampling.SetTexture(2, pipelineResource.m_pTexLinearDepth);
-			// Code Modification - RT Sun Shadows: t7 is read only by the SAMPLE2 permutation. Once a traced mask was bound, frames
+			// RT Sun Shadows: t7 is read only by the SAMPLE2 permutation. Once a traced mask was bound, frames
 			// without one bind black instead, so the cached primitive never keeps a released target.
 			if (m_pRayTracedSun || m_bRayTracedSunBound)
 				primSampling.SetTexture(7, m_pRayTracedSun ? m_pRayTracedSun : CRendererResources::s_ptexBlack);
-			// End of Code Modification - RT Sun Shadows
 			primSampling.SetTexture(3, CRendererResources::s_ptexFarPlane);
 			primSampling.SetTexture(4, pipelineResource.m_pTexSceneNormalsMap);
 			primSampling.SetTexture(5, pipelineResource.m_pTexSceneDiffuse);
@@ -887,11 +867,10 @@ void CSunShadows::PrepareCascadePrimitivesWithBlending(CPrimitiveRenderPass& sli
 			primSampling.SetTexture(0, pFrustum->pDepthTex ? pFrustum->pDepthTex : CRendererResources::s_ptexFarPlane);
 			primSampling.SetTexture(1, CRendererResources::s_ptexShadowJitterMap);
 			primSampling.SetTexture(2, pipelineResource.m_pTexLinearDepth);
-			// Code Modification - RT Sun Shadows: t7 is read only by the SAMPLE2 permutation. Once a traced mask was bound, frames
+			// RT Sun Shadows: t7 is read only by the SAMPLE2 permutation. Once a traced mask was bound, frames
 			// without one bind black instead, so the cached primitive never keeps a released target.
 			if (m_pRayTracedSun || m_bRayTracedSunBound)
 				primSampling.SetTexture(7, m_pRayTracedSun ? m_pRayTracedSun : CRendererResources::s_ptexBlack);
-			// End of Code Modification - RT Sun Shadows
 			primSampling.SetTexture(3, CRendererResources::s_ptexFarPlane);
 			primSampling.SetTexture(4, pipelineResource.m_pTexSceneNormalsMap);
 			primSampling.SetTexture(5, pipelineResource.m_pTexSceneDiffuse);
@@ -925,11 +904,10 @@ void CSunShadows::PrepareCascadePrimitivesWithBlending(CPrimitiveRenderPass& sli
 			primSampling.SetTexture(0, pNextFrustum->pDepthTex ? pNextFrustum->pDepthTex : CRendererResources::s_ptexFarPlane);
 			primSampling.SetTexture(1, CRendererResources::s_ptexShadowJitterMap);
 			primSampling.SetTexture(2, pipelineResource.m_pTexLinearDepth);
-			// Code Modification - RT Sun Shadows: t7 is read only by the SAMPLE2 permutation. Once a traced mask was bound, frames
+			// RT Sun Shadows: t7 is read only by the SAMPLE2 permutation. Once a traced mask was bound, frames
 			// without one bind black instead, so the cached primitive never keeps a released target.
 			if (m_pRayTracedSun || m_bRayTracedSunBound)
 				primSampling.SetTexture(7, m_pRayTracedSun ? m_pRayTracedSun : CRendererResources::s_ptexBlack);
-			// End of Code Modification - RT Sun Shadows
 			primSampling.SetTexture(3, CRendererResources::s_ptexFarPlane);
 			primSampling.SetTexture(4, pipelineResource.m_pTexSceneNormalsMap);
 			primSampling.SetTexture(5, pipelineResource.m_pTexSceneDiffuse);
@@ -1100,11 +1078,10 @@ void CSunShadows::PrepareConstantBuffers(CRenderPrimitive& primitive, ShadowMapF
 	for (int i = 0; i < shadowMaskStage.m_viewInfoCount; ++i)
 	{
 		const SRenderViewInfo& viewInfo = shadowMaskStage.m_viewInfo[i];
-		// Code Modification - DrawNear Shadow FOV: Keep nearest-shadow lookup aligned with r_DrawNearFoV instead of the world-camera FOV.
+		// DrawNear Shadow FOV: Keep nearest-shadow lookup aligned with r_DrawNearFoV instead of the world-camera FOV.
 		CCamera drawNearSamplingCamera;
 		const CCamera& samplingCamera = GetShadowMaskSamplingCamera(pFrustum, *viewInfo.pCamera, drawNearSamplingCamera);
 		auto shadowSamplingInfo = CShadowUtils::GetDeferredShadowSamplingInfo(pFrustum, 0, samplingCamera, viewInfo.viewport, shadowMaskStage.RenderView()->m_vProjMatrixSubPixoffset);
-		// End of Code Modification - DrawNear Shadow FOV
 
 		constants->unitMeshTransform.SetIdentity();
 		constants->camPos = shadowSamplingInfo.camPosShadowSpace;
@@ -1120,7 +1097,7 @@ void CSunShadows::PrepareConstantBuffers(CRenderPrimitive& primitive, ShadowMapF
 			CRendererCVars::CV_r_ShadowsAdaptionRangeClamp,
 			CRendererCVars::CV_r_ShadowsAdaptionSize * 250.f,
 			CRendererCVars::CV_r_ShadowsAdaptionMin, 0);
-		// Code Modification - Sun Shadow Mode Soft Constants: Penumbra radius = depth gap * (far - near) * tan(angle/2), in metres,
+		// Sun Shadow Mode Soft Constants: Penumbra radius = depth gap * (far - near) * tan(angle/2), in metres,
 		// divided by the metres the whole map covers (2*tan(fov/2)*distance to the virtual sun apex, times the atlas crop of
 		// dynamic-distance cascades), so it has the same world size on every cascade. The search radius is a fixed table per
 		// shadow quality so the cost is bounded. These slots are never read by the sun permutations of mode 0.
@@ -1141,7 +1118,7 @@ void CSunShadows::PrepareConstantBuffers(CRenderPrimitive& primitive, ShadowMapF
 			constants->oneDivFarDist.z = depthRange * tanHalfAngle / (footprint * cropScale); // UV radius per unit of depth gap
 			constants->oneDivFarDist.w = kMaxRadiusTexels[clamp_tpl(int(m_shaderQuality), 0, 3)] * texel; // search radius
 			constants->adaption.w      = 0.75f * texel;                                       // keeps contact edges anti-aliased
-			// Code Modification - RT Sun Shadows Far Range: Metres per depth unit for the fusion with the traced mask. With the soft far
+			// RT Sun Shadows Far Range: Metres per depth unit for the fusion with the traced mask. With the soft far
 			// filter it goes in adaption.x (contact hardening is off); with the original far filter contact hardening reads adaption.x
 			// and the soft slots are unused, so it goes in oneDivFarDist.w instead.
 			if (m_pRayTracedSun && !(pFrustum->m_eFrustumType == ShadowMapFrustum::e_Nearest || pFrustum->m_eFrustumType == ShadowMapFrustum::e_PerObject))
@@ -1151,10 +1128,8 @@ void CSunShadows::PrepareConstantBuffers(CRenderPrimitive& primitive, ShadowMapF
 				else
 					constants->adaption.x = depthRange;
 			}
-			// End of Code Modification - RT Sun Shadows Far Range
 		}
-		// End of Code Modification - Sun Shadow Mode Soft Constants
-		// Code Modification - DrawNear Soft Shadows: The sun nearest map is an orthographic fit around the first-person casters
+		// DrawNear Soft Shadows: The sun nearest map is an orthographic fit around the first-person casters
 		// (CShadowUtils::GetShadowMatrixForObject): width 1.11 R and depth range 2 R for the same radius R, so the UV penumbra per
 		// unit of stored depth is 2 / 1.11 * tan(angle / 2) whatever the weapon size. Same sun angle and search radius table as the
 		// cascades, so the softness matches the world without blurring the close contact. Local-light nearest maps are prepared
@@ -1169,7 +1144,6 @@ void CSunShadows::PrepareConstantBuffers(CRenderPrimitive& primitive, ShadowMapF
 			constants->oneDivFarDist.w = kMaxRadiusTexels[clamp_tpl(int(m_shaderQuality), 0, 3)] * texel;
 			constants->adaption.w      = 0.75f * texel;
 		}
-		// End of Code Modification - DrawNear Soft Shadows
 		constants->invShadowMapSize = Vec4(shadowSamplingInfo.invShadowMapSize);
 		constants->shadowFadingDist = Vec4(shadowSamplingInfo.shadowFadingDist);
 		constants->blendTexGen.SetZero();
@@ -1328,21 +1302,19 @@ bool CSunShadows::PrepareDebugPrimitive(CPrimitiveRenderPass& debugPass, CRender
 CLocalLightShadows::CLocalLightShadows(const CShadowMaskStage& stage)
 	: shadowMaskStage(stage)
 	, m_shadowsLocalLightsLinearizeDepth(1)
-	// Code Modification - DrawNear Local Light Shadows: GPU resources stay unallocated until the opt-in path selects a light.
+	// DrawNear Local Light Shadows: GPU resources stay unallocated until the opt-in path selects a light.
 	, m_nearestFullscreenTri(~0u)
 	, m_nearestZ(-1.0f)
-	// End of Code Modification - DrawNear Local Light Shadows
 {
 	InitPrimitives();
 }
 
-// Code Modification - DrawNear Local Light Shadows: Release the lazily created fullscreen triangle with the stage.
+// DrawNear Local Light Shadows: Release the lazily created fullscreen triangle with the stage.
 CLocalLightShadows::~CLocalLightShadows()
 {
 	if (m_nearestFullscreenTri != buffer_handle_t(~0u))
 		gcpRendD3D->m_DevBufMan.Destroy(m_nearestFullscreenTri);
 }
-// End of Code Modification - DrawNear Local Light Shadows
 
 void CLocalLightShadows::InitPrimitives()
 {
@@ -1363,7 +1335,7 @@ void CLocalLightShadows::ResetPrimitives()
 {
 	for (auto& prim : volumePrimitives) prim.Reset();
 	for (auto& prim : quadPrimitives)   prim.Reset();
-	// Code Modification - DrawNear Local Light Shadows: Keep the opt-in primitive lifecycle aligned with the ordinary local-light cache.
+	// DrawNear Local Light Shadows: Keep the opt-in primitive lifecycle aligned with the ordinary local-light cache.
 	for (CRenderPrimitive& primitive : nearestLocalPrimitives)
 		primitive.Reset();
 	if (m_nearestFullscreenTri != buffer_handle_t(~0u))
@@ -1372,7 +1344,6 @@ void CLocalLightShadows::ResetPrimitives()
 		m_nearestFullscreenTri = ~0u;
 		m_nearestZ = -1.0f;
 	}
-	// End of Code Modification - DrawNear Local Light Shadows
 }
 
 void CLocalLightShadows::OnCVarsChanged(const CCVarUpdateRecorder& cvarUpdater)
@@ -1421,7 +1392,7 @@ int CLocalLightShadows::PreparePrimitives(std::vector<CPrimitiveRenderPass>& mas
 		}
 	}
 
-	// Code Modification - DrawNear Local Light Shadows: Consumer stage for the frustums built by
+	// DrawNear Local Light Shadows: Consumer stage for the frustums built by
 	// CRenderView::SShadows::PrepareNearestShadows. Add the first-person-only result after the ordinary
 	// local shadow so max blending preserves both contributions in one light slice. Mode 0 creates no
 	// e_NearestLocal frustum, so this loop has nothing to process and allocates nothing.
@@ -1476,14 +1447,12 @@ int CLocalLightShadows::PreparePrimitives(std::vector<CPrimitiveRenderPass>& mas
 		if (maskGenPasses[shadowMaskSlice].AddPrimitive(&nearestLocalPrimitive))
 			++nearestPrimitiveCount;
 	}
-	// End of Code Modification - DrawNear Local Light Shadows
 
 #if defined(ENABLE_PROFILING_CODE)
 	SRenderStatistics::Write().m_NumShadowMaskChannels = (maxSliceCount << 16) | ((uint32)frustumsPerSlice.size() & 0xFFFF);
 #endif
-	// Code Modification - DrawNear Local Light Shadows: Count the composed nearest primitives so the local slices execute.
+	// DrawNear Local Light Shadows: Count the composed nearest primitives so the local slices execute.
 	return (volumePrimitiveCount + quadPrimitiveCount) * 3 + nearestPrimitiveCount;
-	// End of Code Modification - DrawNear Local Light Shadows
 }
 
 int CLocalLightShadows::PreparePrimitivesForLight(const CRenderView* pRenderView, CPrimitiveRenderPass& sliceGenPass, int& firstUnusedStencilValue, bool usingScreenSpaceShadows, SShadowFrustumToRender* pFrustumToRender, uint64 qualityFlags, int& volumePrimitiveCount, int& quadPrimitiveCount)
@@ -1601,7 +1570,7 @@ int CLocalLightShadows::PreparePrimitivesForLight(const CRenderView* pRenderView
 	return numStencilPrimitives + numSamplingPrimitives;
 }
 
-// Code Modification - DrawNear Local Light Shadows: Reuse the DrawNear fullscreen-depth boundary while sampling local linear shadow depth.
+// DrawNear Local Light Shadows: Reuse the DrawNear fullscreen-depth boundary while sampling local linear shadow depth.
 void CLocalLightShadows::PrepareNearestLocalPrimitive(CRenderPrimitive& primitive, ShadowMapFrustum* pFrustum, const SRenderLight* pLight, uint64 rtFlags, CGraphicsPipeline* pGraphicsPipeline)
 {
 	static CCryNameTSCRC techSampling = "ShadowMaskVolume";
@@ -1705,7 +1674,6 @@ void CLocalLightShadows::PrepareNearestLocalConstantBuffer(CRenderPrimitive& pri
 
 	constantManager.EndTypedConstantUpdate(constants);
 }
-// End of Code Modification - DrawNear Local Light Shadows
 
 void CLocalLightShadows::PrepareConstantBuffersForPrimitives(SLocalLightPrimitives& primitives, SShadowFrustumToRender* pFrustumToRender, int side, bool bVolumePrimitive) const
 {
